@@ -1,0 +1,40 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+.npmrc.local
+.netrc
+.aws/
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.mobileprovision
+*.cer
+google-services.json
+GoogleService-Info.plist
+
+# Build products and caches
+node_modules/
+.expo/
+.expo-shared/
+.metro-cache/
+expo-env.d.ts
+*.tsbuildinfo
+/server/bin/
+/mobile/dist/
+coverage/
+*.log
+
+# Expo Continuous Native Generation
+/mobile/android/
+/mobile/ios/
+
+# Editor and OS files
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

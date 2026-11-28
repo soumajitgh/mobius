@@ -1,0 +1,25 @@
+openapi: 3.0.3
+info:
+  title: Mobius API
+  version: 0.1.0
+paths:
+  /healthz:
+    get:
+      operationId: getHealth
+      summary: Check server liveness
+      responses:
+        '200':
+          description: The HTTP server is alive.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+components:
+  schemas:
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok]

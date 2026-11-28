@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "Mobius",
+    "slug": "mobius",
+    "scheme": "mobius",
+    "version": "1.0.0",
+    "platforms": ["android", "ios"],
+    "plugins": ["expo-router"],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
