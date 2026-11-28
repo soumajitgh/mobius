@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net"
 	"net/http"
 	"time"
@@ -15,9 +14,10 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/httpserver"
 	"github.com/soumajitgh/mobius/server/internal/realtime"
 	"github.com/soumajitgh/mobius/server/internal/system"
+	"go.uber.org/zap"
 )
 
-func Run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
+func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger) error {
 	listener, err := net.Listen("tcp", cfg.Address())
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", cfg.Address(), err)
@@ -26,7 +26,7 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	return runListener(ctx, listener, cfg.EventRetention, logger)
 }
 
-func runListener(ctx context.Context, listener net.Listener, retention int, logger *slog.Logger) error {
+func runListener(ctx context.Context, listener net.Listener, retention int, logger *zap.SugaredLogger) error {
 	journal := event.New(retention)
 	service := system.New(journal, time.Now)
 	stream := realtime.New(journal, api.WriteProblem)
@@ -35,7 +35,7 @@ func runListener(ctx context.Context, listener net.Listener, retention int, logg
 	if err := service.Start(); err != nil {
 		return fmt.Errorf("initialize system: %w", err)
 	}
-	logger.Info("HTTP server listening", "address", listener.Addr().String())
+	logger.Infof("HTTP server listening address=%s", listener.Addr())
 
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()

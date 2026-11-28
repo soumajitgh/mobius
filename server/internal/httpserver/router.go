@@ -1,22 +1,22 @@
 package httpserver
 
 import (
-	"github.com/google/uuid"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/event"
 	"github.com/soumajitgh/mobius/server/internal/realtime"
 	"github.com/soumajitgh/mobius/server/internal/system"
 	"github.com/soumajitgh/mobius/server/internal/web"
+	"go.uber.org/zap"
 )
 
-func Router(service *system.Service, journal *event.Journal, stream *realtime.Stream, logger *slog.Logger) http.Handler {
+func Router(service *system.Service, journal *event.Journal, stream *realtime.Stream, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -30,14 +30,14 @@ func Router(service *system.Service, journal *event.Journal, stream *realtime.St
 					if value == http.ErrAbortHandler {
 						panic(value)
 					}
-					logger.Error("HTTP handler panicked", "request_id", requestID)
+					logger.Errorf("HTTP handler panicked request_id=%s", requestID)
 					if response.Status() == 0 {
 						routeError(response, req, http.StatusInternalServerError, "internal_error")
 					}
 				}
-				logger.Info("HTTP request", "request_id", requestID,
-					"method", req.Method, "route", chi.RouteContext(req.Context()).RoutePattern(),
-					"status", response.Status(), "duration", time.Since(start))
+				logger.Infof("HTTP request request_id=%s method=%q route=%q status=%d duration=%s",
+					requestID, req.Method, chi.RouteContext(req.Context()).RoutePattern(),
+					response.Status(), time.Since(start))
 			}()
 			next.ServeHTTP(response, req)
 		})

@@ -36,6 +36,7 @@
 | `HOST` | Hostname or unbracketed IP. Defaults to `127.0.0.1`. Set a specific private LAN address or explicitly use `0.0.0.0` for device access. The demo is unauthenticated. Keep the listener on trusted local networks, away from the public internet. |
 | `PORT` | Defaults to `8080`. Set the same port in the mobile API origin. The combined launcher probes the configured host and port. |
 | `EVENT_RETENTION` | Number of retained system events, from 1 to 256. Default 256. |
+| `APP_ENV` | Zap writes plain-text logs to stderr. `development` color-codes the log levels and is the default for `make dev` and `make dev-backend`. Other values and direct server runs with the variable unset use uncolored output. |
 | `LOG_LEVEL` | `debug`, `info` (default), `warn` or `error` |
 | `mobile/.env` | Expo reads `EXPO_PUBLIC_API_URL` at bundle time. Set an explicit HTTP or HTTPS origin. Public Expo variables must contain no secrets. |
 
