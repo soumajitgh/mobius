@@ -6,12 +6,15 @@ import (
 	"net"
 	"regexp"
 	"strconv"
+
+	"github.com/soumajitgh/mobius/server/internal/event"
 )
 
 type Config struct {
-	Host     string
-	Port     int
-	LogLevel slog.Level
+	Host           string
+	Port           int
+	LogLevel       slog.Level
+	EventRetention int
 }
 
 var hostname = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$`)
@@ -25,7 +28,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		return fallback
 	}
 
-	cfg := Config{Host: value("HOST", "0.0.0.0")}
+	cfg := Config{Host: value("HOST", "127.0.0.1")}
 	if net.ParseIP(cfg.Host) == nil && !hostname.MatchString(cfg.Host) {
 		return Config{}, fmt.Errorf("HOST must be a hostname or an unbracketed IP address")
 	}
@@ -36,6 +39,12 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, fmt.Errorf("PORT must be an integer between 1 and 65535")
 	}
 	cfg.Port = number
+
+	retention := value("EVENT_RETENTION", "256")
+	cfg.EventRetention, err = strconv.Atoi(retention)
+	if err != nil || !decimal.MatchString(retention) || cfg.EventRetention < 1 || cfg.EventRetention > event.MaxRetention {
+		return Config{}, fmt.Errorf("EVENT_RETENTION must be an integer between 1 and %d", event.MaxRetention)
+	}
 
 	switch value("LOG_LEVEL", "info") {
 	case "debug":

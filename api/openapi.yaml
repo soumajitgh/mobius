@@ -14,7 +14,72 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Health'
+  /readyz:
+    get:
+      operationId: getReadiness
+      responses:
+        '200':
+          description: Initialization has completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemStatus'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /api/v1/system/status:
+    get:
+      operationId: getSystemStatus
+      responses:
+        '200':
+          description: Current process status, including readiness.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemStatus'
+  /api/v1/system/events:
+    get:
+      operationId: getSystemEvents
+      parameters:
+        - name: stream_id
+          in: query
+          schema:
+            type: string
+            pattern: '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$'
+          description: Process epoch returned by a previous replay.
+        - name: after
+          in: query
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+            maximum: 9007199254740991
+          description: Exclusive cursor. Omit to start at the oldest retained event.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 256
+            default: 100
+      responses:
+        '200':
+          description: Replay page in ascending sequence.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventPage'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
 components:
+  responses:
+    Problem:
+      description: Request error. Codes include invalid_cursor, stream_reset and not_ready.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
   schemas:
     Health:
       type: object
@@ -23,3 +88,82 @@ components:
         status:
           type: string
           enum: [ok]
+
+    SystemStatus:
+      type: object
+      required: [status, ready, version, started_at, uptime_seconds]
+      properties:
+        status:
+          type: string
+          enum: [ok, unavailable]
+          description: ok when ready, unavailable during initialization or shutdown.
+        ready:
+          type: boolean
+        version:
+          type: string
+        started_at:
+          type: string
+          format: date-time
+          description: UTC RFC 3339 process start time.
+        uptime_seconds:
+          type: integer
+          format: int64
+          minimum: 0
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+    EventPage:
+      type: object
+      required: [stream_id, oldest_sequence, latest_sequence, events, has_more]
+      properties:
+        stream_id:
+          type: string
+        oldest_sequence:
+          type: integer
+          format: int64
+          description: Zero when the journal is empty.
+        latest_sequence:
+          type: integer
+          format: int64
+          description: Zero when the journal is empty.
+        events:
+          type: array
+          maxItems: 256
+          items:
+            $ref: '#/components/schemas/SystemEvent'
+        has_more:
+          type: boolean
+    SystemEvent:
+      type: object
+      description: See api/events/event.schema.json for the known versioned payload.
+      required: [id, stream_id, sequence, type, version, timestamp, payload]
+      properties:
+        id:
+          type: string
+        stream_id:
+          type: string
+        sequence:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        type:
+          type: string
+        version:
+          type: integer
+          minimum: 1
+        timestamp:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: true

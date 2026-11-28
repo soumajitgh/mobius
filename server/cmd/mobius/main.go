@@ -9,7 +9,6 @@ import (
 
 	"github.com/soumajitgh/mobius/server/internal/app"
 	"github.com/soumajitgh/mobius/server/internal/config"
-	"github.com/soumajitgh/mobius/server/internal/httpapi"
 )
 
 func main() {
@@ -26,7 +25,7 @@ func run() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if err := app.Run(ctx, cfg.Address(), httpapi.NewRouter(logger), logger); err != nil {
+	if err := app.Run(ctx, cfg, logger); err != nil {
 		logger.Error("server stopped with an error", "error", err)
 		return 1
 	}

@@ -1,32 +1,31 @@
 # Mobius
 
-Mobius is a Go and Expo development foundation. Product requirements are pending.
-
-The repo contains a Go modular monolith in [server/](server/), an Expo Router app for Android and iOS in [mobile/](mobile/), and a shared [OpenAPI contract](api/openapi.yaml). The mobile home screen checks the server's `GET /healthz` endpoint. [PostgreSQL](infra/README.md) is optional local infrastructure.
+Mobius is a Go and Expo foundation with a generic server connectivity demo. The Go server serves an embedded templ and HTMX dashboard, a versioned REST API, and a WebSocket system event stream. The existing Expo home screen reads status and reconnects to the stream.
 
 ## Quick start
 
-Use Git, GNU Make, Bash, curl, Go 1.27.4, Node.js 24.15.0 LTS, and npm 11.12.1. See [platform prerequisites](docs/development.md#platform-prerequisites) for macOS, Linux, and WSL2.
+Use Git, GNU Make, Bash, curl, Go 1.27.4, Node.js 24.15.0, and npm 11.12.1.
 
 ```sh
-make doctor
 make setup
-# Set EXPO_PUBLIC_API_URL in mobile/.env for your target.
-make dev
+make dev-backend
 ```
 
-Open the app in compatible Expo Go. For two terminals, run `make dev-backend` in one and `make dev-mobile` in the other. Verify the server from the host with `curl -fsS http://127.0.0.1:8080/healthz`.
+Open [the local dashboard](http://127.0.0.1:8080/web/). Set `EXPO_PUBLIC_API_URL` in `mobile/.env` and run `make dev-mobile` in a second terminal. Run `make dev` to supervise Air and Expo together.
 
-| Target | Purpose |
+The server defaults to loopback and is unauthenticated. Bind to a private LAN address or explicitly use `HOST=0.0.0.0` for device development on a trusted network. Keep it off the public internet. [Development and device networking](docs/development.md)
+
+| Route | Purpose |
 | --- | --- |
-| `help`, `doctor`, `setup` | List commands, verify tools, install locked dependencies and create missing env files |
-| `dev`, `dev-backend`, `dev-mobile` | Start local development processes |
-| `dev-android`, `dev-ios` | Open Expo on an Android target or iOS Simulator |
-| `build`, `build-backend`, `build-mobile` | Compile Go or export Android and iOS JavaScript and assets |
-| `test`, `test-backend`, `test-mobile` | Run unit tests |
-| `lint`, `typecheck`, `fmt`, `fmt-check` | Run static checks or format source |
-| `generate`, `generate-check`, `check` | Update API bindings, verify drift, or run the full check pipeline |
-| `infra-up`, `infra-down`, `infra-logs`, `infra-ps` | Manage the optional local database |
-| `backend-image`, `clean` | Build a local Docker image or remove build and coverage outputs |
+| `GET /`, `GET /web` | Redirect to `/web/` |
+| `GET /web/`, `GET /web/partials/system-status` | Dashboard and HTMX refresh fragment |
+| `GET or HEAD /web/assets/{app.css,htmx.min.js}` | Embedded assets |
+| `GET /healthz` | Legacy liveness check |
+| `GET /readyz` | Readiness check |
+| `GET /api/v1/system/status` | Process readiness, version and uptime |
+| `GET /api/v1/system/events` | Cursor-based replay |
+| `GET /api/v1/system/stream` | WebSocket upgrade and system event delivery |
 
-See [Development](docs/development.md), [Architecture](docs/architecture.md), and [ADR 0001](docs/adr/0001-monorepo.md).
+Use `make help` for targets, `make check` for full verification, `make build-backend` for `server/bin/mobius`, and `make backend-image` for the local container build. The binary runs with its embedded assets and requires only the executable at runtime.
+
+[Development](docs/development.md) · [Architecture](docs/architecture.md) · [REST contract](api/openapi.yaml) · [WebSocket protocol](docs/realtime.md)

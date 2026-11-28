@@ -1,16 +1,32 @@
 # Architecture
 
-## Components
+Mobius uses one Go module and one HTTP listener. A parent Chi router mounts the web dashboard, generated REST handlers, and WebSocket upgrade. The Expo app remains an independent npm package. PostgreSQL is optional local infrastructure and the server has no database dependency.
 
-- `api/` owns the OpenAPI 3.0.3 document. API shape changes originate here. Pinned generators produce Go models and Chi registration code in `server/` and TypeScript types in `mobile/`.
-- `server/` is one Go module. The command reads process configuration, constructs a structured logger and Chi router, and delegates the HTTP lifecycle to `internal/app`. `internal/httpapi` implements the generated interface and owns HTTP middleware.
-- `mobile/` is one Expo Router app. `src/app` owns routes, `src/core` owns shared configuration and the typed fetch client, and `src/features/health` owns the home screen and status behavior.
-- `infra/` documents the optional development PostgreSQL service defined in root `compose.yaml`. The API starts independently of the database.
+| Package | Responsibility |
+| --- | --- |
+| `cmd/mobius` | Signal context, process configuration and structured logging |
+| `internal/app` | Construction, listener lifecycle and bounded shutdown |
+| `internal/httpserver` | Chi routing, request IDs, request logging, recovery and HTTP deadlines |
+| `internal/api` | OpenAPI-generated Chi registration, typed JSON and problem responses |
+| `internal/web` | Server-rendered templ status views and embedded web assets |
+| `internal/system` | Process start, version, uptime, readiness and startup publication |
+| `internal/event` | Bounded process-local journal and atomic replay/subscription |
+| `internal/realtime` | Local WebSocket delivery, heartbeat and connection draining |
+| `mobile/src/core` | API origin, typed status requests and reconnectable event client |
 
-## Request flow
+REST and HTML adapters read the same system service directly. The WebSocket adapter has a bounded number of active connections. The journal stores an event before fan-out and disconnects subscribers when their queues fill. During shutdown readiness clears, subscriptions close, and HTTP and WebSocket connections drain within a deadline. Client connection lifetimes belong to the transport.
 
-Expo Router opens the home screen, which validates the configured API origin and makes a timed request through the shared client. Chi dispatches `GET /healthz` through the generated registration to the liveness handler. The screen renders the result and can retry a failed request. The handler responds with JSON `{"status":"ok"}` and reports HTTP process liveness. Reserve `/api/v1/` for future business endpoints.
+The Go module path is `github.com/soumajitgh/mobius/server`. The OpenAPI and JSON Schema contracts live in `api/`. Root Make targets keep generation and verification coordinated.
 
-Each component builds independently against checked-in bindings. Run `make generate-check` to verify that both bindings match the contract. As features arrive, put server feature code under `internal/modules/<feature>/` and mobile feature code under `src/features/<feature>/`. Introduce shared infrastructure only when code needs it.
+## Future boundaries
 
-The Go module path is `github.com/soumajitgh/mobius/server`.
+Reserve these responsibilities for later phases. Choose the database, agent engine, provider interfaces and execution isolation only when requirements are available.
+
+- `session` owns durable conversation state, message submission and execution lifecycle. A future run must outlive client disconnection.
+- `agent` owns orchestration and provider integration.
+- `workspace` owns repositories, file access, authorization and path containment.
+- `runtime` owns isolated execution and its privileges, filesystems, credentials, network and resource limits. Hostile multi-tenant workloads need isolation beyond containers alone. Keep runtime privileges and sockets away from the HTTP process.
+- `approval` owns durable human authorization and audit history.
+- `event` can gain a durable session journal with transactional sequencing and publication after persistence. Record and recover session events across server restarts.
+
+Future session stream upgrades and replays require authentication and authorization. Write operations also require validation and idempotency where appropriate, and cookie-authenticated browser mutations need CSRF protection. Arbitrary shell execution belongs outside the control plane.

@@ -27,43 +27,43 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 backend_exited() {
-  printf 'Backend exited while Expo was running.\n' >&2
+  printf 'Backend supervisor exited while Expo was running.\n' >&2
   local code=0
   wait "$backend_pid" || code=$?
   exit "$((code == 0 ? 1 : code))"
 }
 trap backend_exited USR1
 
-# Make has already built the binary. Launch it directly so this PID owns the listener.
-./server/bin/mobius &
-backend_pid=$!
-
-host=${HOST-0.0.0.0}
+host=${HOST-127.0.0.1}
 case "$host" in
   0.0.0.0) host=127.0.0.1 ;;
   ::) host='[::1]' ;;
   *:*) host="[$host]" ;;
 esac
 port=${PORT-8080}
+readiness_url="http://$host:$port/readyz"
+if curl --globoff --noproxy '*' -fsS --max-time 1 -- "$readiness_url" >/dev/null 2>&1; then
+  printf 'A backend is already ready on the configured port. Choose a free PORT.\n' >&2
+  exit 1
+fi
+(cd server && exec ./bin/tools/air -c .air.toml) &
+backend_pid=$!
+
 ready=
-for ((attempt = 0; attempt < 20; attempt++)); do
+for ((attempt = 0; attempt < 120; attempt++)); do
   if ! kill -0 "$backend_pid" 2>/dev/null; then
     printf 'Backend exited before becoming ready.\n' >&2
     wait "$backend_pid"
     exit 1
   fi
-  if curl --globoff --noproxy '*' -fsS --max-time 1 -- "http://$host:$port/healthz" >/dev/null 2>&1; then
-    # Allow a failed bind to surface even if another server owns the port.
-    sleep 0.1
-    if kill -0 "$backend_pid" 2>/dev/null; then
-      ready=1
-      break
-    fi
+  if curl --globoff --noproxy '*' -fsS --max-time 1 -- "$readiness_url" >/dev/null 2>&1; then
+    ready=1
+    break
   fi
   sleep 0.25
 done
 if [[ -z "$ready" ]]; then
-  printf 'Backend did not become ready on /healthz. Check HOST and PORT.\n' >&2
+  printf 'Backend did not become ready on /readyz. Check HOST and PORT.\n' >&2
   exit 1
 fi
 

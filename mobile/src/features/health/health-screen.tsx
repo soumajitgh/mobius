@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   Pressable,
   StyleSheet,
   Text,
@@ -8,11 +9,14 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { getHealth } from "@/core/api/client";
+import { getSystemStatus, type SystemStatus } from "@/core/api/client";
+import { createSystemStream, type StreamState } from "@/core/api/system-stream";
 import { readApiConfig } from "@/core/config/env";
 
 type Status =
-  { kind: "loading" } | { kind: "ready" } | { kind: "error"; message: string };
+  | { kind: "loading" }
+  | { kind: "ready"; system: SystemStatus }
+  | { kind: "error"; message: string };
 
 export function HealthScreen() {
   const config = readApiConfig();
@@ -20,13 +24,42 @@ export function HealthScreen() {
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<Status>({ kind: "loading" });
 
+  const [streamState, setStreamState] = useState<StreamState>("paused");
+  const [lastEvent, setLastEvent] = useState<string>();
+
+  useEffect(() => {
+    if (!apiUrl) return;
+
+    const stream = createSystemStream(apiUrl, {
+      state: setStreamState,
+      event: (event) =>
+        setLastEvent(event ? `${event.type} · ${event.timestamp}` : undefined),
+      reset: () => setAttempt((previous) => previous + 1),
+    });
+    if (!AppState.currentState || AppState.currentState === "active")
+      stream.resume();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        setAttempt((previous) => previous + 1);
+        stream.resume();
+      } else {
+        stream.pause();
+        setStreamState("paused");
+      }
+    });
+    return () => {
+      subscription.remove();
+      stream.pause();
+    };
+  }, [apiUrl]);
+
   useEffect(() => {
     if (!apiUrl) return;
 
     const controller = new AbortController();
-    getHealth(apiUrl, controller.signal).then(
-      () => {
-        if (!controller.signal.aborted) setStatus({ kind: "ready" });
+    getSystemStatus(apiUrl, controller.signal).then(
+      (system) => {
+        if (!controller.signal.aborted) setStatus({ kind: "ready", system });
       },
       (error: unknown) => {
         if (!controller.signal.aborted) {
@@ -52,7 +85,10 @@ export function HealthScreen() {
       ? "API configuration needed"
       : {
           loading: "Checking backend…",
-          ready: "Backend online",
+          ready:
+            status.kind === "ready" && status.system.ready
+              ? "Backend online"
+              : "Backend not ready",
           error: "Backend unavailable",
         }[status.kind];
   const detail =
@@ -82,6 +118,18 @@ export function HealthScreen() {
               {detail}
             </Text>
           )}
+          {status.kind === "ready" && (
+            <Text style={styles.detail}>
+              Version {status.system.version} · Uptime{" "}
+              {status.system.uptime_seconds}s
+            </Text>
+          )}
+          {apiUrl && (
+            <Text accessibilityLiveRegion="polite" style={styles.detail}>
+              Event stream: {streamState}
+            </Text>
+          )}
+          {lastEvent && <Text style={styles.detail}>{lastEvent}</Text>}
           {apiUrl && status.kind === "error" && (
             <Pressable
               accessibilityRole="button"

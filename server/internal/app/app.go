@@ -8,42 +8,61 @@ import (
 	"net"
 	"net/http"
 	"time"
+
+	"github.com/soumajitgh/mobius/server/internal/api"
+	"github.com/soumajitgh/mobius/server/internal/config"
+	"github.com/soumajitgh/mobius/server/internal/event"
+	"github.com/soumajitgh/mobius/server/internal/httpserver"
+	"github.com/soumajitgh/mobius/server/internal/realtime"
+	"github.com/soumajitgh/mobius/server/internal/system"
 )
 
-func Run(ctx context.Context, address string, handler http.Handler, logger *slog.Logger) error {
-	server := &http.Server{
-		Handler:           handler,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      15 * time.Second,
-		IdleTimeout:       60 * time.Second,
-		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
-	}
-
-	listener, err := net.Listen("tcp", address)
+func Run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
+	listener, err := net.Listen("tcp", cfg.Address())
 	if err != nil {
-		return fmt.Errorf("listen on %s: %w", address, err)
+		return fmt.Errorf("listen on %s: %w", cfg.Address(), err)
+	}
+	defer listener.Close()
+	return runListener(ctx, listener, cfg.EventRetention, logger)
+}
+
+func runListener(ctx context.Context, listener net.Listener, retention int, logger *slog.Logger) error {
+	journal := event.New(retention)
+	service := system.New(journal, time.Now)
+	stream := realtime.New(journal, api.WriteProblem)
+	server := httpserver.New(httpserver.Router(service, journal, stream, logger), logger)
+
+	if err := service.Start(); err != nil {
+		return fmt.Errorf("initialize system: %w", err)
 	}
 	logger.Info("HTTP server listening", "address", listener.Addr().String())
 
 	done := make(chan error, 1)
-	go func() {
-		done <- server.Serve(listener)
-	}()
+	go func() { done <- server.Serve(listener) }()
 
+	var serveErr error
+	served := false
 	select {
-	case err := <-done:
-		return fmt.Errorf("serve HTTP: %w", err)
+	case serveErr = <-done:
+		served = true
 	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		logger.Info("shutting down HTTP server")
-		if err := server.Shutdown(shutdown); err != nil {
-			return fmt.Errorf("shut down HTTP server: %w", err)
-		}
-		if err := <-done; !errors.Is(err, http.ErrServerClosed) {
-			return fmt.Errorf("serve HTTP: %w", err)
-		}
-		return nil
 	}
+	service.Stop()
+	stream.Stop()
+
+	shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	logger.Info("shutting down HTTP server")
+	httpErr := server.Shutdown(shutdown)
+	if httpErr != nil {
+		_ = server.Close()
+	}
+	streamErr := stream.Wait(shutdown)
+	if !served {
+		serveErr = <-done
+	}
+	if errors.Is(serveErr, http.ErrServerClosed) {
+		serveErr = nil
+	}
+	return errors.Join(serveErr, httpErr, streamErr)
 }

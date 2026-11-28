@@ -1,7 +1,8 @@
 # Working in Mobius
 
-- Keep one Go module in `server/` and one npm package in `mobile/`. Use the component boundaries in [Architecture](docs/architecture.md).
-- Use the root `Makefile` as the developer interface. Run `make setup` for locked dependencies and `make check` for verification. Test behavior changes at their component entry points. Document unavailable checks.
-- Change API shape in `api/openapi.yaml` and run `make generate`. Keep both generated bindings and dependency lockfiles tracked. Generated bindings are machine-owned.
-- Keep local environments, credentials, build outputs and generated native projects out of Git. Treat `EXPO_PUBLIC_*` values as public. See [Development](docs/development.md).
-- Keep this bootstrap scoped to liveness, mobile connectivity, tooling and local infrastructure. Defer product features, database integration, deployment, publishing, signing, app registration and licensing decisions.
+- Keep one Go module in `server/`, one Expo npm package in `mobile/`, and a separate npm package for server web assets. See [Architecture](docs/architecture.md).
+- `app` wires dependencies. `httpserver` mounts HTTP adapters. `api` and `web` read shared `system` status. `system` publishes to `event`, and `realtime` consumes it. Keep Chi, templ, REST DTOs and mobile types out of the core.
+- Use the root Makefile. Run `make setup` for locked dependencies and `make check` for verification. Document unavailable checks.
+- Edit `api/openapi.yaml` for REST and `api/events/event.schema.json` for the event contract. Use `make generate` to update checked-in Go and TypeScript bindings, templ Go, CSS and the local HTMX distribution. Keep lockfiles and distribution notices tracked. Treat generated artifacts as machine-owned. Run `make generate-check` before any build that regenerates them.
+- Keep local environments, credentials, build outputs and generated native projects out of Git. Treat `EXPO_PUBLIC_*` as public. See [Development](docs/development.md).
+- Keep this phase to boilerplate and a generic status/connectivity demo. Never execute arbitrary shell commands inside the control-plane process. Product workflows, agents, execution, auth, persistence, deployments and release decisions require separate scope.
