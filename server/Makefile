@@ -16,7 +16,7 @@ setup: ## Download locked Go and web dependencies
 	npm --prefix internal/web ci
 
 dev: dev-tool ## Run the backend with Air hot reload
-	exec ./bin/tools/air -c .air.toml
+	APP_ENV="$${APP_ENV-development}" exec ./bin/tools/air -c .air.toml
 
 dev-tool:
 	mkdir -p bin/tools

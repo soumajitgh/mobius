@@ -46,7 +46,7 @@ if curl --globoff --noproxy '*' -fsS --max-time 1 -- "$readiness_url" >/dev/null
   printf 'A backend is already ready on the configured port. Choose a free PORT.\n' >&2
   exit 1
 fi
-(cd server && exec ./bin/tools/air -c .air.toml) &
+(cd server && APP_ENV="${APP_ENV-development}" exec ./bin/tools/air -c .air.toml) &
 backend_pid=$!
 
 ready=

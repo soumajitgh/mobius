@@ -1,12 +1,14 @@
 package httpserver
 
 import (
-	"log/slog"
 	"net/http"
 	"time"
+
+	"go.uber.org/zap"
 )
 
-func New(handler http.Handler, logger *slog.Logger) *http.Server {
+func New(handler http.Handler, logger *zap.SugaredLogger) *http.Server {
+	errorLog, _ := zap.NewStdLogAt(logger.Desugar(), zap.ErrorLevel) // ErrorLevel is supported by Zap.
 	return &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -14,6 +16,6 @@ func New(handler http.Handler, logger *slog.Logger) *http.Server {
 		WriteTimeout:      15 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    16 * 1024,
-		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
+		ErrorLog:          errorLog,
 	}
 }

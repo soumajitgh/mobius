@@ -6,13 +6,13 @@ import (
 	_ "embed"
 	"fmt"
 	"html"
-	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
 	"github.com/soumajitgh/mobius/server/internal/system"
+	"go.uber.org/zap"
 )
 
 //go:embed assets/app.css
@@ -36,7 +36,7 @@ func Security(next http.Handler) http.Handler {
 	})
 }
 
-func Routes(service *system.Service, logger *slog.Logger) http.Handler {
+func Routes(service *system.Service, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(Security)
 	dashboardPage := renderStatus(service, logger, dashboard)
@@ -77,12 +77,12 @@ func Error(w http.ResponseWriter, status int) {
 	_, _ = fmt.Fprintf(w, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>%s</title></head><body><main><h1>%s</h1><a href=\"/web/\">System status</a></main></body></html>", title, title)
 }
 
-func renderStatus(service *system.Service, logger *slog.Logger, view func(statusView) templ.Component) http.HandlerFunc {
+func renderStatus(service *system.Service, logger *zap.SugaredLogger, view func(statusView) templ.Component) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		status := service.Status()
 		var body bytes.Buffer
 		if err := view(statusView{status.Ready, status.Version, status.UptimeSeconds}).Render(r.Context(), &body); err != nil {
-			logger.ErrorContext(r.Context(), "render system status")
+			logger.Error("render system status")
 			Error(w, http.StatusInternalServerError)
 			return
 		}

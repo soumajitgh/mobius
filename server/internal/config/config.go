@@ -2,18 +2,18 @@ package config
 
 import (
 	"fmt"
-	"log/slog"
 	"net"
 	"regexp"
 	"strconv"
 
 	"github.com/soumajitgh/mobius/server/internal/event"
+	"go.uber.org/zap/zapcore"
 )
 
 type Config struct {
 	Host           string
 	Port           int
-	LogLevel       slog.Level
+	LogLevel       zapcore.Level
 	EventRetention int
 }
 
@@ -48,13 +48,13 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 
 	switch value("LOG_LEVEL", "info") {
 	case "debug":
-		cfg.LogLevel = slog.LevelDebug
+		cfg.LogLevel = zapcore.DebugLevel
 	case "info":
-		cfg.LogLevel = slog.LevelInfo
+		cfg.LogLevel = zapcore.InfoLevel
 	case "warn":
-		cfg.LogLevel = slog.LevelWarn
+		cfg.LogLevel = zapcore.WarnLevel
 	case "error":
-		cfg.LogLevel = slog.LevelError
+		cfg.LogLevel = zapcore.ErrorLevel
 	default:
 		return Config{}, fmt.Errorf("LOG_LEVEL must be debug, info, warn, or error")
 	}
