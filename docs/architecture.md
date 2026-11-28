@@ -11,6 +11,6 @@
 
 Expo Router opens the home screen, which validates the configured API origin and makes a timed request through the shared client. Chi dispatches `GET /healthz` through the generated registration to the liveness handler. The screen renders the result and can retry a failed request. The handler responds with JSON `{"status":"ok"}` and reports HTTP process liveness. Reserve `/api/v1/` for future business endpoints.
 
-Each component builds independently against checked-in bindings. CI regenerates from the contract in a separate job. As features arrive, put server feature code under `internal/modules/<feature>/` and mobile feature code under `src/features/<feature>/`. Introduce shared infrastructure only when code needs it.
+Each component builds independently against checked-in bindings. Run `make generate-check` to verify that both bindings match the contract. As features arrive, put server feature code under `internal/modules/<feature>/` and mobile feature code under `src/features/<feature>/`. Introduce shared infrastructure only when code needs it.
 
 The Go module path is `github.com/soumajitgh/mobius/server`.
