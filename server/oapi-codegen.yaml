@@ -1,5 +1,5 @@
-package: httpapi
-output: internal/httpapi/generated.go
+package: api
+output: internal/api/generated.go
 generate:
   models: true
   chi-server: true

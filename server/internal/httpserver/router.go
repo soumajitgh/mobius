@@ -1,0 +1,85 @@
+package httpserver
+
+import (
+	"github.com/google/uuid"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/soumajitgh/mobius/server/internal/api"
+	"github.com/soumajitgh/mobius/server/internal/event"
+	"github.com/soumajitgh/mobius/server/internal/realtime"
+	"github.com/soumajitgh/mobius/server/internal/system"
+	"github.com/soumajitgh/mobius/server/internal/web"
+)
+
+func Router(service *system.Service, journal *event.Journal, stream *realtime.Stream, logger *slog.Logger) http.Handler {
+	r := chi.NewRouter()
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			start := time.Now()
+			requestID := uuid.New().String()
+			w.Header().Set("X-Request-ID", requestID)
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			response := middleware.NewWrapResponseWriter(w, req.ProtoMajor)
+			defer func() {
+				if value := recover(); value != nil {
+					if value == http.ErrAbortHandler {
+						panic(value)
+					}
+					logger.Error("HTTP handler panicked", "request_id", requestID)
+					if response.Status() == 0 {
+						routeError(response, req, http.StatusInternalServerError, "internal_error")
+					}
+				}
+				logger.Info("HTTP request", "request_id", requestID,
+					"method", req.Method, "route", chi.RouteContext(req.Context()).RoutePattern(),
+					"status", response.Status(), "duration", time.Since(start))
+			}()
+			next.ServeHTTP(response, req)
+		})
+	})
+
+	r.NotFound(func(w http.ResponseWriter, req *http.Request) {
+		routeError(w, req, http.StatusNotFound, "not_found")
+	})
+	r.MethodNotAllowed(func(w http.ResponseWriter, req *http.Request) {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			if r.Match(chi.NewRouteContext(), method, req.URL.Path) {
+				w.Header().Add("Allow", method)
+			}
+		}
+		routeError(w, req, http.StatusMethodNotAllowed, "method_not_allowed")
+	})
+
+	r.Group(func(ordinary chi.Router) {
+		ordinary.Use(middleware.Timeout(10 * time.Second))
+		redirect := func(w http.ResponseWriter, req *http.Request) {
+			http.Redirect(w, req, "/web/", http.StatusTemporaryRedirect)
+		}
+		ordinary.Get("/", redirect)
+		ordinary.Mount("/web", web.Routes(service, logger))
+		api.HandlerWithOptions(api.New(service, journal), api.ChiServerOptions{
+			BaseRouter: ordinary, ErrorHandlerFunc: api.InvalidParams,
+		})
+	})
+	r.Get("/api/v1/system/stream", stream.ServeHTTP)
+	return r
+}
+
+func routeError(w http.ResponseWriter, req *http.Request, status int, code string) {
+	path := req.URL.Path
+	switch {
+	case path == "/api" || strings.HasPrefix(path, "/api/") || path == "/readyz":
+		api.WriteProblem(w, status, code)
+	case path == "/web" || strings.HasPrefix(path, "/web/") || path == "/":
+		web.Security(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			web.Error(w, status)
+		})).ServeHTTP(w, req)
+	default:
+		http.Error(w, http.StatusText(status), status)
+	}
+}

@@ -5,7 +5,7 @@ ifneq ($(filter setup generate fmt clean,$(MAKECMDGOALS)),)
 .NOTPARALLEL:
 endif
 
-.PHONY: setup dev android ios build build-android build-ios test lint typecheck fmt fmt-check doctor generate clean
+.PHONY: setup dev android ios build build-android build-ios lint typecheck fmt fmt-check doctor generate clean
 
 setup:
 	npm ci
@@ -28,9 +28,6 @@ build-android:
 
 build-ios:
 	CI=1 npm run build:ios
-
-test:
-	CI=1 npm test
 
 lint:
 	npm run lint

@@ -1,14 +1,13 @@
 .DEFAULT_GOAL := help
 SHELL := /bin/sh
 
-ifneq ($(filter setup generate generate-check check fmt clean,$(MAKECMDGOALS)),)
 .NOTPARALLEL:
-endif
 
 .PHONY: help doctor setup dev dev-backend dev-mobile dev-android dev-ios \
-	build build-backend build-mobile test test-backend test-mobile lint typecheck \
+	build build-backend build-mobile lint typecheck \
 	fmt fmt-check generate generate-check check infra-up infra-down infra-logs infra-ps \
-	backend-image clean
+	backend-image clean web-build web-watch server-dev server-build server-generate \
+	server-lint server-fmt server-check server-image
 
 help: ## Show available commands
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-20s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -25,10 +24,13 @@ setup: doctor ## Install locked dependencies and create missing local env files
 		fi; \
 	done
 
-dev: build-backend ## Start the backend and interactive Expo Metro together
+dev: ## Start the backend and interactive Expo Metro together
+	+$(MAKE) -C server dev-tool
 	bash scripts/dev.sh
 
-dev-backend: ## Run the Go server in the foreground
+server-dev: dev-backend ## Alias for dev-backend
+
+dev-backend: ## Run the Go server with Air hot reload
 	+$(MAKE) -C server dev
 
 dev-mobile: ## Start Expo Metro in the foreground
@@ -42,50 +44,55 @@ dev-ios: ## Start Expo and open the iOS Simulator
 
 build: build-backend build-mobile ## Build the Go binary and both Expo JS bundles
 
+server-build: build-backend ## Alias for build-backend
+
 build-backend: ## Compile the Go server
 	+$(MAKE) -C server build
 
 build-mobile: ## Export Android and iOS JavaScript and assets
 	+$(MAKE) -C mobile build
 
-test: test-backend test-mobile ## Run both unit test suites
-
-test-backend: ## Run server unit tests
-	+$(MAKE) -C server test
-
-test-mobile: ## Run mobile unit tests
-	+$(MAKE) -C mobile test
-
-lint: ## Run Go vet and Expo ESLint
+server-lint: ## Run Go vet
 	+$(MAKE) -C server lint
+
+lint: server-lint ## Run Go vet and Expo ESLint
 	+$(MAKE) -C mobile lint
 
 typecheck: ## Run the mobile TypeScript compiler without emitting files
 	+$(MAKE) -C mobile typecheck
 
-fmt: ## Apply Go and mobile formatting
+server-fmt: ## Format server Go and templ source
 	+$(MAKE) -C server fmt
+
+fmt: server-fmt ## Apply Go, templ and mobile formatting
 	+$(MAKE) -C mobile fmt
 
 fmt-check: ## Check Go and mobile formatting
 	+$(MAKE) -C server fmt-check
 	+$(MAKE) -C mobile fmt-check
 
-generate: ## Regenerate both OpenAPI bindings
+web-build: ## Build embedded web assets
+	+$(MAKE) -C server web-build
+
+web-watch: ## Watch web assets in the foreground
+	+$(MAKE) -C server web-watch
+
+server-generate: ## Generate Go API bindings, templ and web assets
 	+$(MAKE) -C server generate
+
+generate: server-generate ## Regenerate server artifacts and mobile OpenAPI bindings
 	+$(MAKE) -C mobile generate
 
-generate-check: ## Regenerate bindings and fail on missing, untracked or stale files
-	+bash scripts/generate-check.sh "$(MAKE)"
+generate-check: ## Regenerate artifacts and fail on missing, untracked or stale files
+	+bash scripts/generate-check.sh all "$(MAKE)"
 
-check: ## Validate generated bindings, formatting, lint, types, tests and builds
+server-check: ## Check server generation, formatting, vet and build
+	+$(MAKE) -C server check
+
+check: ## Verify generated artifacts, server, mobile and both builds
 	+$(MAKE) generate-check
-	+$(MAKE) fmt-check
-	+$(MAKE) lint
-	+$(MAKE) typecheck
-	+$(MAKE) test
-	+$(MAKE) -C mobile doctor
-	+$(MAKE) build
+	+$(MAKE) -C server verify
+	+$(MAKE) -C mobile fmt-check lint typecheck doctor build
 
 infra-up: ## Start PostgreSQL and wait for it to become healthy
 	docker compose up -d --wait --wait-timeout 60 db
@@ -99,8 +106,10 @@ infra-logs: ## Follow PostgreSQL logs
 infra-ps: ## Show local infrastructure status
 	docker compose ps
 
+server-image: backend-image ## Alias for backend-image
+
 backend-image: ## Build the local server container image
-	docker build -t mobius-backend:local server
+	+$(MAKE) -C server image
 
 clean: ## Remove binaries, bundle exports and coverage
 	+$(MAKE) -C server clean

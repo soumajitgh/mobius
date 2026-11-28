@@ -10,6 +10,9 @@
 | Mobile runtime | Expo SDK 58 (`expo@58.1.0`), Expo Router 58.0.33, React Native 0.88.1, React 19.3.0 |
 | TypeScript | 5.9.3, within the OpenAPI generator’s supported peer range. Expo Doctor’s TypeScript version check is excluded explicitly |
 | Go API tools | Chi 5.5.0, oapi-codegen 2.9.0 and kin-openapi validator 0.153.0 |
+| Go API runtime | oapi-codegen/runtime 1.7.0 and UUID 1.6.0 |
+| Server web and reload | templ 0.3.960 (CLI and runtime), Tailwind CSS and CLI 4.1.18, HTMX 2.0.8, Air 1.63.0 |
+| Event transport and validation | coder/websocket 1.8.14 |
 | Mobile API tool | openapi-typescript 7.13.0 |
 
 [Go releases](https://go.dev/doc/devel/release) · [Node.js 24.15.0](https://nodejs.org/en/blog/release/v24.15.0) · [Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/) · [Expo starter](https://docs.expo.dev/more/create-expo/)
@@ -22,7 +25,7 @@
 - iOS Simulator development requires macOS, compatible Xcode and an installed simulator runtime. Boot a simulator, then use `make dev-ios` with the backend running.
 - Use [Expo Go for SDK 58](https://expo.dev/go) on the emulator, simulator or device. Docker with Compose v2 or later is optional.
 
-`make setup` verifies tools, runs `go mod download` and `npm ci`, and copies missing env templates. It preserves existing env files. Use `make dev` in an interactive terminal. If terminal input or process control is unavailable, run `make dev-backend` and `make dev-mobile` in separate terminals.
+`make setup` verifies tools, runs `go mod download` and `npm ci` for Expo and server web assets, and copies missing env templates. It preserves existing env files. Use `make dev` in an interactive terminal. If terminal input or process control is unavailable, run `make dev-backend` and `make dev-mobile` in separate terminals.
 
 ## Environment and networking
 
@@ -30,8 +33,9 @@
 | --- | --- |
 | Root `.env` | Compose interpolation only |
 | Server `.env.example` and local `server/.env` | Reference values. Set overrides in the process environment, for example `HOST=127.0.0.1 PORT=8090 LOG_LEVEL=debug make dev-backend`. |
-| `HOST` | Hostname or unbracketed IP. Defaults to `0.0.0.0`, which exposes the listener to reachable LAN clients. Use `127.0.0.1` for loopback-only development. |
+| `HOST` | Hostname or unbracketed IP. Defaults to `127.0.0.1`. Set a specific private LAN address or explicitly use `0.0.0.0` for device access. The demo is unauthenticated. Keep the listener on trusted local networks, away from the public internet. |
 | `PORT` | Defaults to `8080`. Set the same port in the mobile API origin. The combined launcher probes the configured host and port. |
+| `EVENT_RETENTION` | Number of retained system events, from 1 to 256. Default 256. |
 | `LOG_LEVEL` | `debug`, `info` (default), `warn` or `error` |
 | `mobile/.env` | Expo reads `EXPO_PUBLIC_API_URL` at bundle time. Set an explicit HTTP or HTTPS origin. Public Expo variables must contain no secrets. |
 
@@ -41,18 +45,20 @@
 | Android Studio emulator | `http://10.0.2.2:8080` |
 | Physical device | `http://<development-machine-LAN-IP>:8080` |
 
-Restart Metro and reload the app after editing the URL. For a device, place the phone and host on a mutually reachable network, use the LAN listener, and allow the backend port through the host firewall. Metro connectivity delivers the app bundle. The app independently connects to the configured API origin.
+Restart Metro and reload the app after editing the URL. For a physical device, place the phone and host on a trusted LAN and run `HOST=0.0.0.0 make dev`. Allow access to the backend port only from the development network. Metro connectivity delivers the app bundle. The app independently connects to the configured API origin.
 
-Check the actual target client when using local HTTP. If the OS or client blocks cleartext, use trusted local HTTPS or narrowly scoped development-only native settings in a development build. Use HTTPS for deployed APIs and preserve production transport defaults.
+Check the actual target client when using local HTTP. If the OS or client blocks cleartext, use trusted local HTTPS or narrowly scoped development-only native settings in a development build. The native client requires a reachable API origin. Cross-origin Expo web hosting is outside this demo.
 
 If Android lists a Local network permission for Expo Go, allow it in the emulator's app settings. On the Android 17 test AVD, Metro loaded while requests to `10.0.2.2` timed out until Expo Go had local network access. Tap Retry after allowing access.
 
-## Generation, tests and builds
+## Generation and builds
 
-1. Edit `api/openapi.yaml`.
-2. Run `make generate`. The Go target validates the spec before generating. Both generators use the local contract.
-3. Review both outputs and include them in the same change. Git must track the generated files for `make generate-check`. The check regenerates the files and reports changes or missing files.
-4. Run `make check` for generation, formatting, vet, ESLint, types, tests, Expo Doctor and builds. Expo Doctor uses Expo's package metadata service. Use `make test-backend GO_TEST_FLAGS=-race` on supported hosts.
+1. Edit `api/openapi.yaml` for REST or the source templates and CSS for the dashboard.
+2. Run `make generate`. The Go target validates OpenAPI, generates the Chi binding and templ Go files, then builds CSS and copies HTMX and its notices. The mobile target generates TypeScript from the same OpenAPI contract.
+3. Track generated artifacts and run `make generate-check`. The check compares regeneration to the starting files and detects missing, untracked or stale artifacts.
+4. Run `make server-check` for server-only checks or `make check` for the full suite including Expo Doctor and both platform bundles. Expo Doctor uses Expo's package metadata service. A fresh set of changes with new generated paths needs those paths in the Git index for drift verification.
+
+Air rebuilds Go, templates and CSS from source in one pre-build sequence. Refresh the browser after Air restarts the server. `make web-watch` is available for standalone CSS work. Stop it before running Air's asset build to avoid concurrent writes.
 
 `make build-backend` emits `server/bin/mobius`. `make build-mobile` exports Android and iOS JavaScript and assets into `mobile/dist/android` and `mobile/dist/ios`. JS export validates bundling. Native compilation, signing and release distribution are separate activities.
 
@@ -60,7 +66,7 @@ Keep generated `mobile/android/` and `mobile/ios/` ignored while native projects
 
 ## Docker and troubleshooting
 
-Use `make backend-image` to build `mobius-backend:local` from the `server/` context. To test it locally, run `docker run --rm -p 127.0.0.1:8080:8080 mobius-backend:local`. Use [the infrastructure guide](../infra/README.md) for PostgreSQL. `make clean` removes `server/bin/`, `mobile/dist/` and both components' `coverage/`.
+Use `make backend-image` to build `mobius-backend:local` from the repository root context. To test it locally, run `docker run --rm -p 127.0.0.1:8080:8080 mobius-backend:local`. Use [the infrastructure guide](../infra/README.md) for PostgreSQL. `make clean` removes `server/bin/`, `mobile/dist/` and both components' `coverage/`. The image builds with pinned Node and Go, then copies the binary, certificates and asset notices to a non-root scratch runtime. A plain Go build can also compile from the tracked generated files with `cd server && go build -mod=readonly ./cmd/mobius`. Run it from any directory.
 
 - If the backend fails to bind, check for another listener and use a free `PORT` with the corresponding mobile URL.
 - If the app loads but shows an API error, check the URL from the target network and try `curl -fsS http://127.0.0.1:8080/healthz` on the host.

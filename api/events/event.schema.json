@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Mobius system event v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "stream_id", "sequence", "type", "version", "timestamp", "payload"],
+  "properties": {
+    "id": {"type": "string", "format": "uuid"},
+    "stream_id": {"type": "string", "format": "uuid"},
+    "sequence": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+    "type": {"const": "system.started"},
+    "version": {"const": 1},
+    "timestamp": {"type": "string", "format": "date-time", "pattern": "Z$"},
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version"],
+      "properties": {"version": {"type": "string", "minLength": 1, "maxLength": 128}}
+    }
+  }
+}

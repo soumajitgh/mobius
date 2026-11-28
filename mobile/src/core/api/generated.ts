@@ -21,6 +21,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/readyz": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getReadiness"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getSystemStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getSystemEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -29,8 +77,69 @@ export interface components {
             /** @enum {string} */
             status: "ok";
         };
+        SystemStatus: {
+            /**
+             * @description ok when ready, unavailable during initialization or shutdown.
+             * @enum {string}
+             */
+            status: "ok" | "unavailable";
+            ready: boolean;
+            version: string;
+            /**
+             * Format: date-time
+             * @description UTC RFC 3339 process start time.
+             */
+            started_at: string;
+            /** Format: int64 */
+            uptime_seconds: number;
+        };
+        Problem: {
+            type: string;
+            title: string;
+            status: number;
+            code: string;
+        };
+        EventPage: {
+            stream_id: string;
+            /**
+             * Format: int64
+             * @description Zero when the journal is empty.
+             */
+            oldest_sequence: number;
+            /**
+             * Format: int64
+             * @description Zero when the journal is empty.
+             */
+            latest_sequence: number;
+            events: components["schemas"]["SystemEvent"][];
+            has_more: boolean;
+        };
+        /** @description See api/events/event.schema.json for the known versioned payload. */
+        SystemEvent: {
+            id: string;
+            stream_id: string;
+            /** Format: int64 */
+            sequence: number;
+            type: string;
+            version: number;
+            /** Format: date-time */
+            timestamp: string;
+            payload: {
+                [key: string]: unknown;
+            };
+        };
     };
-    responses: never;
+    responses: {
+        /** @description Request error. Codes include invalid_cursor, stream_reset and not_ready. */
+        Problem: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+    };
     parameters: never;
     requestBodies: never;
     headers: never;
@@ -56,6 +165,75 @@ export interface operations {
                     "application/json": components["schemas"]["Health"];
                 };
             };
+        };
+    };
+    getReadiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Initialization has completed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemStatus"];
+                };
+            };
+            503: components["responses"]["Problem"];
+        };
+    };
+    getSystemStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current process status, including readiness. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemStatus"];
+                };
+            };
+        };
+    };
+    getSystemEvents: {
+        parameters: {
+            query?: {
+                /** @description Process epoch returned by a previous replay. */
+                stream_id?: string;
+                /** @description Exclusive cursor. Omit to start at the oldest retained event. */
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Replay page in ascending sequence. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
         };
     };
 }

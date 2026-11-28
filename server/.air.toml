@@ -1,0 +1,18 @@
+root = "."
+tmp_dir = "bin/air"
+
+[build]
+pre_cmd = ["make generate"]
+cmd = "go build -mod=readonly -trimpath -o ./bin/air/mobius ./cmd/mobius"
+bin = "./bin/air/mobius"
+include_ext = ["go", "templ", "css"]
+exclude_dir = ["bin", "internal/web/node_modules", "internal/web/assets", "coverage", "tests"]
+exclude_regex = ['(^|/)(generated|.*_templ|.*_test)\.go$']
+delay = 250
+exclude_unchanged = true
+stop_on_error = true
+send_interrupt = true
+kill_delay = 1000
+
+[misc]
+clean_on_exit = true

@@ -1,7 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-outputs=(server/internal/httpapi/generated.go mobile/src/core/api/generated.ts)
+scope=$1
+shift
+web=server/internal/web
+outputs=(server/internal/api/generated.go "$web"/assets/{app.css,htmx.min.js,htmx.LICENSE,tailwind.LICENSE})
+shopt -s nullglob
+for source in "$web"/*.templ; do
+  outputs+=("${source%.templ}_templ.go")
+done
+for output in "$web"/*_templ.go; do
+  if [[ ! -f "${output%_templ.go}.templ" ]]; then
+    printf 'Generated template has no source: %s\n' "$output" >&2
+    exit 1
+  fi
+done
+target=server-generate
+if [[ "$scope" == all ]]; then
+  outputs+=(mobile/src/core/api/generated.ts)
+  target=generate
+fi
 snapshot=$(mktemp -d "${TMPDIR:-/tmp}/mobius-generate.XXXXXX")
 trap 'rm -rf -- "$snapshot"' EXIT
 failed=0
@@ -16,7 +34,7 @@ for output in "${outputs[@]}"; do
 done
 
 # Recursive Make is passed by the caller to preserve its jobserver flags.
-"$@" generate
+"$@" "$target"
 for output in "${outputs[@]}"; do
   if [[ -f "$snapshot/$output" ]] && ! diff -u "$snapshot/$output" "$output"; then
     printf 'Generated file drift: %s\n' "$output" >&2
