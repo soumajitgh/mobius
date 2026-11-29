@@ -12,10 +12,10 @@
 !server/internal/
 !server/internal/**/
 !server/internal/**/*.go
-!server/internal/web/*.templ
-!server/internal/web/package.json
-!server/internal/web/package-lock.json
-!server/internal/web/styles/*.css
+!server/internal/admin/*.templ
+!server/internal/admin/package.json
+!server/internal/admin/package-lock.json
+!server/internal/admin/styles/*.css
 **/node_modules
 **/node_modules/**
 **/*_test.go

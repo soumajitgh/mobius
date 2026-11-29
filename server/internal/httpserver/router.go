@@ -8,11 +8,11 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/server/internal/admin"
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/event"
 	"github.com/soumajitgh/mobius/server/internal/realtime"
 	"github.com/soumajitgh/mobius/server/internal/system"
-	"github.com/soumajitgh/mobius/server/internal/web"
 	"go.uber.org/zap"
 )
 
@@ -58,10 +58,10 @@ func Router(service *system.Service, journal *event.Journal, stream *realtime.St
 	r.Group(func(ordinary chi.Router) {
 		ordinary.Use(middleware.Timeout(10 * time.Second))
 		redirect := func(w http.ResponseWriter, req *http.Request) {
-			http.Redirect(w, req, "/web/", http.StatusTemporaryRedirect)
+			http.Redirect(w, req, "/admin/", http.StatusTemporaryRedirect)
 		}
 		ordinary.Get("/", redirect)
-		ordinary.Mount("/web", web.Routes(service, logger))
+		ordinary.Mount("/admin", admin.Routes(service, logger))
 		api.HandlerWithOptions(api.New(service, journal), api.ChiServerOptions{
 			BaseRouter: ordinary, ErrorHandlerFunc: api.InvalidParams,
 		})
@@ -75,9 +75,9 @@ func routeError(w http.ResponseWriter, req *http.Request, status int, code strin
 	switch {
 	case path == "/api" || strings.HasPrefix(path, "/api/") || path == "/readyz":
 		api.WriteProblem(w, status, code)
-	case path == "/web" || strings.HasPrefix(path, "/web/") || path == "/":
-		web.Security(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			web.Error(w, status)
+	case path == "/admin" || strings.HasPrefix(path, "/admin/") || path == "/":
+		admin.Security(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			admin.Error(w, status)
 		})).ServeHTTP(w, req)
 	default:
 		http.Error(w, http.StatusText(status), status)

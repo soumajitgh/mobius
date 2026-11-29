@@ -1,6 +1,6 @@
 # Architecture
 
-Mobius uses one Go module and one HTTP listener. A parent Chi router mounts the web dashboard, generated REST handlers, and WebSocket upgrade. The Expo app remains an independent npm package. PostgreSQL is optional local infrastructure and the server has no database dependency.
+Mobius uses one Go module and one HTTP listener. A parent Chi router mounts the admin dashboard, generated REST handlers, and WebSocket upgrade. The Expo app remains an independent npm package. PostgreSQL is optional local infrastructure and the server has no database dependency.
 
 | Package | Responsibility |
 | --- | --- |
@@ -8,7 +8,7 @@ Mobius uses one Go module and one HTTP listener. A parent Chi router mounts the 
 | `internal/app` | Construction, listener lifecycle and bounded shutdown |
 | `internal/httpserver` | Chi routing, request IDs, request logging, recovery and HTTP deadlines |
 | `internal/api` | OpenAPI-generated Chi registration, typed JSON and problem responses |
-| `internal/web` | Server-rendered templ status views and embedded web assets |
+| `internal/admin` | Server-rendered templ status views and embedded dashboard assets |
 | `internal/system` | Process start, version, uptime, readiness and startup publication |
 | `internal/event` | Bounded process-local journal and atomic replay/subscription |
 | `internal/realtime` | Local WebSocket delivery, heartbeat and connection draining |

@@ -1,4 +1,4 @@
-package web
+package admin
 
 import (
 	"bytes"
@@ -41,8 +41,8 @@ func Routes(service *system.Service, logger *zap.SugaredLogger) http.Handler {
 	r.Use(Security)
 	dashboardPage := renderStatus(service, logger, dashboard)
 	r.Get("/", func(w http.ResponseWriter, req *http.Request) {
-		if req.URL.Path == "/web" {
-			http.Redirect(w, req, "/web/", http.StatusTemporaryRedirect)
+		if req.URL.Path == "/admin" {
+			http.Redirect(w, req, "/admin/", http.StatusTemporaryRedirect)
 			return
 		}
 		dashboardPage(w, req)
@@ -74,7 +74,7 @@ func Error(w http.ResponseWriter, status int) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	title := html.EscapeString(http.StatusText(status))
-	_, _ = fmt.Fprintf(w, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>%s</title></head><body><main><h1>%s</h1><a href=\"/web/\">System status</a></main></body></html>", title, title)
+	_, _ = fmt.Fprintf(w, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>%s</title></head><body><main><h1>%s</h1><a href=\"/admin/\">System status</a></main></body></html>", title, title)
 }
 
 func renderStatus(service *system.Service, logger *zap.SugaredLogger, view func(statusView) templ.Component) http.HandlerFunc {

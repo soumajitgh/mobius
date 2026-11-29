@@ -3,13 +3,13 @@ set -euo pipefail
 
 scope=$1
 shift
-web=server/internal/web
-outputs=(server/internal/api/generated.go "$web"/assets/{app.css,htmx.min.js,htmx.LICENSE,tailwind.LICENSE})
+admin=server/internal/admin
+outputs=(server/internal/api/generated.go "$admin"/assets/{app.css,htmx.min.js,htmx.LICENSE,tailwind.LICENSE})
 shopt -s nullglob
-for source in "$web"/*.templ; do
+for source in "$admin"/*.templ; do
   outputs+=("${source%.templ}_templ.go")
 done
-for output in "$web"/*_templ.go; do
+for output in "$admin"/*_templ.go; do
   if [[ ! -f "${output%_templ.go}.templ" ]]; then
     printf 'Generated template has no source: %s\n' "$output" >&2
     exit 1
