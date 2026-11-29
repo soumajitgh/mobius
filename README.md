@@ -11,15 +11,15 @@ make setup
 make dev-backend
 ```
 
-Open [the local dashboard](http://127.0.0.1:8080/web/). Set `EXPO_PUBLIC_API_URL` in `mobile/.env` and run `make dev-mobile` in a second terminal. Run `make dev` to supervise Air and Expo together.
+Open the [local admin dashboard](http://127.0.0.1:8080/admin/). Set `EXPO_PUBLIC_API_URL` in `mobile/.env` and run `make dev-mobile` in a second terminal. Run `make dev` to supervise Air and Expo together.
 
 The server defaults to loopback and is unauthenticated. Bind to a private LAN address or explicitly use `HOST=0.0.0.0` for device development on a trusted network. Keep it off the public internet. [Development and device networking](docs/development.md)
 
 | Route | Purpose |
 | --- | --- |
-| `GET /`, `GET /web` | Redirect to `/web/` |
-| `GET /web/`, `GET /web/partials/system-status` | Dashboard and HTMX refresh fragment |
-| `GET or HEAD /web/assets/{app.css,htmx.min.js}` | Embedded assets |
+| `GET /`, `GET /admin` | Redirect to `/admin/` |
+| `GET /admin/`, `GET /admin/partials/system-status` | Dashboard and HTMX refresh fragment |
+| `GET or HEAD /admin/assets/{app.css,htmx.min.js}` | Embedded assets |
 | `GET /healthz` | Legacy liveness check |
 | `GET /readyz` | Readiness check |
 | `GET /api/v1/system/status` | Process readiness, version and uptime |

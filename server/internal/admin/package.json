@@ -1,5 +1,5 @@
 {
-  "name": "mobius-web-assets",
+  "name": "mobius-admin-assets",
   "private": true,
   "scripts": {
     "build": "tailwindcss -i styles/input.css -o assets/app.css --minify && npm run vendor",

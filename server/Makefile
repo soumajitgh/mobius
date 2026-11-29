@@ -3,7 +3,7 @@ SHELL := /bin/sh
 .NOTPARALLEL:
 
 GO_SOURCES := $(shell find cmd internal -name '*.go' ! -name generated.go ! -name '*_templ.go' -not -path '*/node_modules/*')
-TEMPL_SOURCES := $(wildcard internal/web/*.templ)
+TEMPL_SOURCES := $(wildcard internal/admin/*.templ)
 
 .PHONY: help setup dev dev-tool web-build web-watch generate generate-check build build-current \
 	lint fmt fmt-check check verify validate image clean
@@ -13,7 +13,7 @@ help: ## Show server commands
 
 setup: ## Download locked Go and web dependencies
 	go mod download
-	npm --prefix internal/web ci
+	npm --prefix internal/admin ci
 
 dev: dev-tool ## Run the backend with Air hot reload
 	APP_ENV="$${APP_ENV-development}" exec ./bin/tools/air -c .air.toml
@@ -23,15 +23,15 @@ dev-tool:
 	go build -mod=readonly -o bin/tools/air github.com/air-verse/air
 
 web-build: ## Build embedded CSS and copy the local HTMX distribution
-	npm --prefix internal/web run build
+	npm --prefix internal/admin run build
 
 web-watch: ## Watch web assets in the foreground
-	npm --prefix internal/web run watch
+	npm --prefix internal/admin run watch
 
 generate: ## Generate API bindings, templates and embedded assets
 	go tool validate ../api/openapi.yaml
 	go tool oapi-codegen -config oapi-codegen.yaml ../api/openapi.yaml
-	go tool templ generate -path internal/web
+	go tool templ generate -path internal/admin
 	+$(MAKE) web-build
 
 generate-check: ## Check server generated artifacts for drift

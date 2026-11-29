@@ -1,9 +1,9 @@
-FROM node:24.15.0-bookworm-slim@sha256:4e6b70dd6cbfc88c8157ba19aa3d9f9cce6ba4703576d55459e45efcbc9c5f5d AS web
+FROM node:24.15.0-bookworm-slim@sha256:4e6b70dd6cbfc88c8157ba19aa3d9f9cce6ba4703576d55459e45efcbc9c5f5d AS admin-assets
 WORKDIR /src
-COPY server/internal/web/package.json server/internal/web/package-lock.json ./
+COPY server/internal/admin/package.json server/internal/admin/package-lock.json ./
 RUN npm ci
-COPY server/internal/web/*.templ ./
-COPY server/internal/web/styles/ ./styles/
+COPY server/internal/admin/*.templ ./
+COPY server/internal/admin/styles/ ./styles/
 RUN mkdir assets && npm run build
 
 FROM golang:1.27.4-alpine3.23@sha256:f70850ef6ce341e8b6427f677049145d63c0b7ce002d4d7e3d464828b1b96dcd AS build
@@ -15,16 +15,16 @@ COPY api/openapi.yaml /src/api/openapi.yaml
 COPY server/oapi-codegen.yaml ./
 COPY server/cmd ./cmd
 COPY server/internal ./internal
-COPY --from=web /src/assets/ ./internal/web/assets/
+COPY --from=admin-assets /src/assets/ ./internal/admin/assets/
 RUN go tool validate ../api/openapi.yaml \
     && go tool oapi-codegen -config oapi-codegen.yaml ../api/openapi.yaml \
-    && go tool templ generate -path internal/web \
+    && go tool templ generate -path internal/admin \
     && CGO_ENABLED=0 go build -mod=readonly -trimpath -o /mobius ./cmd/mobius
 
 FROM scratch
 COPY --from=build /mobius /mobius
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
-COPY --from=web /src/assets/*.LICENSE /usr/share/licenses/mobius/
+COPY --from=admin-assets /src/assets/*.LICENSE /usr/share/licenses/mobius/
 USER 65532:65532
 ENV HOST=0.0.0.0
 EXPOSE 8080

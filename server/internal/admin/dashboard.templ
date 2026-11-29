@@ -1,4 +1,4 @@
-package web
+package admin
 
 import "fmt"
 
@@ -6,7 +6,7 @@ templ dashboard(status statusView) {
 	@base() {
 		<div class="mb-8 flex flex-wrap items-center justify-between gap-4">
 			<h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">System status</h1>
-			<a class="rounded-md border border-stone-400 bg-white px-4 py-2 font-medium hover:bg-stone-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-teal-700" href="/web/" hx-get="/web/partials/system-status" hx-target="#system-status" hx-swap="outerHTML">
+			<a class="rounded-md border border-stone-400 bg-white px-4 py-2 font-medium hover:bg-stone-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-teal-700" href="/admin/" hx-get="/admin/partials/system-status" hx-target="#system-status" hx-swap="outerHTML">
 				Refresh status
 			</a>
 		</div>
