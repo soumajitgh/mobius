@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"fmt"
-	"html"
 	"net/http"
 	"time"
 
@@ -69,12 +68,11 @@ func Routes(service *system.Service, logger *zap.SugaredLogger) http.Handler {
 	return r
 }
 
-func Error(w http.ResponseWriter, status int) {
+func Error(w http.ResponseWriter, r *http.Request, status int) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	title := html.EscapeString(http.StatusText(status))
-	_, _ = fmt.Fprintf(w, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>%s</title></head><body><main><h1>%s</h1><a href=\"/admin/\">System status</a></main></body></html>", title, title)
+	_ = errorPage(http.StatusText(status)).Render(r.Context(), w)
 }
 
 func renderStatus(service *system.Service, logger *zap.SugaredLogger, view func(statusView) templ.Component) http.HandlerFunc {
@@ -83,7 +81,7 @@ func renderStatus(service *system.Service, logger *zap.SugaredLogger, view func(
 		var body bytes.Buffer
 		if err := view(statusView{status.Ready, status.Version, status.UptimeSeconds}).Render(r.Context(), &body); err != nil {
 			logger.Error("render system status")
-			Error(w, http.StatusInternalServerError)
+			Error(w, r, http.StatusInternalServerError)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

@@ -4,11 +4,12 @@
   "scripts": {
     "build": "tailwindcss -i styles/input.css -o assets/app.css --minify && npm run vendor",
     "watch": "npm run vendor && tailwindcss -i styles/input.css -o assets/app.css --minify --watch",
-    "vendor": "cp node_modules/htmx.org/dist/htmx.min.js assets/htmx.min.js && cp node_modules/htmx.org/LICENSE assets/htmx.LICENSE && cp node_modules/tailwindcss/LICENSE assets/tailwind.LICENSE"
+    "vendor": "cp node_modules/htmx.org/dist/htmx.min.js assets/htmx.min.js && cp node_modules/htmx.org/LICENSE assets/htmx.LICENSE && cp node_modules/tailwindcss/LICENSE assets/tailwind.LICENSE && cp node_modules/basecoat-css/LICENSE.md assets/basecoat.LICENSE"
   },
   "devDependencies": {
-    "@tailwindcss/cli": "4.1.18",
+    "@tailwindcss/cli": "4.3.5",
+    "basecoat-css": "1.3.0",
     "htmx.org": "2.0.8",
-    "tailwindcss": "4.1.18"
+    "tailwindcss": "4.3.5"
   }
 }

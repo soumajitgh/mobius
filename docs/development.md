@@ -11,7 +11,7 @@
 | TypeScript | 5.9.3, within the OpenAPI generator’s supported peer range. Expo Doctor’s TypeScript version check is excluded explicitly |
 | Go API tools | Chi 5.5.0, oapi-codegen 2.9.0 and kin-openapi validator 0.153.0 |
 | Go API runtime | oapi-codegen/runtime 1.7.0 and UUID 1.6.0 |
-| Server web and reload | templ 0.3.960 (CLI and runtime), Tailwind CSS and CLI 4.1.18, HTMX 2.0.8, Air 1.63.0 |
+| Server web and reload | templ 0.3.960 (CLI and runtime), Tailwind CSS and CLI 4.3.5, Basecoat UI 1.3.0, HTMX 2.0.8, Air 1.63.0 |
 | Event transport and validation | coder/websocket 1.8.14 |
 | Mobile API tool | openapi-typescript 7.13.0 |
 
@@ -54,8 +54,8 @@ If Android lists a Local network permission for Expo Go, allow it in the emulato
 
 ## Generation and builds
 
-1. Edit `api/openapi.yaml` for REST or the source templates and CSS for the dashboard.
-2. Run `make generate`. The Go target validates OpenAPI, generates the Chi binding and templ Go files, then builds CSS and copies HTMX and its notices. The mobile target generates TypeScript from the same OpenAPI contract.
+1. Edit `api/openapi.yaml` for REST or the source templates and CSS for the dashboard. Admin pages share the Basecoat Vega layout, which always uses dark mode.
+2. Run `make generate`. The Go target validates OpenAPI, generates the Chi binding and templ Go files, then bundles Basecoat with Tailwind and copies HTMX and the asset licenses. The mobile target generates TypeScript from the same OpenAPI contract.
 3. Track generated artifacts and run `make generate-check`. The check compares regeneration to the starting files and detects missing, untracked or stale artifacts.
 4. Run `make server-check` for server-only checks or `make check` for the full suite including Expo Doctor and both platform bundles. Expo Doctor uses Expo's package metadata service. A fresh set of changes with new generated paths needs those paths in the Git index for drift verification.
 

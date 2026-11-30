@@ -4,7 +4,7 @@ set -euo pipefail
 scope=$1
 shift
 admin=server/internal/admin
-outputs=(server/internal/api/generated.go "$admin"/assets/{app.css,htmx.min.js,htmx.LICENSE,tailwind.LICENSE})
+outputs=(server/internal/api/generated.go "$admin"/assets/{app.css,htmx.min.js,htmx.LICENSE,tailwind.LICENSE,basecoat.LICENSE})
 shopt -s nullglob
 for source in "$admin"/*.templ; do
   outputs+=("${source%.templ}_templ.go")
