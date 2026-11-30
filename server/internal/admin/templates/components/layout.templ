@@ -1,0 +1,22 @@
+package components
+
+templ Layout(title string) {
+	<!DOCTYPE html>
+	<html lang="en" class="dark">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="color-scheme" content="dark"/>
+			<meta name="htmx-config" content={ `{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"historyCacheSize":0}` }/>
+			<title>Mobius · { title }</title>
+			<link rel="stylesheet" href="/admin/assets/app.css"/>
+			<script src="/admin/assets/htmx.min.js" defer></script>
+		</head>
+		<body class="min-h-screen bg-background text-foreground antialiased">
+			@siteHeader()
+			<main class="page-gutters grid grid-cols-1 gap-6 py-8 sm:gap-8 sm:py-12">
+				{ children... }
+			</main>
+		</body>
+	</html>
+}

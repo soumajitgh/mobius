@@ -17,7 +17,7 @@
 !server/internal/**/
 !server/internal/**/*.go
 !server/internal/admin/assets/form.js
-!server/internal/admin/*.templ
+!server/internal/admin/templates/**/*.templ
 !server/internal/admin/package.json
 !server/internal/admin/package-lock.json
 !server/internal/admin/styles/*.css

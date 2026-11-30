@@ -3,7 +3,8 @@ SHELL := /bin/sh
 .NOTPARALLEL:
 
 GO_SOURCES := $(shell find cmd internal migrations -name '*.go' ! -name generated.go ! -name '*_templ.go' -not -path '*/node_modules/*')
-TEMPL_SOURCES := $(wildcard internal/admin/*.templ)
+TEMPL_ROOT := internal/admin/templates
+TEMPL_SOURCES := $(shell find $(TEMPL_ROOT) -name '*.templ')
 
 .PHONY: help setup dev dev-tool web-build web-watch generate generate-check build build-current \
 	lint fmt fmt-check check verify validate image clean
@@ -31,7 +32,7 @@ web-watch: ## Watch web assets in the foreground
 generate: ## Generate API bindings, templates and embedded assets
 	go tool validate ../api/openapi.yaml
 	go tool oapi-codegen -config oapi-codegen.yaml ../api/openapi.yaml
-	go tool templ generate -path internal/admin
+	go tool templ generate -path $(TEMPL_ROOT)
 	+$(MAKE) web-build
 
 generate-check: ## Check server generated artifacts for drift
