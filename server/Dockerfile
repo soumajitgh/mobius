@@ -21,6 +21,13 @@ RUN go tool validate ../api/openapi.yaml \
     && go tool templ generate -path internal/admin \
     && CGO_ENABLED=0 go build -mod=readonly -trimpath -o /mobius ./cmd/mobius
 
+FROM build AS development
+COPY server/migrations ./migrations/
+RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -o /mobius-migrate ./cmd/migrate
+USER 65532:65532
+EXPOSE 8080
+ENTRYPOINT ["/mobius"]
+
 FROM scratch
 COPY --from=build /mobius /mobius
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/

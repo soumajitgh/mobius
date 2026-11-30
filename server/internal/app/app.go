@@ -10,14 +10,36 @@ import (
 
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/config"
+	"github.com/soumajitgh/mobius/server/internal/database"
 	"github.com/soumajitgh/mobius/server/internal/event"
 	"github.com/soumajitgh/mobius/server/internal/httpserver"
 	"github.com/soumajitgh/mobius/server/internal/realtime"
 	"github.com/soumajitgh/mobius/server/internal/system"
+	systempostgres "github.com/soumajitgh/mobius/server/internal/system/postgres"
 	"go.uber.org/zap"
 )
 
 func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger) error {
+	if cfg.Database != nil {
+		db, err := database.Open(*cfg.Database)
+		if err != nil {
+			return fmt.Errorf("initialize PostgreSQL: %w", err)
+		}
+		pool, err := db.DB()
+		if err != nil {
+			return fmt.Errorf("get PostgreSQL connection pool: %w", err)
+		}
+		defer pool.Close()
+
+		ping, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err = systempostgres.Check(ping, db)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("connect to PostgreSQL: %w", err)
+		}
+		logger.Info("connected to PostgreSQL")
+	}
+
 	listener, err := net.Listen("tcp", cfg.Address())
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", cfg.Address(), err)

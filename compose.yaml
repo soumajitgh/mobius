@@ -1,4 +1,37 @@
 services:
+  server:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+      target: development
+    environment:
+      APP_ENV: development
+      HOST: 0.0.0.0
+      PORT: '8080'
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      EVENT_RETENTION: ${EVENT_RETENTION:-256}
+      DB_HOST: db
+      DB_PORT: '5432'
+      DB_NAME: ${POSTGRES_DB:-mobius}
+      DB_USER: ${POSTGRES_USER:-mobius}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-mobius_local}
+      DB_SSLMODE: disable
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:${SERVER_HOST_PORT:-8080}:8080'
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8080/readyz']
+      interval: 2s
+      timeout: 3s
+      retries: 10
+    stop_grace_period: 20s
+    develop:
+      watch:
+        - action: rebuild
+          path: .
+
   db:
     image: postgres:17.12-alpine
     environment:
