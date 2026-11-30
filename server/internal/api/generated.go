@@ -11,7 +11,44 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
+
+// Defines values for AccountRole.
+const (
+	AccountRoleAdmin AccountRole = "admin"
+	AccountRoleUser  AccountRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the AccountRole enum.
+func (e AccountRole) Valid() bool {
+	switch e {
+	case AccountRoleAdmin:
+		return true
+	case AccountRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateUserInputRole.
+const (
+	CreateUserInputRoleAdmin CreateUserInputRole = "admin"
+	CreateUserInputRoleUser  CreateUserInputRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the CreateUserInputRole enum.
+func (e CreateUserInputRole) Valid() bool {
+	switch e {
+	case CreateUserInputRoleAdmin:
+		return true
+	case CreateUserInputRoleUser:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for HealthStatus.
 const (
@@ -46,6 +83,47 @@ func (e SystemStatusStatus) Valid() bool {
 	}
 }
 
+// Defines values for UpdateUserInputRole.
+const (
+	UpdateUserInputRoleAdmin UpdateUserInputRole = "admin"
+	UpdateUserInputRoleUser  UpdateUserInputRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the UpdateUserInputRole enum.
+func (e UpdateUserInputRole) Valid() bool {
+	switch e {
+	case UpdateUserInputRoleAdmin:
+		return true
+	case UpdateUserInputRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Account defines model for Account.
+type Account struct {
+	Email    openapi_types.Email `json:"email"`
+	Id       openapi_types.UUID  `json:"id"`
+	IsActive bool                `json:"is_active"`
+	Name     string              `json:"name"`
+	Role     AccountRole         `json:"role"`
+}
+
+// AccountRole defines model for Account.Role.
+type AccountRole string
+
+// CreateUserInput defines model for CreateUserInput.
+type CreateUserInput struct {
+	Email    openapi_types.Email `json:"email"`
+	Name     string              `json:"name"`
+	Password string              `json:"password"`
+	Role     CreateUserInputRole `json:"role"`
+}
+
+// CreateUserInputRole defines model for CreateUserInput.Role.
+type CreateUserInputRole string
+
 // EventPage defines model for EventPage.
 type EventPage struct {
 	Events  []SystemEvent `json:"events"`
@@ -67,12 +145,36 @@ type Health struct {
 // HealthStatus defines model for Health.Status.
 type HealthStatus string
 
+// InstanceStatus defines model for InstanceStatus.
+type InstanceStatus struct {
+	Initialized bool `json:"initialized"`
+}
+
+// LoginInput defines model for LoginInput.
+type LoginInput struct {
+	Email    openapi_types.Email `json:"email"`
+	Password string              `json:"password"`
+}
+
 // Problem defines model for Problem.
 type Problem struct {
-	Code   string `json:"code"`
-	Status int    `json:"status"`
-	Title  string `json:"title"`
-	Type   string `json:"type"`
+	Code   string             `json:"code"`
+	Fields *map[string]string `json:"fields,omitempty"`
+	Status int                `json:"status"`
+	Title  string             `json:"title"`
+	Type   string             `json:"type"`
+}
+
+// RefreshInput defines model for RefreshInput.
+type RefreshInput struct {
+	RefreshToken string `json:"refresh_token"`
+}
+
+// SetupInput defines model for SetupInput.
+type SetupInput struct {
+	Email                openapi_types.Email `json:"email"`
+	Password             string              `json:"password"`
+	PasswordConfirmation string              `json:"password_confirmation"`
 }
 
 // SystemEvent See api/events/event.schema.json for the known versioned payload.
@@ -101,6 +203,24 @@ type SystemStatus struct {
 
 // SystemStatusStatus ok when ready, unavailable during initialization or shutdown.
 type SystemStatusStatus string
+
+// TokenPair defines model for TokenPair.
+type TokenPair struct {
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+}
+
+// UpdateUserInput defines model for UpdateUserInput.
+type UpdateUserInput struct {
+	Email    *openapi_types.Email `json:"email,omitempty"`
+	IsActive *bool                `json:"is_active,omitempty"`
+	Name     *string              `json:"name,omitempty"`
+	Password *string              `json:"password,omitempty"`
+	Role     *UpdateUserInputRole `json:"role,omitempty"`
+}
+
+// UpdateUserInputRole defines model for UpdateUserInput.Role.
+type UpdateUserInputRole string
 
 // GetSystemEventsParams defines parameters for GetSystemEvents.
 type GetSystemEventsParams struct {

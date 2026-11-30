@@ -34,12 +34,12 @@
 | --- | --- |
 | Root `.env` | Compose interpolation only |
 | Server `.env.example` and local `server/.env` | Reference values. Set overrides in the process environment, for example `HOST=127.0.0.1 PORT=8090 LOG_LEVEL=debug make dev-backend`. |
-| `HOST` | Hostname or unbracketed IP. Defaults to `127.0.0.1`. Set a specific private LAN address or explicitly use `0.0.0.0` for device access. The demo is unauthenticated. Keep the listener on trusted local networks, away from the public internet. |
+| `HOST` | Hostname or unbracketed IP. Defaults to `127.0.0.1`. Set a specific private LAN address or explicitly use `0.0.0.0` for device access. The connectivity demo is public. Administrator routes require sign-in. Keep the listener on trusted local networks, away from the public internet. |
 | `PORT` | Defaults to `8080`. Set the same port in the mobile API origin. The combined launcher probes the configured host and port. |
 | `EVENT_RETENTION` | Number of retained system events, from 1 to 256. Default 256. |
 | `APP_ENV` | Zap writes plain-text logs to stderr. `development` color-codes the log levels and is the default for `make dev` and `make dev-backend`. Other values and direct server runs with the variable unset use uncolored output. |
 | `LOG_LEVEL` | `debug`, `info` (default), `warn` or `error` |
-| `DB_HOST` | Hostname or unbracketed IP. Set it to enable the PostgreSQL startup check. Compose sets it to `db`. |
+| `DB_HOST` | Hostname or unbracketed IP. Required for identity storage. Compose sets it to `db`. |
 | `DB_PORT`, `DB_NAME`, `DB_USER` | Default to `5432`, `mobius` and `mobius`. For host runs, use the published PostgreSQL port. |
 | `DB_PASSWORD` | Password for the configured PostgreSQL user. Compose passes through `POSTGRES_PASSWORD`. |
 | `DB_SSLMODE` | Defaults to `verify-full`. The local Compose database uses `disable`. |

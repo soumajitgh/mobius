@@ -8,6 +8,7 @@
 !server/migrations/
 !server/migrations/README.md
 !server/migrations/*.sql
+!server/migrations/*.go
 !server/oapi-codegen.yaml
 !server/cmd/
 !server/cmd/**/
@@ -15,6 +16,7 @@
 !server/internal/
 !server/internal/**/
 !server/internal/**/*.go
+!server/internal/admin/assets/form.js
 !server/internal/admin/*.templ
 !server/internal/admin/package.json
 !server/internal/admin/package-lock.json

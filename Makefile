@@ -31,7 +31,7 @@ dev: ## Start the backend and interactive Expo Metro together
 dev-backend: ## Run the Go server with Air hot reload
 	+$(MAKE) -C server dev
 
-dev-compose: ## Run the Go server and PostgreSQL with Compose Watch
+dev-compose: infra-up ## Run the Go server and PostgreSQL with Compose Watch
 	docker compose up --build --watch
 
 dev-mobile: ## Start Expo Metro in the foreground
@@ -82,21 +82,36 @@ generate-check: ## Regenerate artifacts and fail on missing, untracked or stale 
 server-check: ## Check server generation, formatting, vet and build
 	+$(MAKE) -C server check
 
-check: generate-check ## Verify generated artifacts, server, mobile and both builds
+check: generate-check test ## Verify generated artifacts, server, mobile and both builds
 	+$(MAKE) -C server verify
 	+$(MAKE) -C mobile fmt-check lint typecheck doctor build
 
-infra-up: ## Start PostgreSQL and wait for it to become healthy
-	docker compose up -d --wait --wait-timeout 60 db
+infra-up: ## Start PostgreSQL and wait for it to accept connections
+	docker compose up -d db
+	docker compose exec -T db sh -ec 'attempts=0; \
+		until pg_isready -q -t 1 -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"; do \
+			attempts=$$((attempts + 1)); \
+			if [ "$$attempts" -ge 60 ]; then echo "PostgreSQL did not become ready" >&2; exit 1; fi; \
+			sleep 1; \
+		done'
 
 migrate-up: ## Apply pending SQL migrations to the Compose database
 migrate-status: ## Show SQL migration status for the Compose database
 migrate-down: ## Roll back the latest SQL migration on the Compose database
-migrate-up migrate-status migrate-down:
+migrate-up migrate-status migrate-down: infra-up
 	docker compose build server
-	docker compose up -d --no-recreate --wait --wait-timeout 60 db
 	docker compose run --rm --no-deps --entrypoint /mobius-migrate server $(@:migrate-%=%)
 
 clean: ## Remove binaries, bundle exports and coverage
 	+$(MAKE) -C server clean
 	+$(MAKE) -C mobile clean
+
+.PHONY: test test-integration vuln
+test: ## Run Go tests with the race detector
+	cd server && go test -race ./...
+
+test-integration: ## Run identity tests in a temporary PostgreSQL cluster
+	bash scripts/test-identity.sh
+
+vuln: ## Check server dependencies against the Go vulnerability database
+	cd server && go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...

@@ -13,46 +13,56 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/database"
 	"github.com/soumajitgh/mobius/server/internal/event"
 	"github.com/soumajitgh/mobius/server/internal/httpserver"
-	"github.com/soumajitgh/mobius/server/internal/realtime"
+	"github.com/soumajitgh/mobius/server/internal/identity"
+	identitypostgres "github.com/soumajitgh/mobius/server/internal/identity/postgres"
 	"github.com/soumajitgh/mobius/server/internal/system"
-	systempostgres "github.com/soumajitgh/mobius/server/internal/system/postgres"
+	"github.com/soumajitgh/mobius/server/migrations"
 	"go.uber.org/zap"
 )
 
 func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger) error {
-	if cfg.Database != nil {
-		db, err := database.Open(*cfg.Database)
-		if err != nil {
-			return fmt.Errorf("initialize PostgreSQL: %w", err)
-		}
-		pool, err := db.DB()
-		if err != nil {
-			return fmt.Errorf("get PostgreSQL connection pool: %w", err)
-		}
-		defer pool.Close()
-
-		ping, cancel := context.WithTimeout(ctx, 5*time.Second)
-		err = systempostgres.Check(ping, db)
-		cancel()
-		if err != nil {
-			return fmt.Errorf("connect to PostgreSQL: %w", err)
-		}
-		logger.Info("connected to PostgreSQL")
+	db, err := database.Open(*cfg.Database)
+	if err != nil {
+		return fmt.Errorf("initialize PostgreSQL: %w", err)
 	}
+	pool, err := db.DB()
+	if err != nil {
+		return fmt.Errorf("get PostgreSQL connection pool: %w", err)
+	}
+	defer pool.Close()
+
+	ping, cancel := context.WithTimeout(ctx, 5*time.Second)
+	err = database.Check(ping, db)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("connect to PostgreSQL: %w", err)
+	}
+	provider, err := migrations.Provider(pool, nil)
+	if err != nil {
+		return fmt.Errorf("configure database migrations: %w", err)
+	}
+	applied, err := provider.Up(ctx)
+	if err != nil {
+		return fmt.Errorf("apply database migrations: %w", err)
+	}
+	if len(applied) > 0 {
+		logger.Infow("applied database migrations", "count", len(applied))
+	}
+	identityService := identity.New(identitypostgres.New(db), cfg.Secret, logger)
 
 	listener, err := net.Listen("tcp", cfg.Address())
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", cfg.Address(), err)
 	}
 	defer listener.Close()
-	return runListener(ctx, listener, cfg.EventRetention, logger)
+	return runListener(ctx, listener, cfg, identityService, logger)
 }
 
-func runListener(ctx context.Context, listener net.Listener, retention int, logger *zap.SugaredLogger) error {
-	journal := event.New(retention)
+func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, logger *zap.SugaredLogger) error {
+	journal := event.New(cfg.EventRetention)
 	service := system.New(journal, time.Now)
-	stream := realtime.New(journal, api.WriteProblem)
-	server := httpserver.New(httpserver.Router(service, journal, stream, logger), logger)
+	stream := httpserver.NewStream(journal, api.WriteProblem)
+	server := httpserver.New(httpserver.Router(service, journal, stream, identityService, cfg, logger), logger)
 
 	if err := service.Start(); err != nil {
 		return fmt.Errorf("initialize system: %w", err)

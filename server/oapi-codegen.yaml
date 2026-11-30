@@ -3,3 +3,6 @@ output: internal/api/generated.go
 generate:
   models: true
   chi-server: true
+output-options:
+  exclude-tags: [Identity]
+  skip-prune: true

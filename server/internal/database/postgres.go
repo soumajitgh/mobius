@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"net"
 	"net/url"
 	"strconv"
@@ -8,6 +9,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 func Open(cfg config.Database) (*gorm.DB, error) {
@@ -20,5 +22,10 @@ func Open(cfg config.Database) (*gorm.DB, error) {
 		Host:     net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)),
 		RawQuery: query.Encode(),
 	}
-	return gorm.Open(postgres.Open(dsn.String()), &gorm.Config{DisableAutomaticPing: true})
+	return gorm.Open(postgres.Open(dsn.String()), &gorm.Config{DisableAutomaticPing: true, Logger: logger.Default.LogMode(logger.Silent)})
+}
+
+func Check(ctx context.Context, db *gorm.DB) error {
+	var result int
+	return db.WithContext(ctx).Raw("SELECT 1").Row().Scan(&result)
 }

@@ -15,6 +15,7 @@ COPY api/openapi.yaml /src/api/openapi.yaml
 COPY server/oapi-codegen.yaml ./
 COPY server/cmd ./cmd
 COPY server/internal ./internal
+COPY server/migrations ./migrations
 COPY --from=admin-assets /src/assets/ ./internal/admin/assets/
 RUN go tool validate ../api/openapi.yaml \
     && go tool oapi-codegen -config oapi-codegen.yaml ../api/openapi.yaml \
@@ -22,7 +23,6 @@ RUN go tool validate ../api/openapi.yaml \
     && CGO_ENABLED=0 go build -mod=readonly -trimpath -o /mobius ./cmd/mobius
 
 FROM build AS development
-COPY server/migrations ./migrations/
 RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -o /mobius-migrate ./cmd/migrate
 USER 65532:65532
 EXPOSE 8080

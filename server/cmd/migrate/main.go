@@ -5,19 +5,20 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/signal"
 	"path"
 	"syscall"
 
 	"github.com/pressly/goose/v3"
-	"github.com/pressly/goose/v3/lock"
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/database"
+	"github.com/soumajitgh/mobius/server/migrations"
 )
 
 func main() {
-	dir := flag.String("dir", "migrations", "directory containing Goose SQL migrations")
+	dir := flag.String("dir", "", "use SQL migrations from this directory instead of the embedded files")
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "Usage: mobius-migrate [-dir path] {up|status|down}")
 		flag.PrintDefaults()
@@ -41,20 +42,20 @@ func run(ctx context.Context, dir, action string) error {
 	if action != "up" && action != "status" && action != "down" {
 		return fmt.Errorf("unknown migration command %q", action)
 	}
-	cfg, err := config.Load(os.LookupEnv)
+	cfg, err := config.LoadDatabase(os.LookupEnv)
 	if err != nil {
 		return err
 	}
-	if cfg.Database == nil {
-		return errors.New("DB_HOST is required for migrations")
+	var source fs.FS
+	if dir != "" {
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			return err
+		}
+		defer root.Close()
+		source = root.FS()
 	}
-
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	db, err := database.Open(*cfg.Database)
+	db, err := database.Open(*cfg)
 	if err != nil {
 		return fmt.Errorf("initialize PostgreSQL: %w", err)
 	}
@@ -64,11 +65,7 @@ func run(ctx context.Context, dir, action string) error {
 	}
 	defer pool.Close()
 
-	locker, err := lock.NewPostgresSessionLocker()
-	if err != nil {
-		return err
-	}
-	provider, err := goose.NewProvider(goose.DialectPostgres, pool, root.FS(), goose.WithSessionLocker(locker))
+	provider, err := migrations.Provider(pool, source)
 	if errors.Is(err, goose.ErrNoMigrations) {
 		fmt.Println("No SQL migrations found.")
 		return nil

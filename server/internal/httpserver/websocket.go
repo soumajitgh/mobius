@@ -1,4 +1,4 @@
-package realtime
+package httpserver
 
 import (
 	"context"
@@ -25,7 +25,7 @@ type Stream struct {
 	drained chan struct{}
 }
 
-func New(journal *event.Journal, problem func(http.ResponseWriter, int, string)) *Stream {
+func NewStream(journal *event.Journal, problem func(http.ResponseWriter, int, string)) *Stream {
 	return &Stream{journal: journal, problem: problem, drained: make(chan struct{})}
 }
 

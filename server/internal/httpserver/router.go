@@ -10,13 +10,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/admin"
 	"github.com/soumajitgh/mobius/server/internal/api"
+	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/event"
-	"github.com/soumajitgh/mobius/server/internal/realtime"
+	identitymw "github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
+	"github.com/soumajitgh/mobius/server/internal/identity"
 	"github.com/soumajitgh/mobius/server/internal/system"
 	"go.uber.org/zap"
 )
 
-func Router(service *system.Service, journal *event.Journal, stream *realtime.Stream, logger *zap.SugaredLogger) http.Handler {
+func Router(service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, cfg config.Config, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -55,13 +57,16 @@ func Router(service *system.Service, journal *event.Journal, stream *realtime.St
 		routeError(w, req, http.StatusMethodNotAllowed, "method_not_allowed")
 	})
 
+	limit := identitymw.Limit()
+	r.Use(identitymw.Transport(cfg))
 	r.Group(func(ordinary chi.Router) {
 		ordinary.Use(middleware.Timeout(10 * time.Second))
 		redirect := func(w http.ResponseWriter, req *http.Request) {
 			http.Redirect(w, req, "/admin/", http.StatusTemporaryRedirect)
 		}
 		ordinary.Get("/", redirect)
-		ordinary.Mount("/admin", admin.Routes(service, logger))
+		ordinary.Mount("/admin", admin.Routes(service, identityService, limit, logger))
+		api.Identity(ordinary, identityService, limit)
 		api.HandlerWithOptions(api.New(service, journal), api.ChiServerOptions{
 			BaseRouter: ordinary, ErrorHandlerFunc: api.InvalidParams,
 		})
