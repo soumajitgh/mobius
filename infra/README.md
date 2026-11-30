@@ -1,6 +1,6 @@
 # Local Compose development
 
-Run `make dev-compose` to build and start Mobius and PostgreSQL 17, then open the [admin dashboard](http://127.0.0.1:8080/admin/). Compose waits for PostgreSQL to become healthy before starting the server and rebuilds the server image when its build inputs change. For a detached run, use `docker compose up -d --build --wait`.
+Set `MOBIUS_SECRET_TOKEN` in the root .env as described in the README, then run `make dev-compose` to build and start Mobius and PostgreSQL 17, then open the [admin dashboard](http://127.0.0.1:8080/admin/). `make dev-compose` waits for PostgreSQL to accept connections before starting Mobius. Mobius applies pending migrations before opening the HTTP listener. Compose Watch rebuilds the server when its build inputs change. For a detached run, use `make infra-up` followed by `docker compose up -d --build`.
 
 The root `.env` supplies Compose settings. Copy `.env.example` to `.env` to override the defaults.
 
@@ -19,11 +19,11 @@ Both ports bind to host loopback. The server connects to `db:5432` through the C
 
 Run `make migrate-status`, `make migrate-up` or `make migrate-down` to manage the Compose database schema explicitly. [Writing SQL migrations](../server/migrations/README.md)
 
-To use PostgreSQL with the host's Air workflow, run `make infra-up`, then set the server's database environment using the same credentials and published port. This example uses the defaults.
+To use PostgreSQL with the host's Air workflow, run `make infra-up`, export `MOBIUS_SECRET_TOKEN`, then set the server's database environment using the same credentials and published port. This example uses the defaults.
 
 ```sh
 DB_HOST=127.0.0.1 DB_PORT=5432 DB_NAME=mobius DB_USER=mobius \
-  DB_PASSWORD=mobius_local DB_SSLMODE=disable make dev-backend
+  DB_PASSWORD="$POSTGRES_PASSWORD" DB_SSLMODE=disable make dev-backend
 ```
 
 For migrations against a host database, run `go run -mod=readonly ./cmd/migrate status` from `server/` with the same database environment.

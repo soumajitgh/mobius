@@ -1,8 +1,10 @@
 package config
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net"
+	"net/netip"
 	"regexp"
 	"strconv"
 
@@ -11,6 +13,9 @@ import (
 )
 
 type Config struct {
+	Secret         []byte
+	Production     bool
+	Proxy          netip.Prefix
 	Host           string
 	Port           int
 	LogLevel       zapcore.Level
@@ -31,12 +36,7 @@ var hostname = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$`)
 var decimal = regexp.MustCompile(`^[0-9]+$`)
 
 func Load(lookup func(string) (string, bool)) (Config, error) {
-	value := func(key, fallback string) string {
-		if v, ok := lookup(key); ok {
-			return v
-		}
-		return fallback
-	}
+	value := withDefaults(lookup)
 
 	cfg := Config{Host: value("HOST", "127.0.0.1")}
 	if net.ParseIP(cfg.Host) == nil && !hostname.MatchString(cfg.Host) {
@@ -69,6 +69,18 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, fmt.Errorf("LOG_LEVEL must be debug, info, warn, or error")
 	}
 
+	raw := value("MOBIUS_SECRET_TOKEN", "")
+	cfg.Secret, err = base64.StdEncoding.Strict().DecodeString(raw)
+	if err != nil || len(cfg.Secret) < 32 || base64.StdEncoding.EncodeToString(cfg.Secret) != raw {
+		return Config{}, fmt.Errorf("MOBIUS_SECRET_TOKEN requires base64 encoding of at least 32 random bytes")
+	}
+	cfg.Production = value("APP_ENV", "production") != "development"
+	if proxy := value("MOBIUS_TRUSTED_PROXY", ""); proxy != "" {
+		cfg.Proxy, err = netip.ParsePrefix(proxy)
+		if err != nil {
+			return Config{}, fmt.Errorf("invalid MOBIUS_TRUSTED_PROXY")
+		}
+	}
 	cfg.Database, err = loadDatabase(value)
 	if err != nil {
 		return Config{}, err
@@ -88,7 +100,7 @@ func parsePort(value string) (int, bool) {
 func loadDatabase(value func(string, string) string) (*Database, error) {
 	host := value("DB_HOST", "")
 	if host == "" {
-		return nil, nil
+		return nil, fmt.Errorf("DB_HOST is required")
 	}
 	if net.ParseIP(host) == nil && !hostname.MatchString(host) {
 		return nil, fmt.Errorf("DB_HOST must be a hostname or an unbracketed IP address")
@@ -114,4 +126,16 @@ func loadDatabase(value func(string, string) string) (*Database, error) {
 	default:
 		return nil, fmt.Errorf("DB_SSLMODE must be disable, allow, prefer, require, verify-ca, or verify-full")
 	}
+}
+
+func withDefaults(lookup func(string) (string, bool)) func(string, string) string {
+	return func(key, fallback string) string {
+		if v, ok := lookup(key); ok {
+			return v
+		}
+		return fallback
+	}
+}
+func LoadDatabase(lookup func(string) (string, bool)) (*Database, error) {
+	return loadDatabase(withDefaults(lookup))
 }

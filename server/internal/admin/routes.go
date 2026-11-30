@@ -10,6 +10,7 @@ import (
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
+	"github.com/soumajitgh/mobius/server/internal/identity"
 	"github.com/soumajitgh/mobius/server/internal/system"
 	"go.uber.org/zap"
 )
@@ -29,15 +30,19 @@ type statusView struct {
 func Security(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
-		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("X-Frame-Options", "DENY")
 		next.ServeHTTP(w, r)
 	})
 }
 
-func Routes(service *system.Service, logger *zap.SugaredLogger) http.Handler {
+//go:embed assets/form.js
+var formJS []byte
+
+func Routes(service *system.Service, identityService *identity.Service, limit func(http.Handler) http.Handler, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(Security)
+	forms(r, identityService, limit)
 	dashboardPage := renderStatus(service, logger, dashboard)
 	r.Get("/", func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/admin" {
@@ -51,6 +56,7 @@ func Routes(service *system.Service, logger *zap.SugaredLogger) http.Handler {
 		name, contentType string
 		body              []byte
 	}{
+		{"form.js", "application/javascript", formJS},
 		{"app.css", "text/css; charset=utf-8", css},
 		{"htmx.min.js", "text/javascript; charset=utf-8", htmx},
 	}

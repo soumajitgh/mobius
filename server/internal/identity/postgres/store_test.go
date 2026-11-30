@@ -1,0 +1,232 @@
+package postgres_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/soumajitgh/mobius/server/internal/api"
+	"github.com/soumajitgh/mobius/server/internal/config"
+	"github.com/soumajitgh/mobius/server/internal/event"
+	"github.com/soumajitgh/mobius/server/internal/httpserver"
+	"github.com/soumajitgh/mobius/server/internal/identity"
+	identitypostgres "github.com/soumajitgh/mobius/server/internal/identity/postgres"
+	"github.com/soumajitgh/mobius/server/internal/system"
+	"github.com/soumajitgh/mobius/server/migrations"
+	"go.uber.org/zap"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+func TestIdentityLifecycle(t *testing.T) {
+	socket := os.Getenv("MOBIUS_TEST_SOCKET")
+	if socket == "" {
+		t.Skip("run make test-integration")
+	}
+	c := context.Background()
+	db, e := gorm.Open(postgres.Open("host="+socket+" dbname=postgres sslmode=disable"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if e != nil {
+		t.Fatal(e)
+	}
+	pool, e := db.DB()
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer pool.Close()
+	provider, e := migrations.Provider(pool, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = provider.Up(c); e != nil {
+		t.Fatal(e)
+	}
+	repo := identitypostgres.New(db)
+	s := identity.New(repo, make([]byte, 32), zap.NewNop().Sugar())
+	journal := event.New(100)
+	router := httpserver.Router(system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), s, config.Config{}, zap.NewNop().Sugar())
+	request := func(method, path, body, token string, cookies []*http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "http://example.org"+path, strings.NewReader(body))
+		if strings.HasPrefix(path, "/admin") {
+			r.Header.Set("Origin", "http://example.org")
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		} else {
+			r.Header.Set("Content-Type", "application/json")
+		}
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		for _, cookie := range cookies {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		return w
+	}
+	for _, asset := range []string{"app.css", "htmx.min.js", "form.js"} {
+		w := request("GET", "/admin/assets/"+asset, "", "", nil)
+		if w.Code != http.StatusOK || w.Body.Len() == 0 || w.Header().Get("ETag") == "" {
+			t.Errorf("embedded dashboard asset %s returned status %d", asset, w.Code)
+		}
+	}
+	if w := request("GET", "/admin/", "", "", nil); w.Header().Get("Location") != "/admin/onboarding" {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w := request("POST", "/api/v1/auth/signin", "{}", "", nil); w.Code != 409 {
+		t.Fatal(w.Code)
+	}
+	page := request("GET", "/admin/onboarding", "", "", nil)
+	if page.Code != http.StatusOK || strings.Contains(page.Body.String(), "setup_credential") || strings.Contains(page.Body.String(), `name="name"`) {
+		t.Fatal("unexpected onboarding fields")
+	}
+	i := identity.BootstrapInput{Email: " ada@Example.com ", Password: " an adequate 🔐 password ", Confirmation: " an adequate 🔐 password "}
+	if w := request("POST", "/api/v1/onboarding", `{"email":"ada@example.com","password":"an adequate password","password_confirmation":"mismatch"}`, "", nil); w.Code != http.StatusBadRequest {
+		t.Fatalf("mismatched confirmation got status %d", w.Code)
+	}
+	results := make(chan error, 2)
+	for range 2 {
+		go func() { results <- s.Bootstrap(c, i) }()
+	}
+	a, b := <-results, <-results
+	if !(a == nil && errors.Is(b, identity.ErrConflict) || b == nil && errors.Is(a, identity.ErrConflict)) {
+		t.Fatal(a, b)
+	}
+	if ok, e := s.Initialized(c); !ok || e != nil {
+		t.Fatal(ok, e)
+	}
+	if w := request("GET", "/admin/onboarding", "", "", nil); w.Code != 404 {
+		t.Fatal(w.Code)
+	}
+	form := url.Values{"email": {i.Email}, "password": {i.Password}}.Encode()
+	web := request("POST", "/admin/signin", form, "", nil)
+	if web.Code != 303 || web.Header().Get("Location") != "/admin/" {
+		t.Fatal(web.Code, web.Body.String())
+	}
+	cookies := web.Result().Cookies()
+	if w := request("GET", "/admin/", "", "", cookies); w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	for _, cookie := range cookies {
+		if cookie.Name == "mobius_refresh" {
+			web = request("GET", "/admin/", "", "", []*http.Cookie{cookie})
+			if web.Code != 200 || len(web.Result().Cookies()) != 2 {
+				t.Fatal("browser refresh", web.Code)
+			}
+			cookies = web.Result().Cookies()
+			break
+		}
+	}
+	for range 2 {
+		if w := request("POST", "/admin/logout", "", "", cookies); w.Code != 303 {
+			t.Fatal(w.Code)
+		}
+	}
+	if w := request("GET", "/admin/", "", "", cookies); w.Header().Get("Location") != "/admin/signin" {
+		t.Fatal(w.Code)
+	}
+	for _, body := range []string{`{"role":"admin"}`, `{broken`, `{} {}`} {
+		if w := request("POST", "/api/v1/auth/signin", body, "", nil); w.Code != 400 {
+			t.Fatal(w.Code)
+		}
+	}
+	login := identity.LoginInput{Email: i.Email, Password: i.Password}
+	loginBody, e := json.Marshal(map[string]string{"email": login.Email, "password": login.Password})
+	if e != nil {
+		t.Fatal(e)
+	}
+	signIn := request("POST", "/api/v1/auth/signin", string(loginBody), "", nil)
+	var tokens api.TokenPair
+	if signIn.Code != http.StatusOK || json.Unmarshal(signIn.Body.Bytes(), &tokens) != nil || tokens.AccessToken == "" || tokens.RefreshToken == "" {
+		t.Fatalf("API sign-in returned status %d or an invalid token pair", signIn.Code)
+	}
+	pair := identity.Pair{Access: tokens.AccessToken, Refresh: tokens.RefreshToken}
+	p, e := s.Authenticate(c, pair.Access)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.Update(c, p.User.ID, identity.UpdateAccountInput{}, true); !errors.Is(e, identity.ErrConflict) {
+		t.Fatal(e)
+	}
+	adminID := p.User.ID
+	fresh, e := s.Refresh(c, pair.Refresh)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.Refresh(c, pair.Refresh); !errors.Is(e, identity.ErrDenied) {
+		t.Fatal(e)
+	}
+	if _, e = s.Authenticate(c, fresh.Access); !errors.Is(e, identity.ErrDenied) {
+		t.Fatal(e)
+	}
+	managedAccount := identity.AccountInput{Name: "Managed account", Email: i.Email, Password: i.Password}
+	u := identity.CreateAccountInput{AccountInput: managedAccount, Role: "user"}
+	if e = s.Create(c, u); !errors.Is(e, identity.ErrConflict) {
+		t.Fatal(e)
+	}
+	u.Email = "member@example.org"
+	if e = s.Create(c, u); e != nil {
+		t.Fatal(e)
+	}
+	wrong := login
+	wrong.Password = "incorrect example password"
+	if _, err := s.Login(c, wrong, "", "", false); !errors.Is(err, identity.ErrDenied) {
+		t.Fatal(err)
+	}
+	login.Email = u.Email
+	if _, e = s.Login(c, login, "", "", true); !errors.Is(e, identity.ErrDenied) {
+		t.Fatal(e)
+	}
+	pair, e = s.Login(c, login, "", "", false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	p, e = s.Authenticate(c, pair.Access)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if w := request("GET", "/api/v1/users/"+adminID.String(), "", pair.Access, nil); w.Code != 403 {
+		t.Fatal(w.Code)
+	}
+	if w := request("GET", "/api/v1/auth/me", "", pair.Access, nil); w.Code != 200 || strings.Contains(w.Body.String(), "password") {
+		t.Fatal(w.Code)
+	}
+	if w := request("POST", "/api/v1/auth/logout", "", "", []*http.Cookie{{Name: "mobius_access", Value: pair.Access}}); w.Code != 401 {
+		t.Fatal(w.Code)
+	}
+	if e = s.Logout(c, p); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.Refresh(c, pair.Refresh); !errors.Is(e, identity.ErrDenied) {
+		t.Fatal(e)
+	}
+	inactive := false
+	if e = s.Update(c, p.User.ID, identity.UpdateAccountInput{Active: &inactive}, false); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.Login(c, login, "", "", false); !errors.Is(e, identity.ErrDenied) {
+		t.Fatal(e)
+	}
+	second := identity.CreateAccountInput{AccountInput: managedAccount, Role: "admin"}
+	second.Email = "other@example.com"
+	if e := s.Create(c, second); e != nil {
+		t.Fatal(e)
+	}
+	other, e := repo.ByEmail(c, second.Email)
+	if e != nil {
+		t.Fatal(e)
+	}
+	demote := "user"
+	go func() { results <- s.Update(c, adminID, identity.UpdateAccountInput{Role: &demote}, false) }()
+	go func() { results <- s.Update(c, other.ID, identity.UpdateAccountInput{Active: &inactive}, false) }()
+	a, b = <-results, <-results
+	if !(a == nil && errors.Is(b, identity.ErrConflict) || b == nil && errors.Is(a, identity.ErrConflict)) {
+		t.Fatalf("last administrator invariant: %v %v", a, b)
+	}
+}

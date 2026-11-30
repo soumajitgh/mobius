@@ -10,6 +10,7 @@ templ dashboard(status statusView) {
 				Refresh status
 			</a>
 		</div>
+		<form method="post" action="/admin/logout" class="mb-6"><button class="btn" type="submit">Sign out</button></form>
 		@statusFragment(status)
 	}
 }

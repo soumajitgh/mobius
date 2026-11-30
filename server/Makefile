@@ -2,7 +2,7 @@
 SHELL := /bin/sh
 .NOTPARALLEL:
 
-GO_SOURCES := $(shell find cmd internal -name '*.go' ! -name generated.go ! -name '*_templ.go' -not -path '*/node_modules/*')
+GO_SOURCES := $(shell find cmd internal migrations -name '*.go' ! -name generated.go ! -name '*_templ.go' -not -path '*/node_modules/*')
 TEMPL_SOURCES := $(wildcard internal/admin/*.templ)
 
 .PHONY: help setup dev dev-tool web-build web-watch generate generate-check build build-current \

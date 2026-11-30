@@ -7,6 +7,7 @@ import (
 	"net/url"
 
 	"github.com/soumajitgh/mobius/server/internal/event"
+	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/system"
 )
 
@@ -21,10 +22,7 @@ func New(service *system.Service, journal *event.Journal) HandlerSet {
 }
 
 func WriteProblem(w http.ResponseWriter, status int, code string) {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(Problem{Type: "about:blank", Title: http.StatusText(status), Status: status, Code: code})
+	middleware.Problem(w, status, code)
 }
 
 func InvalidParams(w http.ResponseWriter, _ *http.Request, _ error) {
