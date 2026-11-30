@@ -1,18 +1,19 @@
 package admin
 
-templ base() {
+templ base(title string) {
 	<!DOCTYPE html>
-	<html lang="en">
+	<html lang="en" class="dark">
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="color-scheme" content="dark"/>
 			<meta name="htmx-config" content={ `{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"historyCacheSize":0}` }/>
-			<title>Mobius · System status</title>
+			<title>Mobius · { title }</title>
 			<link rel="stylesheet" href="/admin/assets/app.css"/>
 			<script src="/admin/assets/htmx.min.js" defer></script>
 		</head>
-		<body class="min-h-screen bg-stone-100 text-stone-950 antialiased">
-			<header class="border-b border-stone-300 bg-white">
+		<body class="min-h-screen bg-background text-foreground antialiased">
+			<header class="border-b border-border">
 				<div class="mx-auto max-w-4xl px-6 py-4 text-lg font-semibold">Mobius</div>
 			</header>
 			<main class="mx-auto max-w-4xl px-6 py-12 sm:py-20">
@@ -20,4 +21,11 @@ templ base() {
 			</main>
 		</body>
 	</html>
+}
+
+templ errorPage(title string) {
+	@base(title) {
+		<h1 class="mb-6 text-3xl font-semibold tracking-tight sm:text-4xl">{ title }</h1>
+		<a class="btn" data-variant="outline" href="/admin/">System status</a>
+	}
 }

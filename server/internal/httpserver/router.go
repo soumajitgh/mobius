@@ -76,8 +76,8 @@ func routeError(w http.ResponseWriter, req *http.Request, status int, code strin
 	case path == "/api" || strings.HasPrefix(path, "/api/") || path == "/readyz":
 		api.WriteProblem(w, status, code)
 	case path == "/admin" || strings.HasPrefix(path, "/admin/") || path == "/":
-		admin.Security(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			admin.Error(w, status)
+		admin.Security(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			admin.Error(w, r, status)
 		})).ServeHTTP(w, req)
 	default:
 		http.Error(w, http.StatusText(status), status)
