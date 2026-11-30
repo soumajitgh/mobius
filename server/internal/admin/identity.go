@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/soumajitgh/mobius/server/internal/admin/templates/pages"
 	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 )
@@ -142,7 +143,7 @@ func forms(r chi.Router, s *identity.Service, limit func(http.Handler) http.Hand
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
 				w.WriteHeader(status)
 			}
-			_ = identityForm(on, msg, fields).Render(r.Context(), w)
+			_ = pages.IdentityForm(on, msg, fields).Render(r.Context(), w)
 		}
 		r.Get("/"+page, handler)
 		r.With(limit).Post("/"+page, handler)

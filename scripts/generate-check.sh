@@ -5,16 +5,17 @@ scope=$1
 shift
 admin=server/internal/admin
 outputs=(server/internal/api/generated.go "$admin"/assets/{app.css,htmx.min.js,htmx.LICENSE,tailwind.LICENSE,basecoat.LICENSE})
-shopt -s nullglob
-for source in "$admin"/*.templ; do
-  outputs+=("${source%.templ}_templ.go")
-done
-for output in "$admin"/*_templ.go; do
-  if [[ ! -f "${output%_templ.go}.templ" ]]; then
-    printf 'Generated template has no source: %s\n' "$output" >&2
-    exit 1
-  fi
-done
+while IFS= read -r -d '' file; do
+  case "$file" in
+    *.templ) outputs+=("${file%.templ}_templ.go") ;;
+    *_templ.go)
+      if [[ ! -f "${file%_templ.go}.templ" ]]; then
+        printf 'Generated template has no source: %s\n' "$file" >&2
+        exit 1
+      fi
+      ;;
+  esac
+done < <(find "$admin" -path "$admin/node_modules" -prune -o -type f \( -name '*.templ' -o -name '*_templ.go' \) -print0)
 target=(-C server generate)
 if [[ "$scope" == all ]]; then
   outputs+=(mobile/src/core/api/generated.ts)

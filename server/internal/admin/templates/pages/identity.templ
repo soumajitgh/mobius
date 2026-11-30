@@ -1,0 +1,57 @@
+package pages
+
+import "github.com/soumajitgh/mobius/server/internal/admin/templates/components"
+
+templ IdentityForm(onboarding bool, message string, fields map[string]string) {
+	{{
+		title := "Sign in"
+		if onboarding {
+			title = "Create administrator"
+		}
+	}}
+	@components.Layout("Account access") {
+		@components.PageHeader(title)
+		<form class="card grid gap-5 p-4 sm:p-6" method="post">
+			if message!="" {
+				<p role="alert">{ message }</p>
+			}
+			<div class={ "grid gap-4", templ.KV("sm:grid-cols-2", !onboarding), templ.KV("md:grid-cols-3", onboarding) }>
+				@identityField("Email", "email", "email", "username", fields)
+				if onboarding {
+					@identityField("Password", "password", "password", "new-password", fields)
+					@identityField("Confirm password", "password_confirmation", "password", "new-password", fields)
+				} else {
+					@identityField("Password", "password", "password", "current-password", fields)
+				}
+			</div>
+			<label class="flex w-fit items-center gap-2">
+				<input type="checkbox" id="show-password"/>
+				Show password
+			</label>
+			<button class="btn sm:justify-self-start" type="submit">Continue</button>
+		</form>
+		<script src="/admin/assets/form.js" defer></script>
+	}
+}
+
+templ identityField(label, name, kind, autocomplete string, fields map[string]string) {
+	<label class="grid min-w-0 content-start gap-2">
+		{ label }
+		<input
+			class="input w-full min-w-0"
+			type={ kind }
+			name={ name }
+			autocomplete={ autocomplete }
+			required
+			if kind=="email" {
+				maxlength="254"
+			}
+			if name=="password" || name=="password_confirmation" {
+				minlength="8"
+			}
+		/>
+		if fields[name]!="" {
+			<span role="alert">{ "Invalid value ("+fields[name]+")" }</span>
+		}
+	</label>
+}

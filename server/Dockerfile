@@ -2,7 +2,7 @@ FROM node:24.15.0-bookworm-slim@sha256:4e6b70dd6cbfc88c8157ba19aa3d9f9cce6ba4703
 WORKDIR /src
 COPY server/internal/admin/package.json server/internal/admin/package-lock.json ./
 RUN npm ci
-COPY server/internal/admin/*.templ ./
+COPY server/internal/admin/templates ./templates
 COPY server/internal/admin/styles/ ./styles/
 RUN mkdir assets && npm run build
 
@@ -19,7 +19,7 @@ COPY server/migrations ./migrations
 COPY --from=admin-assets /src/assets/ ./internal/admin/assets/
 RUN go tool validate ../api/openapi.yaml \
     && go tool oapi-codegen -config oapi-codegen.yaml ../api/openapi.yaml \
-    && go tool templ generate -path internal/admin \
+    && go tool templ generate -path internal/admin/templates \
     && CGO_ENABLED=0 go build -mod=readonly -trimpath -o /mobius ./cmd/mobius
 
 FROM build AS development

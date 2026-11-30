@@ -10,6 +10,7 @@ import (
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
+	"github.com/soumajitgh/mobius/server/internal/admin/templates/pages"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	"github.com/soumajitgh/mobius/server/internal/system"
 	"go.uber.org/zap"
@@ -20,12 +21,6 @@ var css []byte
 
 //go:embed assets/htmx.min.js
 var htmx []byte
-
-type statusView struct {
-	Ready         bool
-	Version       string
-	UptimeSeconds int64
-}
 
 func Security(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -43,7 +38,7 @@ func Routes(service *system.Service, identityService *identity.Service, limit fu
 	r := chi.NewRouter()
 	r.Use(Security)
 	forms(r, identityService, limit)
-	dashboardPage := renderStatus(service, logger, dashboard)
+	dashboardPage := renderStatus(service, logger, pages.Dashboard)
 	r.Get("/", func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/admin" {
 			http.Redirect(w, req, "/admin/", http.StatusTemporaryRedirect)
@@ -51,7 +46,7 @@ func Routes(service *system.Service, identityService *identity.Service, limit fu
 		}
 		dashboardPage(w, req)
 	})
-	r.Get("/partials/system-status", renderStatus(service, logger, statusFragment))
+	r.Get("/partials/system-status", renderStatus(service, logger, pages.StatusFragment))
 	assets := []struct {
 		name, contentType string
 		body              []byte
@@ -78,14 +73,18 @@ func Error(w http.ResponseWriter, r *http.Request, status int) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_ = errorPage(http.StatusText(status)).Render(r.Context(), w)
+	_ = pages.ErrorPage(http.StatusText(status)).Render(r.Context(), w)
 }
 
-func renderStatus(service *system.Service, logger *zap.SugaredLogger, view func(statusView) templ.Component) http.HandlerFunc {
+func renderStatus(service *system.Service, logger *zap.SugaredLogger, view func(pages.Status) templ.Component) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		status := service.Status()
 		var body bytes.Buffer
-		if err := view(statusView{status.Ready, status.Version, status.UptimeSeconds}).Render(r.Context(), &body); err != nil {
+		if err := view(pages.Status{
+			Ready:         status.Ready,
+			Version:       status.Version,
+			UptimeSeconds: status.UptimeSeconds,
+		}).Render(r.Context(), &body); err != nil {
 			logger.Error("render system status")
 			Error(w, r, http.StatusInternalServerError)
 			return

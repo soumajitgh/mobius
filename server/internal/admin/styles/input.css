@@ -1,3 +1,7 @@
 @import "tailwindcss" source(none);
 @import "basecoat-css/vega.css";
-@source "../*.templ";
+@source "../templates/**/*.templ";
+
+@utility page-gutters {
+  padding-inline: clamp(1rem, 2.5vw, 2.5rem);
+}

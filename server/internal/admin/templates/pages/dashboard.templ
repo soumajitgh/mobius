@@ -1,23 +1,33 @@
-package admin
+package pages
 
-import "fmt"
+import (
+	"fmt"
+	"github.com/soumajitgh/mobius/server/internal/admin/templates/components"
+)
 
-templ dashboard(status statusView) {
-	@base("System status") {
-		<div class="mb-8 flex flex-wrap items-center justify-between gap-4">
-			<h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">System status</h1>
+type Status struct {
+	Ready         bool
+	Version       string
+	UptimeSeconds int64
+}
+
+templ Dashboard(status Status) {
+	@components.Layout("System status") {
+		@components.PageHeader("System status") {
 			<a class="btn" data-variant="outline" href="/admin/" hx-get="/admin/partials/system-status" hx-target="#system-status" hx-swap="outerHTML">
 				Refresh status
 			</a>
-		</div>
-		<form method="post" action="/admin/logout" class="mb-6"><button class="btn" type="submit">Sign out</button></form>
-		@statusFragment(status)
+			<form method="post" action="/admin/logout">
+				<button class="btn" type="submit">Sign out</button>
+			</form>
+		}
+		@StatusFragment(status)
 	}
 }
 
-templ statusFragment(status statusView) {
+templ StatusFragment(status Status) {
 	<section id="system-status" aria-label="Server status" aria-live="polite">
-		<dl class="grid gap-3 sm:grid-cols-3">
+		<dl class="grid gap-4 sm:grid-cols-3">
 			<div class="card gap-2 p-5">
 				<dt class="text-sm font-medium text-muted-foreground">Readiness</dt>
 				<dd class="text-xl">
