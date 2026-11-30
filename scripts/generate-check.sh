@@ -15,10 +15,10 @@ for output in "$admin"/*_templ.go; do
     exit 1
   fi
 done
-target=server-generate
+target=(-C server generate)
 if [[ "$scope" == all ]]; then
   outputs+=(mobile/src/core/api/generated.ts)
-  target=generate
+  target=(generate)
 fi
 snapshot=$(mktemp -d "${TMPDIR:-/tmp}/mobius-generate.XXXXXX")
 trap 'rm -rf -- "$snapshot"' EXIT
@@ -34,7 +34,7 @@ for output in "${outputs[@]}"; do
 done
 
 # Recursive Make is passed by the caller to preserve its jobserver flags.
-"$@" "$target"
+"$@" "${target[@]}"
 for output in "${outputs[@]}"; do
   if [[ -f "$snapshot/$output" ]] && ! diff -u "$snapshot/$output" "$output"; then
     printf 'Generated file drift: %s\n' "$output" >&2

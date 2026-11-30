@@ -5,6 +5,9 @@
 !server/Dockerfile
 !server/go.mod
 !server/go.sum
+!server/migrations/
+!server/migrations/README.md
+!server/migrations/*.sql
 !server/oapi-codegen.yaml
 !server/cmd/
 !server/cmd/**/

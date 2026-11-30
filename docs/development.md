@@ -11,8 +11,9 @@
 | TypeScript | 5.9.3, within the OpenAPI generator’s supported peer range. Expo Doctor’s TypeScript version check is excluded explicitly |
 | Go API tools | Chi 5.5.0, oapi-codegen 2.9.0 and kin-openapi validator 0.153.0 |
 | Go API runtime | oapi-codegen/runtime 1.7.0 and UUID 1.6.0 |
+| Database | GORM 1.31.2, GORM PostgreSQL driver 1.6.0 and Goose 3.30.2 |
 | Server web and reload | templ 0.3.960 (CLI and runtime), Tailwind CSS and CLI 4.3.5, Basecoat UI 1.3.0, HTMX 2.0.8, Air 1.63.0 |
-| Event transport and validation | coder/websocket 1.8.14 |
+| Event transport and validation | coder/websocket 1.8.15 |
 | Mobile API tool | openapi-typescript 7.13.0 |
 
 [Go releases](https://go.dev/doc/devel/release) · [Node.js 24.15.0](https://nodejs.org/en/blog/release/v24.15.0) · [Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/) · [Expo starter](https://docs.expo.dev/more/create-expo/)
@@ -23,7 +24,7 @@
 - On Windows, use WSL2 for the Make workflow. Keep the checkout in the Linux filesystem and use an Android emulator or device that can reach the services. Configure Windows/WSL networking and port forwarding as needed.
 - Android emulator development requires Android Studio/SDK, an AVD and `adb` on your PATH. Boot the emulator, then use `make dev-android` with the backend running.
 - iOS Simulator development requires macOS, compatible Xcode and an installed simulator runtime. Boot a simulator, then use `make dev-ios` with the backend running.
-- Use [Expo Go for SDK 58](https://expo.dev/go) on the emulator, simulator or device. Docker with Compose v2 or later is optional.
+- Use [Expo Go for SDK 58](https://expo.dev/go) on the emulator, simulator or device. The optional container workflow requires Docker with Compose 2.22 or later.
 
 `make setup` verifies tools, runs `go mod download` and `npm ci` for Expo and server web assets, and copies missing env templates. It preserves existing env files. Use `make dev` in an interactive terminal. If terminal input or process control is unavailable, run `make dev-backend` and `make dev-mobile` in separate terminals.
 
@@ -38,6 +39,10 @@
 | `EVENT_RETENTION` | Number of retained system events, from 1 to 256. Default 256. |
 | `APP_ENV` | Zap writes plain-text logs to stderr. `development` color-codes the log levels and is the default for `make dev` and `make dev-backend`. Other values and direct server runs with the variable unset use uncolored output. |
 | `LOG_LEVEL` | `debug`, `info` (default), `warn` or `error` |
+| `DB_HOST` | Hostname or unbracketed IP. Set it to enable the PostgreSQL startup check. Compose sets it to `db`. |
+| `DB_PORT`, `DB_NAME`, `DB_USER` | Default to `5432`, `mobius` and `mobius`. For host runs, use the published PostgreSQL port. |
+| `DB_PASSWORD` | Password for the configured PostgreSQL user. Compose passes through `POSTGRES_PASSWORD`. |
+| `DB_SSLMODE` | Defaults to `verify-full`. The local Compose database uses `disable`. |
 | `mobile/.env` | Expo reads `EXPO_PUBLIC_API_URL` at bundle time. Set an explicit HTTP or HTTPS origin. Public Expo variables must contain no secrets. |
 
 | Client | Example value for `EXPO_PUBLIC_API_URL` |
@@ -67,7 +72,9 @@ Keep generated `mobile/android/` and `mobile/ios/` ignored while native projects
 
 ## Docker and troubleshooting
 
-Use `make backend-image` to build `mobius-backend:local` from the repository root context. To test it locally, run `docker run --rm -p 127.0.0.1:8080:8080 mobius-backend:local`. Use [the infrastructure guide](../infra/README.md) for PostgreSQL. `make clean` removes `server/bin/`, `mobile/dist/` and both components' `coverage/`. The image builds with pinned Node and Go, then copies the binary, certificates and asset notices to a non-root scratch runtime. A plain Go build can also compile from the tracked generated files with `cd server && go build -mod=readonly ./cmd/mobius`. Run it from any directory.
+Use `make dev-compose` to build and run the server and PostgreSQL with Compose Watch. Both published ports bind to loopback. [Compose development and PostgreSQL settings](../infra/README.md)
+
+Use `make backend-image` to build `mobius-backend:local` from the repository root context. To test it locally, run `docker run --rm -p 127.0.0.1:8080:8080 mobius-backend:local`. `make clean` removes `server/bin/`, `mobile/dist/` and both components' `coverage/`. The image builds with pinned Node and Go, then copies the binary, certificates and asset notices to a non-root scratch runtime. A plain Go build can also compile from the tracked generated files with `cd server && go build -mod=readonly ./cmd/mobius`. Run it from any directory.
 
 - If the backend fails to bind, check for another listener and use a free `PORT` with the corresponding mobile URL.
 - If the app loads but shows an API error, check the URL from the target network and try `curl -fsS http://127.0.0.1:8080/healthz` on the host.

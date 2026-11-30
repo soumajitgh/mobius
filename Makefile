@@ -3,11 +3,11 @@ SHELL := /bin/sh
 
 .NOTPARALLEL:
 
-.PHONY: help doctor setup dev dev-backend dev-mobile dev-android dev-ios \
-	build build-backend build-mobile lint typecheck \
-	fmt fmt-check generate generate-check check infra-up infra-down infra-logs infra-ps \
-	backend-image clean web-build web-watch server-dev server-build server-generate \
-	server-lint server-fmt server-check server-image
+.PHONY: help doctor setup clean \
+	dev dev-backend dev-compose dev-mobile dev-android dev-ios web-watch \
+	build build-backend build-mobile backend-image \
+	fmt fmt-check lint typecheck generate generate-check check server-check \
+	infra-up migrate-up migrate-status migrate-down
 
 help: ## Show available commands
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-20s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -28,10 +28,11 @@ dev: ## Start the backend and interactive Expo Metro together
 	+$(MAKE) -C server dev-tool
 	bash scripts/dev.sh
 
-server-dev: dev-backend ## Alias for dev-backend
-
 dev-backend: ## Run the Go server with Air hot reload
 	+$(MAKE) -C server dev
+
+dev-compose: ## Run the Go server and PostgreSQL with Compose Watch
+	docker compose up --build --watch
 
 dev-mobile: ## Start Expo Metro in the foreground
 	+$(MAKE) -C mobile dev
@@ -42,9 +43,10 @@ dev-android: ## Start Expo and open Android
 dev-ios: ## Start Expo and open the iOS Simulator
 	+$(MAKE) -C mobile ios
 
-build: build-backend build-mobile ## Build the Go binary and both Expo JS bundles
+web-watch: ## Watch embedded dashboard assets in the foreground
+	+$(MAKE) -C server web-watch
 
-server-build: build-backend ## Alias for build-backend
+build: build-backend build-mobile ## Build the Go binary and both Expo JS bundles
 
 build-backend: ## Compile the Go server
 	+$(MAKE) -C server build
@@ -52,35 +54,26 @@ build-backend: ## Compile the Go server
 build-mobile: ## Export Android and iOS JavaScript and assets
 	+$(MAKE) -C mobile build
 
-server-lint: ## Run Go vet
-	+$(MAKE) -C server lint
+backend-image: ## Build the local server container image
+	+$(MAKE) -C server image
 
-lint: server-lint ## Run Go vet and Expo ESLint
+lint: ## Run Go vet and Expo ESLint
+	+$(MAKE) -C server lint
 	+$(MAKE) -C mobile lint
 
 typecheck: ## Run the mobile TypeScript compiler without emitting files
 	+$(MAKE) -C mobile typecheck
 
-server-fmt: ## Format server Go and templ source
+fmt: ## Apply Go, templ and mobile formatting
 	+$(MAKE) -C server fmt
-
-fmt: server-fmt ## Apply Go, templ and mobile formatting
 	+$(MAKE) -C mobile fmt
 
 fmt-check: ## Check Go and mobile formatting
 	+$(MAKE) -C server fmt-check
 	+$(MAKE) -C mobile fmt-check
 
-web-build: ## Build embedded web assets
-	+$(MAKE) -C server web-build
-
-web-watch: ## Watch web assets in the foreground
-	+$(MAKE) -C server web-watch
-
-server-generate: ## Generate Go API bindings, templ and web assets
+generate: ## Regenerate server artifacts and mobile OpenAPI bindings
 	+$(MAKE) -C server generate
-
-generate: server-generate ## Regenerate server artifacts and mobile OpenAPI bindings
 	+$(MAKE) -C mobile generate
 
 generate-check: ## Regenerate artifacts and fail on missing, untracked or stale files
@@ -89,27 +82,20 @@ generate-check: ## Regenerate artifacts and fail on missing, untracked or stale 
 server-check: ## Check server generation, formatting, vet and build
 	+$(MAKE) -C server check
 
-check: ## Verify generated artifacts, server, mobile and both builds
-	+$(MAKE) generate-check
+check: generate-check ## Verify generated artifacts, server, mobile and both builds
 	+$(MAKE) -C server verify
 	+$(MAKE) -C mobile fmt-check lint typecheck doctor build
 
 infra-up: ## Start PostgreSQL and wait for it to become healthy
 	docker compose up -d --wait --wait-timeout 60 db
 
-infra-down: ## Stop local infrastructure and keep database data
-	docker compose down
-
-infra-logs: ## Follow PostgreSQL logs
-	docker compose logs -f db
-
-infra-ps: ## Show local infrastructure status
-	docker compose ps
-
-server-image: backend-image ## Alias for backend-image
-
-backend-image: ## Build the local server container image
-	+$(MAKE) -C server image
+migrate-up: ## Apply pending SQL migrations to the Compose database
+migrate-status: ## Show SQL migration status for the Compose database
+migrate-down: ## Roll back the latest SQL migration on the Compose database
+migrate-up migrate-status migrate-down:
+	docker compose build server
+	docker compose up -d --no-recreate --wait --wait-timeout 60 db
+	docker compose run --rm --no-deps --entrypoint /mobius-migrate server $(@:migrate-%=%)
 
 clean: ## Remove binaries, bundle exports and coverage
 	+$(MAKE) -C server clean
