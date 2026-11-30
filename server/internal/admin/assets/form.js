@@ -14,7 +14,7 @@ const confirmation = form.elements.namedItem('password_confirmation');
 function validatePasswords() {
   const password = form.elements.namedItem('password');
   const length = Array.from(password.value).length;
-  password.setCustomValidity(length < 15 || length > 128 ? 'Enter 15 to 128 characters.' : '');
+  password.setCustomValidity(length < 8 || length > 128 ? 'Enter 8 to 128 characters.' : '');
   if (confirmation) {
     confirmation.setCustomValidity(confirmation.value === password.value ? '' : 'Passwords must match.');
   }

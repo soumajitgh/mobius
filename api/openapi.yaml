@@ -374,8 +374,8 @@ components:
       required: [email, password, password_confirmation]
       properties:
         email: { type: string, format: email, maxLength: 254 }
-        password: { type: string, minLength: 15, maxLength: 128 }
-        password_confirmation: { type: string, minLength: 15, maxLength: 128 }
+        password: { type: string, minLength: 8, maxLength: 128 }
+        password_confirmation: { type: string, minLength: 8, maxLength: 128 }
     LoginInput:
       {
         "type": "object",
@@ -383,7 +383,7 @@ components:
         "properties":
           {
             "email": { "type": "string", "format": "email", "maxLength": 254 },
-            "password": { "type": "string", "minLength": 15, "maxLength": 128 },
+            "password": { "type": "string", "minLength": 8, "maxLength": 128 },
           },
         "required": ["email", "password"],
       }
@@ -395,7 +395,7 @@ components:
           {
             "name": { "type": "string", "minLength": 2, "maxLength": 100 },
             "email": { "type": "string", "format": "email", "maxLength": 254 },
-            "password": { "type": "string", "minLength": 15, "maxLength": 128 },
+            "password": { "type": "string", "minLength": 8, "maxLength": 128 },
             "role": { "type": "string", "enum": ["admin", "user"] },
           },
         "required": ["name", "email", "password", "role"],
@@ -408,7 +408,7 @@ components:
           {
             "name": { "type": "string", "minLength": 2, "maxLength": 100 },
             "email": { "type": "string", "format": "email", "maxLength": 254 },
-            "password": { "type": "string", "minLength": 15, "maxLength": 128 },
+            "password": { "type": "string", "minLength": 8, "maxLength": 128 },
             "role": { "type": "string", "enum": ["admin", "user"] },
             "is_active": { "type": "boolean" },
           },
