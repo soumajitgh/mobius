@@ -2,12 +2,16 @@
 SHELL := /bin/sh
 .NOTPARALLEL:
 
-GO_SOURCES := $(shell find cmd internal migrations -name '*.go' ! -name generated.go ! -name '*_templ.go' -not -path '*/node_modules/*')
+GO_SOURCES := $(shell find cmd internal migrations tests -name '*.go' ! -name generated.go ! -name '*_templ.go' -not -path '*/node_modules/*')
 TEMPL_ROOT := internal/admin/templates
 TEMPL_SOURCES := $(shell find $(TEMPL_ROOT) -name '*.templ')
 
 .PHONY: help setup dev dev-tool web-build web-watch generate generate-check build build-current \
-	lint fmt fmt-check check verify validate image clean
+	lint fmt fmt-check check verify validate test test-race coverage image clean \
+	build-sandbox test-integration test-sandbox-integration test-sandbox-security coverage-integration
+
+SANDBOX_RUN ?= .
+SANDBOX_PACKAGES := ./internal/sandbox/... ./tests/...
 
 help: ## Show server commands
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -71,8 +75,43 @@ validate:
 	go mod verify
 	go mod tidy -diff
 
+test: ## Run the standard Go test suite
+	go test ./...
+
+test-race: ## Run the standard Go test suite with the race detector
+	go test -race -count=1 ./...
+
+coverage: ## Report backend and sandbox unit test coverage
+	mkdir -p coverage
+	go test -coverpkg=./cmd/...,./internal/...,./migrations/... -coverprofile=coverage/backend.out ./...
+	go tool cover -func=coverage/backend.out > coverage/backend.txt
+	tail -1 coverage/backend.txt
+	go test -coverpkg=./internal/sandbox/... -coverprofile=coverage/sandbox-unit.out $(SANDBOX_PACKAGES)
+	go tool cover -func=coverage/sandbox-unit.out
+
+build-sandbox: ## Build the local Docker sandbox image
+	docker --host "$${MOBIUS_DOCKER_HOST:-unix:///var/run/docker.sock}" build \
+		--platform "$${MOBIUS_SANDBOX_PLATFORM:-linux/amd64}" \
+		-t "$${MOBIUS_SANDBOX_IMAGE:-mobius-sandbox:dev}" ../deployments/sandbox
+
+test-integration: test-sandbox-integration ## Run the Docker sandbox and existing identity integration tests
+	cd .. && bash scripts/test-identity.sh
+
+test-sandbox-integration: ## Run the Docker sandbox integration suite
+test-sandbox-security: ## Run the Docker sandbox security and resource checks
+test-sandbox-security: SANDBOX_RUN = TestDocker(Security|NetworkIsolation|Ownership|ResourceEnforcement)
+test-sandbox-integration test-sandbox-security:
+	go test -tags=integration -v -count=1 -timeout=15m -run '$(SANDBOX_RUN)' ./internal/sandbox/docker/...
+
+coverage-integration: ## Report combined sandbox unit and Docker integration coverage
+	mkdir -p coverage
+	go test -tags=integration -count=1 -timeout=15m -coverpkg=./internal/sandbox/... \
+		-coverprofile=coverage/sandbox.out $(SANDBOX_PACKAGES)
+	go tool cover -func=coverage/sandbox.out
+	go tool cover -html=coverage/sandbox.out -o coverage/sandbox.html
+
 image: ## Build the local backend container image
 	cd .. && docker build -f server/Dockerfile -t mobius-backend:local .
 
 clean: ## Remove compiled binaries, Air output and coverage
-	rm -rf bin coverage
+	rm -rf bin coverage coverage.out

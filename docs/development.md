@@ -94,7 +94,14 @@ The standalone provider uses a local Linux Docker Engine with API 1.49 or newer.
 | `MOBIUS_SANDBOX_NOFILE_LIMIT` | `65536` for both the soft and hard file descriptor limits. |
 | `MOBIUS_SANDBOX_OPERATION_TIMEOUT`, `MOBIUS_SANDBOX_STOP_TIMEOUT` | `120s` for each operation and `30s` for graceful process exit. |
 
-Run `make sandbox-image` and then `make test-sandbox-docker` against the same local Engine. On Docker Desktop, use the socket from `docker context inspect` in `MOBIUS_DOCKER_HOST`. Set the same image and platform for the build and the suite. The suite creates and cleans up its own containers and volumes.
+Run `make test` or `make test-race` for the regular Go suite without Docker. Run `make coverage` for backend and sandbox unit coverage.
+
+Run `make build-sandbox` once and then `make test-sandbox-integration` against the same local Engine. On Docker Desktop, use the socket from `docker context inspect` in `MOBIUS_DOCKER_HOST` if the default socket is unavailable. Set the same image and platform for the build and the suite. The suite verifies that its test-owned containers, networks, and volumes are removed. It retains the shared image.
+
+- `make test-sandbox-security` runs the isolation and resource checks.
+- `make test-sandbox-integration SANDBOX_RUN='TestDocker(FailureRecovery|ProviderReinitialization)'` runs the recovery checks.
+- `make coverage-integration` writes the combined sandbox coverage report to `server/coverage/sandbox.html`.
+- `make test-integration` also runs the existing identity integration suite in a temporary PostgreSQL cluster.
 
 The storage provisioner owns the two volumes. Both must be plain local named volumes with `mobius.managed=true`, matching `mobius.deployment.id` and `mobius.workspace.id` labels, and a `mobius.storage.role` label of `workspace` or `session-state`. The session-state volume also needs the matching `mobius.session.id`. Prepare both volumes for UID and GID `10001` and keep them assigned throughout creation and use. The provider mounts them at `/workspace` and `/home/mobius` and preserves them on destroy.
 

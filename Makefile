@@ -82,7 +82,7 @@ generate-check: ## Regenerate artifacts and fail on missing, untracked or stale 
 server-check: ## Check server generation, formatting, vet and build
 	+$(MAKE) -C server check
 
-check: generate-check test ## Verify generated artifacts, server, mobile and both builds
+check: generate-check test-race ## Verify generated artifacts, server, mobile and both builds
 	+$(MAKE) -C server verify
 	+$(MAKE) -C mobile fmt-check lint typecheck doctor build
 
@@ -106,19 +106,24 @@ clean: ## Remove binaries, bundle exports and coverage
 	+$(MAKE) -C server clean
 	+$(MAKE) -C mobile clean
 
-.PHONY: sandbox-image test test-integration test-sandbox-docker vuln
-sandbox-image: ## Build the local Docker sandbox image
-	docker build --platform "$${MOBIUS_SANDBOX_PLATFORM:-linux/amd64}" \
-		-t "$${MOBIUS_SANDBOX_IMAGE:-mobius-sandbox:dev}" deployments/sandbox
+.PHONY: build-sandbox test test-race coverage coverage-integration \
+	test-integration test-sandbox-integration test-sandbox-security sandbox-image test-sandbox-docker vuln
 
-test: ## Run Go tests with the race detector
-	cd server && go test -race ./...
+build-sandbox: ## Build the local Docker sandbox image
 
-test-integration: ## Run identity tests in a temporary PostgreSQL cluster
-	bash scripts/test-identity.sh
+test: ## Run the standard Go test suite
+test-race: ## Run the standard Go test suite with the race detector
+coverage: ## Report backend and sandbox unit test coverage
+coverage-integration: ## Report combined sandbox unit and Docker integration coverage
+test-integration: ## Run the Docker sandbox and existing identity integration tests
+test-sandbox-integration: ## Run the Docker sandbox integration suite
+test-sandbox-security: ## Run the Docker sandbox security and resource checks
 
-test-sandbox-docker: ## Run the opt-in Docker sandbox integration suite
-	cd server && go test -race -tags=sandbox_integration -count=1 ./internal/sandbox/docker
+build-sandbox test test-race coverage coverage-integration test-integration test-sandbox-integration test-sandbox-security:
+	+$(MAKE) -C server $@
+
+sandbox-image: build-sandbox
+test-sandbox-docker: test-sandbox-integration
 
 vuln: ## Check server dependencies against the Go vulnerability database
 	cd server && go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
