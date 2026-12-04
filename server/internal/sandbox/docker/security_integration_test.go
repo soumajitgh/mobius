@@ -17,6 +17,7 @@ import (
 func TestDockerSecurity(t *testing.T) {
 	secret := uuid.NewString()
 	t.Setenv("MOBIUS_INTEGRATION_TEST_SECRET", secret)
+	t.Setenv("MOBIUS_SECRET_TOKEN", secret)
 	f := dockerFixture(t)
 	own, other := f.NewSpec(t), f.NewSpec(t)
 	first := createDockerSandbox(t, f, own, true)
@@ -45,6 +46,7 @@ func TestDockerSecurity(t *testing.T) {
 	require.Equal(t, own.Storage, storage)
 	for _, env := range item.Config.Env {
 		require.NotContains(t, env, "MOBIUS_INTEGRATION_TEST_SECRET")
+		require.NotContains(t, env, "MOBIUS_SECRET_TOKEN")
 		require.NotContains(t, env, secret)
 	}
 
@@ -61,6 +63,7 @@ func TestDockerSecurity(t *testing.T) {
 		test ! -e /workspace/persistence-marker
 		test ! -e /home/mobius/persistence-marker
 		test -z "${MOBIUS_INTEGRATION_TEST_SECRET+x}"
+		test -z "${MOBIUS_SECRET_TOKEN+x}"
 		touch /workspace/own-marker /home/mobius/own-marker
 	`)
 	runDocker(t, f, second.ExternalID, "sh", "-ec", `

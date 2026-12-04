@@ -2,15 +2,16 @@
 SHELL := /bin/sh
 .NOTPARALLEL:
 
-GO_SOURCES := $(shell find cmd internal migrations tests -name '*.go' ! -name generated.go ! -name '*_templ.go' -not -path '*/node_modules/*')
+GO_SOURCES := $(shell find cmd internal migrations runner tests -name '*.go' ! -name generated.go ! -name '*_templ.go' -not -path '*/node_modules/*')
 TEMPL_ROOT := internal/admin/templates
 TEMPL_SOURCES := $(shell find $(TEMPL_ROOT) -name '*.templ')
 
 .PHONY: help setup dev dev-tool web-build web-watch generate generate-check build build-current \
 	lint fmt fmt-check check verify validate test test-race coverage image clean \
-	build-sandbox test-integration test-sandbox-integration test-sandbox-security coverage-integration
+	runner build-runner test-runner build-sandbox test-integration test-sandbox-integration test-sandbox-security coverage-integration
 
 SANDBOX_RUN ?= .
+SANDBOX_TEST_IN_DOCKER ?= $(if $(filter Darwin,$(shell uname -s)),1,0)
 SANDBOX_PACKAGES := ./internal/sandbox/... ./tests/...
 
 help: ## Show server commands
@@ -68,7 +69,7 @@ fmt-check: ## Check formatting without changing files
 check: generate-check ## Check drift, formatting, module integrity, vet and build
 	+$(MAKE) verify
 
-verify: fmt-check validate lint
+verify: fmt-check validate lint build-runner
 	+$(MAKE) build-current
 
 validate:
@@ -89,10 +90,20 @@ coverage: ## Report backend and sandbox unit test coverage
 	go test -coverpkg=./internal/sandbox/... -coverprofile=coverage/sandbox-unit.out $(SANDBOX_PACKAGES)
 	go tool cover -func=coverage/sandbox-unit.out
 
+runner: ## Run the local Runner on loopback
+	go run -mod=readonly ./cmd/runner
+
+build-runner: ## Build the Runner executable
+	mkdir -p bin
+	go build -mod=readonly -trimpath -o bin/runner ./cmd/runner
+
+test-runner: ## Run Runner configuration, lifecycle, HTTP and client tests
+	go test -mod=readonly ./cmd/runner ./runner/...
+
 build-sandbox: ## Build the local Docker sandbox image
-	docker --host "$${MOBIUS_DOCKER_HOST:-unix:///var/run/docker.sock}" build \
+	cd .. && docker --host "$${MOBIUS_DOCKER_HOST:-unix:///var/run/docker.sock}" build \
 		--platform "$${MOBIUS_SANDBOX_PLATFORM:-linux/amd64}" \
-		-t "$${MOBIUS_SANDBOX_IMAGE:-mobius-sandbox:dev}" ../deployments/sandbox
+		-t "$${MOBIUS_SANDBOX_IMAGE:-mobius-sandbox:dev}" -f deployments/sandbox/Dockerfile .
 
 test-integration: test-sandbox-integration ## Run the Docker sandbox and existing identity integration tests
 	cd .. && bash scripts/test-identity.sh
@@ -101,7 +112,22 @@ test-sandbox-integration: ## Run the Docker sandbox integration suite
 test-sandbox-security: ## Run the Docker sandbox security and resource checks
 test-sandbox-security: SANDBOX_RUN = TestDocker(Security|NetworkIsolation|Ownership|ResourceEnforcement)
 test-sandbox-integration test-sandbox-security:
+ifeq ($(SANDBOX_TEST_IN_DOCKER),1)
+	mkdir -p bin
+	@set -eu; \
+		platform="$${MOBIUS_SANDBOX_PLATFORM:-linux/amd64}"; \
+		image="$${MOBIUS_SANDBOX_IMAGE:-mobius-sandbox:dev}"; \
+		caller="mobius-it-caller-$$(uuidgen | tr '[:upper:]' '[:lower:]')"; \
+		CGO_ENABLED=0 GOOS=linux GOARCH="$${platform#linux/}" go test -tags=integration -c -o bin/sandbox-integration.test ./internal/sandbox/docker; \
+		docker --host "$${MOBIUS_DOCKER_HOST:-unix:///var/run/docker.sock}" run --rm --platform "$$platform" \
+			--name "$$caller" --user 0:0 -e MOBIUS_RUNNER_TEST_CALLER="$$caller" \
+			-e MOBIUS_SANDBOX_IMAGE="$$image" -e MOBIUS_SANDBOX_PLATFORM="$$platform" \
+			--mount "type=bind,src=$${MOBIUS_DOCKER_TEST_SOCKET:-/var/run/docker.sock},dst=/var/run/docker.sock" \
+			--mount "type=bind,src=$(CURDIR)/bin/sandbox-integration.test,dst=/opt/mobius/sandbox-integration.test,readonly" \
+			"$$image" /opt/mobius/sandbox-integration.test -test.v -test.count=1 -test.timeout=15m -test.run '$(SANDBOX_RUN)'
+else
 	go test -tags=integration -v -count=1 -timeout=15m -run '$(SANDBOX_RUN)' ./internal/sandbox/docker/...
+endif
 
 coverage-integration: ## Report combined sandbox unit and Docker integration coverage
 	mkdir -p coverage

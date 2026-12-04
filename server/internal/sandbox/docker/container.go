@@ -8,10 +8,13 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
 )
@@ -22,21 +25,26 @@ const (
 )
 
 func (p *Provider) Create(ctx context.Context, spec sandbox.SandboxSpec) (*sandbox.Runtime, error) {
+	runtime, _, err := p.create(ctx, spec)
+	return runtime, err
+}
+
+func (p *Provider) create(ctx context.Context, spec sandbox.SandboxSpec) (*sandbox.Runtime, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, p.cfg.Timeout)
 	defer cancel()
 	spec, err := p.cfg.Policy().Apply(spec)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if spec.Network != sandbox.NetworkDisabled {
-		return nil, fmt.Errorf("%w: Docker provider supports disabled networking", sandbox.ErrUnsupported)
+	if spec.Network == sandbox.NetworkRestricted {
+		return nil, false, fmt.Errorf("%w: Docker provider cannot enforce restricted egress", sandbox.ErrUnsupported)
 	}
 	if spec.Storage.WorkspaceRef == spec.Storage.SessionStateRef {
-		return nil, fmt.Errorf("%w: workspace and session storage must be distinct", sandbox.ErrInvalidSpec)
+		return nil, false, fmt.Errorf("%w: workspace and session storage must be distinct", sandbox.ErrInvalidSpec)
 	}
 	resources, err := p.resources(spec.Resources)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	data, err := json.Marshal(struct {
 		Spec     sandbox.SandboxSpec
@@ -44,26 +52,34 @@ func (p *Provider) Create(ctx context.Context, spec sandbox.SandboxSpec) (*sandb
 		Nofile   int64
 	}{spec, p.cfg.Platform, p.cfg.Nofile})
 	if err != nil {
-		return nil, fmt.Errorf("encode Docker sandbox configuration: %w", err)
+		return nil, false, fmt.Errorf("encode Docker sandbox configuration: %w", err)
 	}
 	labels := p.labels(spec, fmt.Sprintf("%x", sha256.Sum256(data)))
+	if spec.Network == sandbox.NetworkPrivate {
+		labels[labelNetwork] = string(spec.Network)
+	}
 	existing, err := p.existing(ctx, spec, labels, resources)
 	if existing != nil || err != nil {
-		return existing, err
+		return existing, false, err
 	}
 
 	if err := p.checkVolumes(ctx, spec); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	image, err := p.engine.ImageInspect(ctx, spec.Image, client.ImageInspectWithPlatform(&p.platform))
 	if err != nil {
-		return nil, engineError(ctx, "inspect approved image", err)
+		return nil, false, engineError(ctx, "inspect approved image", err)
 	}
 	if image.Os != p.platform.OS || image.Architecture != p.platform.Architecture || image.ID == "" || image.Config == nil {
-		return nil, fmt.Errorf("%w: approved image does not match the configured platform", sandbox.ErrInvalidSpec)
+		return nil, false, fmt.Errorf("%w: approved image does not match the configured platform", sandbox.ErrInvalidSpec)
 	}
 	if len(image.Config.Volumes) != 0 {
-		return nil, fmt.Errorf("%w: approved image declares implicit volume mounts", sandbox.ErrPolicyViolation)
+		return nil, false, fmt.Errorf("%w: approved image declares implicit volume mounts", sandbox.ErrPolicyViolation)
+	}
+	for _, env := range image.Config.Env {
+		if name, _, _ := strings.Cut(env, "="); name == "MOBIUS_SECRET_TOKEN" {
+			return nil, false, fmt.Errorf("%w: approved image declares a control-plane credential", sandbox.ErrPolicyViolation)
+		}
 	}
 	// The containerd image store reports the selected manifest as Image.ID,
 	// but only the indexed image reference is guaranteed to resolve by name.
@@ -72,33 +88,51 @@ func (p *Provider) Create(ctx context.Context, spec sandbox.SandboxSpec) (*sandb
 		imageRef = image.RepoDigests[0]
 	}
 
-	result, err := p.engine.ContainerCreate(ctx, p.createOptions(spec, imageRef, labels, resources))
+	var bridge network.Inspect
+	var createdBridge bool
+	if spec.Network == sandbox.NetworkPrivate {
+		bridge, createdBridge, err = p.ensureRunnerNetwork(ctx, spec.ID, labels)
+		if err != nil {
+			return nil, false, err
+		}
+	}
+	opts := p.createOptions(spec, imageRef, labels, resources)
+	p.runnerOptions(&opts, spec, bridge)
+	result, err := p.engine.ContainerCreate(ctx, opts)
 	if errdefs.IsConflict(err) {
-		return p.resolveCreateConflict(ctx, spec, labels, resources, err)
+		runtime, err := p.resolveCreateConflict(ctx, spec, labels, resources, err)
+		return runtime, false, err
 	}
 	if err != nil {
-		return nil, engineError(ctx, "create container", err)
+		cause := engineError(ctx, "create container", err)
+		// An indeterminate create can be recovered by name on retry.
+		if createdBridge && (errdefs.IsInvalidArgument(err) || errdefs.IsNotFound(err) || errdefs.IsFailedPrecondition(err)) {
+			cause = errors.Join(cause, p.removeRunnerNetwork(ctx, bridge.ID))
+		}
+		return nil, false, cause
 	}
 
 	item, err := p.inspectContainer(ctx, result.ID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if item.ID != result.ID || !p.ownsContainer(item, spec.ID) {
-		return nil, fmt.Errorf("%w: created Docker container ownership mismatch", sandbox.ErrPolicyViolation)
+		return nil, false, fmt.Errorf("%w: created Docker container ownership mismatch", sandbox.ErrPolicyViolation)
 	}
 	if err := p.checkCreated(ctx, item, spec, labels, resources); err != nil {
 		// Cleanup only a confirmed unusable container created by this call.
-		// After an uncertain failure the same request can recover it by name.
 		if errors.Is(err, sandbox.ErrPolicyViolation) || errors.Is(err, sandbox.ErrUnsupported) {
 			_, removeErr := p.engine.ContainerRemove(ctx, item.ID, client.ContainerRemoveOptions{})
 			if removeErr != nil && !errdefs.IsNotFound(removeErr) {
 				err = errors.Join(err, engineError(ctx, "remove unusable container", removeErr))
+			} else if createdBridge {
+				err = errors.Join(err, p.removeRunnerNetwork(ctx, bridge.ID))
 			}
 		}
-		return nil, err
+		return nil, false, err
 	}
-	return p.runtime(item)
+	runtime, err := p.runtime(item)
+	return runtime, err == nil, err
 }
 
 func (p *Provider) createOptions(spec sandbox.SandboxSpec, imageRef string, labels map[string]string, resources container.Resources) client.ContainerCreateOptions {
@@ -170,7 +204,7 @@ func (p *Provider) checkCreated(ctx context.Context, item container.InspectRespo
 			return fmt.Errorf("%w: Docker container specification differs", sandbox.ErrConflict)
 		}
 	}
-	if err := checkIsolation(item); err != nil {
+	if err := p.checkIsolation(ctx, item); err != nil {
 		return err
 	}
 	configured := item.HostConfig.Resources
@@ -190,6 +224,27 @@ func (p *Provider) checkCreated(ctx context.Context, item container.InspectRespo
 }
 
 func checkIsolation(item container.InspectResponse) error {
+	if err := checkContainerIsolation(item); err != nil {
+		return err
+	}
+	return checkNetworkIsolation(item.HostConfig, item.NetworkSettings)
+}
+
+func (p *Provider) checkIsolation(ctx context.Context, item container.InspectResponse) error {
+	if item.Config.Labels[labelNetwork] != string(sandbox.NetworkPrivate) {
+		return checkIsolation(item)
+	}
+	if err := checkContainerIsolation(item); err != nil {
+		return err
+	}
+	if _, err := runnerCredential(item); err != nil {
+		return err
+	}
+	_, err := p.checkRunnerNetwork(ctx, item)
+	return err
+}
+
+func checkContainerIsolation(item container.InspectResponse) error {
 	host := item.HostConfig
 	if host == nil || item.Config == nil || item.Config.User != sandboxUser || item.Config.WorkingDir != workspacePath ||
 		host.Privileged || len(host.CapAdd) != 0 || !slices.Contains(host.CapDrop, "ALL") ||
@@ -199,7 +254,7 @@ func checkIsolation(item container.InspectResponse) error {
 		len(host.Binds) != 0 || len(host.VolumesFrom) != 0 {
 		return fmt.Errorf("%w: Docker container isolation settings differ", sandbox.ErrPolicyViolation)
 	}
-	return checkNetworkIsolation(host, item.NetworkSettings)
+	return nil
 }
 
 func (p *Provider) resources(limits sandbox.ResourceLimits) (container.Resources, error) {
@@ -228,7 +283,7 @@ func (p *Provider) Start(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if err := checkIsolation(item); err != nil {
+	if err := p.checkIsolation(ctx, item); err != nil {
 		return err
 	}
 	storage, err := attachedStorage(item)
@@ -282,22 +337,48 @@ func (p *Provider) Destroy(ctx context.Context, id string) error {
 	defer cancel()
 	item, err := p.lookup(ctx, id)
 	if errors.Is(err, sandbox.ErrNotFound) {
+		return p.removeOrphanRunnerNetwork(ctx, id, 0)
+	}
+	if err != nil {
+		return err
+	}
+	return p.destroy(ctx, item)
+}
+
+func (p *Provider) destroy(ctx context.Context, item container.InspectResponse) error {
+	if err := p.stopContainer(ctx, item); err != nil {
+		if !errors.Is(err, sandbox.ErrNotFound) {
+			return err
+		}
+	} else if _, err := p.engine.ContainerRemove(ctx, item.ID, client.ContainerRemoveOptions{}); err != nil && !errdefs.IsNotFound(err) {
+		return engineError(ctx, "remove container", err)
+	}
+	if item.Config.Labels[labelNetwork] != string(sandbox.NetworkPrivate) {
+		return nil
+	}
+	n, err := p.inspectRunnerNetwork(ctx, item.Config.Labels[labelSandbox], item.Config.Labels)
+	if errors.Is(err, sandbox.ErrNotFound) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if err := p.stopContainer(ctx, item); err != nil {
-		if errors.Is(err, sandbox.ErrNotFound) {
-			return nil
-		}
-		return err
+	return p.removeRunnerNetwork(ctx, n.ID)
+}
+
+func (p *Provider) removeOrphanRunnerNetwork(ctx context.Context, id string, generation int64) error {
+	var labels map[string]string
+	if generation > 0 {
+		labels = map[string]string{labelGeneration: strconv.FormatInt(generation, 10)}
 	}
-	_, err = p.engine.ContainerRemove(ctx, item.ID, client.ContainerRemoveOptions{})
-	if errdefs.IsNotFound(err) {
+	n, err := p.inspectRunnerNetwork(ctx, id, labels)
+	if errors.Is(err, sandbox.ErrNotFound) {
 		return nil
 	}
-	return engineError(ctx, "remove container", err)
+	if err != nil {
+		return err
+	}
+	return p.removeRunnerNetwork(ctx, n.ID)
 }
 
 func (p *Provider) runtime(item container.InspectResponse) (*sandbox.Runtime, error) {

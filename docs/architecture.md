@@ -1,11 +1,14 @@
 # Architecture
 
-Mobius uses one Go module and one HTTP listener. A parent Chi router mounts the admin dashboard, generated REST handlers, and WebSocket upgrade. The Expo app remains an independent npm package. The Compose development server connects to PostgreSQL through GORM.
+Mobius uses one Go module. The control plane uses one HTTP listener. A parent Chi router mounts the admin dashboard, generated REST handlers, and WebSocket upgrade. The Expo app remains an independent npm package. The Compose development server connects to PostgreSQL through GORM.
 
 | Package | Responsibility |
 | --- | --- |
 | `cmd/mobius` | Signal context, process configuration and structured logging |
 | `cmd/migrate` | Explicit Goose migration commands |
+| `cmd/runner`, `runner` | Standalone sandbox executable, configuration, and bounded shutdown |
+| `runner/protocol`, `runner/server`, `runner/client` | Private Runner contract, authenticated HTTP API, and control-plane client |
+| `internal/sandbox`, `internal/sandbox/docker` | Sandbox policy, Runner provisioning and identity verification, and Docker infrastructure |
 | `internal/config` | Environment parsing and validation |
 | `internal/app` | Construction, startup connectivity, listener lifecycle and bounded shutdown |
 | `internal/database` | PostgreSQL connection setup and startup connectivity check |
@@ -26,6 +29,8 @@ The WebSocket adapter has a bounded number of active connections. The journal st
 The application verifies PostgreSQL connectivity before opening the HTTP listener and closes the connection pool on exit. The identity package defines the repository interface and `identity/postgres` implements it. Goose applies versioned SQL from [`server/migrations`](../server/migrations/README.md) at startup before the HTTP listener opens. Status and event data live in memory.
 
 The Go module path is `github.com/soumajitgh/mobius/server`. The OpenAPI and JSON Schema contracts live in `api/`. Root Make targets keep generation and verification coordinated.
+
+The Runner lives in the execution plane and has its own private listener inside the sandbox. The Sandbox service creates and starts the container, polls Runner readiness, and verifies runtime identity before returning a provisioned sandbox. The Docker provider owns private endpoint discovery and generation credentials. The Runner depends on the Go standard library and Chi.
 
 ## Future boundaries
 

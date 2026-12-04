@@ -15,6 +15,7 @@ COPY api/openapi.yaml /src/api/openapi.yaml
 COPY server/oapi-codegen.yaml ./
 COPY server/cmd ./cmd
 COPY server/internal ./internal
+COPY server/runner ./runner
 COPY server/migrations ./migrations
 COPY --from=admin-assets /src/assets/ ./internal/admin/assets/
 RUN go tool validate ../api/openapi.yaml \

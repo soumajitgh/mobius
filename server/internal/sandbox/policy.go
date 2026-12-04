@@ -71,7 +71,7 @@ func (spec SandboxSpec) validate() error {
 		return fmt.Errorf("%w: resource limits cannot be negative", ErrInvalidSpec)
 	}
 	switch spec.Network {
-	case "", NetworkDisabled, NetworkRestricted:
+	case "", NetworkDisabled, NetworkPrivate, NetworkRestricted:
 		return nil
 	default:
 		return fmt.Errorf("%w: invalid network policy", ErrInvalidSpec)

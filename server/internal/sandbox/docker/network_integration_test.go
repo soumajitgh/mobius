@@ -80,7 +80,7 @@ func TestDockerNetworkIsolation(t *testing.T) {
 	require.NoError(t, err)
 	probe, err := f.Engine.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Name: f.DeploymentID + "-probe", Platform: &f.Platform,
-		Config:     &container.Config{Image: f.Image, Labels: f.Labels()},
+		Config:     &container.Config{Image: f.Image, Labels: f.Labels(), Cmd: []string{"sleep", "infinity"}},
 		HostConfig: &container.HostConfig{NetworkMode: container.NetworkMode(name)},
 	})
 	require.NoError(t, err)

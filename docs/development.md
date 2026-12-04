@@ -105,4 +105,27 @@ Run `make build-sandbox` once and then `make test-sandbox-integration` against t
 
 The storage provisioner owns the two volumes. Both must be plain local named volumes with `mobius.managed=true`, matching `mobius.deployment.id` and `mobius.workspace.id` labels, and a `mobius.storage.role` label of `workspace` or `session-state`. The session-state volume also needs the matching `mobius.session.id`. Prepare both volumes for UID and GID `10001` and keep them assigned throughout creation and use. The provider mounts them at `/workspace` and `/home/mobius` and preserves them on destroy.
 
-The image runs offline with loopback networking, no published ports, and a fixed non-root user. Set `NetworkDisabled` in sandbox specifications. Create a sandbox with a fresh ID for each generation and use the same ID and specification when retrying that creation.
+Sandbox specifications default to `NetworkDisabled`, which allows only loopback. Sandboxes use a fixed non-root user and publish no ports. Use the same ID and specification when retrying creation.
+
+### Runner
+
+`make build-runner` writes `server/bin/runner`. `make test-runner` runs the Runner configuration, lifecycle, HTTP API, and client tests. To run independently on loopback, use a throwaway token and a local sandbox identity.
+
+```sh
+MOBIUS_RUNNER_TOKEN="$(openssl rand -hex 32)" \
+  MOBIUS_SANDBOX_ID=local-runner MOBIUS_SANDBOX_GENERATION=1 make runner
+```
+
+| Runner input | Default |
+| --- | --- |
+| `MOBIUS_RUNNER_PORT` | `8081` |
+| `MOBIUS_RUNNER_TOKEN` | Required. Docker generates it from 32 random bytes when it creates a sandbox. |
+| `MOBIUS_SANDBOX_ID` and `MOBIUS_SANDBOX_GENERATION` | Required. Use a fresh sandbox ID for each positive generation. |
+| `MOBIUS_RUNNER_SHUTDOWN_TIMEOUT` | `10s`. Docker starts the Runner with enough time to exit before its own stop deadline. |
+| `MOBIUS_LOG_LEVEL` | `info`. Also accepts `debug`, `warn`, and `error`. |
+
+The Linux sandbox image starts `/opt/mobius/runner` as UID/GID `10001`. `NetworkDisabled` sandboxes run the Runner on their own loopback interface. For control-plane connectivity, call `sandbox.Service.Provision` with `NetworkPrivate`. The service waits for authenticated readiness and checks the sandbox ID, generation, and API version. Failed provisioning removes the container and private bridge it created and preserves the assigned volumes. A retry of an existing runtime reuses its credential from trusted Docker metadata.
+
+Each `NetworkPrivate` sandbox has its own internal bridge with no published ports. Run the caller on the Linux Engine host or attach a trusted caller to that bridge. A standard internal bridge can reach appropriately bound services on the Engine host via its bridge gateway. The Runner credential authenticates the private HTTP API and is accessible inside its own sandbox.
+
+On macOS, `make test-sandbox-integration` runs the suite in a temporary trusted caller container so it can reach the Runner over the bridge. The test caller uses the Engine socket at `/var/run/docker.sock` by default. Set `MOBIUS_DOCKER_TEST_SOCKET` if the Engine exposes the socket under a different path inside its host. The application sandboxes receive no socket mount. On native Linux the suite uses direct host routing by default.

@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/containerd/errdefs"
+
 	"github.com/moby/moby/client"
 	"github.com/stretchr/testify/require"
 )
@@ -11,18 +13,21 @@ import (
 // fakeEngine fails on unexpected calls. Each test supplies only the responses
 // it needs, without reproducing Docker's lifecycle or isolation behavior.
 type fakeEngine struct {
-	t       *testing.T
-	ping    func(context.Context, client.PingOptions) (client.PingResult, error)
-	info    func(context.Context) (client.SystemInfoResult, error)
-	close   func() error
-	inspect func(context.Context, string) (client.ContainerInspectResult, error)
-	list    func(context.Context, client.ContainerListOptions) (client.ContainerListResult, error)
-	create  func(context.Context, client.ContainerCreateOptions) (client.ContainerCreateResult, error)
-	start   func(context.Context, string) error
-	stop    func(context.Context, string, client.ContainerStopOptions) error
-	remove  func(context.Context, string, client.ContainerRemoveOptions) error
-	image   func(context.Context, string, ...client.ImageInspectOption) (client.ImageInspectResult, error)
-	volume  func(context.Context, string) (client.VolumeInspectResult, error)
+	t              *testing.T
+	ping           func(context.Context, client.PingOptions) (client.PingResult, error)
+	info           func(context.Context) (client.SystemInfoResult, error)
+	close          func() error
+	inspect        func(context.Context, string) (client.ContainerInspectResult, error)
+	list           func(context.Context, client.ContainerListOptions) (client.ContainerListResult, error)
+	create         func(context.Context, client.ContainerCreateOptions) (client.ContainerCreateResult, error)
+	start          func(context.Context, string) error
+	stop           func(context.Context, string, client.ContainerStopOptions) error
+	remove         func(context.Context, string, client.ContainerRemoveOptions) error
+	image          func(context.Context, string, ...client.ImageInspectOption) (client.ImageInspectResult, error)
+	networkCreate  func(context.Context, string, client.NetworkCreateOptions) (client.NetworkCreateResult, error)
+	networkInspect func(context.Context, string) (client.NetworkInspectResult, error)
+	networkRemove  func(context.Context, string) (client.NetworkRemoveResult, error)
+	volume         func(context.Context, string) (client.VolumeInspectResult, error)
 }
 
 var _ engineClient = (*fakeEngine)(nil)
@@ -80,4 +85,21 @@ func (f *fakeEngine) ImageInspect(ctx context.Context, image string, options ...
 func (f *fakeEngine) VolumeInspect(ctx context.Context, name string, _ client.VolumeInspectOptions) (client.VolumeInspectResult, error) {
 	require.NotNil(f.t, f.volume, "unexpected VolumeInspect of %q", name)
 	return f.volume(ctx, name)
+}
+
+func (f *fakeEngine) NetworkCreate(ctx context.Context, name string, opts client.NetworkCreateOptions) (client.NetworkCreateResult, error) {
+	require.NotNil(f.t, f.networkCreate, "unexpected NetworkCreate")
+	return f.networkCreate(ctx, name, opts)
+}
+
+func (f *fakeEngine) NetworkInspect(ctx context.Context, name string, _ client.NetworkInspectOptions) (client.NetworkInspectResult, error) {
+	if f.networkInspect == nil {
+		return client.NetworkInspectResult{}, errdefs.ErrNotFound
+	}
+	return f.networkInspect(ctx, name)
+}
+
+func (f *fakeEngine) NetworkRemove(ctx context.Context, id string, _ client.NetworkRemoveOptions) (client.NetworkRemoveResult, error) {
+	require.NotNil(f.t, f.networkRemove, "unexpected NetworkRemove")
+	return f.networkRemove(ctx, id)
 }
