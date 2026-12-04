@@ -27,7 +27,7 @@ func TestDockerDisabledNetworkCreateOptions(t *testing.T) {
 	require.ErrorIs(t, err, sandbox.ErrInvalidSpec)
 }
 
-func TestDockerNetworkIsolation(t *testing.T) {
+func TestDockerNetworkConfigIsolation(t *testing.T) {
 	port, err := network.ParsePort("8080/tcp")
 	require.NoError(t, err)
 
