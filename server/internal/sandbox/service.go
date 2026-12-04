@@ -40,7 +40,7 @@ func NewService(registry *Registry, policy Policy, timeout time.Duration, log *z
 func (s *Service) Create(ctx context.Context, provider string, spec SandboxSpec) (*Runtime, error) {
 	var runtime *Runtime
 	err := s.run(ctx, "create", provider, spec.ID, func(ctx context.Context, p Provider) error {
-		validated, err := s.policy.apply(spec)
+		validated, err := s.policy.Apply(spec)
 		if err != nil {
 			return err
 		}

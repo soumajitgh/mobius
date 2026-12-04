@@ -106,12 +106,19 @@ clean: ## Remove binaries, bundle exports and coverage
 	+$(MAKE) -C server clean
 	+$(MAKE) -C mobile clean
 
-.PHONY: test test-integration vuln
+.PHONY: sandbox-image test test-integration test-sandbox-docker vuln
+sandbox-image: ## Build the local Docker sandbox image
+	docker build --platform "$${MOBIUS_SANDBOX_PLATFORM:-linux/amd64}" \
+		-t "$${MOBIUS_SANDBOX_IMAGE:-mobius-sandbox:dev}" deployments/sandbox
+
 test: ## Run Go tests with the race detector
 	cd server && go test -race ./...
 
 test-integration: ## Run identity tests in a temporary PostgreSQL cluster
 	bash scripts/test-identity.sh
+
+test-sandbox-docker: ## Run the opt-in Docker sandbox integration suite
+	cd server && go test -race -tags=sandbox_integration -count=1 ./internal/sandbox/docker
 
 vuln: ## Check server dependencies against the Go vulnerability database
 	cd server && go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...

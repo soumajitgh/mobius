@@ -11,19 +11,14 @@ import (
 var identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // Policy is trusted application configuration. Images are matched exactly.
-// Each configured limit is both the default and the maximum for that resource.
-// Zero configuration values select 2 vCPU, 4 GiB, and 256 processes respectively.
+// Each positive limit is both the default and the maximum for that resource.
+// A zero limit leaves the resource unspecified when the caller also omits it.
 type Policy struct {
 	ApprovedImages []string
 	Limits         ResourceLimits
 }
 
 func (p Policy) configured() (Policy, error) {
-	p.Limits = p.Limits.withDefaults(ResourceLimits{
-		CPUMillicores: 2000,
-		MemoryBytes:   4 << 30,
-		PIDsLimit:     256,
-	})
 	if p.Limits.hasNegative() {
 		return Policy{}, fmt.Errorf("sandbox policy resource limits cannot be negative")
 	}
@@ -36,41 +31,51 @@ func (p Policy) configured() (Policy, error) {
 	return p, nil
 }
 
-func (p Policy) apply(spec SandboxSpec) (SandboxSpec, error) {
-	if !identifier.MatchString(spec.WorkspaceID) || !identifier.MatchString(spec.SessionID) {
-		return SandboxSpec{}, fmt.Errorf("%w: invalid workspace or session ID", ErrInvalidSpec)
-	}
-	if spec.Generation <= 0 {
-		return SandboxSpec{}, fmt.Errorf("%w: generation must be positive", ErrInvalidSpec)
-	}
-	if !validImage(spec.Image) {
-		return SandboxSpec{}, fmt.Errorf("%w: invalid image reference", ErrInvalidSpec)
+// Apply validates a create request and fills in policy defaults.
+func (p Policy) Apply(spec SandboxSpec) (SandboxSpec, error) {
+	if err := spec.validate(); err != nil {
+		return SandboxSpec{}, err
 	}
 	if !slices.Contains(p.ApprovedImages, spec.Image) {
 		return SandboxSpec{}, fmt.Errorf("%w: image is not approved", ErrPolicyViolation)
 	}
-	if !identifier.MatchString(spec.Storage.WorkspaceRef) || !identifier.MatchString(spec.Storage.SessionStateRef) {
-		return SandboxSpec{}, fmt.Errorf("%w: invalid workspace or session storage reference", ErrInvalidSpec)
-	}
-
 	spec.Resources = spec.Resources.withDefaults(p.Limits)
-	if spec.Resources.hasNegative() {
-		return SandboxSpec{}, fmt.Errorf("%w: resource limits cannot be negative", ErrInvalidSpec)
-	}
-	if spec.Resources.CPUMillicores > p.Limits.CPUMillicores ||
-		spec.Resources.MemoryBytes > p.Limits.MemoryBytes ||
-		spec.Resources.PIDsLimit > p.Limits.PIDsLimit {
+	if (p.Limits.CPUMillicores > 0 && spec.Resources.CPUMillicores > p.Limits.CPUMillicores) ||
+		(p.Limits.MemoryBytes > 0 && spec.Resources.MemoryBytes > p.Limits.MemoryBytes) ||
+		(p.Limits.PIDsLimit > 0 && spec.Resources.PIDsLimit > p.Limits.PIDsLimit) {
 		return SandboxSpec{}, fmt.Errorf("%w: resource limits exceed configured maximums", ErrPolicyViolation)
 	}
-
-	switch spec.Network {
-	case "":
+	if spec.Network == "" {
 		spec.Network = NetworkDisabled
-	case NetworkDisabled, NetworkRestricted:
-	default:
-		return SandboxSpec{}, fmt.Errorf("%w: invalid network policy", ErrInvalidSpec)
 	}
 	return spec, nil
+}
+
+func (spec SandboxSpec) validate() error {
+	if !identifier.MatchString(spec.ID) {
+		return fmt.Errorf("%w: invalid sandbox ID", ErrInvalidSpec)
+	}
+	if !identifier.MatchString(spec.WorkspaceID) || !identifier.MatchString(spec.SessionID) {
+		return fmt.Errorf("%w: invalid workspace or session ID", ErrInvalidSpec)
+	}
+	if spec.Generation <= 0 {
+		return fmt.Errorf("%w: generation must be positive", ErrInvalidSpec)
+	}
+	if !validImage(spec.Image) {
+		return fmt.Errorf("%w: invalid image reference", ErrInvalidSpec)
+	}
+	if !identifier.MatchString(spec.Storage.WorkspaceRef) || !identifier.MatchString(spec.Storage.SessionStateRef) {
+		return fmt.Errorf("%w: invalid workspace or session storage reference", ErrInvalidSpec)
+	}
+	if spec.Resources.hasNegative() {
+		return fmt.Errorf("%w: resource limits cannot be negative", ErrInvalidSpec)
+	}
+	switch spec.Network {
+	case "", NetworkDisabled, NetworkRestricted:
+		return nil
+	default:
+		return fmt.Errorf("%w: invalid network policy", ErrInvalidSpec)
+	}
 }
 
 func validImage(image string) bool {
