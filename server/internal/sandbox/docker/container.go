@@ -72,28 +72,7 @@ func (p *Provider) Create(ctx context.Context, spec sandbox.SandboxSpec) (*sandb
 		imageRef = image.RepoDigests[0]
 	}
 
-	initEnabled := true
-	result, err := p.engine.ContainerCreate(ctx, client.ContainerCreateOptions{
-		Name:     p.containerName(spec.ID),
-		Platform: &p.platform,
-		Config: &container.Config{
-			Image:      imageRef,
-			User:       sandboxUser,
-			WorkingDir: workspacePath,
-			Env:        []string{"HOME=" + sessionPath},
-			Labels:     labels,
-			StopSignal: "SIGTERM",
-		},
-		HostConfig: &container.HostConfig{
-			Init:          &initEnabled,
-			RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled},
-			NetworkMode:   container.NetworkMode("none"),
-			CapDrop:       []string{"ALL"},
-			SecurityOpt:   []string{"no-new-privileges=true"},
-			Mounts:        storageMounts(spec.Storage),
-			Resources:     resources,
-		},
-	})
+	result, err := p.engine.ContainerCreate(ctx, p.createOptions(spec, imageRef, labels, resources))
 	if errdefs.IsConflict(err) {
 		return p.resolveCreateConflict(ctx, spec, labels, resources, err)
 	}
@@ -105,7 +84,7 @@ func (p *Provider) Create(ctx context.Context, spec sandbox.SandboxSpec) (*sandb
 	if err != nil {
 		return nil, err
 	}
-	if !p.ownsContainer(item, spec.ID) {
+	if item.ID != result.ID || !p.ownsContainer(item, spec.ID) {
 		return nil, fmt.Errorf("%w: created Docker container ownership mismatch", sandbox.ErrPolicyViolation)
 	}
 	if err := p.checkCreated(ctx, item, spec, labels, resources); err != nil {
@@ -120,6 +99,31 @@ func (p *Provider) Create(ctx context.Context, spec sandbox.SandboxSpec) (*sandb
 		return nil, err
 	}
 	return p.runtime(item)
+}
+
+func (p *Provider) createOptions(spec sandbox.SandboxSpec, imageRef string, labels map[string]string, resources container.Resources) client.ContainerCreateOptions {
+	initEnabled := true
+	return client.ContainerCreateOptions{
+		Name:     p.containerName(spec.ID),
+		Platform: &p.platform,
+		Config: &container.Config{
+			Image:      imageRef,
+			User:       sandboxUser,
+			WorkingDir: workspacePath,
+			Env:        []string{"HOME=" + sessionPath},
+			Labels:     labels,
+			StopSignal: "SIGTERM",
+		},
+		HostConfig: &container.HostConfig{
+			Init:          &initEnabled,
+			RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled},
+			NetworkMode:   disabledNetworkMode,
+			CapDrop:       []string{"ALL"},
+			SecurityOpt:   []string{"no-new-privileges=true"},
+			Mounts:        storageMounts(spec.Storage),
+			Resources:     resources,
+		},
+	}
 }
 
 func (p *Provider) resolveCreateConflict(ctx context.Context, spec sandbox.SandboxSpec, labels map[string]string, resources container.Resources, cause error) (*sandbox.Runtime, error) {
@@ -187,23 +191,15 @@ func (p *Provider) checkCreated(ctx context.Context, item container.InspectRespo
 
 func checkIsolation(item container.InspectResponse) error {
 	host := item.HostConfig
-	if host == nil || item.Config.User != sandboxUser || item.Config.WorkingDir != workspacePath || host.NetworkMode != "none" ||
+	if host == nil || item.Config == nil || item.Config.User != sandboxUser || item.Config.WorkingDir != workspacePath ||
 		host.Privileged || len(host.CapAdd) != 0 || !slices.Contains(host.CapDrop, "ALL") ||
 		!slices.Contains(host.SecurityOpt, "no-new-privileges=true") ||
 		host.Init == nil || !*host.Init || host.AutoRemove || !host.RestartPolicy.IsNone() ||
-		host.PidMode.IsHost() || host.IpcMode.IsHost() || len(host.PortBindings) != 0 ||
-		host.PublishAllPorts || len(host.Devices) != 0 || len(host.DeviceRequests) != 0 ||
+		host.PidMode.IsHost() || host.IpcMode.IsHost() || len(host.Devices) != 0 || len(host.DeviceRequests) != 0 ||
 		len(host.Binds) != 0 || len(host.VolumesFrom) != 0 {
 		return fmt.Errorf("%w: Docker container isolation settings differ", sandbox.ErrPolicyViolation)
 	}
-	if item.NetworkSettings != nil {
-		for name := range item.NetworkSettings.Networks {
-			if name != "none" {
-				return fmt.Errorf("%w: Docker container has an unexpected network", sandbox.ErrPolicyViolation)
-			}
-		}
-	}
-	return nil
+	return checkNetworkIsolation(host, item.NetworkSettings)
 }
 
 func (p *Provider) resources(limits sandbox.ResourceLimits) (container.Resources, error) {
@@ -321,7 +317,7 @@ func (p *Provider) runtime(item container.InspectResponse) (*sandbox.Runtime, er
 		result.State = sandbox.StateCreated
 	case container.StateRunning:
 		result.State = sandbox.StateRunning
-	case container.StateExited:
+	case container.StateExited, container.StateDead:
 		result.State = sandbox.StateStopped
 	}
 	if item.State.StartedAt != "" {

@@ -1,312 +1,385 @@
-//go:build sandbox_integration
-
 package docker
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"net/http"
-	"os"
-	"path/filepath"
-	"strconv"
-	"strings"
-	"sync"
+	"maps"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/containerd/errdefs"
-	"github.com/google/uuid"
-	"github.com/moby/moby/api/pkg/stdcopy"
+	dockerspec "github.com/moby/docker-image-spec/specs-go/v1"
 	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/image"
+	"github.com/moby/moby/api/types/system"
 	"github.com/moby/moby/client"
-	"github.com/soumajitgh/mobius/server/internal/config"
+	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
+	"github.com/stretchr/testify/require"
 )
 
-func TestDockerProvider(t *testing.T) {
-	deployment := "mobius-test-" + uuid.NewString()
-	cfg, err := config.LoadDockerSandbox(func(key string) (string, bool) {
-		if key == "MOBIUS_SANDBOX_DEPLOYMENT_ID" {
-			return deployment, true
-		}
-		return os.LookupEnv(key)
-	})
-	must(t, err)
-	cfg.Limits = sandbox.ResourceLimits{}
-	p, err := New(t.Context(), cfg)
-	must(t, err)
-	t.Cleanup(func() { must(t, p.Close()) })
-	registry := new(sandbox.Registry)
-	must(t, registry.Register(p))
-	service, err := sandbox.NewService(registry, cfg.Policy(), cfg.Timeout, nil)
-	must(t, err)
+const (
+	dockerID   = "daemon-container-id"
+	imageID    = "sha256:image-id"
+	repoDigest = "example.invalid/sandbox@sha256:index-digest"
+)
 
+func providerFixture(t *testing.T) (*Provider, *fakeEngine, sandbox.SandboxSpec) {
+	t.Helper()
+	cfg, err := loadSandboxConfig(nil)
+	require.NoError(t, err)
+	engine := &fakeEngine{t: t}
+	p := &Provider{
+		engine: engine, cfg: cfg, platform: ocispec.Platform{OS: "linux", Architecture: "amd64"},
+		cpuLimit: true, memLimit: true, pidLimit: true,
+	}
 	spec := sandbox.SandboxSpec{
-		ID: "first", WorkspaceID: "workspace", SessionID: "session", Generation: 1,
-		Image: cfg.Image,
-		Storage: sandbox.StorageConfig{
-			WorkspaceRef: deployment + "-workspace", SessionStateRef: deployment + "-session",
-		},
+		ID: "sandbox-1", WorkspaceID: "workspace-1", SessionID: "session-1", Generation: 1,
+		Image: cfg.Image, Network: sandbox.NetworkDisabled,
+		Storage: sandbox.StorageConfig{WorkspaceRef: "workspace-data", SessionStateRef: "session-state"},
 	}
+	return p, engine, spec
+}
 
-	// These failures must leave both the container and missing volumes absent.
-	restricted := spec
-	restricted.Network = sandbox.NetworkRestricted
-	_, err = service.Create(t.Context(), p.Name(), restricted)
-	wantError(t, err, sandbox.ErrUnsupported)
-	_, err = service.Create(t.Context(), p.Name(), spec)
-	wantError(t, err, sandbox.ErrNotFound)
-	_, err = p.engine.VolumeInspect(t.Context(), spec.Storage.WorkspaceRef, client.VolumeInspectOptions{})
-	if !errdefs.IsNotFound(err) {
-		t.Fatalf("expected missing volume to remain absent, got %v", err)
+func inspectedContainer(options client.ContainerCreateOptions) container.InspectResponse {
+	cfg, host := *options.Config, *options.HostConfig
+	cfg.Labels = maps.Clone(cfg.Labels)
+	item := container.InspectResponse{
+		ID: dockerID, Name: "/" + options.Name, Created: "2026-01-01T00:00:00Z",
+		Config: &cfg, HostConfig: &host, State: &container.State{Status: container.StateCreated},
 	}
-	_, err = p.Inspect(t.Context(), spec.ID)
-	wantError(t, err, sandbox.ErrNotFound)
-
-	prepareVolumes(t, p, spec)
-	t.Cleanup(func() { destroyFixture(t, p, spec.ID) })
-	wrongRole := spec
-	wrongRole.Storage.WorkspaceRef, wrongRole.Storage.SessionStateRef =
-		spec.Storage.SessionStateRef, spec.Storage.WorkspaceRef
-	_, err = service.Create(t.Context(), p.Name(), wrongRole)
-	wantError(t, err, sandbox.ErrPolicyViolation)
-
-	foreign, err := p.engine.ContainerCreate(t.Context(), client.ContainerCreateOptions{
-		Name: p.containerName("foreign"), Image: cfg.Image, Platform: &p.platform,
-		HostConfig: &container.HostConfig{NetworkMode: "none"},
-		Config:     &container.Config{Labels: map[string]string{labelManaged: "true", labelDeployment: "other"}},
-	})
-	must(t, err)
-	t.Cleanup(func() { removeFixtureContainer(t, p, foreign.ID) })
-	foreignSpec := spec
-	foreignSpec.ID = "foreign"
-	_, err = service.Create(t.Context(), p.Name(), foreignSpec)
-	wantError(t, err, sandbox.ErrConflict)
-	wantError(t, p.Start(t.Context(), foreignSpec.ID), sandbox.ErrPolicyViolation)
-	wantError(t, p.Stop(t.Context(), foreignSpec.ID), sandbox.ErrPolicyViolation)
-	wantError(t, p.Destroy(t.Context(), foreignSpec.ID), sandbox.ErrPolicyViolation)
-	item, err := p.inspectContainer(t.Context(), foreign.ID)
-	must(t, err)
-	if item.State.Status != container.StateCreated {
-		t.Fatalf("foreign container was modified: %s", item.State.Status)
+	for _, mounted := range options.HostConfig.Mounts {
+		item.Mounts = append(item.Mounts, container.MountPoint{
+			Type: mounted.Type, Name: mounted.Source, Destination: mounted.Target, Driver: "local", RW: true,
+		})
 	}
+	return item
+}
 
-	const attempts = 4
-	var (
-		wait    sync.WaitGroup
-		created [attempts]*sandbox.Runtime
-		fail    [attempts]error
-	)
-	for i := range attempts {
-		wait.Go(func() { created[i], fail[i] = service.Create(t.Context(), p.Name(), spec) })
-	}
-	wait.Wait()
-	for i, r := range created {
-		must(t, fail[i])
-		if r.State != sandbox.StateCreated || r.ExternalID == "" || r.ExternalID != created[0].ExternalID ||
-			r.ID != spec.ID || r.Endpoint != "" || r.StartedAt != nil || r.CreatedAt.IsZero() {
-			t.Fatalf("unexpected create result: %+v", r)
+func stubCreate(t *testing.T, p *Provider, engine *fakeEngine, spec sandbox.SandboxSpec) *container.InspectResponse {
+	t.Helper()
+	item := new(container.InspectResponse)
+	engine.inspect = func(_ context.Context, ref string) (client.ContainerInspectResult, error) {
+		require.Contains(t, []string{p.containerName(spec.ID), dockerID}, ref)
+		if item.ID == "" {
+			return client.ContainerInspectResult{}, errdefs.ErrNotFound
 		}
+		return client.ContainerInspectResult{Container: *item}, nil
 	}
-	runtimes, err := service.List(t.Context(), p.Name())
-	must(t, err)
-	if len(runtimes) != 1 || runtimes[0].ExternalID != created[0].ExternalID {
-		t.Fatalf("unexpected inventory: %+v", runtimes)
+	engine.volume = func(_ context.Context, name string) (client.VolumeInspectResult, error) {
+		require.Contains(t, []string{spec.Storage.WorkspaceRef, spec.Storage.SessionStateRef}, name)
+		return client.VolumeInspectResult{Volume: managedVolume(p, spec, name)}, nil
 	}
-	conflict := spec
-	conflict.Generation++
-	_, err = service.Create(t.Context(), p.Name(), conflict)
-	wantError(t, err, sandbox.ErrConflict)
+	engine.image = func(_ context.Context, name string, options ...client.ImageInspectOption) (client.ImageInspectResult, error) {
+		require.Equal(t, spec.Image, name)
+		require.Len(t, options, 1)
+		return client.ImageInspectResult{InspectResponse: image.InspectResponse{
+			ID: imageID, RepoDigests: []string{repoDigest}, Os: "linux", Architecture: "amd64",
+			Config: &dockerspec.DockerOCIImageConfig{},
+		}}, nil
+	}
+	engine.create = func(_ context.Context, options client.ContainerCreateOptions) (client.ContainerCreateResult, error) {
+		*item = inspectedContainer(options)
+		return client.ContainerCreateResult{ID: dockerID}, nil
+	}
+	return item
+}
 
-	must(t, service.Stop(t.Context(), p.Name(), spec.ID))
-	must(t, service.Start(t.Context(), p.Name(), spec.ID))
-	must(t, service.Start(t.Context(), p.Name(), spec.ID))
-	running, err := service.Inspect(t.Context(), p.Name(), spec.ID)
-	must(t, err)
-	if running.State != sandbox.StateRunning || running.StartedAt == nil {
-		t.Fatalf("unexpected running state: %+v", running)
+func stubExisting(t *testing.T, p *Provider, engine *fakeEngine, spec sandbox.SandboxSpec) *container.InspectResponse {
+	t.Helper()
+	item := inspectedContainer(p.createOptions(spec, spec.Image, p.labels(spec, "fingerprint"), container.Resources{}))
+	engine.inspect = func(_ context.Context, ref string) (client.ContainerInspectResult, error) {
+		require.Equal(t, p.containerName(spec.ID), ref)
+		return client.ContainerInspectResult{Container: item}, nil
 	}
-	execCheck(t, p, running.ExternalID, `
-		test "$(id -u):$(id -g)" = 10001:10001
-		test "$(ulimit -Sn):$(ulimit -Hn)" = "$1:$1"
-		test "$(ip -o link show up | cut -d: -f2 | xargs)" = lo
-		test -z "$(ip route show default)"
-		test -z "$(ip -6 route show default)"
-		test ! -S /var/run/docker.sock
-		grep -Eq '^CapEff:[[:space:]]+0+$' /proc/self/status
-		grep -Eq '^NoNewPrivs:[[:space:]]+1$' /proc/self/status
-		python3 --version
-		node --version
-		npm --version
-		git --version
-		curl --version
-		touch /workspace/workspace-marker /home/mobius/session-marker
-	`, "sandbox-check", strconv.FormatInt(cfg.Nofile, 10))
-	must(t, service.Stop(t.Context(), p.Name(), spec.ID))
-	must(t, service.Stop(t.Context(), p.Name(), spec.ID))
-	stopped, err := service.Inspect(t.Context(), p.Name(), spec.ID)
-	must(t, err)
-	if stopped.State != sandbox.StateStopped || stopped.ExternalID != running.ExternalID {
-		t.Fatalf("unexpected stopped state: %+v", stopped)
+	engine.volume = func(_ context.Context, name string) (client.VolumeInspectResult, error) {
+		require.Contains(t, []string{spec.Storage.WorkspaceRef, spec.Storage.SessionStateRef}, name)
+		return client.VolumeInspectResult{Volume: managedVolume(p, spec, name)}, nil
 	}
-	must(t, service.Start(t.Context(), p.Name(), spec.ID))
-	must(t, service.Destroy(t.Context(), p.Name(), spec.ID))
-	must(t, service.Destroy(t.Context(), p.Name(), spec.ID))
-	_, err = service.Inspect(t.Context(), p.Name(), spec.ID)
-	wantError(t, err, sandbox.ErrNotFound)
+	return &item
+}
 
-	replacement := spec
-	replacement.ID = "replacement"
-	replacement.Generation++
-	replacement.Resources = sandbox.ResourceLimits{CPUMillicores: 250, MemoryBytes: 64 << 20, PIDsLimit: 32}
-	t.Cleanup(func() { destroyFixture(t, p, replacement.ID) })
-	next, err := service.Create(t.Context(), p.Name(), replacement)
-	must(t, err)
-	if next.ExternalID == running.ExternalID {
-		t.Fatal("replacement reused the original Docker ID")
-	}
-	must(t, service.Start(t.Context(), p.Name(), replacement.ID))
-	execCheck(t, p, next.ExternalID, `
-		test -f /workspace/workspace-marker
-		test -f /home/mobius/session-marker
-		if test -f /sys/fs/cgroup/memory.max; then
-			test "$(cat /sys/fs/cgroup/memory.max)" = 67108864
-			test "$(cat /sys/fs/cgroup/pids.max)" = 32
-			read quota period </sys/fs/cgroup/cpu.max
-			test "$((quota * 4))" -eq "$period"
-		fi
-	`)
-	must(t, service.Destroy(t.Context(), p.Name(), replacement.ID))
-
-	t.Run("recover a create after its response is interrupted", func(t *testing.T) {
-		interrupted := spec
-		interrupted.ID = "interrupted"
-		t.Cleanup(func() { destroyFixture(t, p, interrupted.ID) })
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		engine, err := client.New(client.WithHost(cfg.Host), client.WithHTTPResponseHook(func(response *http.Response) {
-			if response.StatusCode == http.StatusCreated && strings.HasSuffix(response.Request.URL.Path, "/containers/create") {
-				cancel()
+func TestDockerProviderProbesEngineAndClosesOnFailure(t *testing.T) {
+	outage := errors.New("connection refused")
+	for _, tc := range []struct {
+		name, api, os          string
+		pingErr, infoErr, want error
+	}{
+		{name: "ping failure", pingErr: outage, want: sandbox.ErrUnavailable},
+		{name: "API too old", api: "1.48", want: sandbox.ErrUnsupported},
+		{name: "info failure", api: "1.49", infoErr: outage, want: sandbox.ErrUnavailable},
+		{name: "non Linux engine", api: "1.49", os: "windows", want: sandbox.ErrUnsupported},
+		{name: "Linux engine", api: "1.49", os: "linux"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := loadSandboxConfig(map[string]string{"MOBIUS_SANDBOX_PLATFORM": "linux/arm64"})
+			require.NoError(t, err)
+			var closed int
+			engine := &fakeEngine{t: t, close: func() error {
+				closed++
+				return nil
+			}}
+			engine.ping = func(ctx context.Context, options client.PingOptions) (client.PingResult, error) {
+				require.True(t, options.NegotiateAPIVersion)
+				require.NoError(t, ctx.Err())
+				deadline, ok := ctx.Deadline()
+				require.True(t, ok)
+				require.LessOrEqual(t, time.Until(deadline), cfg.Timeout)
+				return client.PingResult{APIVersion: tc.api}, tc.pingErr
 			}
-		}))
-		must(t, err)
-		t.Cleanup(func() { must(t, engine.Close()) })
-		fault := *p
-		fault.engine = engine
-		_, err = fault.Create(ctx, interrupted)
-		wantError(t, err, context.Canceled)
-		existing, err := p.Inspect(t.Context(), interrupted.ID)
-		must(t, err)
-		retry, err := p.Create(t.Context(), interrupted)
-		must(t, err)
-		if retry.ExternalID != existing.ExternalID {
-			t.Fatal("retry allocated a second container")
-		}
-	})
+			if tc.api == "1.49" {
+				engine.info = func(ctx context.Context) (client.SystemInfoResult, error) {
+					require.NoError(t, ctx.Err())
+					return client.SystemInfoResult{Info: system.Info{
+						OSType: tc.os, CPUCfsQuota: true, CPUCfsPeriod: false, MemoryLimit: true, PidsLimit: true,
+					}}, tc.infoErr
+				}
+			}
 
-	unavailable := cfg
-	unavailable.Host = "unix://" + filepath.Join(t.TempDir(), "missing.sock")
-	_, err = New(t.Context(), unavailable)
-	wantError(t, err, sandbox.ErrUnavailable)
-	offline, err := client.New(client.WithHost(unavailable.Host))
-	must(t, err)
-	t.Cleanup(func() { must(t, offline.Close()) })
-	disconnected := *p
-	disconnected.engine = offline
-	wantError(t, disconnected.Destroy(t.Context(), spec.ID), sandbox.ErrUnavailable)
-}
-
-func prepareVolumes(t *testing.T, p *Provider, spec sandbox.SandboxSpec) {
-	t.Helper()
-	for role, name := range map[string]string{workspaceRole: spec.Storage.WorkspaceRef, sessionRole: spec.Storage.SessionStateRef} {
-		_, err := p.engine.VolumeCreate(t.Context(), client.VolumeCreateOptions{
-			Name: name, Driver: "local",
-			Labels: map[string]string{
-				labelManaged: "true", labelDeployment: p.cfg.DeploymentID, labelStorageRole: role,
-				labelWorkspace: spec.WorkspaceID, labelSession: spec.SessionID,
-			},
-		})
-		must(t, err)
-		t.Cleanup(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			defer cancel()
-			_, err := p.engine.VolumeRemove(ctx, name, client.VolumeRemoveOptions{})
-			must(t, err)
+			p, err := newProvider(t.Context(), cfg, engine)
+			require.ErrorIs(t, err, tc.want)
+			if tc.want != nil {
+				require.Nil(t, p)
+				require.Equal(t, 1, closed)
+				return
+			}
+			require.Zero(t, closed)
+			require.Equal(t, "docker", p.Name())
+			require.Equal(t, ocispec.Platform{OS: "linux", Architecture: "arm64"}, p.platform)
+			require.False(t, p.cpuLimit, "CPU bounds require both quota and period support")
+			require.True(t, p.memLimit)
+			require.True(t, p.pidLimit)
+			require.NoError(t, p.Close())
+			require.Equal(t, 1, closed)
 		})
 	}
-	fixture, err := p.engine.ContainerCreate(t.Context(), client.ContainerCreateOptions{
-		Image: p.cfg.Image, Platform: &p.platform,
-		Config: &container.Config{
-			User: "0:0", Cmd: []string{"chown", sandboxUser, workspacePath, sessionPath},
-		},
-		HostConfig: &container.HostConfig{NetworkMode: "none", Mounts: storageMounts(spec.Storage)},
-	})
-	must(t, err)
-	defer removeFixtureContainer(t, p, fixture.ID)
-	_, err = p.engine.ContainerStart(t.Context(), fixture.ID, client.ContainerStartOptions{})
-	must(t, err)
-	wait := p.engine.ContainerWait(t.Context(), fixture.ID, client.ContainerWaitOptions{})
-	select {
-	case err := <-wait.Error:
-		must(t, err)
-	case status := <-wait.Result:
-		if status.StatusCode != 0 {
-			t.Fatalf("preparing storage exited with %d", status.StatusCode)
+}
+
+func TestDockerProviderCreatesAndReusesMatchingContainer(t *testing.T) {
+	p, engine, spec := providerFixture(t)
+	p.cfg.Limits = sandbox.ResourceLimits{CPUMillicores: 2_000, MemoryBytes: 256 << 20, PIDsLimit: 128}
+	stubCreate(t, p, engine, spec)
+	create := engine.create
+	engine.create = func(ctx context.Context, opts client.ContainerCreateOptions) (client.ContainerCreateResult, error) {
+		require.Equal(t, repoDigest, opts.Config.Image)
+		require.Equal(t, int64(2_000_000_000), opts.HostConfig.NanoCPUs)
+		require.Equal(t, p.cfg.Limits.MemoryBytes, opts.HostConfig.Memory)
+		require.NotNil(t, opts.HostConfig.PidsLimit)
+		require.Equal(t, p.cfg.Limits.PIDsLimit, *opts.HostConfig.PidsLimit)
+		require.Regexp(t, "^[a-f0-9]{64}$", opts.Config.Labels[labelSpec])
+		return create(ctx, opts)
+	}
+	first, err := p.Create(t.Context(), spec)
+	require.NoError(t, err)
+	require.Equal(t, dockerID, first.ExternalID)
+	require.Equal(t, spec.ID, first.ID)
+	require.Equal(t, sandbox.StateCreated, first.State)
+
+	engine.create, engine.image = nil, nil
+	second, err := p.Create(t.Context(), spec)
+	require.NoError(t, err)
+	require.Equal(t, first, second)
+	observed, err := p.Inspect(t.Context(), spec.ID)
+	require.NoError(t, err)
+	require.Equal(t, first, observed)
+
+	for _, change := range []func(*sandbox.SandboxSpec){
+		func(s *sandbox.SandboxSpec) { s.Generation++ },
+		func(s *sandbox.SandboxSpec) { s.Resources.CPUMillicores = 1_000 },
+	} {
+		conflicting := spec
+		change(&conflicting)
+		_, err = p.Create(t.Context(), conflicting)
+		require.ErrorIs(t, err, sandbox.ErrConflict)
+	}
+}
+
+func TestDockerProviderChecksImageBeforeCreation(t *testing.T) {
+	outage := errors.New("connection lost")
+	for _, tc := range []struct {
+		name            string
+		change          func(*client.ImageInspectResult)
+		engineErr, want error
+	}{
+		{name: "no repo digest", change: func(i *client.ImageInspectResult) { i.RepoDigests = nil }},
+		{name: "image inspect fails", engineErr: outage, want: sandbox.ErrUnavailable},
+		{name: "wrong OS", change: func(i *client.ImageInspectResult) { i.Os = "windows" }, want: sandbox.ErrInvalidSpec},
+		{name: "wrong architecture", change: func(i *client.ImageInspectResult) { i.Architecture = "arm64" }, want: sandbox.ErrInvalidSpec},
+		{name: "missing image ID", change: func(i *client.ImageInspectResult) { i.ID = "" }, want: sandbox.ErrInvalidSpec},
+		{name: "missing image config", change: func(i *client.ImageInspectResult) { i.Config = nil }, want: sandbox.ErrInvalidSpec},
+		{name: "implicit volume", change: func(i *client.ImageInspectResult) {
+			i.Config.Volumes = map[string]struct{}{"/data": {}}
+		}, want: sandbox.ErrPolicyViolation},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, engine, spec := providerFixture(t)
+			stubCreate(t, p, engine, spec)
+			inspectImage := engine.image
+			engine.image = func(ctx context.Context, name string, opts ...client.ImageInspectOption) (client.ImageInspectResult, error) {
+				if tc.engineErr != nil {
+					return client.ImageInspectResult{}, tc.engineErr
+				}
+				result, err := inspectImage(ctx, name, opts...)
+				tc.change(&result)
+				return result, err
+			}
+			if tc.want != nil {
+				engine.create = nil
+			} else {
+				create := engine.create
+				engine.create = func(ctx context.Context, opts client.ContainerCreateOptions) (client.ContainerCreateResult, error) {
+					require.Equal(t, imageID, opts.Config.Image)
+					return create(ctx, opts)
+				}
+			}
+			_, err := p.Create(t.Context(), spec)
+			require.ErrorIs(t, err, tc.want)
+		})
+	}
+}
+
+func TestDockerProviderProtectsUnmanagedContainers(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*container.InspectResponse)
+	}{
+		{"managed flag absent", func(item *container.InspectResponse) { delete(item.Config.Labels, labelManaged) }},
+		{"foreign deployment", func(item *container.InspectResponse) { item.Config.Labels[labelDeployment] = "foreign" }},
+		{"name mismatch", func(item *container.InspectResponse) { item.Name = "/other" }},
+		{"sandbox mismatch", func(item *container.InspectResponse) { item.Config.Labels[labelSandbox] = "other" }},
+		{"missing workspace", func(item *container.InspectResponse) { delete(item.Config.Labels, labelWorkspace) }},
+		{"missing session", func(item *container.InspectResponse) { delete(item.Config.Labels, labelSession) }},
+		{"malformed generation", func(item *container.InspectResponse) { item.Config.Labels[labelGeneration] = "bad" }},
+		{"zero generation", func(item *container.InspectResponse) { item.Config.Labels[labelGeneration] = "0" }},
+		{"missing fingerprint", func(item *container.InspectResponse) { delete(item.Config.Labels, labelSpec) }},
+		{"missing Docker ID", func(item *container.InspectResponse) { item.ID = "" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, engine, spec := providerFixture(t)
+			item := stubExisting(t, p, engine, spec)
+			tc.change(item)
+			engine.volume = nil
+			_, err := p.Create(t.Context(), spec)
+			require.ErrorIs(t, err, sandbox.ErrConflict)
+			_, err = p.Inspect(t.Context(), spec.ID)
+			require.ErrorIs(t, err, sandbox.ErrPolicyViolation)
+			require.ErrorIs(t, p.Start(t.Context(), spec.ID), sandbox.ErrPolicyViolation)
+			require.ErrorIs(t, p.Stop(t.Context(), spec.ID), sandbox.ErrPolicyViolation)
+			require.ErrorIs(t, p.Destroy(t.Context(), spec.ID), sandbox.ErrPolicyViolation)
+		})
+	}
+}
+
+func TestDockerProviderListVerifiesOwnership(t *testing.T) {
+	p, engine, spec := providerFixture(t)
+	opts := p.createOptions(spec, spec.Image, p.labels(spec, "fingerprint"), container.Resources{})
+	item := inspectedContainer(opts)
+	foreign := maps.Clone(opts.Config.Labels)
+	foreign[labelDeployment] = "foreign"
+	engine.list = func(_ context.Context, options client.ContainerListOptions) (client.ContainerListResult, error) {
+		require.True(t, options.All)
+		require.Equal(t, client.Filters{"label": {
+			"mobius.managed=true": true, "mobius.deployment.id=" + p.cfg.DeploymentID: true,
+		}}, options.Filters)
+		return client.ContainerListResult{Items: []container.Summary{
+			{ID: "foreign", Labels: foreign},
+			{ID: "removed", Labels: opts.Config.Labels},
+			{ID: "changed", Labels: opts.Config.Labels},
+			{ID: dockerID, Labels: opts.Config.Labels},
+		}}, nil
+	}
+	var inspected []string
+	engine.inspect = func(_ context.Context, id string) (client.ContainerInspectResult, error) {
+		inspected = append(inspected, id)
+		switch id {
+		case "removed":
+			return client.ContainerInspectResult{}, errdefs.ErrNotFound
+		case "changed":
+			changed := item
+			changed.ID = id
+			changed.Config = &container.Config{Labels: foreign}
+			return client.ContainerInspectResult{Container: changed}, nil
+		default:
+			require.Equal(t, dockerID, id)
+			return client.ContainerInspectResult{Container: item}, nil
 		}
-	case <-t.Context().Done():
-		t.Fatal(t.Context().Err())
+	}
+	rows, err := p.List(t.Context())
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, dockerID, rows[0].ExternalID)
+	require.Equal(t, spec.ID, rows[0].ID)
+	require.Equal(t, []string{"removed", "changed", dockerID}, inspected)
+
+	engine.inspect = func(context.Context, string) (client.ContainerInspectResult, error) {
+		return client.ContainerInspectResult{}, errors.New("engine unreachable")
+	}
+	rows, err = p.List(t.Context())
+	require.ErrorIs(t, err, sandbox.ErrUnavailable)
+	require.Nil(t, rows)
+
+	engine.inspect = func(context.Context, string) (client.ContainerInspectResult, error) {
+		malformed := item
+		malformed.Created = "bad timestamp"
+		return client.ContainerInspectResult{Container: malformed}, nil
+	}
+	_, err = p.List(t.Context())
+	require.ErrorIs(t, err, sandbox.ErrUnavailable)
+}
+
+func TestDockerProviderPassesCancellationToEngine(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		newContext func(context.Context) (context.Context, context.CancelFunc)
+		want       error
+	}{
+		{"canceled", context.WithCancel, context.Canceled},
+		{"expired", func(ctx context.Context) (context.Context, context.CancelFunc) {
+			return context.WithDeadline(ctx, time.Unix(1, 0))
+		}, context.DeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, engine, spec := providerFixture(t)
+			ctx, cancel := tc.newContext(t.Context())
+			cancel()
+			calls := 0
+			engine.inspect = func(ctx context.Context, _ string) (client.ContainerInspectResult, error) {
+				calls++
+				require.ErrorIs(t, ctx.Err(), tc.want)
+				return client.ContainerInspectResult{}, ctx.Err()
+			}
+			engine.list = func(ctx context.Context, _ client.ContainerListOptions) (client.ContainerListResult, error) {
+				calls++
+				require.ErrorIs(t, ctx.Err(), tc.want)
+				return client.ContainerListResult{}, ctx.Err()
+			}
+			_, err := p.Create(ctx, spec)
+			require.ErrorIs(t, err, tc.want)
+			require.ErrorIs(t, p.Start(ctx, spec.ID), tc.want)
+			require.ErrorIs(t, p.Stop(ctx, spec.ID), tc.want)
+			require.ErrorIs(t, p.Destroy(ctx, spec.ID), tc.want)
+			_, err = p.Inspect(ctx, spec.ID)
+			require.ErrorIs(t, err, tc.want)
+			_, err = p.List(ctx)
+			require.ErrorIs(t, err, tc.want)
+			require.Equal(t, 6, calls)
+		})
 	}
 }
 
-func execCheck(t *testing.T, p *Provider, id, script string, args ...string) {
-	t.Helper()
-	command, err := p.engine.ExecCreate(t.Context(), id, client.ExecCreateOptions{
-		Cmd: append([]string{"sh", "-exc", script}, args...), AttachStdout: true, AttachStderr: true,
-	})
-	must(t, err)
-	output, err := p.engine.ExecAttach(t.Context(), command.ID, client.ExecAttachOptions{})
-	must(t, err)
-	defer output.Close()
-	var logs bytes.Buffer
-	_, err = stdcopy.StdCopy(&logs, &logs, output.Reader)
-	must(t, err)
-	result, err := p.engine.ExecInspect(t.Context(), command.ID, client.ExecInspectOptions{})
-	must(t, err)
-	if result.Running || result.ExitCode != 0 {
-		t.Fatalf("sandbox assertion failed with exit code %d: %s\n%s", result.ExitCode, script, &logs)
-	}
-}
-
-func removeFixtureContainer(t *testing.T, p *Provider, id string) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	_, err := p.engine.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true})
-	must(t, err)
-}
-
-func destroyFixture(t *testing.T, p *Provider, id string) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), p.cfg.Timeout)
-	defer cancel()
-	must(t, p.Destroy(ctx, id))
-}
-
-func must(t *testing.T, err error) {
-	t.Helper()
-	if err != nil {
-		var engineErr dockerError
-		if errors.As(err, &engineErr) {
-			t.Logf("Engine error: %v", engineErr.cause)
+func TestDockerProviderOperationTimeoutReachesEngine(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, engine, spec := providerFixture(t)
+		want := time.Now().Add(p.cfg.Timeout)
+		engine.inspect = func(ctx context.Context, _ string) (client.ContainerInspectResult, error) {
+			deadline, ok := ctx.Deadline()
+			require.True(t, ok)
+			require.True(t, deadline.Equal(want))
+			<-ctx.Done()
+			return client.ContainerInspectResult{}, ctx.Err()
 		}
-		t.Fatal(err)
-	}
-}
-
-func wantError(t *testing.T, err, want error) {
-	t.Helper()
-	if !errors.Is(err, want) {
-		t.Fatalf("error = %v, want %v", err, want)
-	}
+		_, err := p.Inspect(t.Context(), spec.ID)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+	})
 }

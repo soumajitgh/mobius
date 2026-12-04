@@ -28,7 +28,9 @@ func engineError(ctx context.Context, op string, err error) error {
 		return dockerError{op, errContext(err), err}
 	case errdefs.IsNotFound(err):
 		return dockerError{op, sandbox.ErrNotFound, err}
-	case errdefs.IsConflict(err), errdefs.IsFailedPrecondition(err):
+	case errdefs.IsConflict(err):
+		return dockerError{op, sandbox.ErrConflict, err}
+	case errdefs.IsFailedPrecondition(err):
 		return dockerError{op, sandbox.ErrInvalidState, err}
 	case errdefs.IsInvalidArgument(err):
 		return dockerError{op, sandbox.ErrInvalidSpec, err}

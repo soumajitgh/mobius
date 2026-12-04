@@ -27,7 +27,7 @@ const (
 )
 
 type Provider struct {
-	engine   *client.Client
+	engine   engineClient
 	cfg      config.DockerSandbox
 	platform ocispec.Platform
 	cpuLimit bool
@@ -46,6 +46,10 @@ func New(ctx context.Context, cfg config.DockerSandbox) (*Provider, error) {
 	if err != nil {
 		return nil, engineError(ctx, "configure client", err)
 	}
+	return newProvider(ctx, cfg, engine)
+}
+
+func newProvider(ctx context.Context, cfg config.DockerSandbox, engine engineClient) (*Provider, error) {
 	ctx, cancel := context.WithTimeout(ctx, cfg.Timeout)
 	defer cancel()
 	ping, err := engine.Ping(ctx, client.PingOptions{NegotiateAPIVersion: true})
