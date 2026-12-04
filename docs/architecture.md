@@ -7,6 +7,7 @@ Mobius uses one Go module. The control plane uses one HTTP listener. A parent Ch
 | `cmd/mobius` | Signal context, process configuration and structured logging |
 | `cmd/migrate` | Explicit Goose migration commands |
 | `cmd/runner`, `runner` | Standalone sandbox executable, configuration, and bounded shutdown |
+| `runner/process` | Linux subprocess lifecycle, standard I/O, exit reporting, and process-group cleanup |
 | `runner/protocol`, `runner/server`, `runner/client` | Private Runner contract, authenticated HTTP API, and control-plane client |
 | `internal/sandbox`, `internal/sandbox/docker` | Sandbox policy, Runner provisioning and identity verification, and Docker infrastructure |
 | `internal/config` | Environment parsing and validation |
@@ -30,7 +31,9 @@ The application verifies PostgreSQL connectivity before opening the HTTP listene
 
 The Go module path is `github.com/soumajitgh/mobius/server`. The OpenAPI and JSON Schema contracts live in `api/`. Root Make targets keep generation and verification coordinated.
 
-The Runner lives in the execution plane and has its own private listener inside the sandbox. The Sandbox service creates and starts the container, polls Runner readiness, and verifies runtime identity before returning a provisioned sandbox. The Docker provider owns private endpoint discovery and generation credentials. The Runner depends on the Go standard library and Chi.
+The Runner lives in the execution plane and has its own private listener inside the sandbox. The Sandbox service creates and starts the container, polls Runner readiness, and verifies runtime identity before returning a provisioned sandbox. The Docker provider owns private endpoint discovery and generation credentials. The Runner uses the Go standard library, Chi, and Linux system call bindings from `golang.org/x/sys/unix`.
+
+The Runner owns one Linux process supervisor and starts it idle. A managed child runs with the sandbox identity, an explicit environment, and separate stdin, stdout, and stderr pipes. A child exit is recorded independently of group cleanup, and uncertain cleanup prevents reuse of the supervisor. On Runner shutdown the supervisor terminates the managed group while the private HTTP server drains. Docker init reaps orphaned children, and Docker teardown owns processes outside the managed group.
 
 ## Future boundaries
 

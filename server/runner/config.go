@@ -10,17 +10,25 @@ import (
 	"github.com/soumajitgh/mobius/server/runner/protocol"
 )
 
-const DefaultShutdownTimeout = 10 * time.Second
+const (
+	DefaultShutdownTimeout = 10 * time.Second
+	defaultProcessStop     = 5 * time.Second
+	defaultProcessKill     = 2 * time.Second
+	processStopTimeoutEnv  = "MOBIUS_RUNNER_PROCESS_STOP_TIMEOUT"
+	processKillTimeoutEnv  = "MOBIUS_RUNNER_PROCESS_KILL_TIMEOUT"
+)
 
 var identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 type Config struct {
-	Port            uint16
-	SandboxID       string
-	Generation      int64
-	ShutdownTimeout time.Duration
-	LogLevel        slog.Level
-	token           string
+	Port               uint16
+	SandboxID          string
+	Generation         int64
+	ShutdownTimeout    time.Duration
+	ProcessStopTimeout time.Duration
+	ProcessKillTimeout time.Duration
+	LogLevel           slog.Level
+	token              string
 }
 
 // LoadConfig validates the Runner environment without including values in errors.
@@ -51,6 +59,10 @@ func LoadConfig(lookup func(string) (string, bool)) (Config, error) {
 	if err != nil || shutdown <= 0 {
 		return Config{}, fmt.Errorf("MOBIUS_RUNNER_SHUTDOWN_TIMEOUT must be a positive duration")
 	}
+	stopTimeout, killTimeout, err := processTimeouts(lookup, shutdown)
+	if err != nil {
+		return Config{}, err
+	}
 	var logLevel slog.Level
 	switch value("MOBIUS_LOG_LEVEL", "info") {
 	case "debug":
@@ -66,6 +78,42 @@ func LoadConfig(lookup func(string) (string, bool)) (Config, error) {
 	}
 	return Config{
 		Port: uint16(port), SandboxID: id, Generation: int64(generation),
-		ShutdownTimeout: shutdown, LogLevel: logLevel, token: token,
+		ShutdownTimeout: shutdown, ProcessStopTimeout: stopTimeout, ProcessKillTimeout: killTimeout,
+		LogLevel: logLevel, token: token,
 	}, nil
+}
+
+func processTimeouts(lookup func(string) (string, bool), shutdown time.Duration) (time.Duration, time.Duration, error) {
+	stop, kill := defaultProcessStop, defaultProcessKill
+	explicit := make(map[string]bool, 2)
+	for _, setting := range []struct {
+		key string
+		out *time.Duration
+	}{{processStopTimeoutEnv, &stop}, {processKillTimeoutEnv, &kill}} {
+		if raw, ok := lookup(setting.key); ok {
+			duration, err := time.ParseDuration(raw)
+			if err != nil || duration <= 0 {
+				return 0, 0, fmt.Errorf("%s must be a positive duration", setting.key)
+			}
+			*setting.out = duration
+			explicit[setting.key] = true
+		}
+	}
+	// Keep time for Runner finalization when Docker supplies a shorter budget.
+	budget := shutdown - max(shutdown/10, time.Nanosecond)
+	switch {
+	case !explicit[processStopTimeoutEnv] && !explicit[processKillTimeoutEnv]:
+		if budget < defaultProcessStop+defaultProcessKill {
+			stop = budget * 5 / 7
+			kill = budget - stop
+		}
+	case !explicit[processStopTimeoutEnv]:
+		stop = min(stop, budget-kill)
+	case !explicit[processKillTimeoutEnv]:
+		kill = min(kill, budget-stop)
+	}
+	if stop <= 0 || kill <= 0 || stop > budget-kill {
+		return 0, 0, fmt.Errorf("%s and %s must fit within 90%% of MOBIUS_RUNNER_SHUTDOWN_TIMEOUT", processStopTimeoutEnv, processKillTimeoutEnv)
+	}
+	return stop, kill, nil
 }

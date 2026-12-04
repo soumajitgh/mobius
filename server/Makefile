@@ -112,8 +112,10 @@ test-sandbox-integration: ## Run the Docker sandbox integration suite
 test-sandbox-security: ## Run the Docker sandbox security and resource checks
 test-sandbox-security: SANDBOX_RUN = TestDocker(Security|NetworkIsolation|Ownership|ResourceEnforcement)
 test-sandbox-integration test-sandbox-security:
-ifeq ($(SANDBOX_TEST_IN_DOCKER),1)
 	mkdir -p bin
+	@platform="$${MOBIUS_SANDBOX_PLATFORM:-linux/amd64}"; \
+		CGO_ENABLED=0 GOOS=linux GOARCH="$${platform#linux/}" go test -mod=readonly -c -o bin/runner-sandbox-integration.test ./runner
+ifeq ($(SANDBOX_TEST_IN_DOCKER),1)
 	@set -eu; \
 		platform="$${MOBIUS_SANDBOX_PLATFORM:-linux/amd64}"; \
 		image="$${MOBIUS_SANDBOX_IMAGE:-mobius-sandbox:dev}"; \
@@ -121,12 +123,15 @@ ifeq ($(SANDBOX_TEST_IN_DOCKER),1)
 		CGO_ENABLED=0 GOOS=linux GOARCH="$${platform#linux/}" go test -tags=integration -c -o bin/sandbox-integration.test ./internal/sandbox/docker; \
 		docker --host "$${MOBIUS_DOCKER_HOST:-unix:///var/run/docker.sock}" run --rm --platform "$$platform" \
 			--name "$$caller" --user 0:0 -e MOBIUS_RUNNER_TEST_CALLER="$$caller" \
+			-e MOBIUS_RUNNER_TEST_BINARY=/opt/mobius/runner-sandbox-integration.test \
 			-e MOBIUS_SANDBOX_IMAGE="$$image" -e MOBIUS_SANDBOX_PLATFORM="$$platform" \
 			--mount "type=bind,src=$${MOBIUS_DOCKER_TEST_SOCKET:-/var/run/docker.sock},dst=/var/run/docker.sock" \
 			--mount "type=bind,src=$(CURDIR)/bin/sandbox-integration.test,dst=/opt/mobius/sandbox-integration.test,readonly" \
+			--mount "type=bind,src=$(CURDIR)/bin/runner-sandbox-integration.test,dst=/opt/mobius/runner-sandbox-integration.test,readonly" \
 			"$$image" /opt/mobius/sandbox-integration.test -test.v -test.count=1 -test.timeout=15m -test.run '$(SANDBOX_RUN)'
 else
-	go test -tags=integration -v -count=1 -timeout=15m -run '$(SANDBOX_RUN)' ./internal/sandbox/docker/...
+	MOBIUS_RUNNER_TEST_BINARY="$(CURDIR)/bin/runner-sandbox-integration.test" \
+		go test -tags=integration -v -count=1 -timeout=15m -run '$(SANDBOX_RUN)' ./internal/sandbox/docker/...
 endif
 
 coverage-integration: ## Report combined sandbox unit and Docker integration coverage

@@ -121,6 +121,7 @@ MOBIUS_RUNNER_TOKEN="$(openssl rand -hex 32)" \
 | `MOBIUS_RUNNER_PORT` | `8081` |
 | `MOBIUS_RUNNER_TOKEN` | Required. Docker generates it from 32 random bytes when it creates a sandbox. |
 | `MOBIUS_SANDBOX_ID` and `MOBIUS_SANDBOX_GENERATION` | Required. Use a fresh sandbox ID for each positive generation. |
+| `MOBIUS_RUNNER_PROCESS_STOP_TIMEOUT`, `MOBIUS_RUNNER_PROCESS_KILL_TIMEOUT` | `5s` for SIGTERM and `2s` for SIGKILL and verification. Explicit durations must be positive. Up to 90% of the Runner shutdown deadline is available for process cleanup, and omitted settings shrink when necessary. |
 | `MOBIUS_RUNNER_SHUTDOWN_TIMEOUT` | `10s`. Docker starts the Runner with enough time to exit before its own stop deadline. |
 | `MOBIUS_LOG_LEVEL` | `info`. Also accepts `debug`, `warn`, and `error`. |
 
@@ -129,3 +130,5 @@ The Linux sandbox image starts `/opt/mobius/runner` as UID/GID `10001`. `Network
 Each `NetworkPrivate` sandbox has its own internal bridge with no published ports. Run the caller on the Linux Engine host or attach a trusted caller to that bridge. A standard internal bridge can reach appropriately bound services on the Engine host via its bridge gateway. The Runner credential authenticates the private HTTP API and is accessible inside its own sandbox.
 
 On macOS, `make test-sandbox-integration` runs the suite in a temporary trusted caller container so it can reach the Runner over the bridge. The test caller uses the Engine socket at `/var/run/docker.sock` by default. Set `MOBIUS_DOCKER_TEST_SOCKET` if the Engine exposes the socket under a different path inside its host. The application sandboxes receive no socket mount. On native Linux the suite uses direct host routing by default.
+
+The Runner starts with an idle process supervisor. `make test-runner` covers the supervisor on Linux, and `make test-sandbox-integration SANDBOX_RUN=TestDockerRunnerStopsManagedProcess` exercises Docker stop with a supervised child. The group cleanup tests require Linux with an init process that reaps orphaned children. On macOS the Runner still serves its private API for local development.

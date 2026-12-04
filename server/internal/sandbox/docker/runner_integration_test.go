@@ -3,22 +3,93 @@
 package docker
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/netip"
 	"os"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/containerd/errdefs"
 	"github.com/google/uuid"
+	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	runnerclient "github.com/soumajitgh/mobius/server/runner/client"
 	"github.com/stretchr/testify/require"
 )
+
+func TestDockerRunnerStopsManagedProcess(t *testing.T) {
+	binaryPath := os.Getenv("MOBIUS_RUNNER_TEST_BINARY")
+	if binaryPath == "" {
+		t.Skip("run via make test-sandbox-integration to compile the Runner test binary")
+	}
+	f := dockerFixture(t)
+	p := f.Provider.(*Provider)
+	p.cfg.StopGrace = 5 * time.Second
+	spec := f.NewSpec(t)
+	opts := p.createOptions(spec, f.Image, f.Labels(), container.Resources{})
+	p.runnerOptions(&opts, spec, network.Inspect{})
+	// Only the test executable can launch the managed child. Keep the real
+	// sandbox user, init, mounts, network policy and signal configuration.
+	const binary = "runner-sandbox-integration.test"
+	opts.Config.Cmd = []string{"/opt/mobius/" + binary, "-test.run=^TestRunnerDockerSupervisor$", "-test.v", "-test.timeout=20s"}
+	opts.Config.Env = append(opts.Config.Env, "MOBIUS_TEST_RUNNER_DOCKER=1")
+
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	box, err := f.Engine.ContainerCreate(ctx, opts)
+	require.NoError(t, err)
+	file, err := os.Open(binaryPath)
+	require.NoError(t, err)
+	defer file.Close()
+	info, err := file.Stat()
+	require.NoError(t, err)
+	var archive bytes.Buffer
+	writer := tar.NewWriter(&archive)
+	require.NoError(t, writer.WriteHeader(&tar.Header{Name: binary, Mode: 0o555, Size: info.Size()}))
+	_, err = io.Copy(writer, file)
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+	_, err = f.Engine.CopyToContainer(ctx, box.ID, client.CopyToContainerOptions{DestinationPath: "/opt/mobius", Content: &archive})
+	require.NoError(t, err)
+	_, err = f.Engine.ContainerStart(ctx, box.ID, client.ContainerStartOptions{})
+	require.NoError(t, err)
+
+	logs := func() string {
+		t.Helper()
+		stream, err := f.Engine.ContainerLogs(ctx, box.ID, client.ContainerLogsOptions{ShowStdout: true, ShowStderr: true})
+		require.NoError(t, err)
+		defer stream.Close()
+		var output bytes.Buffer
+		_, err = stdcopy.StdCopy(&output, &output, stream)
+		require.NoError(t, err)
+		return output.String()
+	}
+	var output string
+	readyDeadline := time.Now().Add(8 * time.Second)
+	for time.Now().Before(readyDeadline) {
+		output = logs()
+		if strings.Contains(output, "phase3 child is ready") || strings.Contains(output, "--- FAIL:") {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	require.Contains(t, output, "phase3 child is ready")
+	grace := int(p.cfg.StopGrace / time.Second)
+	_, err = f.Engine.ContainerStop(ctx, box.ID, client.ContainerStopOptions{Timeout: &grace})
+	require.NoError(t, err)
+	output = logs()
+	require.Zero(t, f.Wait(t, ctx, box.ID), "%s", output)
+	require.Contains(t, output, "phase3 child terminated")
+}
 
 func TestDockerRunnerProvision(t *testing.T) {
 	callerName := os.Getenv("MOBIUS_RUNNER_TEST_CALLER")

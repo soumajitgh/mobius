@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/soumajitgh/mobius/server/runner/process"
 	"github.com/soumajitgh/mobius/server/runner/protocol"
 	runnerhttp "github.com/soumajitgh/mobius/server/runner/server"
 )
@@ -29,6 +30,14 @@ func Run(ctx context.Context, cfg Config, host string, log *slog.Logger) error {
 }
 
 func serve(ctx context.Context, cfg Config, listener net.Listener, log *slog.Logger) error {
+	supervisor := process.NewSupervisor(process.Config{
+		StopTimeout: cfg.ProcessStopTimeout, KillTimeout: cfg.ProcessKillTimeout,
+		WorkingDirs: []string{"/workspace", "/home/mobius"},
+	}, log)
+	return serveWithSupervisor(ctx, cfg, listener, log, supervisor)
+}
+
+func serveWithSupervisor(ctx context.Context, cfg Config, listener net.Listener, log *slog.Logger, supervisor *process.Supervisor) error {
 	defer listener.Close()
 	if err := ctx.Err(); err != nil {
 		return err
@@ -50,23 +59,31 @@ func serve(ctx context.Context, cfg Config, listener net.Listener, log *slog.Log
 	ready.Store(true)
 	go func() { done <- server.Serve(listener) }()
 	log.Info("Runner listening", "address", listener.Addr().String())
+	var serveErr error
 	select {
-	case err := <-done:
-		ready.Store(false)
-		return err
+	case serveErr = <-done:
+		done = nil
 	case <-ctx.Done():
-		ready.Store(false)
 	}
+	ready.Store(false)
 	log.Info("Runner shutting down")
 	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
 	defer cancel()
-	shutdownErr := server.Shutdown(shutdown)
-	if shutdownErr != nil {
-		shutdownErr = errors.Join(shutdownErr, server.Close())
+	httpDone := make(chan error, 1)
+	go func() {
+		err := server.Shutdown(shutdown)
+		if err != nil {
+			err = errors.Join(err, server.Close())
+		}
+		httpDone <- err
+	}()
+	processErr := supervisor.Shutdown(shutdown)
+	shutdownErr := <-httpDone
+	if done != nil {
+		serveErr = <-done
 	}
-	serveErr := <-done
 	if errors.Is(serveErr, http.ErrServerClosed) {
 		serveErr = nil
 	}
-	return errors.Join(serveErr, shutdownErr)
+	return errors.Join(serveErr, shutdownErr, processErr)
 }
