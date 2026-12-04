@@ -79,3 +79,23 @@ Use `make backend-image` to build `mobius-backend:local` from the repository roo
 - If the backend fails to bind, check for another listener and use a free `PORT` with the corresponding mobile URL.
 - If the app loads but shows an API error, check the URL from the target network and try `curl -fsS http://127.0.0.1:8080/healthz` on the host.
 - If Expo reports an incompatible runtime, install an Expo Go version that supports SDK 58.
+
+## Docker sandboxes
+
+The standalone provider uses a local Linux Docker Engine with API 1.49 or newer. The opt-in integration suite opens the socket directly. The Mobius HTTP server and Compose services keep their existing startup configuration.
+
+| Input | Default |
+| --- | --- |
+| `MOBIUS_SANDBOX_DEPLOYMENT_ID` | Required. Use a stable identifier unique to this installation on the Engine. The integration suite generates a temporary identifier. |
+| `MOBIUS_DOCKER_HOST` | `unix:///var/run/docker.sock`. Set it to the local Engine socket if you use a different location. |
+| `MOBIUS_SANDBOX_IMAGE` | `mobius-sandbox:dev`. Build or load the approved image before creating sandboxes. Use an immutable image reference for a shared installation. |
+| `MOBIUS_SANDBOX_PLATFORM` | `linux/amd64`. Set `linux/arm64` for a native ARM64 image. |
+| `MOBIUS_SANDBOX_CPU_MILLICORES`, `MOBIUS_SANDBOX_MEMORY_BYTES`, `MOBIUS_SANDBOX_PIDS_LIMIT` | Zero leaves the limit to Engine and the host. A positive setting is the default and maximum for that resource. Unbounded defaults are for trusted development. |
+| `MOBIUS_SANDBOX_NOFILE_LIMIT` | `65536` for both the soft and hard file descriptor limits. |
+| `MOBIUS_SANDBOX_OPERATION_TIMEOUT`, `MOBIUS_SANDBOX_STOP_TIMEOUT` | `120s` for each operation and `30s` for graceful process exit. |
+
+Run `make sandbox-image` and then `make test-sandbox-docker` against the same local Engine. On Docker Desktop, use the socket from `docker context inspect` in `MOBIUS_DOCKER_HOST`. Set the same image and platform for the build and the suite. The suite creates and cleans up its own containers and volumes.
+
+The storage provisioner owns the two volumes. Both must be plain local named volumes with `mobius.managed=true`, matching `mobius.deployment.id` and `mobius.workspace.id` labels, and a `mobius.storage.role` label of `workspace` or `session-state`. The session-state volume also needs the matching `mobius.session.id`. Prepare both volumes for UID and GID `10001` and keep them assigned throughout creation and use. The provider mounts them at `/workspace` and `/home/mobius` and preserves them on destroy.
+
+The image runs offline with loopback networking, no published ports, and a fixed non-root user. Set `NetworkDisabled` in sandbox specifications. Create a sandbox with a fresh ID for each generation and use the same ID and specification when retrying that creation.
