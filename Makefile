@@ -82,7 +82,7 @@ generate-check: ## Regenerate artifacts and fail on missing, untracked or stale 
 server-check: ## Check server generation, formatting, vet and build
 	+$(MAKE) -C server check
 
-check: generate-check test ## Verify generated artifacts, server, mobile and both builds
+check: generate-check test-race ## Verify generated artifacts, server, mobile and both builds
 	+$(MAKE) -C server verify
 	+$(MAKE) -C mobile fmt-check lint typecheck doctor build
 
@@ -106,13 +106,19 @@ clean: ## Remove binaries, bundle exports and coverage
 	+$(MAKE) -C server clean
 	+$(MAKE) -C mobile clean
 
-.PHONY: sandbox-image test test-integration test-sandbox-docker vuln
+.PHONY: sandbox-image test test-race coverage test-integration test-sandbox-docker vuln
 sandbox-image: ## Build the local Docker sandbox image
 	docker build --platform "$${MOBIUS_SANDBOX_PLATFORM:-linux/amd64}" \
 		-t "$${MOBIUS_SANDBOX_IMAGE:-mobius-sandbox:dev}" deployments/sandbox
 
-test: ## Run Go tests with the race detector
-	cd server && go test -race ./...
+test: ## Run the standard Go test suite
+	+$(MAKE) -C server test
+
+test-race: ## Run the standard Go test suite with the race detector
+	+$(MAKE) -C server test-race
+
+coverage: ## Measure coverage of the provider-independent sandbox
+	+$(MAKE) -C server coverage
 
 test-integration: ## Run identity tests in a temporary PostgreSQL cluster
 	bash scripts/test-identity.sh
