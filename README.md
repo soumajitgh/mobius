@@ -2,6 +2,8 @@
 
 Mobius is a Go and Expo foundation with a generic server connectivity demo. The Go server serves an embedded templ and HTMX dashboard, a versioned REST API, and a WebSocket system event stream. The existing Expo home screen reads status and reconnects to the stream.
 
+Read the [Mobius introduction](https://soumajitgh.github.io/mobius/). To work on the documentation locally, run `make docs-setup` and `make docs`. Use `make docs-build` to check the static site before pushing.
+
 ## Quick start
 
 Use Git, GNU Make, Bash, curl, Go 1.27.4, Node.js 24.15.0, and npm 11.12.1.
