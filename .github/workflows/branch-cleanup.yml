@@ -1,0 +1,62 @@
+name: Clean up stale branches
+
+on:
+  schedule:
+    - cron: '17 3 * * 1' # Mondays at 03:17 UTC
+
+permissions: {}
+
+concurrency:
+  group: branch-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Delete branches with tip commits older than 15 days
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cutoff=$(date -u -d '15 days ago' +%s)
+          default_branch=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.default_branch')
+          unprotected_branches=$(gh api --paginate \
+            "repos/$GITHUB_REPOSITORY/branches?protected=false&per_page=100" --jq '.[].name')
+          open_pr_branches=$(gh api --paginate \
+            "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" \
+            --jq '.[] | .base.ref, (select(.head.repo.id == .base.repo.id) | .head.ref)')
+
+          git init --bare --quiet "$RUNNER_TEMP/branch-cleanup.git"
+          cd "$RUNNER_TEMP/branch-cleanup.git" || exit 1
+          git config credential.helper '!gh auth git-credential'
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git fetch --quiet --depth=1 --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
+          tips=$(git for-each-ref --format='%(committerdate:unix) %(objectname) %(refname:lstrip=3)' \
+            refs/remotes/origin)
+
+          leases=()
+          deletions=()
+          while read -r committed_at sha branch; do
+            if [[ -z "$branch" || "$branch" == "$default_branch" || "$committed_at" -ge "$cutoff" ]]; then
+              continue
+            fi
+            if ! grep -Fxq -- "$branch" <<< "$unprotected_branches" ||
+              grep -Fxq -- "$branch" <<< "$open_pr_branches"; then
+              continue
+            fi
+
+            ref="refs/heads/$branch"
+            # Require the tip to match the commit whose age was checked.
+            leases+=("--force-with-lease=$ref:$sha")
+            deletions+=(":$ref")
+          done <<< "$tips"
+
+          if (( ${#deletions[@]} == 0 )); then
+            echo 'No stale branches to delete.'
+            exit 0
+          fi
+          git push --porcelain "${leases[@]}" origin "${deletions[@]}"
