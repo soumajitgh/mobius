@@ -2,11 +2,8 @@ package runner
 
 import (
 	"fmt"
-	"net"
-	"net/url"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/soumajitgh/mobius/server/runner/agent"
@@ -26,9 +23,9 @@ func loadAgentSettings(value func(string, string) string) (agentSettings, error)
 		OpenCode: opencode.Config{
 			Path:    value("MOBIUS_OPENCODE_PATH", opencode.Path),
 			WorkDir: "/workspace", Home: "/home/mobius",
-			ModelBaseURL: value("MOBIUS_AGENT_MODEL_BASE_URL", ""),
-			ModelID:      value("MOBIUS_AGENT_MODEL_ID", ""),
-			ModelKey:     value("MOBIUS_AGENT_MODEL_API_KEY", ""),
+			ModelBaseURL: value(opencode.ModelBaseURLEnv, ""),
+			ModelID:      value(opencode.ModelIDEnv, ""),
+			ModelKey:     value(opencode.ModelKeyEnv, ""),
 		},
 		SpoolDir: value("MOBIUS_RUNNER_EVENT_DIR", "/home/mobius/.mobius/events"),
 	}
@@ -60,17 +57,8 @@ func loadAgentSettings(value func(string, string) string) (agentSettings, error)
 	if !filepath.IsAbs(cfg.OpenCode.Path) || !filepath.IsAbs(cfg.SpoolDir) {
 		return agentSettings{}, fmt.Errorf("MOBIUS_OPENCODE_PATH and MOBIUS_RUNNER_EVENT_DIR must be absolute")
 	}
-	for _, item := range []string{cfg.OpenCode.ModelBaseURL, cfg.OpenCode.ModelID, cfg.OpenCode.ModelKey} {
-		if strings.ContainsAny(item, "\x00\r\n") {
-			return agentSettings{}, fmt.Errorf("invalid agent model configuration")
-		}
-	}
-	if cfg.OpenCode.ModelBaseURL != "" {
-		u, err := url.Parse(cfg.OpenCode.ModelBaseURL)
-		if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
-			(u.Scheme != "https" && !(u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback())) {
-			return agentSettings{}, fmt.Errorf("MOBIUS_AGENT_MODEL_BASE_URL must use HTTPS or loopback HTTP")
-		}
+	if err := cfg.OpenCode.ValidateModel(false); err != nil {
+		return agentSettings{}, err
 	}
 	return cfg, nil
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	runnerclient "github.com/soumajitgh/mobius/server/runner/client"
+	"github.com/soumajitgh/mobius/server/runner/protocol"
 )
 
 // RunnerProvider extends Provider for the private Runner provisioning flow.
@@ -24,9 +25,31 @@ type RunnerProvider interface {
 	DestroyRunner(context.Context, SandboxSpec, *Runtime) error
 }
 
+type RecordedRunnerProvider interface {
+	RunnerProvider
+	// BeforeDispatch runs before the first provider mutation, including starting
+	// an existing runtime. If it fails, the provider leaves compute untouched.
+	CreateRunnerRecorded(context.Context, SandboxSpec, func(context.Context) error) (*Runtime, bool, error)
+}
+
+type ProvisionHooks struct {
+	BeforeDispatch func(context.Context) error
+	RecordRuntime  func(context.Context, *Runtime) error
+}
+
 // Provision starts a Runner and verifies its readiness and identity. It uses
 // the caller's sandbox ID as the retry key, just like Create.
 func (s *Service) Provision(ctx context.Context, provider string, spec SandboxSpec) (*Runtime, error) {
+	return s.provisionRunner(ctx, provider, spec, ProvisionHooks{})
+}
+
+// ProvisionRecorded saves the observed runtime identity before it is started.
+// The callback gives durable allocations an exact identity for failure recovery.
+func (s *Service) ProvisionRecorded(ctx context.Context, provider string, spec SandboxSpec, hooks ProvisionHooks) (*Runtime, error) {
+	return s.provisionRunner(ctx, provider, spec, hooks)
+}
+
+func (s *Service) provisionRunner(ctx context.Context, provider string, spec SandboxSpec, hooks ProvisionHooks) (*Runtime, error) {
 	var runtime *Runtime
 	err := s.run(ctx, "provision", provider, spec.ID, func(ctx context.Context, p Provider) (err error) {
 		spec, err = s.policy.Apply(spec)
@@ -48,7 +71,15 @@ func (s *Service) Provision(ctx context.Context, provider string, spec SandboxSp
 		defer unlock()
 
 		var created bool
-		runtime, created, err = runner.CreateRunner(ctx, spec)
+		if hooks.BeforeDispatch == nil {
+			runtime, created, err = runner.CreateRunner(ctx, spec)
+		} else {
+			recorded, ok := runner.(RecordedRunnerProvider)
+			if !ok {
+				return fmt.Errorf("%w: provider does not support recorded dispatch", ErrUnsupported)
+			}
+			runtime, created, err = recorded.CreateRunnerRecorded(ctx, spec, hooks.BeforeDispatch)
+		}
 		if created && runtime != nil {
 			defer func() {
 				if err != nil {
@@ -64,6 +95,11 @@ func (s *Service) Provision(ctx context.Context, provider string, spec SandboxSp
 		if runtime == nil {
 			return fmt.Errorf("%w: provider did not return a Runner runtime", ErrUnavailable)
 		}
+		if hooks.RecordRuntime != nil {
+			if err := hooks.RecordRuntime(ctx, runtime); err != nil {
+				return err
+			}
+		}
 		if err := runner.Start(ctx, spec.ID); err != nil {
 			return err
 		}
@@ -75,10 +111,7 @@ func (s *Service) Provision(ctx context.Context, provider string, spec SandboxSp
 		if err != nil {
 			return err
 		}
-		if err := waitRunner(ctx, client); err != nil {
-			return err
-		}
-		if err := client.Verify(ctx, spec.ID, spec.Generation); err != nil {
+		if err := waitRunner(ctx, client, spec); err != nil {
 			return err
 		}
 		current, err := runner.Inspect(ctx, spec.ID)
@@ -98,11 +131,11 @@ func (s *Service) Provision(ctx context.Context, provider string, spec SandboxSp
 	return runtime, nil
 }
 
-func waitRunner(ctx context.Context, client *runnerclient.Client) error {
+func waitRunner(ctx context.Context, client *runnerclient.Client, spec SandboxSpec) error {
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		err := client.Ready(ctx)
+		err := checkRunner(ctx, client, spec)
 		if !errors.Is(err, runnerclient.ErrNotReady) && !errors.Is(err, syscall.ECONNREFUSED) &&
 			!errors.Is(err, context.DeadlineExceeded) {
 			return err
@@ -113,6 +146,27 @@ func waitRunner(ctx context.Context, client *runnerclient.Client) error {
 		case <-ticker.C:
 		}
 	}
+}
+
+func checkRunner(ctx context.Context, client *runnerclient.Client, spec SandboxSpec) error {
+	if spec.Storage.Mode == ManagedDirectories {
+		info, err := client.VerifyInfo(ctx, spec.ID, spec.Generation)
+		if err != nil {
+			return err
+		}
+		switch info.ManagedStorage {
+		case protocol.StorageVerified:
+		case protocol.StorageUnwritable:
+			return fmt.Errorf("%w: Runner cannot write its workspace or session mount", ErrInvalidSpec)
+		default:
+			return fmt.Errorf("%w: Runner image does not verify managed storage", ErrUnsupported)
+		}
+		return client.Ready(ctx)
+	}
+	if err := client.Ready(ctx); err != nil {
+		return err
+	}
+	return client.Verify(ctx, spec.ID, spec.Generation)
 }
 
 type provisionLock struct {

@@ -12,6 +12,14 @@ Compose mounts the `mobius_data` volume at `/var/lib/mobius`, where Mobius store
 
 Mobius applies pending migrations before listening. For offline schema maintenance, run `docker compose stop server`, then `make migrate-status`, `make migrate-up`, or `make migrate-down`. Start the server again after the operation. For a native server, stop the process and run `CGO_ENABLED=1 go run -mod=readonly ./cmd/migrate status` from `server/` with the same `MOBIUS_DATA_DIR` as the server. For the default `make dev` and `make dev-backend` database, set it to the absolute path of the checkout’s `.mobius/` directory. [Writing SQL migrations](../server/migrations/README.md)
 
+## Managed sandbox storage
+
+When using the internal sandbox allocation service, set a stable `MOBIUS_SANDBOX_DEPLOYMENT_ID`, build an OpenCode sandbox image with `make build-sandbox-opencode`, and set the model endpoint, model ID, and key in the server environment. The `default` profile uses the configured approved OpenCode image and Docker resource limits. Set `MOBIUS_SANDBOX_DEFAULT_PROFILE_ENABLED=false` to disable new use of the profile.
+
+Set `MOBIUS_DATA_DIR` to a canonical local path. If the server and Docker daemon see different paths for the same storage, set `MOBIUS_SANDBOX_HOST_DATA_DIR` to the daemon-side absolute path. Use a host directory outside Docker's internal data directory. Give the server write access to the data root and its `workspaces` and `sessions` parents. Keep those parents writable only by the server account. A shared group mapped to the sandbox's GID `10001` can grant access to the leaves. In that setup, assign the shared group and setgid bit to the parent directories so new leaves inherit the group. The sandbox mounts only its assigned leaves and the Runner checks write access as UID/GID `10001:10001`.
+
+Releasing a sandbox removes compute and preserves both directories. A stopped runtime keeps its workspace reservation until removal is confirmed. Remove active sandboxes before moving the managed data root. [Environment settings](../server/.env.example)
+
 ## Cut over from PostgreSQL
 
 If the PostgreSQL data is disposable, remove the old settings, start Mobius with a fresh SQLite directory or Compose volume, and complete onboarding. For Compose, remove `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_HOST_PORT` from `.env` and from the invoking environment. For native runs, remove `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, and `DB_SSLMODE`. Startup detects lingering PostgreSQL settings before creating a SQLite database.

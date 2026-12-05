@@ -150,9 +150,12 @@ ifeq ($(SANDBOX_TEST_IN_DOCKER),1)
 		platform="$${MOBIUS_SANDBOX_PLATFORM:-linux/amd64}"; \
 		image="$${MOBIUS_SANDBOX_IMAGE:-mobius-sandbox:dev}"; \
 		caller="mobius-it-caller-$$(uuidgen | tr '[:upper:]' '[:lower:]')"; \
+		storage="$$(mktemp -d "$(CURDIR)/bin/sandbox-storage.XXXXXX")"; \
+		trap 'rmdir "$$storage"' EXIT; \
 		CGO_ENABLED=0 GOOS=linux GOARCH="$${platform#linux/}" go test -tags=integration -c -o bin/sandbox-integration.test ./internal/sandbox/docker; \
 		docker --host "$${MOBIUS_DOCKER_HOST:-unix:///var/run/docker.sock}" run --rm --platform "$$platform" \
 			--name "$$caller" --user 0:0 -e MOBIUS_RUNNER_TEST_CALLER="$$caller" \
+			-e MOBIUS_SANDBOX_TEST_STORAGE="$$storage" \
 			-e MOBIUS_RUNNER_TEST_BINARY=/opt/mobius/runner-sandbox-integration.test \
 			-e MOBIUS_SANDBOX_IMAGE="$$image" -e MOBIUS_SANDBOX_PLATFORM="$$platform" \
 			--mount "type=bind,src=$${MOBIUS_DOCKER_TEST_SOCKET:-/var/run/docker.sock},dst=/var/run/docker.sock" \

@@ -24,6 +24,7 @@ const (
 	labelSession    = "mobius.session.id"
 	labelGeneration = "mobius.generation"
 	labelSpec       = "mobius.sandbox.spec-sha256"
+	labelStorage    = "mobius.sandbox.storage"
 )
 
 type Provider struct {
@@ -136,7 +137,7 @@ func (p *Provider) containerName(id string) string {
 }
 
 func (p *Provider) labels(spec sandbox.SandboxSpec, fingerprint string) map[string]string {
-	return map[string]string{
+	labels := map[string]string{
 		labelManaged:    "true",
 		labelDeployment: p.cfg.DeploymentID,
 		labelSandbox:    spec.ID,
@@ -145,6 +146,10 @@ func (p *Provider) labels(spec sandbox.SandboxSpec, fingerprint string) map[stri
 		labelGeneration: strconv.FormatInt(spec.Generation, 10),
 		labelSpec:       fingerprint,
 	}
+	if spec.Storage.Mode == sandbox.ManagedDirectories {
+		labels[labelStorage] = string(sandbox.ManagedDirectories)
+	}
+	return labels
 }
 
 func (p *Provider) owns(labels map[string]string, id string) bool {

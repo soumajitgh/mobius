@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/google/uuid"
 )
 
 var identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
@@ -67,6 +69,15 @@ func (spec SandboxSpec) validate() error {
 	if !identifier.MatchString(spec.Storage.WorkspaceRef) || !identifier.MatchString(spec.Storage.SessionStateRef) {
 		return fmt.Errorf("%w: invalid workspace or session storage reference", ErrInvalidSpec)
 	}
+	switch spec.Storage.Mode {
+	case "":
+	case ManagedDirectories:
+		if !spec.HasManagedStorage() {
+			return fmt.Errorf("%w: managed directory references must match workspace and session UUIDs", ErrInvalidSpec)
+		}
+	default:
+		return fmt.Errorf("%w: unknown storage mode", ErrInvalidSpec)
+	}
 	if spec.Resources.hasNegative() {
 		return fmt.Errorf("%w: resource limits cannot be negative", ErrInvalidSpec)
 	}
@@ -76,6 +87,17 @@ func (spec SandboxSpec) validate() error {
 	default:
 		return fmt.Errorf("%w: invalid network policy", ErrInvalidSpec)
 	}
+}
+
+func (spec SandboxSpec) HasManagedStorage() bool {
+	return spec.Storage.Mode == ManagedDirectories &&
+		spec.Storage.WorkspaceRef == spec.WorkspaceID && spec.Storage.SessionStateRef == spec.SessionID &&
+		canonicalUUID(spec.WorkspaceID) && canonicalUUID(spec.SessionID)
+}
+
+func canonicalUUID(value string) bool {
+	id, err := uuid.Parse(value)
+	return err == nil && id != uuid.Nil && id.String() == value
 }
 
 func validImage(image string) bool {

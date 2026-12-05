@@ -58,7 +58,7 @@ func provisionFixture(t *testing.T, timeout time.Duration, provider *provisionin
 	require.NoError(t, err)
 	return service, SandboxSpec{
 		ID: "sandbox-1", WorkspaceID: "workspace-1", SessionID: "session-1", Generation: 2,
-		Image: "runner:test", Network: NetworkPrivate, Storage: StorageConfig{"workspace", "state"},
+		Image: "runner:test", Network: NetworkPrivate, Storage: StorageConfig{WorkspaceRef: "workspace", SessionStateRef: "state"},
 	}
 }
 

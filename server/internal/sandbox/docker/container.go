@@ -30,6 +30,10 @@ func (p *Provider) Create(ctx context.Context, spec sandbox.SandboxSpec) (*sandb
 }
 
 func (p *Provider) create(ctx context.Context, spec sandbox.SandboxSpec) (*sandbox.Runtime, bool, error) {
+	return p.createRecorded(ctx, spec, nil)
+}
+
+func (p *Provider) createRecorded(ctx context.Context, spec sandbox.SandboxSpec, beforeDispatch func(context.Context) error) (*sandbox.Runtime, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, p.cfg.Timeout)
 	defer cancel()
 	spec, err := p.cfg.Policy().Apply(spec)
@@ -39,7 +43,7 @@ func (p *Provider) create(ctx context.Context, spec sandbox.SandboxSpec) (*sandb
 	if spec.Network == sandbox.NetworkRestricted {
 		return nil, false, fmt.Errorf("%w: Docker provider cannot enforce restricted egress", sandbox.ErrUnsupported)
 	}
-	if spec.Storage.WorkspaceRef == spec.Storage.SessionStateRef {
+	if spec.Storage.Mode == "" && spec.Storage.WorkspaceRef == spec.Storage.SessionStateRef {
 		return nil, false, fmt.Errorf("%w: workspace and session storage must be distinct", sandbox.ErrInvalidSpec)
 	}
 	resources, err := p.resources(spec.Resources)
@@ -60,10 +64,14 @@ func (p *Provider) create(ctx context.Context, spec sandbox.SandboxSpec) (*sandb
 	}
 	existing, err := p.existing(ctx, spec, labels, resources)
 	if existing != nil || err != nil {
+		if err == nil && beforeDispatch != nil {
+			err = beforeDispatch(ctx)
+		}
 		return existing, false, err
 	}
 
-	if err := p.checkVolumes(ctx, spec); err != nil {
+	mounts, err := p.mounts(ctx, spec)
+	if err != nil {
 		return nil, false, err
 	}
 	image, err := p.engine.ImageInspect(ctx, spec.Image, client.ImageInspectWithPlatform(&p.platform))
@@ -88,6 +96,11 @@ func (p *Provider) create(ctx context.Context, spec sandbox.SandboxSpec) (*sandb
 		imageRef = image.RepoDigests[0]
 	}
 
+	if beforeDispatch != nil {
+		if err := beforeDispatch(ctx); err != nil {
+			return nil, false, err
+		}
+	}
 	var bridge network.Inspect
 	var createdBridge bool
 	if spec.Network == sandbox.NetworkPrivate {
@@ -97,6 +110,7 @@ func (p *Provider) create(ctx context.Context, spec sandbox.SandboxSpec) (*sandb
 		}
 	}
 	opts := p.createOptions(spec, imageRef, labels, resources)
+	opts.HostConfig.Mounts = mounts
 	p.runnerOptions(&opts, spec, bridge)
 	result, err := p.engine.ContainerCreate(ctx, opts)
 	if errdefs.IsConflict(err) {
@@ -106,8 +120,15 @@ func (p *Provider) create(ctx context.Context, spec sandbox.SandboxSpec) (*sandb
 	if err != nil {
 		cause := engineError(ctx, "create container", err)
 		// An indeterminate create can be recovered by name on retry.
-		if createdBridge && (errdefs.IsInvalidArgument(err) || errdefs.IsNotFound(err) || errdefs.IsFailedPrecondition(err)) {
-			cause = errors.Join(cause, p.removeRunnerNetwork(ctx, bridge.ID))
+		if errdefs.IsInvalidArgument(err) || errdefs.IsNotFound(err) || errdefs.IsFailedPrecondition(err) {
+			if createdBridge {
+				if cleanup := p.removeRunnerNetwork(ctx, bridge.ID); cleanup != nil {
+					return nil, false, errors.Join(cause, cleanup)
+				}
+			}
+			if beforeDispatch != nil && createdBridge {
+				cause = errors.Join(cause, sandbox.ErrCreateRejected)
+			}
 		}
 		return nil, false, cause
 	}
@@ -213,14 +234,7 @@ func (p *Provider) checkCreated(ctx context.Context, item container.InspectRespo
 		(resources.PidsLimit != nil && (configured.PidsLimit == nil || *configured.PidsLimit != *resources.PidsLimit)) {
 		return fmt.Errorf("%w: Docker Engine did not apply the requested resource limits", sandbox.ErrUnsupported)
 	}
-	storage, err := attachedStorage(item)
-	if err != nil {
-		return err
-	}
-	if storage != spec.Storage {
-		return fmt.Errorf("%w: Docker container storage differs", sandbox.ErrConflict)
-	}
-	return p.checkVolumes(ctx, spec)
+	return p.checkStorage(ctx, item, spec)
 }
 
 func checkIsolation(item container.InspectResponse) error {
@@ -286,14 +300,7 @@ func (p *Provider) Start(ctx context.Context, id string) error {
 	if err := p.checkIsolation(ctx, item); err != nil {
 		return err
 	}
-	storage, err := attachedStorage(item)
-	if err != nil {
-		return err
-	}
-	labels := item.Config.Labels
-	if err := p.checkVolumes(ctx, sandbox.SandboxSpec{
-		WorkspaceID: labels[labelWorkspace], SessionID: labels[labelSession], Storage: storage,
-	}); err != nil {
+	if err := p.checkStartStorage(ctx, item); err != nil {
 		return err
 	}
 	if item.State == nil {

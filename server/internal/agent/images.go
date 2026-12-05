@@ -4,9 +4,11 @@ package agent
 import (
 	"errors"
 	"strings"
+	"unicode"
 
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
+	"github.com/soumajitgh/mobius/server/runner/agent/opencode"
 )
 
 const DefaultOpenCodeImage = "mobius-sandbox-opencode:dev"
@@ -33,7 +35,7 @@ func (i Images) ConfigureDocker(cfg config.DockerSandbox, lookup func(string) (s
 	for image, env := range cfg.RunnerEnvironment {
 		configured[image] = append([]string{}, env...)
 	}
-	for _, name := range []string{"MOBIUS_AGENT_MODEL_BASE_URL", "MOBIUS_AGENT_MODEL_ID", "MOBIUS_AGENT_MODEL_API_KEY"} {
+	for _, name := range []string{opencode.ModelBaseURLEnv, opencode.ModelIDEnv, opencode.ModelKeyEnv} {
 		if value, ok := lookup(name); ok {
 			configured[resolved.Image] = append(configured[resolved.Image], name+"="+value)
 		}
@@ -50,7 +52,7 @@ func (i Images) Resolve(provider string, spec sandbox.SandboxSpec) (sandbox.Sand
 	if image == "" {
 		image = DefaultOpenCodeImage
 	}
-	if strings.TrimSpace(image) != image {
+	if strings.ContainsFunc(image, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
 		return sandbox.SandboxSpec{}, errors.New("invalid approved coding-agent image")
 	}
 	spec.Image = image

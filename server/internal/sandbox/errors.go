@@ -11,4 +11,5 @@ var (
 	ErrUnsupported     = errors.New("unsupported sandbox operation")
 	ErrPolicyViolation = errors.New("sandbox policy violation")
 	ErrConflict        = errors.New("sandbox conflict")
+	ErrCreateRejected  = errors.New("sandbox creation rejected before a runtime was created")
 )

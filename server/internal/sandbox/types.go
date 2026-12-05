@@ -27,7 +27,13 @@ type ResourceLimits struct {
 type StorageConfig struct {
 	WorkspaceRef    string
 	SessionStateRef string
+	// Empty selects the original named-volume contract.
+	Mode StorageMode `json:",omitempty"`
 }
+
+type StorageMode string
+
+const ManagedDirectories StorageMode = "managed-directories"
 
 type NetworkPolicy string
 

@@ -2,13 +2,14 @@
 package protocol
 
 const (
-	BasePath      = "/internal/v1"
-	HealthPath    = BasePath + "/health"
-	ReadyPath     = BasePath + "/ready"
-	InfoPath      = BasePath + "/info"
-	APIVersion    = "v1"
-	RunnerVersion = "0.1.0"
-	DefaultPort   = 8081
+	BasePath          = "/internal/v1"
+	HealthPath        = BasePath + "/health"
+	ReadyPath         = BasePath + "/ready"
+	InfoPath          = BasePath + "/info"
+	APIVersion        = "v1"
+	RunnerVersion     = "0.1.0"
+	DefaultPort       = 8081
+	ManagedStorageEnv = "MOBIUS_RUNNER_CHECK_STORAGE"
 
 	Healthy  = "healthy"
 	Ready    = "ready"
@@ -27,11 +28,17 @@ type Status struct {
 }
 
 type Info struct {
-	SandboxID     string `json:"sandbox_id"`
-	Generation    int64  `json:"generation"`
-	RunnerVersion string `json:"runner_version"`
-	APIVersion    string `json:"api_version"`
+	SandboxID      string `json:"sandbox_id"`
+	Generation     int64  `json:"generation"`
+	RunnerVersion  string `json:"runner_version"`
+	APIVersion     string `json:"api_version"`
+	ManagedStorage string `json:"managed_storage,omitempty"`
 }
+
+const (
+	StorageVerified   = "verified"
+	StorageUnwritable = "unwritable"
+)
 
 type ErrorResponse struct {
 	Error ErrorDetail `json:"error"`

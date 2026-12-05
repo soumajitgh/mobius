@@ -30,6 +30,8 @@ type DockerSandbox struct {
 	Nofile            int64
 	Timeout           time.Duration
 	StopGrace         time.Duration
+	// ManagedStorageRoot is the data directory as seen by the Docker daemon.
+	ManagedStorageRoot string
 }
 
 // LoadDockerSandbox reads sandbox settings independently of HTTP server settings.
@@ -85,6 +87,11 @@ func (c DockerSandbox) Validate() error {
 	}
 	if c.Image == "" || strings.TrimSpace(c.Image) != c.Image {
 		return fmt.Errorf("MOBIUS_SANDBOX_IMAGE must be an image reference")
+	}
+	if c.ManagedStorageRoot != "" && (!path.IsAbs(c.ManagedStorageRoot) ||
+		path.Clean(c.ManagedStorageRoot) != c.ManagedStorageRoot || c.ManagedStorageRoot == "/" ||
+		strings.ContainsRune(c.ManagedStorageRoot, 0)) {
+		return fmt.Errorf("Docker managed storage root must be a clean absolute directory path")
 	}
 	for _, image := range c.ApprovedImages {
 		if image == "" || strings.ContainsAny(image, " \t\n\r") {

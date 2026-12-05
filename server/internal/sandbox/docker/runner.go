@@ -29,7 +29,7 @@ const (
 	runnerHostOption = "--listen-host=0.0.0.0"
 )
 
-var _ sandbox.RunnerProvider = (*Provider)(nil)
+var _ sandbox.RecordedRunnerProvider = (*Provider)(nil)
 
 func (p *Provider) runnerOptions(opts *client.ContainerCreateOptions, spec sandbox.SandboxSpec, n network.Inspect) {
 	var entropy [32]byte
@@ -45,6 +45,9 @@ func (p *Provider) runnerOptions(opts *client.ContainerCreateOptions, spec sandb
 		"MOBIUS_LOG_LEVEL=info",
 	)
 	opts.Config.Env = append(opts.Config.Env, p.cfg.RunnerEnvironment[spec.Image]...)
+	if spec.Storage.Mode == sandbox.ManagedDirectories {
+		opts.Config.Env = append(opts.Config.Env, protocol.ManagedStorageEnv+"=true")
+	}
 	if n.ID != "" {
 		opts.Config.Cmd = []string{runnerPath, runnerHostOption}
 		// The empty element clears any inherited image entrypoint.
@@ -63,6 +66,13 @@ func (p *Provider) CreateRunner(ctx context.Context, spec sandbox.SandboxSpec) (
 	return p.create(ctx, spec)
 }
 
+func (p *Provider) CreateRunnerRecorded(ctx context.Context, spec sandbox.SandboxSpec, beforeDispatch func(context.Context) error) (*sandbox.Runtime, bool, error) {
+	if spec.Network != sandbox.NetworkPrivate || spec.Storage.Mode != sandbox.ManagedDirectories {
+		return nil, false, fmt.Errorf("%w: recorded Runner provisioning requires private networking and managed directories", sandbox.ErrInvalidSpec)
+	}
+	return p.createRecorded(ctx, spec, beforeDispatch)
+}
+
 func (p *Provider) RunnerConnection(ctx context.Context, spec sandbox.SandboxSpec, runtime *sandbox.Runtime) (netip.AddrPort, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, p.cfg.Timeout)
 	defer cancel()
@@ -78,6 +88,11 @@ func (p *Provider) RunnerConnection(ctx context.Context, spec sandbox.SandboxSpe
 	}
 	if err := checkContainerIsolation(item); err != nil {
 		return netip.AddrPort{}, "", err
+	}
+	if spec.Storage.Mode == sandbox.ManagedDirectories || item.Config.Labels[labelStorage] != "" {
+		if err := p.checkStorage(ctx, item, spec); err != nil {
+			return netip.AddrPort{}, "", err
+		}
 	}
 	n, err := p.checkRunnerNetwork(ctx, item)
 	if err != nil {
@@ -96,9 +111,30 @@ func (p *Provider) RunnerConnection(ctx context.Context, spec sandbox.SandboxSpe
 
 func matchesRunner(item container.InspectResponse, spec sandbox.SandboxSpec, runtime *sandbox.Runtime) bool {
 	labels := item.Config.Labels
+	if spec.Storage.Mode == sandbox.ManagedDirectories && (labels[labelWorkspace] != spec.WorkspaceID ||
+		labels[labelSession] != spec.SessionID || labels[labelStorage] != string(sandbox.ManagedDirectories)) {
+		return false
+	}
 	return runtime != nil && runtime.ExternalID == item.ID && runtime.ID == spec.ID &&
 		labels[labelGeneration] == strconv.FormatInt(spec.Generation, 10) &&
 		labels[labelNetwork] == string(sandbox.NetworkPrivate)
+}
+
+// InspectAllocation identifies the exact managed generation for recovery.
+func (p *Provider) InspectAllocation(ctx context.Context, spec sandbox.SandboxSpec) (*sandbox.Runtime, error) {
+	ctx, cancel := context.WithTimeout(ctx, p.cfg.Timeout)
+	defer cancel()
+	item, err := p.lookup(ctx, spec.ID)
+	if err != nil {
+		return nil, err
+	}
+	labels := item.Config.Labels
+	if labels[labelWorkspace] != spec.WorkspaceID || labels[labelSession] != spec.SessionID ||
+		labels[labelGeneration] != strconv.FormatInt(spec.Generation, 10) ||
+		labels[labelStorage] != string(sandbox.ManagedDirectories) || labels[labelNetwork] != string(sandbox.NetworkPrivate) {
+		return nil, fmt.Errorf("%w: Docker allocation identity differs", sandbox.ErrConflict)
+	}
+	return p.runtime(item)
 }
 
 func runnerCredential(item container.InspectResponse) (string, error) {
@@ -124,6 +160,9 @@ func runnerCredential(item container.InspectResponse) (string, error) {
 	}
 	if _, exists := values["MOBIUS_SECRET_TOKEN"]; exists {
 		return "", fmt.Errorf("%w: control-plane credential in Docker environment", sandbox.ErrPolicyViolation)
+	}
+	if item.Config.Labels[labelStorage] == string(sandbox.ManagedDirectories) && values[protocol.ManagedStorageEnv] != "true" {
+		return "", fmt.Errorf("%w: Docker Runner storage verification is disabled", sandbox.ErrPolicyViolation)
 	}
 	return values[runnerTokenEnv], nil
 }

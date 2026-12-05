@@ -51,12 +51,21 @@ func serveWithSupervisor(ctx context.Context, cfg Config, listener net.Listener,
 		SandboxID: cfg.SandboxID, Generation: cfg.Generation,
 		RunnerVersion: protocol.RunnerVersion, APIVersion: protocol.APIVersion,
 	}
+	if cfg.CheckStorage {
+		info.ManagedStorage = protocol.StorageVerified
+		for _, dir := range []string{"/workspace", "/home/mobius"} {
+			if err := checkStorageWritable(dir); err != nil {
+				info.ManagedStorage = protocol.StorageUnwritable
+				log.Error("Runner cannot write assigned storage", "directory", dir, "error", err)
+			}
+		}
+	}
 	var agentAPI []runnerhttp.AgentAPI
 	var liveAgent *agent.Service
 	var spool *event.Service
 	streams, stopStreams := context.WithCancel(context.Background())
 	defer stopStreams()
-	if cfg.agent.OpenCode.Path != "" {
+	if cfg.agent.OpenCode.Path != "" && info.ManagedStorage != protocol.StorageUnwritable {
 		_, statErr := os.Stat(cfg.agent.OpenCode.Path)
 		if statErr == nil || !errors.Is(statErr, os.ErrNotExist) {
 			var spoolErr error
@@ -81,7 +90,7 @@ func serveWithSupervisor(ctx context.Context, cfg Config, listener net.Listener,
 		MaxHeaderBytes:    8 << 10,
 	}
 	done := make(chan error, 1)
-	ready.Store(true)
+	ready.Store(info.ManagedStorage != protocol.StorageUnwritable)
 	go func() { done <- server.Serve(listener) }()
 	log.Info("Runner listening", "address", listener.Addr().String())
 	var serveErr error
@@ -119,4 +128,12 @@ func serveWithSupervisor(ctx context.Context, cfg Config, listener net.Listener,
 		serveErr = nil
 	}
 	return errors.Join(serveErr, shutdownErr, processErr, agentErr)
+}
+
+func checkStorageWritable(dir string) error {
+	file, err := os.CreateTemp(dir, ".mobius-write-*")
+	if err != nil {
+		return err
+	}
+	return errors.Join(file.Close(), os.Remove(file.Name()))
 }

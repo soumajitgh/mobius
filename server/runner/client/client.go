@@ -85,17 +85,22 @@ func (c *Client) Info(ctx context.Context) (protocol.Info, error) {
 }
 
 func (c *Client) Verify(ctx context.Context, sandboxID string, generation int64) error {
+	_, err := c.VerifyInfo(ctx, sandboxID, generation)
+	return err
+}
+
+func (c *Client) VerifyInfo(ctx context.Context, sandboxID string, generation int64) (protocol.Info, error) {
 	info, err := c.Info(ctx)
 	if err != nil {
-		return err
+		return protocol.Info{}, err
 	}
 	if info.APIVersion != protocol.APIVersion {
-		return fmt.Errorf("%w: incompatible API version", ErrProtocol)
+		return protocol.Info{}, fmt.Errorf("%w: incompatible API version", ErrProtocol)
 	}
 	if info.SandboxID != sandboxID || info.Generation != generation {
-		return ErrIdentity
+		return protocol.Info{}, ErrIdentity
 	}
-	return nil
+	return info, nil
 }
 
 func (c *Client) status(ctx context.Context, path, want string) error {

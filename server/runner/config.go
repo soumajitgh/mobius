@@ -24,6 +24,7 @@ type Config struct {
 	Port               uint16
 	SandboxID          string
 	Generation         int64
+	CheckStorage       bool
 	ShutdownTimeout    time.Duration
 	ProcessStopTimeout time.Duration
 	ProcessKillTimeout time.Duration
@@ -56,6 +57,10 @@ func LoadConfig(lookup func(string) (string, bool)) (Config, error) {
 	if err != nil || generation == 0 {
 		return Config{}, fmt.Errorf("MOBIUS_SANDBOX_GENERATION must be a positive integer")
 	}
+	checkStorage, err := strconv.ParseBool(value(protocol.ManagedStorageEnv, "false"))
+	if err != nil {
+		return Config{}, fmt.Errorf("%s must be a boolean", protocol.ManagedStorageEnv)
+	}
 	shutdown, err := time.ParseDuration(value("MOBIUS_RUNNER_SHUTDOWN_TIMEOUT", DefaultShutdownTimeout.String()))
 	if err != nil || shutdown <= 0 {
 		return Config{}, fmt.Errorf("MOBIUS_RUNNER_SHUTDOWN_TIMEOUT must be a positive duration")
@@ -83,6 +88,7 @@ func LoadConfig(lookup func(string) (string, bool)) (Config, error) {
 	}
 	return Config{
 		Port: uint16(port), SandboxID: id, Generation: int64(generation),
+		CheckStorage:    checkStorage,
 		ShutdownTimeout: shutdown, ProcessStopTimeout: stopTimeout, ProcessKillTimeout: killTimeout,
 		LogLevel: logLevel, token: token, agent: agentConfig,
 	}, nil

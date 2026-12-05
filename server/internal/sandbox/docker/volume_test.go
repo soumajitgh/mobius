@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/containerd/errdefs"
+	"github.com/google/uuid"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/api/types/volume"
@@ -13,6 +14,30 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/stretchr/testify/require"
 )
+
+func TestDockerRejectsManagedMountMismatch(t *testing.T) {
+	p, _, spec := providerFixture(t)
+	p.cfg.ManagedStorageRoot = "/srv/mobius"
+	spec.WorkspaceID = uuid.NewString()
+	spec.SessionID = uuid.NewString()
+	spec.Storage = sandbox.StorageConfig{
+		Mode: sandbox.ManagedDirectories, WorkspaceRef: spec.WorkspaceID, SessionStateRef: spec.SessionID,
+	}
+	want, err := p.managedMounts(spec)
+	require.NoError(t, err)
+	item := container.InspectResponse{HostConfig: &container.HostConfig{Mounts: want}}
+	for _, entry := range want {
+		item.Mounts = append(item.Mounts, container.MountPoint{
+			Type: mount.TypeBind, Source: entry.Source, Destination: entry.Target, RW: true, Propagation: mount.PropagationRPrivate,
+		})
+	}
+	require.NoError(t, checkManagedMounts(item, want))
+	item.Mounts[1].Source = "/srv/mobius/sessions/" + uuid.NewString()
+	require.ErrorIs(t, checkManagedMounts(item, want), sandbox.ErrPolicyViolation)
+	spec.Storage.SessionStateRef = "../db"
+	_, err = p.managedMounts(spec)
+	require.ErrorIs(t, err, sandbox.ErrInvalidSpec)
+}
 
 func managedVolume(p *Provider, spec sandbox.SandboxSpec, name string) volume.Volume {
 	labels := map[string]string{

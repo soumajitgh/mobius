@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"fmt"
+	"path"
 
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
@@ -23,6 +24,86 @@ func storageMounts(storage sandbox.StorageConfig) []mount.Mount {
 		{Type: mount.TypeVolume, Source: storage.WorkspaceRef, Target: workspacePath, VolumeOptions: &mount.VolumeOptions{NoCopy: true}},
 		{Type: mount.TypeVolume, Source: storage.SessionStateRef, Target: sessionPath, VolumeOptions: &mount.VolumeOptions{NoCopy: true}},
 	}
+}
+
+func (p *Provider) mounts(ctx context.Context, spec sandbox.SandboxSpec) ([]mount.Mount, error) {
+	if spec.Storage.Mode == sandbox.ManagedDirectories {
+		return p.managedMounts(spec)
+	}
+	if err := p.checkVolumes(ctx, spec); err != nil {
+		return nil, err
+	}
+	return storageMounts(spec.Storage), nil
+}
+
+func (p *Provider) managedMounts(spec sandbox.SandboxSpec) ([]mount.Mount, error) {
+	if p.cfg.ManagedStorageRoot == "" || !spec.HasManagedStorage() {
+		return nil, fmt.Errorf("%w: Docker managed storage root or resource identities are invalid", sandbox.ErrInvalidSpec)
+	}
+	return []mount.Mount{
+		{Type: mount.TypeBind, Source: path.Join(p.cfg.ManagedStorageRoot, "workspaces", spec.WorkspaceID),
+			Target: workspacePath, BindOptions: &mount.BindOptions{Propagation: mount.PropagationRPrivate, NonRecursive: true}},
+		{Type: mount.TypeBind, Source: path.Join(p.cfg.ManagedStorageRoot, "sessions", spec.SessionID),
+			Target: sessionPath, BindOptions: &mount.BindOptions{Propagation: mount.PropagationRPrivate, NonRecursive: true}},
+	}, nil
+}
+
+func (p *Provider) checkStartStorage(ctx context.Context, item container.InspectResponse) error {
+	labels := item.Config.Labels
+	spec := sandbox.SandboxSpec{WorkspaceID: labels[labelWorkspace], SessionID: labels[labelSession]}
+	if labels[labelStorage] == string(sandbox.ManagedDirectories) {
+		spec.Storage = sandbox.StorageConfig{Mode: sandbox.ManagedDirectories, WorkspaceRef: spec.WorkspaceID, SessionStateRef: spec.SessionID}
+	} else {
+		storage, err := attachedStorage(item)
+		if err != nil {
+			return err
+		}
+		spec.Storage = storage
+	}
+	return p.checkStorage(ctx, item, spec)
+}
+
+func (p *Provider) checkStorage(ctx context.Context, item container.InspectResponse, spec sandbox.SandboxSpec) error {
+	if item.Config.Labels[labelStorage] != string(spec.Storage.Mode) {
+		return fmt.Errorf("%w: Docker storage mode differs", sandbox.ErrConflict)
+	}
+	if spec.Storage.Mode == sandbox.ManagedDirectories {
+		want, err := p.managedMounts(spec)
+		if err != nil {
+			return err
+		}
+		return checkManagedMounts(item, want)
+	}
+	storage, err := attachedStorage(item)
+	if err != nil {
+		return err
+	}
+	if storage != spec.Storage {
+		return fmt.Errorf("%w: Docker container storage differs", sandbox.ErrConflict)
+	}
+	return p.checkVolumes(ctx, spec)
+}
+
+func checkManagedMounts(item container.InspectResponse, want []mount.Mount) error {
+	if item.HostConfig == nil || len(item.HostConfig.Mounts) != len(want) || len(item.Mounts) != len(want) {
+		return fmt.Errorf("%w: Docker container has unexpected managed mounts", sandbox.ErrPolicyViolation)
+	}
+	for _, expected := range want {
+		var configured, attached bool
+		for _, actual := range item.HostConfig.Mounts {
+			configured = configured || (actual.Target == expected.Target && actual.Type == mount.TypeBind &&
+				actual.Source == expected.Source && !actual.ReadOnly && actual.BindOptions != nil &&
+				*actual.BindOptions == *expected.BindOptions)
+		}
+		for _, actual := range item.Mounts {
+			attached = attached || (actual.Destination == expected.Target && actual.Type == mount.TypeBind &&
+				actual.Source == expected.Source && actual.RW && actual.Propagation == mount.PropagationRPrivate)
+		}
+		if !configured || !attached {
+			return fmt.Errorf("%w: Docker mount at %s differs from its assignment", sandbox.ErrPolicyViolation, expected.Target)
+		}
+	}
+	return nil
 }
 
 func (p *Provider) checkVolumes(ctx context.Context, spec sandbox.SandboxSpec) error {

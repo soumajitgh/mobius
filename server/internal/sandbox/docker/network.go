@@ -57,7 +57,7 @@ func (p *Provider) inspectRunnerNetwork(ctx context.Context, id string, labels m
 		n.Labels[labelNetwork] != string(sandbox.NetworkPrivate) {
 		return network.Inspect{}, fmt.Errorf("%w: Docker Runner network ownership or isolation differs", sandbox.ErrPolicyViolation)
 	}
-	for _, key := range []string{labelManaged, labelDeployment, labelSandbox, labelWorkspace, labelSession, labelGeneration, labelSpec, labelNetwork} {
+	for _, key := range []string{labelManaged, labelDeployment, labelSandbox, labelWorkspace, labelSession, labelGeneration, labelSpec, labelNetwork, labelStorage} {
 		if want, ok := labels[key]; ok && n.Labels[key] != want {
 			return network.Inspect{}, fmt.Errorf("%w: Docker Runner network specification differs", sandbox.ErrConflict)
 		}
