@@ -6,6 +6,7 @@ SHELL := /bin/sh
 .PHONY: help doctor setup clean \
 	dev dev-backend dev-compose dev-mobile dev-android dev-ios web-watch \
 	build build-backend build-mobile backend-image \
+	docs-setup docs docs-build docs-preview \
 	fmt fmt-check lint typecheck generate generate-check check server-check \
 	infra-up migrate-up migrate-status migrate-down
 
@@ -18,6 +19,7 @@ doctor: ## Verify required tools and report optional tooling
 setup: doctor ## Install locked dependencies and create missing local env files
 	+$(MAKE) -C server setup
 	+$(MAKE) -C mobile setup
+	+$(MAKE) docs-setup
 	@for path in .env server/.env mobile/.env; do \
 		if [ ! -e "$$path" ] && [ ! -L "$$path" ]; then \
 			(set -C; cat "$$path.example" > "$$path") || exit $$?; \
@@ -57,6 +59,18 @@ build-mobile: ## Export Android and iOS JavaScript and assets
 backend-image: ## Build the local server container image
 	+$(MAKE) -C server image
 
+docs-setup: ## Install locked documentation dependencies
+	npm --prefix docs ci
+
+docs: ## Start the VitePress documentation server
+	npm --prefix docs run dev
+
+docs-build: ## Build the static documentation site and check its links
+	npm --prefix docs run build
+
+docs-preview: ## Serve the built documentation site locally
+	npm --prefix docs run preview
+
 lint: ## Run Go vet and Expo ESLint
 	+$(MAKE) -C server lint
 	+$(MAKE) -C mobile lint
@@ -82,7 +96,7 @@ generate-check: ## Regenerate artifacts and fail on missing, untracked or stale 
 server-check: ## Check server generation, formatting, vet and build
 	+$(MAKE) -C server check
 
-check: generate-check test-race ## Verify generated artifacts, server, mobile and both builds
+check: generate-check test-race docs-build ## Verify generation, server, mobile and documentation
 	+$(MAKE) -C server verify
 	+$(MAKE) -C mobile fmt-check lint typecheck doctor build
 
@@ -102,9 +116,10 @@ migrate-up migrate-status migrate-down: infra-up
 	docker compose build server
 	docker compose run --rm --no-deps --entrypoint /mobius-migrate server $(@:migrate-%=%)
 
-clean: ## Remove binaries, bundle exports and coverage
+clean: ## Remove binaries, bundle exports, coverage and documentation output
 	+$(MAKE) -C server clean
 	+$(MAKE) -C mobile clean
+	rm -rf docs/.vitepress/cache docs/.vitepress/dist
 
 .PHONY: runner build-runner test-runner build-sandbox build-sandbox-opencode test-sandbox-opencode test test-race coverage coverage-integration \
 	test-integration test-sandbox-integration test-sandbox-security sandbox-image test-sandbox-docker vuln
