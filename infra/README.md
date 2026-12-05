@@ -1,29 +1,78 @@
 # Local Compose development
 
-Set `MOBIUS_SECRET_TOKEN` in the root .env as described in the README, then run `make dev-compose` to build and start Mobius and PostgreSQL 17, then open the [admin dashboard](http://127.0.0.1:8080/admin/). `make dev-compose` waits for PostgreSQL to accept connections before starting Mobius. Mobius applies pending migrations before opening the HTTP listener. Compose Watch rebuilds the server when its build inputs change. For a detached run, use `make infra-up` followed by `docker compose up -d --build`.
+Set `MOBIUS_SECRET_TOKEN` in the root `.env` and run `make dev-compose`. Open the admin dashboard at `http://127.0.0.1:8080/admin/`. Compose Watch rebuilds the server as its inputs change. Use `docker compose up -d --build` for a detached run.
 
-The root `.env` supplies Compose settings. Copy `.env.example` to `.env` to override the defaults.
-
-| Settings | Purpose |
+| Root `.env` setting | Purpose |
 | --- | --- |
-| `SERVER_HOST_PORT` | Published server port, default `8080` |
-| `POSTGRES_HOST_PORT` | Published PostgreSQL port, default `5432` |
-| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Credentials and database name used by both services |
-| `LOG_LEVEL`, `EVENT_RETENTION` | Server logging and event retention |
+| `MOBIUS_SECRET_TOKEN` | Standard padded base64 encoding of at least 32 random bytes |
+| `SERVER_HOST_PORT` | Host loopback port, default `8080` |
+| `LOG_LEVEL`, `EVENT_RETENTION` | Server logging and in-memory event retention |
 
-Both ports bind to host loopback. The server connects to `db:5432` through the Compose network, so changing the published PostgreSQL port only affects host clients. PostgreSQL initialization settings apply when the data volume is first initialized.
+Compose mounts the `mobius_data` volume at `/var/lib/mobius`, where Mobius stores `db/mobius.db` along with its WAL sidecars. `docker compose down` retains the volume. Use `docker compose logs -f server` to follow the server logs. For a Linux service or a custom mount, set `MOBIUS_DATA_DIR` to an absolute path on local persistent storage and make it writable by the server account. The container runs as UID/GID `65532:65532`. Run one Mobius server per data directory.
 
-- `make infra-up` starts PostgreSQL alone and waits for `pg_isready`.
-- `docker compose ps` shows service status. Run `docker compose logs -f db` or `docker compose logs -f server` to follow logs.
-- `docker compose down` removes the Compose containers and network while preserving the named `db_data` volume.
+Mobius applies pending migrations before listening. For offline schema maintenance, run `docker compose stop server`, then `make migrate-status`, `make migrate-up`, or `make migrate-down`. Start the server again after the operation. For a native server, stop the process and run `CGO_ENABLED=1 go run -mod=readonly ./cmd/migrate status` from `server/` with the same `MOBIUS_DATA_DIR` as the server. For the default `make dev` and `make dev-backend` database, set it to the absolute path of the checkout’s `.mobius/` directory. [Writing SQL migrations](../server/migrations/README.md)
 
-Run `make migrate-status`, `make migrate-up` or `make migrate-down` to manage the Compose database schema explicitly. [Writing SQL migrations](../server/migrations/README.md)
+## Cut over from PostgreSQL
 
-To use PostgreSQL with the host's Air workflow, run `make infra-up`, export `MOBIUS_SECRET_TOKEN`, then set the server's database environment using the same credentials and published port. This example uses the defaults.
+If the PostgreSQL data is disposable, remove the old settings, start Mobius with a fresh SQLite directory or Compose volume, and complete onboarding. For Compose, remove `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_HOST_PORT` from `.env` and from the invoking environment. For native runs, remove `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, and `DB_SSLMODE`. Startup detects lingering PostgreSQL settings before creating a SQLite database.
 
-```sh
-DB_HOST=127.0.0.1 DB_PORT=5432 DB_NAME=mobius DB_USER=mobius \
-  DB_PASSWORD="$POSTGRES_PASSWORD" DB_SSLMODE=disable make dev-backend
+### Retain existing identity data
+
+1. Keep the previous server, its configuration, and the PostgreSQL volume available for recovery. Stop the old Mobius server and any other writers. Keep PostgreSQL running for the backup and export. If necessary, use the previous Compose file and the same Compose project name to run its `db` service.
+2. Configure the PostgreSQL client to connect to the old database using its usual libpq settings and credentials. Create a private backup and JSON export in a shell with `pg_dump` and `psql` available.
+
+   ```sh
+   umask 077
+   cutover_dir=$(mktemp -d)
+   pg_dump --format=custom --file="$cutover_dir/postgres.dump"
+   psql -X -qAt -v ON_ERROR_STOP=1 >"$cutover_dir/identity.json" <<'SQL'
+   SET TIME ZONE 'UTC';
+   SELECT jsonb_build_object(
+     'instance_state', (SELECT coalesce(jsonb_agg(to_jsonb(s)), '[]'::jsonb) FROM instance_state s),
+     'users', (SELECT coalesce(jsonb_agg(to_jsonb(u)), '[]'::jsonb) FROM users u),
+     'sessions', (SELECT coalesce(jsonb_agg(to_jsonb(s)), '[]'::jsonb) FROM sessions s),
+     'refresh_history', (SELECT coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb) FROM refresh_history r)
+   );
+   SQL
+   ```
+
+3. Remove the legacy deployment settings from the new server environment. Point `MOBIUS_DATA_DIR` at a fresh target for native runs, or use a fresh `mobius_data` volume for Compose. Leave the new server stopped. For Compose, apply the baseline and import from the same shell as the export.
+
+   ```sh
+   make migrate-up
+   docker compose run --rm -T --no-deps --entrypoint /mobius-migrate server \
+     -from /dev/stdin import-postgres <"$cutover_dir/identity.json"
+   ```
+
+   For a native run, use the same data directory you will use to start the server. Run these commands from `server/`.
+
+   ```sh
+   CGO_ENABLED=1 go run -mod=readonly ./cmd/migrate up
+   CGO_ENABLED=1 go run -mod=readonly ./cmd/migrate \
+     -from "$cutover_dir/identity.json" import-postgres
+   ```
+
+4. Compare the counts reported by the importer to the source export. The importer checks the row counts and runs SQLite's foreign-key check before committing. Start Mobius and verify `/readyz`, then confirm `/admin/onboarding` is closed and sign in as an existing administrator. Keep `MOBIUS_SECRET_TOKEN` the same if pre-cutover access tokens should still work.
+5. Keep the PostgreSQL backup until the deployment is verified. If the import fails, it rolls back and you can retry against the uninitialized target. If validation after startup fails, stop the SQLite-backed server before returning to the previous deployment. Reconcile any writes since the cutover before serving traffic from PostgreSQL again.
+
+| PostgreSQL data | SQLite mapping |
+| --- | --- |
+| `instance_state` | Updates the singleton seeded by the baseline, including initialization status and timestamps |
+| `users` | Preserves UUIDs as text, normalized email, credential hashes, role, and active and soft-delete state |
+| `sessions` | Preserves sign-in session and user IDs, token-family IDs, refresh hashes, agent and nullable IP text, expiry, and revocation |
+| `refresh_history` | Preserves every hash and its session ID |
+| `timestamptz` in all tables | Converts to UTC text with six fractional digits, preserving the source instant and microsecond precision |
+
+The backup and export contain password and refresh-token hashes. Store both as private data. The export is read into memory by the offline importer.
+
+## Rotate the signing key
+
+Stop the Mobius server. With the `sqlite3` CLI, open `db/mobius.db` under the instance data directory and revoke all active sign-in sessions.
+
+```sql
+UPDATE sessions
+SET revoked_at = strftime('%Y-%m-%d %H:%M:%f', 'now') || '000'
+WHERE revoked_at IS NULL;
 ```
 
-For migrations against a host database, run `go run -mod=readonly ./cmd/migrate status` from `server/` with the same database environment.
+Replace `MOBIUS_SECRET_TOKEN` and restart the server. All clients must sign in again.

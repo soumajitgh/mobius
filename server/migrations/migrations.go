@@ -7,7 +7,6 @@ import (
 	"io/fs"
 
 	"github.com/pressly/goose/v3"
-	"github.com/pressly/goose/v3/lock"
 )
 
 //go:embed *.sql
@@ -18,9 +17,5 @@ func Provider(db *sql.DB, source fs.FS) (*goose.Provider, error) {
 	if source == nil {
 		source = files
 	}
-	locker, err := lock.NewPostgresSessionLocker()
-	if err != nil {
-		return nil, err
-	}
-	return goose.NewProvider(goose.DialectPostgres, db, source, goose.WithSessionLocker(locker))
+	return goose.NewProvider(goose.DialectSQLite3, db, source)
 }

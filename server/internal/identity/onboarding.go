@@ -11,7 +11,7 @@ func (s *Service) Bootstrap(c context.Context, i BootstrapInput) error {
 	if initialized {
 		return ErrConflict
 	}
-	i.Email = normalizeEmail(i.Email)
+	i.Email = NormalizeEmail(i.Email)
 	if e := validate(s.v, i); e != nil {
 		return e
 	}

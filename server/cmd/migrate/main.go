@@ -19,8 +19,9 @@ import (
 
 func main() {
 	dir := flag.String("dir", "", "use SQL migrations from this directory instead of the embedded files")
+	from := flag.String("from", "", "read a PostgreSQL identity JSON export for import-postgres")
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "Usage: mobius-migrate [-dir path] {up|status|down}")
+		fmt.Fprintln(flag.CommandLine.Output(), "Usage: mobius-migrate [-dir path] {up|status|down}\n       mobius-migrate -from export.json import-postgres")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -28,21 +29,25 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
+	if (flag.Arg(0) == "import-postgres") != (*from != "") || (*from != "" && *dir != "") {
+		flag.Usage()
+		os.Exit(2)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *dir, flag.Arg(0)); err != nil {
+	if err := run(ctx, *dir, flag.Arg(0), *from); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		stop()
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, dir, action string) error {
-	if action != "up" && action != "status" && action != "down" {
+func run(ctx context.Context, dir, action, from string) error {
+	if action != "up" && action != "status" && action != "down" && action != "import-postgres" {
 		return fmt.Errorf("unknown migration command %q", action)
 	}
-	cfg, err := config.LoadDatabase(os.LookupEnv)
+	rootDir, err := config.LoadDataDir(os.LookupEnv)
 	if err != nil {
 		return err
 	}
@@ -55,17 +60,20 @@ func run(ctx context.Context, dir, action string) error {
 		defer root.Close()
 		source = root.FS()
 	}
-	db, err := database.Open(*cfg)
+	dbPath, err := database.PrepareDataDir(rootDir)
 	if err != nil {
-		return fmt.Errorf("initialize PostgreSQL: %w", err)
+		return err
 	}
-	pool, err := db.DB()
+	db, err := database.OpenSQLite(ctx, dbPath)
 	if err != nil {
-		return fmt.Errorf("get PostgreSQL connection pool: %w", err)
+		return err
 	}
-	defer pool.Close()
+	defer db.Pool.Close()
+	if action == "import-postgres" {
+		return importPostgres(ctx, db.Pool, from)
+	}
 
-	provider, err := migrations.Provider(pool, source)
+	provider, err := migrations.Provider(db.Pool, source)
 	if errors.Is(err, goose.ErrNoMigrations) {
 		fmt.Println("No SQL migrations found.")
 		return nil
