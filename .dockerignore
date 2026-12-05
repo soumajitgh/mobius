@@ -3,9 +3,10 @@
 !api/openapi.yaml
 !server/
 !server/Dockerfile
-!deployments/
-!deployments/sandbox/
-!deployments/sandbox/Dockerfile
+!infra/
+!infra/sandbox/
+!infra/sandbox/*.Dockerfile
+!infra/sandbox/opencode.json
 !server/go.mod
 !server/go.sum
 !server/migrations/

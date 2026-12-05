@@ -12,7 +12,7 @@ RUN --mount=from=opencode-release,source=/opencode.tar.gz,target=/tmp/opencode.t
     install -d -m 0755 /opt/mobius/bin /etc/opencode && \
     tar -xOzf /tmp/opencode.tar.gz opencode > /opt/mobius/bin/opencode && \
     chmod 0555 /opt/mobius/bin/opencode
-COPY --chmod=0444 deployments/sandbox/opencode.json /etc/opencode/opencode.json
+COPY --chmod=0444 infra/sandbox/opencode.json /etc/opencode/opencode.json
 USER 10001:10001
 RUN test -r /etc/opencode/opencode.json && \
     home=$(mktemp -d) && \

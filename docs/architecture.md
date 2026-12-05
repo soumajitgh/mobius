@@ -40,7 +40,7 @@ The Runner owns one Linux process supervisor and starts it idle. A managed child
 
 ### Agent-specific sandbox images
 
-Accepted. `deployments/sandbox/base.Dockerfile` owns the Runner, common tools, non-root user, and sandbox directories. `deployments/sandbox/opencode.Dockerfile` extends it with checksum-pinned OpenCode and managed configuration. Each future agent gets its own derivative. The static registry resolves the selected agent to an approved image in `SandboxSpec` before provisioning. The Sandbox service and provider consume the resolved image and retain their existing ownership, storage, network, and resource policies.
+Accepted. `infra/sandbox/base.Dockerfile` owns the Runner, common tools, non-root user, and sandbox directories. `infra/sandbox/opencode.Dockerfile` extends it with checksum-pinned OpenCode and managed configuration. Each future agent gets its own derivative. The static registry resolves the selected agent to an approved image in `SandboxSpec` before provisioning. The Sandbox service and provider consume the resolved image and retain their existing ownership, storage, network, and resource policies.
 
 The OpenCode image uses one ACP session and one active turn per Runner. OpenCode owns its native history on the session-state volume. The Runner durably records turn acceptance before returning a receipt and assigns source sequences to normalized events. A private WebSocket replays unacknowledged events and follows live activity. Consumers acknowledge a contiguous cursor only after persistence. Canonical session sequencing and the public journal are separate control-plane responsibilities.
 

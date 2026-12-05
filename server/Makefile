@@ -103,7 +103,7 @@ test-runner: ## Run Runner configuration, lifecycle, HTTP and client tests
 build-sandbox: ## Build the shared Docker sandbox base image
 	cd .. && docker --host "$${MOBIUS_DOCKER_HOST:-unix:///var/run/docker.sock}" build \
 		--platform "$${MOBIUS_SANDBOX_PLATFORM:-linux/amd64}" \
-		-t "$${MOBIUS_SANDBOX_BASE_IMAGE:-$${MOBIUS_SANDBOX_IMAGE:-mobius-sandbox:dev}}" -f deployments/sandbox/base.Dockerfile .
+		-t "$${MOBIUS_SANDBOX_BASE_IMAGE:-$${MOBIUS_SANDBOX_IMAGE:-mobius-sandbox:dev}}" -f infra/sandbox/base.Dockerfile .
 
 build-sandbox-opencode: build-sandbox ## Extend the shared base with pinned OpenCode
 	@set -eu; \
@@ -113,7 +113,7 @@ build-sandbox-opencode: build-sandbox ## Extend the shared base with pinned Open
 		cd .. && docker --host "$${MOBIUS_DOCKER_HOST:-unix:///var/run/docker.sock}" build \
 		--platform "$$platform" --build-context opencode-release="$$artifact" \
 		--build-arg MOBIUS_SANDBOX_BASE_IMAGE="$${MOBIUS_SANDBOX_BASE_IMAGE:-$${MOBIUS_SANDBOX_IMAGE:-mobius-sandbox:dev}}" \
-		-t "$${MOBIUS_OPENCODE_SANDBOX_IMAGE:-mobius-sandbox-opencode:dev}" -f deployments/sandbox/opencode.Dockerfile .
+		-t "$${MOBIUS_OPENCODE_SANDBOX_IMAGE:-mobius-sandbox-opencode:dev}}" -f infra/sandbox/opencode.Dockerfile .
 
 test-sandbox-opencode: ## Test actual OpenCode ACP with a loopback model in Docker
 	mkdir -p bin
