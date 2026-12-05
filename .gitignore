@@ -26,6 +26,8 @@ expo-env.d.ts
 /server/bin/
 /server/coverage.out
 /mobile/dist/
+/docs/.vitepress/cache/
+/docs/.vitepress/dist/
 coverage/
 *.log
 

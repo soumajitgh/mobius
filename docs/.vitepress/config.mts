@@ -1,0 +1,13 @@
+import { defineConfig } from 'vitepress'
+
+const pagesBasePath = process.env.PAGES_BASE_PATH?.replace(/\/$/, '') ?? ''
+
+export default defineConfig({
+  title: 'Mobius',
+  description: 'An introduction to the Mobius Go server, dashboard, and Expo app.',
+  base: pagesBasePath ? `${pagesBasePath}/` : '/',
+  srcExclude: ['architecture.md', 'development.md', 'realtime.md'],
+  themeConfig: {
+    socialLinks: [{ icon: 'github', link: 'https://github.com/soumajitgh/mobius' }],
+  },
+})
