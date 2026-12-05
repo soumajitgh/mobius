@@ -30,6 +30,11 @@ expo-env.d.ts
 /docs/.vitepress/dist/
 coverage/
 *.log
+/.mobius/
+mobius.db
+mobius.db-wal
+mobius.db-shm
+mobius.db-journal
 
 # Expo Continuous Native Generation
 /mobile/android/

@@ -54,7 +54,7 @@ func (s *Service) Get(c context.Context, id uuid.UUID) (Account, error) {
 }
 func (s *Service) Update(c context.Context, id uuid.UUID, i UpdateAccountInput, del bool) error {
 	if i.Email != nil {
-		*i.Email = normalizeEmail(*i.Email)
+		*i.Email = NormalizeEmail(*i.Email)
 	}
 	if i.Name != nil {
 		*i.Name = strings.TrimSpace(*i.Name)

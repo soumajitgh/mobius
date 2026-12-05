@@ -11,7 +11,7 @@
 | TypeScript | 5.9.3, within the OpenAPI generator’s supported peer range. Expo Doctor’s TypeScript version check is excluded explicitly |
 | Go API tools | Chi 5.5.0, oapi-codegen 2.9.0 and kin-openapi validator 0.153.0 |
 | Go API runtime | oapi-codegen/runtime 1.7.0 and UUID 1.6.0 |
-| Database | GORM 1.31.2, GORM PostgreSQL driver 1.6.0 and Goose 3.30.2 |
+| Database | GORM 1.31.2, GORM SQLite driver 1.6.0, go-sqlite3 1.14.52 with SQLite 3.53.4, and Goose 3.30.2 |
 | Server web and reload | templ 0.3.960 (CLI and runtime), Tailwind CSS and CLI 4.3.5, Basecoat UI 1.3.0, HTMX 2.0.8, Air 1.63.0 |
 | Event transport and validation | coder/websocket 1.8.15 |
 | Mobile API tool | openapi-typescript 7.13.0 |
@@ -20,7 +20,7 @@
 
 ### Platform prerequisites
 
-- On macOS or Linux, put the exact Go and Node toolchains on your PATH. With nvm, run `nvm install` and `nvm use` from the root. If your Go version manager exports `GOROOT`, ensure it points to the selected installation.
+- On macOS or Linux, put the exact Go and Node toolchains on your PATH. Install a C compiler such as Clang or GCC for the SQLite driver. With nvm, run `nvm install` and `nvm use` from the root. If your Go version manager exports `GOROOT`, ensure it points to the selected installation.
 - On Windows, use WSL2 for the Make workflow. Keep the checkout in the Linux filesystem and use an Android emulator or device that can reach the services. Configure Windows/WSL networking and port forwarding as needed.
 - Android emulator development requires Android Studio/SDK, an AVD and `adb` on your PATH. Boot the emulator, then use `make dev-android` with the backend running.
 - iOS Simulator development requires macOS, compatible Xcode and an installed simulator runtime. Boot a simulator, then use `make dev-ios` with the backend running.
@@ -39,10 +39,7 @@
 | `EVENT_RETENTION` | Number of retained system events, from 1 to 256. Default 256. |
 | `APP_ENV` | Zap writes plain-text logs to stderr. `development` color-codes the log levels and is the default for `make dev` and `make dev-backend`. Other values and direct server runs with the variable unset use uncolored output. |
 | `LOG_LEVEL` | `debug`, `info` (default), `warn` or `error` |
-| `DB_HOST` | Hostname or unbracketed IP. Required for identity storage. Compose sets it to `db`. |
-| `DB_PORT`, `DB_NAME`, `DB_USER` | Default to `5432`, `mobius` and `mobius`. For host runs, use the published PostgreSQL port. |
-| `DB_PASSWORD` | Password for the configured PostgreSQL user. Compose passes through `POSTGRES_PASSWORD`. |
-| `DB_SSLMODE` | Defaults to `verify-full`. The local Compose database uses `disable`. |
+| `MOBIUS_DATA_DIR` | An absolute directory on local persistent storage. `make dev` and `make dev-backend` default to `.mobius/` in the checkout. Direct binary runs default to `~/.mobius` when unset. Compose uses `/var/lib/mobius`. The file is `db/mobius.db` under that directory. |
 | `mobile/.env` | Expo reads `EXPO_PUBLIC_API_URL` at bundle time. Set an explicit HTTP or HTTPS origin. Public Expo variables must contain no secrets. |
 
 | Client | Example value for `EXPO_PUBLIC_API_URL` |
@@ -64,7 +61,7 @@ If Android lists a Local network permission for Expo Go, allow it in the emulato
 3. Track generated artifacts and run `make generate-check`. The check compares regeneration to the starting files and detects missing, untracked or stale artifacts.
 4. Run `make server-check` for server-only checks or `make check` for the full suite including Expo Doctor and both platform bundles. Expo Doctor uses Expo's package metadata service. A fresh set of changes with new generated paths needs those paths in the Git index for drift verification.
 
-Air rebuilds Go, templates and CSS from source in one pre-build sequence. Refresh the browser after Air restarts the server. `make web-watch` is available for standalone CSS work. Stop it before running Air's asset build to avoid concurrent writes.
+Air rebuilds when Go, templates, CSS, or SQL migrations change. Refresh the browser after Air restarts the server. `make web-watch` is available for standalone CSS work. Stop it before running Air's asset build to avoid concurrent writes.
 
 `make build-backend` emits `server/bin/mobius`. `make build-mobile` exports Android and iOS JavaScript and assets into `mobile/dist/android` and `mobile/dist/ios`. JS export validates bundling. Native compilation, signing and release distribution are separate activities.
 
@@ -72,9 +69,16 @@ Keep generated `mobile/android/` and `mobile/ios/` ignored while native projects
 
 ## Docker and troubleshooting
 
-Use `make dev-compose` to build and run the server and PostgreSQL with Compose Watch. Both published ports bind to loopback. [Compose development and PostgreSQL settings](../infra/README.md)
+Use `make dev-compose` to build and run the server with Compose Watch. The HTTP port binds to loopback and the `mobius_data` volume persists SQLite. [Compose development and PostgreSQL cutover](../infra/README.md)
 
-Use `make backend-image` to build `mobius-backend:local` from the repository root context. To test it locally, run `docker run --rm -p 127.0.0.1:8080:8080 mobius-backend:local`. `make clean` removes `server/bin/`, `mobile/dist/` and both components' `coverage/`. The image builds with pinned Node and Go, then copies the binary, certificates and asset notices to a non-root scratch runtime. A plain Go build can also compile from the tracked generated files with `cd server && go build -mod=readonly ./cmd/mobius`. Run it from any directory.
+Use `make backend-image` to build `mobius-backend:local` from the repository root context. To test it locally, export `MOBIUS_SECRET_TOKEN` and run the following command. The image statically links SQLite into the server and runs as UID/GID `65532:65532` in a scratch image.
+
+```sh
+docker run --rm -e MOBIUS_SECRET_TOKEN -e APP_ENV=development \
+  -p 127.0.0.1:8080:8080 -v mobius-local:/var/lib/mobius mobius-backend:local
+```
+
+Compile from the tracked generated files with `cd server && CGO_ENABLED=1 go build -mod=readonly ./cmd/mobius`. Run the resulting binary from any directory. `make clean` removes `server/bin/`, `mobile/dist/`, and build coverage output.
 
 - If the backend fails to bind, check for another listener and use a free `PORT` with the corresponding mobile URL.
 - If the app loads but shows an API error, check the URL from the target network and try `curl -fsS http://127.0.0.1:8080/healthz` on the host.
@@ -102,7 +106,7 @@ Run `make build-sandbox` once and then `make test-sandbox-integration` against t
 - `make test-sandbox-security` runs the isolation and resource checks.
 - `make test-sandbox-integration SANDBOX_RUN='TestDocker(FailureRecovery|ProviderReinitialization)'` runs the recovery checks.
 - `make coverage-integration` writes the combined sandbox coverage report to `server/coverage/sandbox.html`.
-- `make test-integration` also runs the existing identity integration suite in a temporary PostgreSQL cluster.
+- `make test-integration` runs the Docker sandbox integration suite. The regular Go suite covers identity and restart persistence using temporary SQLite files.
 
 The storage provisioner owns the two volumes. Both must be plain local named volumes with `mobius.managed=true`, matching `mobius.deployment.id` and `mobius.workspace.id` labels, and a `mobius.storage.role` label of `workspace` or `session-state`. The session-state volume also needs the matching `mobius.session.id`. Prepare both volumes for UID and GID `10001` and keep them assigned throughout creation and use. The provider mounts them at `/workspace` and `/home/mobius` and preserves them on destroy.
 

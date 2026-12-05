@@ -1,0 +1,94 @@
+package database_test
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/mattn/go-sqlite3"
+	"github.com/soumajitgh/mobius/server/internal/database"
+)
+
+func TestSQLiteFileAndReplacementConnection(t *testing.T) {
+	name := "data # percent%"
+	if runtime.GOOS != "windows" {
+		name += "?"
+	}
+	root := filepath.Join(t.TempDir(), name)
+	path, err := database.PrepareDataDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"db", "workspaces", "sessions"} {
+		info, err := os.Stat(filepath.Join(root, name))
+		if err != nil || !info.IsDir() {
+			t.Fatalf("%s directory: %v", name, err)
+		}
+		if runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
+			t.Errorf("%s mode = %o", name, info.Mode().Perm())
+		}
+	}
+	db, err := database.OpenSQLite(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Pool.Close() })
+	if _, err := os.Stat(filepath.Join(root, "db", "mobius.db")); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.DB.DB()
+	if err != nil || pool != db.Pool || pool.Stats().MaxOpenConnections != 1 {
+		t.Fatalf("GORM does not share the single-connection pool: %v", err)
+	}
+	_, err = pool.ExecContext(t.Context(), `CREATE TABLE parent (id INTEGER PRIMARY KEY);
+		CREATE TABLE child (parent_id INTEGER REFERENCES parent (id));`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.SetMaxIdleConns(0)
+	pool.SetMaxIdleConns(1)
+	var journal string
+	var foreignKeys, busyTimeout, synchronous int
+	err = pool.QueryRowContext(t.Context(), `SELECT
+		(SELECT journal_mode FROM pragma_journal_mode),
+		(SELECT foreign_keys FROM pragma_foreign_keys),
+		(SELECT timeout FROM pragma_busy_timeout),
+		(SELECT synchronous FROM pragma_synchronous)`).Scan(&journal, &foreignKeys, &busyTimeout, &synchronous)
+	if err != nil || journal != "wal" || foreignKeys != 1 || busyTimeout != 5000 || synchronous != 2 {
+		t.Fatalf("replacement connection settings: %s %d %d %d (%v)", journal, foreignKeys, busyTimeout, synchronous, err)
+	}
+	_, err = pool.ExecContext(t.Context(), "INSERT INTO child VALUES (42)")
+	var constraint sqlite3.Error
+	if !errors.As(err, &constraint) || constraint.ExtendedCode != sqlite3.ErrConstraintForeignKey {
+		t.Fatalf("foreign key insertion returned %v", err)
+	}
+}
+
+func TestDataDirReportsFileInsteadOfDirectory(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "db")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.PrepareDataDir(root); err == nil || !strings.Contains(err.Error(), path) {
+		t.Fatalf("invalid directory error: %v", err)
+	}
+}
+
+func TestDataDirReportsUnwritableDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("requires Unix permissions and an unprivileged account")
+	}
+	root := t.TempDir()
+	path := filepath.Join(root, "db")
+	if err := os.Mkdir(path, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(path, 0o700) })
+	if _, err := database.PrepareDataDir(root); err == nil || !strings.Contains(err.Error(), path) {
+		t.Fatalf("unwritable directory error: %v", err)
+	}
+}

@@ -48,10 +48,10 @@ build: generate ## Generate prerequisites and compile the backend
 
 build-current:
 	mkdir -p bin
-	go build -mod=readonly -trimpath -o bin/mobius ./cmd/mobius
+	CGO_ENABLED=1 go build -mod=readonly -trimpath -o bin/mobius ./cmd/mobius
 
 lint: ## Run Go vet
-	go vet -mod=readonly ./...
+	CGO_ENABLED=1 go vet -mod=readonly ./...
 
 fmt: ## Format Go and templ source
 	gofmt -w $(GO_SOURCES)
@@ -77,14 +77,14 @@ validate:
 	go mod tidy -diff
 
 test: ## Run the standard Go test suite
-	go test ./...
+	CGO_ENABLED=1 go test ./...
 
 test-race: ## Run the standard Go test suite with the race detector
-	go test -race -count=1 ./...
+	CGO_ENABLED=1 go test -race -count=1 ./...
 
 coverage: ## Report backend and sandbox unit test coverage
 	mkdir -p coverage
-	go test -coverpkg=./cmd/...,./internal/...,./migrations/... -coverprofile=coverage/backend.out ./...
+	CGO_ENABLED=1 go test -coverpkg=./cmd/...,./internal/...,./migrations/... -coverprofile=coverage/backend.out ./...
 	go tool cover -func=coverage/backend.out > coverage/backend.txt
 	tail -1 coverage/backend.txt
 	go test -coverpkg=./internal/sandbox/... -coverprofile=coverage/sandbox-unit.out $(SANDBOX_PACKAGES)
@@ -136,8 +136,7 @@ test-sandbox-opencode: ## Test actual OpenCode ACP with a loopback model in Dock
 				"$$image" /opt/mobius/opencode-integration.test -test.run '^TestOpenCodeDocker$$' -test.v -test.timeout=90s; \
 		done
 
-test-integration: test-sandbox-integration ## Run the Docker sandbox and existing identity integration tests
-	cd .. && bash scripts/test-identity.sh
+test-integration: test-sandbox-integration ## Run the Docker sandbox integration tests
 
 test-sandbox-integration: ## Run the Docker sandbox integration suite
 test-sandbox-security: ## Run the Docker sandbox security and resource checks

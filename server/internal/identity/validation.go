@@ -34,11 +34,12 @@ type LoginInput struct {
 	Password string `field:"password" validate:"required,min=8,max=128"`
 }
 
-func normalizeEmail(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
+// NormalizeEmail returns the canonical email used for storage and lookup.
+func NormalizeEmail(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
 
 func (c *AccountInput) normalize() {
 	c.Name = strings.TrimSpace(c.Name)
-	c.Email = normalizeEmail(c.Email)
+	c.Email = NormalizeEmail(c.Email)
 }
 
 type Fields map[string]string

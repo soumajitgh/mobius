@@ -52,7 +52,7 @@ func New(r Repository, key []byte, log *zap.SugaredLogger) *Service {
 }
 func (s *Service) Login(c context.Context, i LoginInput, agent, ip string, admin bool) (pair Pair, err error) {
 	defer func() { s.log.Infow("sign-in attempt", "success", err == nil, "ip", ip, "admin_interface", admin) }()
-	i.Email = normalizeEmail(i.Email)
+	i.Email = NormalizeEmail(i.Email)
 	if e := validate(s.v, i); e != nil {
 		return Pair{}, e
 	}

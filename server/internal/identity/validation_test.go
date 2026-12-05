@@ -45,7 +45,7 @@ func TestBootstrapFields(t *testing.T) {
 	v := newValidator()
 	password := " 例" + strings.Repeat("🔑", 124) + "  "
 	i := BootstrapInput{Email: "  Ada@Example.org ", Password: password, Confirmation: password}
-	i.Email = normalizeEmail(i.Email)
+	i.Email = NormalizeEmail(i.Email)
 	if e := validate(v, i); e != nil || i.Email != "ada@example.org" || i.Password != password {
 		t.Fatal("normalized input failed validation", e)
 	}

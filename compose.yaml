@@ -11,14 +11,11 @@ services:
       PORT: '8080'
       LOG_LEVEL: ${LOG_LEVEL:-info}
       EVENT_RETENTION: ${EVENT_RETENTION:-256}
-      DB_HOST: db
-      DB_PORT: '5432'
-      DB_NAME: ${POSTGRES_DB:-mobius}
-      DB_USER: ${POSTGRES_USER:-mobius}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      DB_SSLMODE: disable
-    depends_on:
-      - db
+      MOBIUS_DATA_DIR: /var/lib/mobius
+      # Identify an old Compose environment without forwarding its credentials.
+      DB_HOST: '${POSTGRES_DB+legacy}${POSTGRES_USER+legacy}${POSTGRES_PASSWORD+legacy}${POSTGRES_HOST_PORT+legacy}'
+    volumes:
+      - mobius_data:/var/lib/mobius
     ports:
       - '127.0.0.1:${SERVER_HOST_PORT:-8080}:8080'
     stop_grace_period: 20s
@@ -27,15 +24,5 @@ services:
         - action: rebuild
           path: .
 
-  db:
-    image: postgres:17.12-alpine
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-mobius}
-      POSTGRES_USER: ${POSTGRES_USER:-mobius}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-    ports:
-      - '127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432'
-    volumes:
-      - db_data:/var/lib/postgresql/data
 volumes:
-  db_data:
+  mobius_data:
