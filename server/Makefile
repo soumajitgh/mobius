@@ -113,7 +113,7 @@ build-sandbox-opencode: build-sandbox ## Extend the shared base with pinned Open
 		cd .. && docker --host "$${MOBIUS_DOCKER_HOST:-unix:///var/run/docker.sock}" build \
 		--platform "$$platform" --build-context opencode-release="$$artifact" \
 		--build-arg MOBIUS_SANDBOX_BASE_IMAGE="$${MOBIUS_SANDBOX_BASE_IMAGE:-$${MOBIUS_SANDBOX_IMAGE:-mobius-sandbox:dev}}" \
-		-t "$${MOBIUS_OPENCODE_SANDBOX_IMAGE:-mobius-sandbox-opencode:dev}}" -f infra/sandbox/opencode.Dockerfile .
+		-t "$${MOBIUS_OPENCODE_SANDBOX_IMAGE:-mobius-sandbox-opencode:dev}" -f infra/sandbox/opencode.Dockerfile .
 
 test-sandbox-opencode: ## Test actual OpenCode ACP with a loopback model in Docker
 	mkdir -p bin
