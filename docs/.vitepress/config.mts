@@ -8,6 +8,7 @@ export default defineConfig({
   base: pagesBasePath ? `${pagesBasePath}/` : '/',
   srcExclude: ['architecture.md', 'development.md', 'realtime.md'],
   themeConfig: {
+    sidebar: [{ text: 'Introduction', link: '/' }],
     socialLinks: [{ icon: 'github', link: 'https://github.com/soumajitgh/mobius' }],
   },
 })
