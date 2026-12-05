@@ -89,6 +89,7 @@ The standalone provider uses a local Linux Docker Engine with API 1.49 or newer.
 | `MOBIUS_SANDBOX_DEPLOYMENT_ID` | Required. Use a stable identifier unique to this installation on the Engine. The integration suite generates a temporary identifier. |
 | `MOBIUS_DOCKER_HOST` | `unix:///var/run/docker.sock`. Set it to the local Engine socket if you use a different location. |
 | `MOBIUS_SANDBOX_IMAGE` | `mobius-sandbox:dev`. Build or load the approved image before creating sandboxes. Use an immutable image reference for a shared installation. |
+| `MOBIUS_SANDBOX_APPROVED_IMAGES` | Optional comma-separated additional approved image references. |
 | `MOBIUS_SANDBOX_PLATFORM` | `linux/amd64`. Set `linux/arm64` for a native ARM64 image. |
 | `MOBIUS_SANDBOX_CPU_MILLICORES`, `MOBIUS_SANDBOX_MEMORY_BYTES`, `MOBIUS_SANDBOX_PIDS_LIMIT` | Zero leaves the limit to Engine and the host. A positive setting is the default and maximum for that resource. Unbounded defaults are for trusted development. |
 | `MOBIUS_SANDBOX_NOFILE_LIMIT` | `65536` for both the soft and hard file descriptor limits. |
@@ -105,4 +106,47 @@ Run `make build-sandbox` once and then `make test-sandbox-integration` against t
 
 The storage provisioner owns the two volumes. Both must be plain local named volumes with `mobius.managed=true`, matching `mobius.deployment.id` and `mobius.workspace.id` labels, and a `mobius.storage.role` label of `workspace` or `session-state`. The session-state volume also needs the matching `mobius.session.id`. Prepare both volumes for UID and GID `10001` and keep them assigned throughout creation and use. The provider mounts them at `/workspace` and `/home/mobius` and preserves them on destroy.
 
-The image runs offline with loopback networking, no published ports, and a fixed non-root user. Set `NetworkDisabled` in sandbox specifications. Create a sandbox with a fresh ID for each generation and use the same ID and specification when retrying that creation.
+Sandbox specifications default to `NetworkDisabled`, which allows only loopback. Sandboxes use a fixed non-root user and publish no ports. Use the same ID and specification when retrying creation.
+
+### Runner
+
+`make build-runner` writes `server/bin/runner`. `make test-runner` runs the Runner configuration, lifecycle, HTTP API, and client tests. To run independently on loopback, use a throwaway token and a local sandbox identity.
+
+```sh
+MOBIUS_RUNNER_TOKEN="$(openssl rand -hex 32)" \
+  MOBIUS_SANDBOX_ID=local-runner MOBIUS_SANDBOX_GENERATION=1 make runner
+```
+
+| Runner input | Default |
+| --- | --- |
+| `MOBIUS_RUNNER_PORT` | `8081` |
+| `MOBIUS_RUNNER_TOKEN` | Required. Docker generates it from 32 random bytes when it creates a sandbox. |
+| `MOBIUS_SANDBOX_ID` and `MOBIUS_SANDBOX_GENERATION` | Required. Use the sandbox's stable ID and current positive generation. |
+| `MOBIUS_RUNNER_PROCESS_STOP_TIMEOUT`, `MOBIUS_RUNNER_PROCESS_KILL_TIMEOUT` | `5s` for SIGTERM and `2s` for SIGKILL and verification. Explicit durations must be positive. Up to 90% of the Runner shutdown deadline is available for process cleanup, and omitted settings shrink when necessary. |
+| `MOBIUS_RUNNER_SHUTDOWN_TIMEOUT` | `10s`. Docker starts the Runner with enough time to exit before its own stop deadline. |
+| `MOBIUS_LOG_LEVEL` | `info`. Also accepts `debug`, `warn`, and `error`. |
+
+The Linux sandbox image starts `/opt/mobius/runner` as UID/GID `10001`. `NetworkDisabled` sandboxes run the Runner on their own loopback interface. For control-plane connectivity, call `sandbox.Service.Provision` with `NetworkPrivate`. The service waits for authenticated readiness and checks the sandbox ID, generation, and API version. Failed provisioning removes the container and private bridge it created and preserves the assigned volumes. A retry of an existing runtime reuses its credential from trusted Docker metadata.
+
+Each `NetworkPrivate` sandbox has its own internal bridge with no published ports. Run the caller on the Linux Engine host or attach a trusted caller to that bridge. A standard internal bridge can reach appropriately bound services on the Engine host via its bridge gateway. The Runner credential authenticates the private HTTP API and is accessible inside its own sandbox.
+
+On macOS, `make test-sandbox-integration` runs the suite in a temporary trusted caller container so it can reach the Runner over the bridge. The test caller uses the Engine socket at `/var/run/docker.sock` by default. Set `MOBIUS_DOCKER_TEST_SOCKET` if the Engine exposes the socket under a different path inside its host. The application sandboxes receive no socket mount. On native Linux the suite uses direct host routing by default.
+
+The Runner starts with an idle process supervisor. `make test-runner` covers the supervisor on Linux, and `make test-sandbox-integration SANDBOX_RUN=TestDockerRunnerStopsManagedProcess` exercises Docker stop with a supervised child. The group cleanup tests require Linux with an init process that reaps orphaned children. On macOS the Runner still serves its private API for local development.
+
+### OpenCode and Runner events
+
+Run `make build-sandbox` for the shared base and `make build-sandbox-opencode` for the OpenCode derivative. `MOBIUS_SANDBOX_BASE_IMAGE` and `MOBIUS_OPENCODE_SANDBOX_IMAGE` override their build tags. The OpenCode target downloads a versioned archive into the ignored `server/bin/` cache and verifies its architecture-specific checksum during the build. Run `make test-sandbox-opencode` with the same platform and image tag to exercise real ACP using a loopback model fixture.
+
+Use `internal/agent.LoadImages` and `Images.Resolve` before passing the selected `SandboxSpec` to provisioning. `Images.ConfigureDocker` adds the selected image and its trusted model environment to the Docker deployment profile. Use an approved image digest for shared deployments. Rotate model credentials by provisioning a new runtime generation.
+
+| OpenCode Runner input | Default or purpose |
+| --- | --- |
+| `MOBIUS_AGENT_MODEL_BASE_URL`, `MOBIUS_AGENT_MODEL_ID`, `MOBIUS_AGENT_MODEL_API_KEY` | Deployment-owned OpenAI-compatible HTTPS model endpoint and credential. Loopback HTTP supports local fixture tests. |
+| `MOBIUS_OPENCODE_PATH` | `/opt/mobius/bin/opencode`. A base image missing this executable still serves the Runner foundation API. |
+| `MOBIUS_AGENT_INIT_TIMEOUT`, `MOBIUS_AGENT_SESSION_TIMEOUT` | `30s` each. |
+| `MOBIUS_AGENT_CANCEL_TIMEOUT`, `MOBIUS_MAX_TURN_DURATION` | `10s` and `60m`. |
+| `MOBIUS_ACP_MAX_MESSAGE_BYTES`, `MOBIUS_RUNNER_EVENT_SPOOL_BYTES` | `4 MiB` per ACP frame and `32 MiB` per generation journal. |
+| `MOBIUS_RUNNER_EVENT_DIR` | `/home/mobius/.mobius/events`. Keep it on persistent session storage. |
+
+The Docker private network currently supports Runner connectivity. Live external model calls require an approved egress path. The shipped OpenCode profile permits workspace reading and denies edits, shell commands, and unapproved integrations. The event stream on `/internal/v1/events` uses the per-runtime bearer credential. Consumers resume by generation, source epoch, and the last persisted sequence. Send `/internal/v1/events/ack` only after durable storage commits. Prior generations retain their own journals for recovery.

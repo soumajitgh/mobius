@@ -34,6 +34,8 @@ type NetworkPolicy string
 const (
 	// NetworkDisabled denies external network access.
 	NetworkDisabled NetworkPolicy = "disabled"
+	// NetworkPrivate permits the private control-plane connection to a Runner.
+	NetworkPrivate NetworkPolicy = "private"
 	// NetworkRestricted permits private connectivity and controlled external access.
 	NetworkRestricted NetworkPolicy = "restricted"
 )

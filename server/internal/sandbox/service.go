@@ -10,10 +10,11 @@ import (
 
 // Service applies application policy and delegates infrastructure operations.
 type Service struct {
-	registry *Registry
-	policy   Policy
-	timeout  time.Duration
-	log      *zap.SugaredLogger
+	registry  *Registry
+	policy    Policy
+	timeout   time.Duration
+	log       *zap.SugaredLogger
+	provision provisionLocks
 }
 
 // NewService uses a 30-second operation timeout when timeout is zero.

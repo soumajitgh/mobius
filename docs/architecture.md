@@ -1,11 +1,18 @@
 # Architecture
 
-Mobius uses one Go module and one HTTP listener. A parent Chi router mounts the admin dashboard, generated REST handlers, and WebSocket upgrade. The Expo app remains an independent npm package. The Compose development server connects to PostgreSQL through GORM.
+Mobius uses one Go module. The control plane uses one HTTP listener. A parent Chi router mounts the admin dashboard, generated REST handlers, and WebSocket upgrade. The Expo app remains an independent npm package. The Compose development server connects to PostgreSQL through GORM.
 
 | Package | Responsibility |
 | --- | --- |
 | `cmd/mobius` | Signal context, process configuration and structured logging |
 | `cmd/migrate` | Explicit Goose migration commands |
+| `cmd/runner`, `runner` | Standalone sandbox executable, configuration, and bounded shutdown |
+| `runner/process` | Linux subprocess lifecycle, standard I/O, exit reporting, and process-group cleanup |
+| `runner/agent`, `runner/agent/acp`, `runner/agent/opencode` | Agent lifecycle, the bounded ACP transport, and the OpenCode adapter |
+| `runner/event` | Durable Runner source events, turn receipts, acknowledgment, and replay |
+| `runner/protocol`, `runner/server`, `runner/client` | Private Runner contract, authenticated HTTP API, and control-plane client |
+| `internal/agent` | Static agent image resolution and deployment profile wiring |
+| `internal/sandbox`, `internal/sandbox/docker` | Sandbox policy, Runner provisioning and identity verification, and Docker infrastructure |
 | `internal/config` | Environment parsing and validation |
 | `internal/app` | Construction, startup connectivity, listener lifecycle and bounded shutdown |
 | `internal/database` | PostgreSQL connection setup and startup connectivity check |
@@ -26,6 +33,16 @@ The WebSocket adapter has a bounded number of active connections. The journal st
 The application verifies PostgreSQL connectivity before opening the HTTP listener and closes the connection pool on exit. The identity package defines the repository interface and `identity/postgres` implements it. Goose applies versioned SQL from [`server/migrations`](../server/migrations/README.md) at startup before the HTTP listener opens. Status and event data live in memory.
 
 The Go module path is `github.com/soumajitgh/mobius/server`. The OpenAPI and JSON Schema contracts live in `api/`. Root Make targets keep generation and verification coordinated.
+
+The Runner lives in the execution plane and has its own private listener inside the sandbox. The Sandbox service creates and starts the container, polls Runner readiness, and verifies runtime identity before returning a provisioned sandbox. The Docker provider owns private endpoint discovery and generation credentials. The Runner uses Chi for its private API, the ACP Go SDK for the coding agent, and `coder/websocket` for the event stream.
+
+The Runner owns one Linux process supervisor and starts it idle. A managed child runs with the sandbox identity, an explicit environment, and separate stdin, stdout, and stderr pipes. A child exit is recorded independently of group cleanup, and uncertain cleanup prevents reuse of the supervisor. On Runner shutdown the supervisor terminates the managed group while the private HTTP server drains. Docker init reaps orphaned children, and Docker teardown owns processes outside the managed group.
+
+### Agent-specific sandbox images
+
+Accepted. `infra/sandbox/base.Dockerfile` owns the Runner, common tools, non-root user, and sandbox directories. `infra/sandbox/opencode.Dockerfile` extends it with checksum-pinned OpenCode and managed configuration. Each future agent gets its own derivative. The static registry resolves the selected agent to an approved image in `SandboxSpec` before provisioning. The Sandbox service and provider consume the resolved image and retain their existing ownership, storage, network, and resource policies.
+
+The OpenCode image uses one ACP session and one active turn per Runner. OpenCode owns its native history on the session-state volume. The Runner durably records turn acceptance before returning a receipt and assigns source sequences to normalized events. A private WebSocket replays unacknowledged events and follows live activity. Consumers acknowledge a contiguous cursor only after persistence. Canonical session sequencing and the public journal are separate control-plane responsibilities.
 
 ## Future boundaries
 
