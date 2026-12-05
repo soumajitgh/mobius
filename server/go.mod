@@ -4,6 +4,7 @@ go 1.27.4
 
 require (
 	github.com/a-h/templ v0.3.960
+	github.com/coder/acp-go-sdk v0.20.1-0.20261124145003-35272678141a
 	github.com/coder/websocket v1.8.15
 	github.com/containerd/errdefs v1.0.0
 	github.com/go-chi/chi/v5 v5.5.0

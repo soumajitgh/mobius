@@ -115,6 +115,21 @@ func (s *Supervisor) Stop(ctx context.Context) error {
 	s.mu.Lock()
 	p := s.requestStopLocked()
 	s.mu.Unlock()
+	return waitForCleanup(ctx, p)
+}
+
+// StopProcess stops the process owned by a particular adapter. A stale handle
+// can observe its own cleanup but cannot stop a replacement process.
+func (s *Supervisor) StopProcess(ctx context.Context, p *Process) error {
+	s.mu.Lock()
+	if p != nil && s.current == p {
+		s.requestStopLocked()
+	}
+	s.mu.Unlock()
+	return waitForCleanup(ctx, p)
+}
+
+func waitForCleanup(ctx context.Context, p *Process) error {
 	if p == nil {
 		return nil
 	}

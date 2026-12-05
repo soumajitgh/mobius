@@ -7,10 +7,14 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"sync/atomic"
 	"time"
 
+	"github.com/soumajitgh/mobius/server/runner/agent"
+	"github.com/soumajitgh/mobius/server/runner/agent/opencode"
+	"github.com/soumajitgh/mobius/server/runner/event"
 	"github.com/soumajitgh/mobius/server/runner/process"
 	"github.com/soumajitgh/mobius/server/runner/protocol"
 	runnerhttp "github.com/soumajitgh/mobius/server/runner/server"
@@ -47,8 +51,29 @@ func serveWithSupervisor(ctx context.Context, cfg Config, listener net.Listener,
 		SandboxID: cfg.SandboxID, Generation: cfg.Generation,
 		RunnerVersion: protocol.RunnerVersion, APIVersion: protocol.APIVersion,
 	}
+	var agentAPI []runnerhttp.AgentAPI
+	var liveAgent *agent.Service
+	var spool *event.Service
+	streams, stopStreams := context.WithCancel(context.Background())
+	defer stopStreams()
+	if cfg.agent.OpenCode.Path != "" {
+		_, statErr := os.Stat(cfg.agent.OpenCode.Path)
+		if statErr == nil || !errors.Is(statErr, os.ErrNotExist) {
+			var spoolErr error
+			spool, spoolErr = event.Open(cfg.agent.SpoolDir, cfg.SandboxID, cfg.Generation, cfg.agent.SpoolBytes)
+			if spoolErr != nil {
+				log.Warn("Runner event spool unavailable", "error", spoolErr)
+			} else {
+				liveAgent = agent.New(cfg.agent.Lifecycle, opencode.Factory(supervisor, cfg.agent.OpenCode), spool)
+			}
+			agentAPI = append(agentAPI, runnerhttp.AgentAPI{
+				Agent: liveAgent, Events: spool, StreamContext: streams,
+				InitTimeout: cfg.agent.Lifecycle.InitTimeout, SessionTimeout: cfg.agent.Lifecycle.SessionTimeout,
+			})
+		}
+	}
 	server := &http.Server{
-		Handler:           runnerhttp.New(info, cfg.token, ready.Load, log),
+		Handler:           runnerhttp.New(info, cfg.token, ready.Load, log, agentAPI...),
 		ReadHeaderTimeout: 3 * time.Second,
 		ReadTimeout:       5 * time.Second,
 		WriteTimeout:      5 * time.Second,
@@ -77,7 +102,15 @@ func serveWithSupervisor(ctx context.Context, cfg Config, listener net.Listener,
 		}
 		httpDone <- err
 	}()
+	var agentErr error
+	if liveAgent != nil {
+		agentErr = liveAgent.Shutdown(shutdown)
+	}
+	stopStreams()
 	processErr := supervisor.Shutdown(shutdown)
+	if spool != nil {
+		agentErr = errors.Join(agentErr, spool.Close())
+	}
 	shutdownErr := <-httpDone
 	if done != nil {
 		serveErr = <-done
@@ -85,5 +118,5 @@ func serveWithSupervisor(ctx context.Context, cfg Config, listener net.Listener,
 	if errors.Is(serveErr, http.ErrServerClosed) {
 		serveErr = nil
 	}
-	return errors.Join(serveErr, shutdownErr, processErr)
+	return errors.Join(serveErr, shutdownErr, processErr, agentErr)
 }

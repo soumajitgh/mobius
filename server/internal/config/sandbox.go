@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -13,17 +14,22 @@ import (
 )
 
 var deploymentID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+var runnerProfileKey = regexp.MustCompile(`^MOBIUS_AGENT_[A-Z0-9_]+$`)
 
 // DockerSandbox configures a local execution-plane provider.
 type DockerSandbox struct {
-	DeploymentID string
-	Host         string
-	Image        string
-	Platform     string
-	Limits       sandbox.ResourceLimits
-	Nofile       int64
-	Timeout      time.Duration
-	StopGrace    time.Duration
+	DeploymentID   string
+	Host           string
+	Image          string
+	ApprovedImages []string
+	// RunnerEnvironment is supplied by trusted deployment wiring, keyed by
+	// approved image. Generic SandboxSpec requests carry no environment data.
+	RunnerEnvironment map[string][]string
+	Platform          string
+	Limits            sandbox.ResourceLimits
+	Nofile            int64
+	Timeout           time.Duration
+	StopGrace         time.Duration
 }
 
 // LoadDockerSandbox reads sandbox settings independently of HTTP server settings.
@@ -34,6 +40,9 @@ func LoadDockerSandbox(lookup func(string) (string, bool)) (DockerSandbox, error
 		Host:         value("MOBIUS_DOCKER_HOST", "unix:///var/run/docker.sock"),
 		Image:        value("MOBIUS_SANDBOX_IMAGE", "mobius-sandbox:dev"),
 		Platform:     value("MOBIUS_SANDBOX_PLATFORM", "linux/amd64"),
+	}
+	if images := value("MOBIUS_SANDBOX_APPROVED_IMAGES", ""); images != "" {
+		cfg.ApprovedImages = strings.Split(images, ",")
 	}
 	for _, setting := range []struct {
 		key      string
@@ -77,6 +86,25 @@ func (c DockerSandbox) Validate() error {
 	if c.Image == "" || strings.TrimSpace(c.Image) != c.Image {
 		return fmt.Errorf("MOBIUS_SANDBOX_IMAGE must be an image reference")
 	}
+	for _, image := range c.ApprovedImages {
+		if image == "" || strings.ContainsAny(image, " \t\n\r") {
+			return fmt.Errorf("MOBIUS_SANDBOX_APPROVED_IMAGES must contain comma-separated image references")
+		}
+	}
+	approved := c.Policy().ApprovedImages
+	for image, environment := range c.RunnerEnvironment {
+		if !slices.Contains(approved, image) {
+			return fmt.Errorf("Runner environment requires an approved image")
+		}
+		seen := make(map[string]bool, len(environment))
+		for _, item := range environment {
+			key, _, ok := strings.Cut(item, "=")
+			if !ok || !runnerProfileKey.MatchString(key) || seen[key] || strings.ContainsRune(item, 0) {
+				return fmt.Errorf("invalid Runner profile environment")
+			}
+			seen[key] = true
+		}
+	}
 	if c.Platform != "linux/amd64" && c.Platform != "linux/arm64" {
 		return fmt.Errorf("MOBIUS_SANDBOX_PLATFORM must be linux/amd64 or linux/arm64")
 	}
@@ -90,5 +118,5 @@ func (c DockerSandbox) Validate() error {
 }
 
 func (c DockerSandbox) Policy() sandbox.Policy {
-	return sandbox.Policy{ApprovedImages: []string{c.Image}, Limits: c.Limits}
+	return sandbox.Policy{ApprovedImages: append([]string{c.Image}, c.ApprovedImages...), Limits: c.Limits}
 }

@@ -29,6 +29,7 @@ type Config struct {
 	ProcessKillTimeout time.Duration
 	LogLevel           slog.Level
 	token              string
+	agent              agentSettings
 }
 
 // LoadConfig validates the Runner environment without including values in errors.
@@ -63,6 +64,10 @@ func LoadConfig(lookup func(string) (string, bool)) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	agentConfig, err := loadAgentSettings(value)
+	if err != nil {
+		return Config{}, err
+	}
 	var logLevel slog.Level
 	switch value("MOBIUS_LOG_LEVEL", "info") {
 	case "debug":
@@ -79,7 +84,7 @@ func LoadConfig(lookup func(string) (string, bool)) (Config, error) {
 	return Config{
 		Port: uint16(port), SandboxID: id, Generation: int64(generation),
 		ShutdownTimeout: shutdown, ProcessStopTimeout: stopTimeout, ProcessKillTimeout: killTimeout,
-		LogLevel: logLevel, token: token,
+		LogLevel: logLevel, token: token, agent: agentConfig,
 	}, nil
 }
 

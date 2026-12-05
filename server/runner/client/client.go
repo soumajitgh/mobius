@@ -121,6 +121,7 @@ func (c *Client) status(ctx context.Context, path, want string) error {
 
 type ResponseError struct {
 	Status int
+	Code   string
 }
 
 func (e *ResponseError) Error() string {
@@ -132,7 +133,7 @@ func responseError(status int, body []byte) error {
 	if json.Unmarshal(body, &response) != nil || response.Error.Code == "" || response.Error.Message == "" {
 		return fmt.Errorf("%w: unexpected HTTP %d", ErrProtocol, status)
 	}
-	return &ResponseError{Status: status}
+	return &ResponseError{Status: status, Code: response.Error.Code}
 }
 
 func (c *Client) get(ctx context.Context, path string) (int, []byte, error) {
@@ -142,7 +143,12 @@ func (c *Client) get(ctx context.Context, path string) (int, []byte, error) {
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Accept", "application/json")
-	resp, err := c.http.Do(req)
+	return do(req, c.http)
+}
+
+func do(req *http.Request, client *http.Client) (int, []byte, error) {
+	ctx := req.Context()
+	resp, err := client.Do(req)
 	if err != nil {
 		return 0, nil, fmt.Errorf("%w: %w", ErrTransport, err)
 	}

@@ -8,7 +8,7 @@ TEMPL_SOURCES := $(shell find $(TEMPL_ROOT) -name '*.templ')
 
 .PHONY: help setup dev dev-tool web-build web-watch generate generate-check build build-current \
 	lint fmt fmt-check check verify validate test test-race coverage image clean \
-	runner build-runner test-runner build-sandbox test-integration test-sandbox-integration test-sandbox-security coverage-integration
+	runner build-runner test-runner build-sandbox build-sandbox-opencode test-sandbox-opencode test-integration test-sandbox-integration test-sandbox-security coverage-integration
 
 SANDBOX_RUN ?= .
 SANDBOX_TEST_IN_DOCKER ?= $(if $(filter Darwin,$(shell uname -s)),1,0)
@@ -100,10 +100,41 @@ build-runner: ## Build the Runner executable
 test-runner: ## Run Runner configuration, lifecycle, HTTP and client tests
 	go test -mod=readonly ./cmd/runner ./runner/...
 
-build-sandbox: ## Build the local Docker sandbox image
+build-sandbox: ## Build the shared Docker sandbox base image
 	cd .. && docker --host "$${MOBIUS_DOCKER_HOST:-unix:///var/run/docker.sock}" build \
 		--platform "$${MOBIUS_SANDBOX_PLATFORM:-linux/amd64}" \
-		-t "$${MOBIUS_SANDBOX_IMAGE:-mobius-sandbox:dev}" -f deployments/sandbox/Dockerfile .
+		-t "$${MOBIUS_SANDBOX_BASE_IMAGE:-$${MOBIUS_SANDBOX_IMAGE:-mobius-sandbox:dev}}" -f deployments/sandbox/base.Dockerfile .
+
+build-sandbox-opencode: build-sandbox ## Extend the shared base with pinned OpenCode
+	@set -eu; \
+		platform="$${MOBIUS_SANDBOX_PLATFORM:-linux/amd64}"; \
+		artifact="$(CURDIR)/bin/opencode-2.3.0/$${platform#linux/}"; \
+		bash ../scripts/fetch-opencode.sh "$$platform" "$$artifact"; \
+		cd .. && docker --host "$${MOBIUS_DOCKER_HOST:-unix:///var/run/docker.sock}" build \
+		--platform "$$platform" --build-context opencode-release="$$artifact" \
+		--build-arg MOBIUS_SANDBOX_BASE_IMAGE="$${MOBIUS_SANDBOX_BASE_IMAGE:-$${MOBIUS_SANDBOX_IMAGE:-mobius-sandbox:dev}}" \
+		-t "$${MOBIUS_OPENCODE_SANDBOX_IMAGE:-mobius-sandbox-opencode:dev}" -f deployments/sandbox/opencode.Dockerfile .
+
+test-sandbox-opencode: ## Test actual OpenCode ACP with a loopback model in Docker
+	mkdir -p bin
+	@set -eu; \
+		platform="$${MOBIUS_SANDBOX_PLATFORM:-linux/amd64}"; \
+		host="$${MOBIUS_DOCKER_HOST:-unix:///var/run/docker.sock}"; \
+		image="$${MOBIUS_OPENCODE_SANDBOX_IMAGE:-mobius-sandbox-opencode:dev}"; \
+		binary="$(CURDIR)/bin/opencode-integration-$${platform#linux/}.test"; \
+		CGO_ENABLED=0 GOOS=linux GOARCH="$${platform#linux/}" go test -mod=readonly -c -o "$$binary" ./runner; \
+		state=$$(docker --host "$$host" volume create); \
+		workspace=$$(docker --host "$$host" volume create); \
+		trap 'docker --host "$$host" volume rm "$$workspace" "$$state" >/dev/null' EXIT; \
+		for stage in initial replacement; do \
+			docker --host "$$host" run --rm --init --network none \
+				--cap-drop ALL --security-opt no-new-privileges=true --platform "$$platform" \
+				-e MOBIUS_TEST_OPENCODE="$$stage" \
+				--mount "type=volume,src=$$state,dst=/home/mobius" \
+				--mount "type=volume,src=$$workspace,dst=/workspace" \
+				--mount "type=bind,src=$$binary,dst=/opt/mobius/opencode-integration.test,readonly" \
+				"$$image" /opt/mobius/opencode-integration.test -test.run '^TestOpenCodeDocker$$' -test.v -test.timeout=90s; \
+		done
 
 test-integration: test-sandbox-integration ## Run the Docker sandbox and existing identity integration tests
 	cd .. && bash scripts/test-identity.sh

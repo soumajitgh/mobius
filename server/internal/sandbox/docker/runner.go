@@ -44,6 +44,7 @@ func (p *Provider) runnerOptions(opts *client.ContainerCreateOptions, spec sandb
 		"MOBIUS_RUNNER_SHUTDOWN_TIMEOUT="+shutdown.String(),
 		"MOBIUS_LOG_LEVEL=info",
 	)
+	opts.Config.Env = append(opts.Config.Env, p.cfg.RunnerEnvironment[spec.Image]...)
 	if n.ID != "" {
 		opts.Config.Cmd = []string{runnerPath, runnerHostOption}
 		// The empty element clears any inherited image entrypoint.

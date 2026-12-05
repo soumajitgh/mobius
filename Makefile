@@ -106,13 +106,15 @@ clean: ## Remove binaries, bundle exports and coverage
 	+$(MAKE) -C server clean
 	+$(MAKE) -C mobile clean
 
-.PHONY: runner build-runner test-runner build-sandbox test test-race coverage coverage-integration \
+.PHONY: runner build-runner test-runner build-sandbox build-sandbox-opencode test-sandbox-opencode test test-race coverage coverage-integration \
 	test-integration test-sandbox-integration test-sandbox-security sandbox-image test-sandbox-docker vuln
 
 runner: ## Run the local Runner on loopback
 build-runner: ## Build the Runner executable
 test-runner: ## Run Runner configuration, lifecycle, HTTP and client tests
-build-sandbox: ## Build the local Docker sandbox image
+build-sandbox: ## Build the shared Docker sandbox base image
+build-sandbox-opencode: ## Build the OpenCode sandbox image
+test-sandbox-opencode: ## Verify OpenCode ACP in Docker with a local model fixture
 
 test: ## Run the standard Go test suite
 test-race: ## Run the standard Go test suite with the race detector
@@ -122,7 +124,7 @@ test-integration: ## Run the Docker sandbox and existing identity integration te
 test-sandbox-integration: ## Run the Docker sandbox integration suite
 test-sandbox-security: ## Run the Docker sandbox security and resource checks
 
-runner build-runner test-runner build-sandbox test test-race coverage coverage-integration test-integration test-sandbox-integration test-sandbox-security:
+runner build-runner test-runner build-sandbox build-sandbox-opencode test-sandbox-opencode test test-race coverage coverage-integration test-integration test-sandbox-integration test-sandbox-security:
 	+$(MAKE) -C server $@
 
 sandbox-image: build-sandbox
