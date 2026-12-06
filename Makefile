@@ -8,7 +8,7 @@ SHELL := /bin/sh
 	build build-backend build-mobile backend-image runner-image \
 	docs-setup docs docs-build docs-preview \
 	fmt fmt-check lint typecheck generate generate-check check server-check \
-	infra-up migrate-up migrate-status migrate-down
+	migrate-up migrate-status migrate-down
 
 help: ## Show available commands
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-20s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -26,6 +26,8 @@ setup: doctor ## Install locked dependencies and create missing local env files
 		fi; \
 	done
 
+dev dev-backend: export MOBIUS_DATA_DIR ?= $(CURDIR)/.mobius
+
 dev: ## Start the backend and interactive Expo Metro together
 	+$(MAKE) -C server dev-tool
 	bash scripts/dev.sh
@@ -33,7 +35,7 @@ dev: ## Start the backend and interactive Expo Metro together
 dev-backend: ## Run the Go server with Air hot reload
 	+$(MAKE) -C server dev
 
-dev-compose: infra-up ## Run the server, sandbox runner and PostgreSQL with Compose Watch
+dev-compose: ## Run the server and sandbox runner with Compose Watch
 	docker compose up --build --watch
 
 dev-mobile: ## Start Expo Metro in the foreground
@@ -103,19 +105,12 @@ check: generate-check test docs-build ## Verify generation, server, mobile and d
 	+$(MAKE) -C server verify
 	+$(MAKE) -C mobile fmt-check lint typecheck doctor build
 
-infra-up: ## Start PostgreSQL and wait for it to accept connections
-	docker compose up -d db
-	docker compose exec -T db sh -ec 'attempts=0; \
-		until pg_isready -q -t 1 -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"; do \
-			attempts=$$((attempts + 1)); \
-			if [ "$$attempts" -ge 60 ]; then echo "PostgreSQL did not become ready" >&2; exit 1; fi; \
-			sleep 1; \
-		done'
-
 migrate-up: ## Apply pending SQL migrations to the Compose database
 migrate-status: ## Show SQL migration status for the Compose database
 migrate-down: ## Roll back the latest SQL migration on the Compose database
-migrate-up migrate-status migrate-down: infra-up
+migrate-up migrate-status migrate-down:
+	@running=$$(docker compose ps --status running -q server) || exit $$?; \
+	if [ -n "$$running" ]; then echo 'Stop the Compose server before running database migrations.' >&2; exit 1; fi
 	docker compose build server
 	docker compose run --rm --no-deps --entrypoint /mobius-migrate server $(@:migrate-%=%)
 
@@ -126,10 +121,10 @@ clean: ## Remove binaries, bundle exports, coverage and documentation output
 
 .PHONY: test test-integration test-sandbox vuln
 test: ## Run Go tests with the race detector
-	cd server && go test -race ./...
+	cd server && CGO_ENABLED=1 go test -race ./...
 
-test-integration: ## Run identity tests in a temporary PostgreSQL cluster
-	bash scripts/test-identity.sh
+test-integration: ## Run the SQLite identity integration tests
+	cd server && CGO_ENABLED=1 go test -race -count=1 ./internal/database ./internal/identity/sqlite ./internal/app
 
 test-sandbox: ## Run sandbox lifecycle tests against Docker
 	cd server && MOBIUS_TEST_DOCKER=1 go test -race -count=1 -v ./internal/sandbox

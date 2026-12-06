@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 
@@ -20,18 +22,9 @@ type Config struct {
 	Port           int
 	LogLevel       zapcore.Level
 	EventRetention int
-	Database       *Database
+	DataDir        string
 	WorkspaceRoot  string
 	RunnerURL      string
-}
-
-type Database struct {
-	Host     string
-	Port     int
-	Name     string
-	User     string
-	Password string
-	SSLMode  string
 }
 
 var hostname = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$`)
@@ -85,7 +78,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 			return Config{}, fmt.Errorf("invalid MOBIUS_TRUSTED_PROXY")
 		}
 	}
-	cfg.Database, err = loadDatabase(value)
+	cfg.DataDir, err = LoadDataDir(lookup)
 	if err != nil {
 		return Config{}, err
 	}
@@ -101,35 +94,21 @@ func parsePort(value string) (int, bool) {
 	return port, err == nil && decimal.MatchString(value) && port >= 1 && port <= 65535
 }
 
-func loadDatabase(value func(string, string) string) (*Database, error) {
-	host := value("DB_HOST", "")
-	if host == "" {
-		return nil, fmt.Errorf("DB_HOST is required")
+func LoadDataDir(lookup func(string) (string, bool)) (string, error) {
+	if path, explicit := lookup("MOBIUS_DATA_DIR"); explicit {
+		if !filepath.IsAbs(path) {
+			return "", fmt.Errorf("MOBIUS_DATA_DIR must be an absolute path, got %q", path)
+		}
+		return filepath.Clean(path), nil
 	}
-	if net.ParseIP(host) == nil && !hostname.MatchString(host) {
-		return nil, fmt.Errorf("DB_HOST must be a hostname or an unbracketed IP address")
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("set MOBIUS_DATA_DIR: resolve home directory: %w", err)
 	}
-	port, valid := parsePort(value("DB_PORT", "5432"))
-	if !valid {
-		return nil, fmt.Errorf("DB_PORT must be an integer between 1 and 65535")
+	if !filepath.IsAbs(home) {
+		return "", fmt.Errorf("set MOBIUS_DATA_DIR: home directory %q is not absolute", home)
 	}
-	cfg := Database{
-		Host:     host,
-		Port:     port,
-		Name:     value("DB_NAME", "mobius"),
-		User:     value("DB_USER", "mobius"),
-		Password: value("DB_PASSWORD", ""),
-		SSLMode:  value("DB_SSLMODE", "verify-full"),
-	}
-	if cfg.Name == "" || cfg.User == "" {
-		return nil, fmt.Errorf("DB_NAME and DB_USER must be nonempty")
-	}
-	switch cfg.SSLMode {
-	case "disable", "allow", "prefer", "require", "verify-ca", "verify-full":
-		return &cfg, nil
-	default:
-		return nil, fmt.Errorf("DB_SSLMODE must be disable, allow, prefer, require, verify-ca, or verify-full")
-	}
+	return filepath.Join(home, ".mobius"), nil
 }
 
 func withDefaults(lookup func(string) (string, bool)) func(string, string) string {
@@ -139,7 +118,4 @@ func withDefaults(lookup func(string) (string, bool)) func(string, string) strin
 		}
 		return fallback
 	}
-}
-func LoadDatabase(lookup func(string) (string, bool)) (*Database, error) {
-	return loadDatabase(withDefaults(lookup))
 }

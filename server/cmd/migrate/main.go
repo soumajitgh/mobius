@@ -42,7 +42,7 @@ func run(ctx context.Context, dir, action string) error {
 	if action != "up" && action != "status" && action != "down" {
 		return fmt.Errorf("unknown migration command %q", action)
 	}
-	cfg, err := config.LoadDatabase(os.LookupEnv)
+	rootDir, err := config.LoadDataDir(os.LookupEnv)
 	if err != nil {
 		return err
 	}
@@ -55,17 +55,17 @@ func run(ctx context.Context, dir, action string) error {
 		defer root.Close()
 		source = root.FS()
 	}
-	db, err := database.Open(*cfg)
+	dbPath, err := database.PrepareDataDir(rootDir)
 	if err != nil {
-		return fmt.Errorf("initialize PostgreSQL: %w", err)
+		return err
 	}
-	pool, err := db.DB()
+	db, err := database.OpenSQLite(ctx, dbPath)
 	if err != nil {
-		return fmt.Errorf("get PostgreSQL connection pool: %w", err)
+		return err
 	}
-	defer pool.Close()
+	defer db.Pool.Close()
 
-	provider, err := migrations.Provider(pool, source)
+	provider, err := migrations.Provider(db.Pool, source)
 	if errors.Is(err, goose.ErrNoMigrations) {
 		fmt.Println("No SQL migrations found.")
 		return nil

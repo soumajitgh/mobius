@@ -30,6 +30,13 @@ fi
 go_version=$(GOTOOLCHAIN=local go version 2>/dev/null)
 go_version=${go_version#go version }
 check_version Go "go$(cat .go-version)" "${go_version%% *}"
+read -r -a compiler <<< "$(GOTOOLCHAIN=local go env CC 2>/dev/null)"
+if (( ${#compiler[@]} == 0 )) || ! printf 'int main(void) { return 0; }\n' | "${compiler[@]}" -x c -fsyntax-only - 2>/dev/null; then
+  printf '  A working C compiler is required for SQLite.\n' >&2
+  failed=1
+else
+  printf '  C compiler: %s\n' "${compiler[*]}"
+fi
 check_version Node "v$(cat .nvmrc)" "$(node --version 2>/dev/null)"
 check_version npm "$(node -p "require('./mobile/package.json').engines.npm" 2>/dev/null)" "$(npm --version 2>/dev/null)"
 

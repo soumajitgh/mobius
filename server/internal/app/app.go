@@ -14,7 +14,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/event"
 	"github.com/soumajitgh/mobius/server/internal/httpserver"
 	"github.com/soumajitgh/mobius/server/internal/identity"
-	identitypostgres "github.com/soumajitgh/mobius/server/internal/identity/postgres"
+	identitysqlite "github.com/soumajitgh/mobius/server/internal/identity/sqlite"
 	"github.com/soumajitgh/mobius/server/internal/runner"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/system"
@@ -43,34 +43,29 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger) erro
 		logger.Info("sandbox runner is healthy")
 	}
 
-	db, err := database.Open(*cfg.Database)
+	path, err := database.PrepareDataDir(cfg.DataDir)
 	if err != nil {
-		return fmt.Errorf("initialize PostgreSQL: %w", err)
+		return err
 	}
-	pool, err := db.DB()
+	db, err := database.OpenSQLite(ctx, path)
 	if err != nil {
-		return fmt.Errorf("get PostgreSQL connection pool: %w", err)
+		return err
 	}
-	defer pool.Close()
+	defer db.Pool.Close()
+	logger.Infow("opened SQLite database", "version", db.Version)
 
-	ping, cancel := context.WithTimeout(ctx, 5*time.Second)
-	err = database.Check(ping, db)
-	cancel()
-	if err != nil {
-		return fmt.Errorf("connect to PostgreSQL: %w", err)
-	}
-	provider, err := migrations.Provider(pool, nil)
+	provider, err := migrations.Provider(db.Pool, nil)
 	if err != nil {
 		return fmt.Errorf("configure database migrations: %w", err)
 	}
 	applied, err := provider.Up(ctx)
 	if err != nil {
-		return fmt.Errorf("apply database migrations: %w", err)
+		return fmt.Errorf("apply SQLite migrations to %q: %w", path, err)
 	}
 	if len(applied) > 0 {
 		logger.Infow("applied database migrations", "count", len(applied))
 	}
-	identityService := identity.New(identitypostgres.New(db), cfg.Secret, logger)
+	identityService := identity.New(identitysqlite.New(db.DB), cfg.Secret, logger)
 
 	listener, err := net.Listen("tcp", cfg.Address())
 	if err != nil {

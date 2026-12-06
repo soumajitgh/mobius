@@ -43,10 +43,10 @@ build: generate ## Generate prerequisites and compile the backend
 
 build-current:
 	mkdir -p bin
-	go build -mod=readonly -trimpath -o bin/mobius ./cmd/mobius
+	CGO_ENABLED=1 go build -mod=readonly -trimpath -o bin/mobius ./cmd/mobius
 
 lint: ## Run Go vet
-	go vet -mod=readonly ./...
+	CGO_ENABLED=1 go vet -mod=readonly ./...
 
 fmt: ## Format Go and templ source
 	gofmt -w $(GO_SOURCES)

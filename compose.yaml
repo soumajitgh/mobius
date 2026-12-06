@@ -11,16 +11,11 @@ services:
       PORT: '8080'
       LOG_LEVEL: ${LOG_LEVEL:-info}
       EVENT_RETENTION: ${EVENT_RETENTION:-256}
-      DB_HOST: db
-      DB_PORT: '5432'
-      DB_NAME: ${POSTGRES_DB:-mobius}
-      DB_USER: ${POSTGRES_USER:-mobius}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      DB_SSLMODE: disable
+      MOBIUS_DATA_DIR: /var/lib/mobius
       MOBIUS_RUNNER_URL: http://runner:8081
+    volumes:
+      - mobius_data:/var/lib/mobius
     depends_on:
-      db:
-        condition: service_started
       runner:
         condition: service_healthy
     networks:
@@ -59,18 +54,8 @@ services:
         - action: rebuild
           path: ./server/go.sum
 
-  db:
-    image: postgres:17.12-alpine
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-mobius}
-      POSTGRES_USER: ${POSTGRES_USER:-mobius}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-    ports:
-      - '127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432'
-    volumes:
-      - db_data:/var/lib/postgresql/data
 volumes:
-  db_data:
+  mobius_data:
 
 networks:
   sandbox:

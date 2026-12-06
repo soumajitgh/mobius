@@ -1,11 +1,14 @@
-package postgres
+package sqlite
 
 import (
 	"context"
 	"errors"
+	"net/netip"
+	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/mattn/go-sqlite3"
+	"github.com/soumajitgh/mobius/server/internal/database"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	"gorm.io/gorm"
 )
@@ -22,8 +25,8 @@ func insert(tx *gorm.DB, u identity.Credentials) error {
 	return dbError(tx.Exec("INSERT INTO users(id,name,email,password_hash,role) VALUES(?,?,?,?,?)", u.ID, u.Name, u.Email, u.PasswordHash, u.Role).Error)
 }
 func dbError(e error) error {
-	var p *pgconn.PgError
-	if errors.As(e, &p) && p.Code == "23505" {
+	var constraint sqlite3.Error
+	if errors.As(e, &constraint) && (constraint.ExtendedCode == sqlite3.ErrConstraintUnique || constraint.ExtendedCode == sqlite3.ErrConstraintPrimaryKey) {
 		return identity.ErrConflict
 	}
 	if errors.Is(e, gorm.ErrRecordNotFound) {
@@ -33,7 +36,8 @@ func dbError(e error) error {
 }
 func (s *Store) Bootstrap(c context.Context, u identity.Credentials) error {
 	return s.db.WithContext(c).Transaction(func(tx *gorm.DB) error {
-		r := tx.Exec("UPDATE instance_state SET initialized=true,initialized_at=now(),updated_at=now() WHERE id=1 AND NOT initialized")
+		now := time.Now().UTC().Format(database.SQLiteTimestamp)
+		r := tx.Exec("UPDATE instance_state SET initialized=true,initialized_at=?,updated_at=? WHERE id=1 AND NOT initialized", now, now)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -49,19 +53,27 @@ func (s *Store) ByEmail(c context.Context, email string) (u identity.Credentials
 	return
 }
 func (s *Store) Open(c context.Context, u identity.Credentials, id uuid.UUID, hash, agent, ip, replacement string) error {
+	if ip != "" {
+		parsed, err := netip.ParseAddr(ip)
+		if err != nil || parsed.Zone() != "" {
+			return errors.New("invalid sign-in IP address")
+		}
+		ip = parsed.String()
+	}
 	return s.db.WithContext(c).Transaction(func(tx *gorm.DB) error {
-		r := tx.Exec("UPDATE users SET last_login_at=now(),password_hash=coalesce(nullif(?,''),password_hash) WHERE id=? AND password_hash=? AND role=? AND is_active AND deleted_at IS NULL", replacement, u.ID, u.PasswordHash, u.Role)
+		now := time.Now().UTC()
+		r := tx.Exec("UPDATE users SET last_login_at=?,password_hash=coalesce(nullif(?,''),password_hash) WHERE id=? AND password_hash=? AND role=? AND is_active AND deleted_at IS NULL", now.Format(database.SQLiteTimestamp), replacement, u.ID, u.PasswordHash, u.Role)
 		if r.Error != nil {
 			return r.Error
 		}
 		if r.RowsAffected != 1 {
 			return identity.ErrDenied
 		}
-		return tx.Exec("INSERT INTO sessions(id,user_id,token_family_id,refresh_token_hash,user_agent,ip_address,expires_at) VALUES(?,?,?,?,?,nullif(?,'')::inet,now()+interval '30 days')", id, u.ID, uuid.New(), hash, agent, ip).Error
+		return tx.Exec("INSERT INTO sessions(id,user_id,token_family_id,refresh_token_hash,user_agent,ip_address,expires_at) VALUES(?,?,?,?,?,nullif(?,''),?)", id, u.ID, uuid.New(), hash, agent, ip, now.AddDate(0, 0, 30).Format(database.SQLiteTimestamp)).Error
 	})
 }
 func current(db *gorm.DB, id uuid.UUID) (u identity.Account, e error) {
-	e = db.Table("users").Select("users.id,users.name,users.email,users.role,users.is_active").Joins("JOIN sessions ON sessions.user_id=users.id").Where("sessions.id=? AND revoked_at IS NULL AND expires_at>now() AND is_active AND deleted_at IS NULL", id).Take(&u).Error
+	e = db.Table("users").Select("users.id,users.name,users.email,users.role,users.is_active").Joins("JOIN sessions ON sessions.user_id=users.id").Where("sessions.id=? AND revoked_at IS NULL AND expires_at>? AND is_active AND deleted_at IS NULL", id, time.Now().UTC().Format(database.SQLiteTimestamp)).Take(&u).Error
 	if errors.Is(e, gorm.ErrRecordNotFound) {
 		e = identity.ErrDenied
 	}
@@ -73,13 +85,14 @@ func (s *Store) Current(c context.Context, id uuid.UUID) (identity.Account, erro
 func (s *Store) Rotate(c context.Context, old, next string) (p identity.Principal, err error) {
 	reuse := false
 	err = s.db.WithContext(c).Transaction(func(tx *gorm.DB) error {
+		now := time.Now().UTC().Format(database.SQLiteTimestamp)
 		var rotated struct{ ID uuid.UUID }
-		r := tx.Raw("UPDATE sessions SET refresh_token_hash=?,last_used_at=now() WHERE refresh_token_hash=? AND revoked_at IS NULL AND expires_at>now() RETURNING id", next, old).Scan(&rotated)
+		r := tx.Raw("UPDATE sessions SET refresh_token_hash=?,last_used_at=? WHERE refresh_token_hash=? AND revoked_at IS NULL AND expires_at>? RETURNING id", next, now, old, now).Scan(&rotated)
 		if r.Error != nil {
 			return r.Error
 		}
 		if r.RowsAffected == 0 {
-			r = tx.Exec("UPDATE sessions SET revoked_at=coalesce(revoked_at,now()) WHERE id=(SELECT session_id FROM refresh_history WHERE hash=?)", old)
+			r = tx.Exec("UPDATE sessions SET revoked_at=coalesce(revoked_at,?) WHERE id=(SELECT session_id FROM refresh_history WHERE hash=?)", now, old)
 			if r.Error != nil {
 				return r.Error
 			}
@@ -103,7 +116,7 @@ func (s *Store) Rotate(c context.Context, old, next string) (p identity.Principa
 	return
 }
 func (s *Store) Close(c context.Context, id uuid.UUID) error {
-	return s.db.WithContext(c).Exec("UPDATE sessions SET revoked_at=now() WHERE id=? AND revoked_at IS NULL", id).Error
+	return s.db.WithContext(c).Exec("UPDATE sessions SET revoked_at=? WHERE id=? AND revoked_at IS NULL", time.Now().UTC().Format(database.SQLiteTimestamp), id).Error
 }
 func (s *Store) Create(c context.Context, u identity.Credentials) error {
 	return insert(s.db.WithContext(c), u)
@@ -117,10 +130,9 @@ func (s *Store) Get(c context.Context, id uuid.UUID) (u identity.Account, e erro
 	return
 }
 func (s *Store) Update(c context.Context, id uuid.UUID, change identity.Changes) error {
+	// The single-connection pool serializes the administrator check and update.
 	return s.db.WithContext(c).Transaction(func(tx *gorm.DB) error {
-		if e := tx.Exec("SELECT id FROM instance_state WHERE id=1 FOR UPDATE").Error; e != nil {
-			return e
-		}
+		now := time.Now().UTC().Format(database.SQLiteTimestamp)
 		var u identity.Account
 		if e := accounts(tx).Where("id=?", id).Take(&u).Error; e != nil {
 			return dbError(e)
@@ -148,18 +160,18 @@ func (s *Store) Update(c context.Context, id uuid.UUID, change identity.Changes)
 			m["is_active"] = *change.Active
 		}
 		if change.Delete {
-			m["deleted_at"] = gorm.Expr("now()")
+			m["deleted_at"] = now
 		}
 		if change.PasswordHash != nil {
 			m["password_hash"] = *change.PasswordHash
-			m["password_changed_at"] = gorm.Expr("now()")
+			m["password_changed_at"] = now
 		}
-		m["updated_at"] = gorm.Expr("now()")
+		m["updated_at"] = now
 		if e := accounts(tx).Where("id=?", id).Updates(m).Error; e != nil {
 			return dbError(e)
 		}
 		if change.RevokesSessions() {
-			return tx.Exec("UPDATE sessions SET revoked_at=now() WHERE user_id=? AND revoked_at IS NULL", id).Error
+			return tx.Exec("UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL", now, id).Error
 		}
 		return nil
 	})
