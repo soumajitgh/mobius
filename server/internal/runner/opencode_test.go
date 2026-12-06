@@ -1,0 +1,66 @@
+package runner
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestInitializeACP(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		version int
+		wantErr string
+	}{
+		{name: "compatible", version: 1},
+		{name: "incompatible", version: 2, wantErr: "unsupported protocol version 2"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			client, agent := net.Pipe()
+			defer client.Close()
+			defer agent.Close()
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			if err := agent.SetDeadline(time.Now().Add(time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			agentResult := make(chan error, 1)
+			go func() { agentResult <- replyToInitialize(agent, test.version) }()
+
+			connection, err := initializeACP(ctx, client, client)
+			if err := <-agentResult; err != nil {
+				t.Fatal(err)
+			}
+			if test.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), test.wantErr) {
+					t.Fatalf("initializeACP() = %v, want %q", err, test.wantErr)
+				}
+			} else if err != nil || connection == nil {
+				t.Fatalf("initializeACP() = %v, %v, want a connection", connection, err)
+			}
+		})
+	}
+}
+
+func replyToInitialize(agent net.Conn, version int) error {
+	var request struct {
+		JSONRPC string
+		ID      json.RawMessage
+		Method  string
+		Params  struct {
+			ProtocolVersion int
+		}
+	}
+	if err := json.NewDecoder(agent).Decode(&request); err != nil {
+		return err
+	}
+	if request.JSONRPC != "2.0" || request.Method != "initialize" || request.Params.ProtocolVersion != 1 {
+		return fmt.Errorf("unexpected initialize request: %+v", request)
+	}
+	_, err := fmt.Fprintf(agent, "{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"protocolVersion\":%d}}\n", request.ID, version)
+	return err
+}

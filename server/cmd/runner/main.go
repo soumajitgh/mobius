@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"net"
 	"os"
 	"os/signal"
 	"syscall"
@@ -30,10 +29,5 @@ func run(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return fmt.Errorf("usage: mobius-runner [healthcheck]")
 	}
-	listener, err := net.Listen("tcp", runner.ListenAddress)
-	if err != nil {
-		return fmt.Errorf("listen for runner API: %w", err)
-	}
-	log.Printf("runner API listening on %s", listener.Addr())
-	return runner.Serve(ctx, listener)
+	return runner.Run(ctx)
 }

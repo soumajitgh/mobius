@@ -20,7 +20,7 @@ type healthResponse struct {
 	Status string `json:"status"`
 }
 
-func Serve(ctx context.Context, listener net.Listener) error {
+func serve(ctx context.Context, listener net.Listener) error {
 	server := &http.Server{
 		Handler:           handler(),
 		ReadHeaderTimeout: 2 * time.Second,

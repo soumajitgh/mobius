@@ -21,7 +21,7 @@ Both ports bind to host loopback. The server connects to `db:5432` through the C
 
 Compose waits for the runner image's health check, then Mobius calls `GET /health` over the internal sandbox network. The runner has no published host port. To probe a running Compose instance, run `docker compose exec runner /mobius-runner healthcheck`.
 
-Run `make runner-image` to build `mobius-runner:local` from the [runner Dockerfile](../server/internal/runner/Dockerfile). The image starts the Go runner as a non-root user and serves the health API on port 8081.
+Run `make runner-image` to build `mobius-runner:local` from the [runner Dockerfile](../server/internal/runner/Dockerfile). The image includes a pinned OpenCode build. The non-root Go runner starts `opencode acp` and completes the ACP handshake over stdin and stdout before serving health on port 8081. If OpenCode disconnects, the runner stops serving health and exits. Compose mounts `/tmp` as temporary storage for OpenCode's state.
 
 ## Database
 

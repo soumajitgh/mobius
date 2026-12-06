@@ -38,6 +38,7 @@ services:
     build:
       context: .
       dockerfile: server/internal/runner/Dockerfile
+    init: true
     networks:
       - sandbox
     cap_drop:
@@ -45,6 +46,8 @@ services:
     security_opt:
       - no-new-privileges:true
     read_only: true
+    tmpfs:
+      - /tmp:mode=1777
     develop:
       watch:
         - action: rebuild

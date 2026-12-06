@@ -6,8 +6,9 @@ COPY server/cmd/runner ./cmd/runner
 COPY server/internal/runner ./internal/runner
 RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -o /mobius-runner ./cmd/runner
 
-FROM scratch
+FROM ghcr.io/anomalyco/opencode:2.4.5@sha256:43f16071bfdb76c734c30d9b93d56cbfd6702846f821ac28ada5d2dc386ba15a
 COPY --from=build /mobius-runner /mobius-runner
+COPY --from=build /src/server/internal/runner/licenses/ /usr/share/licenses/mobius/
 WORKDIR /workspace
 USER 65532:65532
 EXPOSE 8081

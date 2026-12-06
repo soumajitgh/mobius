@@ -17,6 +17,7 @@
 !server/internal/**/
 !server/internal/**/*.go
 !server/internal/runner/Dockerfile
+!server/internal/runner/licenses/*.LICENSE
 !server/internal/admin/assets/form.js
 !server/internal/admin/templates/**/*.templ
 !server/internal/admin/package.json
