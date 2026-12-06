@@ -24,7 +24,6 @@ node_modules/
 expo-env.d.ts
 *.tsbuildinfo
 /server/bin/
-/server/coverage.out
 /mobile/dist/
 /docs/.vitepress/cache/
 /docs/.vitepress/dist/

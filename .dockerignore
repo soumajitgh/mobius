@@ -3,10 +3,6 @@
 !api/openapi.yaml
 !server/
 !server/Dockerfile
-!infra/
-!infra/sandbox/
-!infra/sandbox/*.Dockerfile
-!infra/sandbox/opencode.json
 !server/go.mod
 !server/go.sum
 !server/migrations/
@@ -14,9 +10,6 @@
 !server/migrations/*.sql
 !server/migrations/*.go
 !server/oapi-codegen.yaml
-!server/runner/
-!server/runner/**/
-!server/runner/**/*.go
 !server/cmd/
 !server/cmd/**/
 !server/cmd/**/*.go
