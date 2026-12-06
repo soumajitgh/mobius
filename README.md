@@ -18,7 +18,7 @@ make dev-compose
 
 Open the [local admin dashboard](http://127.0.0.1:8080/admin/). Set `EXPO_PUBLIC_API_URL` in `mobile/.env` and run `make dev-mobile` in a second terminal. Run `make dev` to supervise Air and Expo together.
 
-Run `make dev-compose` with Docker Compose to start the server and PostgreSQL together with automatic rebuilds. The stack reads local settings from the root `.env`. [Compose development](infra/README.md)
+Run `make dev-compose` with Docker Compose to start the server, sandbox runner, and PostgreSQL with automatic rebuilds. The stack reads local settings from the root `.env`. [Compose development](infra/README.md)
 
 The public connectivity demo exposes process status and events. Administrator pages require a current administrator session. Bind to a private LAN address or explicitly use `HOST=0.0.0.0` for device development on a trusted network. Keep it off the public internet. [Development and device networking](docs/development.md)
 

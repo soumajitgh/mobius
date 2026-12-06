@@ -1,6 +1,6 @@
 # Local Compose development
 
-Set `MOBIUS_SECRET_TOKEN` in the root .env as described in the README, then run `make dev-compose` to build and start Mobius and PostgreSQL 17, then open the [admin dashboard](http://127.0.0.1:8080/admin/). `make dev-compose` waits for PostgreSQL to accept connections before starting Mobius. Mobius applies pending migrations before opening the HTTP listener. Compose Watch rebuilds the server when its build inputs change. For a detached run, use `make infra-up` followed by `docker compose up -d --build`.
+Set `MOBIUS_SECRET_TOKEN` in the root `.env` as described in the README, then run `make dev-compose` to build and start Mobius, the sandbox runner, and PostgreSQL 17. Open the [admin dashboard](http://127.0.0.1:8080/admin/) after startup. `make dev-compose` waits for PostgreSQL to accept connections. Mobius applies pending migrations before opening the HTTP listener. Compose Watch rebuilds the server and runner when their build inputs change. For a detached run, use `make infra-up` followed by `docker compose up -d --build`.
 
 The root `.env` supplies Compose settings. Copy `.env.example` to `.env` to override the defaults.
 
@@ -16,6 +16,14 @@ Both ports bind to host loopback. The server connects to `db:5432` through the C
 - `make infra-up` starts PostgreSQL alone and waits for `pg_isready`.
 - `docker compose ps` shows service status. Run `docker compose logs -f db` or `docker compose logs -f server` to follow logs.
 - `docker compose down` removes the Compose containers and network while preserving the named `db_data` volume.
+
+## Sandbox runner
+
+Compose waits for the runner image's health check, then Mobius calls `GET /health` over the internal sandbox network. The runner has no published host port. To probe a running Compose instance, run `docker compose exec runner /mobius-runner healthcheck`.
+
+Run `make runner-image` to build `mobius-runner:local` from the [runner Dockerfile](../server/internal/runner/Dockerfile). The image starts the Go runner as a non-root user and serves the health API on port 8081.
+
+## Database
 
 Run `make migrate-status`, `make migrate-up` or `make migrate-down` to manage the Compose database schema explicitly. [Writing SQL migrations](../server/migrations/README.md)
 
