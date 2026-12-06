@@ -15,12 +15,23 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/httpserver"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	identitypostgres "github.com/soumajitgh/mobius/server/internal/identity/postgres"
+	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/system"
 	"github.com/soumajitgh/mobius/server/migrations"
 	"go.uber.org/zap"
 )
 
 func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger) error {
+	if cfg.WorkspaceRoot != "" {
+		ping, cancel := context.WithTimeout(ctx, 5*time.Second)
+		sandboxes, err := sandbox.NewDocker(ping, cfg.WorkspaceRoot)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("initialize sandbox: %w", err)
+		}
+		defer sandboxes.Close()
+	}
+
 	db, err := database.Open(*cfg.Database)
 	if err != nil {
 		return fmt.Errorf("initialize PostgreSQL: %w", err)

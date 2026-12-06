@@ -121,12 +121,15 @@ clean: ## Remove binaries, bundle exports, coverage and documentation output
 	+$(MAKE) -C mobile clean
 	rm -rf docs/.vitepress/cache docs/.vitepress/dist
 
-.PHONY: test test-integration vuln
+.PHONY: test test-integration test-sandbox vuln
 test: ## Run Go tests with the race detector
 	cd server && go test -race ./...
 
 test-integration: ## Run identity tests in a temporary PostgreSQL cluster
 	bash scripts/test-identity.sh
+
+test-sandbox: ## Run sandbox lifecycle tests against Docker
+	cd server && MOBIUS_TEST_DOCKER=1 go test -race -count=1 -v ./internal/sandbox
 
 vuln: ## Check server dependencies against the Go vulnerability database
 	cd server && go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...

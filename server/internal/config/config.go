@@ -21,6 +21,7 @@ type Config struct {
 	LogLevel       zapcore.Level
 	EventRetention int
 	Database       *Database
+	WorkspaceRoot  string
 }
 
 type Database struct {
@@ -55,6 +56,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, fmt.Errorf("EVENT_RETENTION must be an integer between 1 and %d", event.MaxRetention)
 	}
 	cfg.EventRetention = count
+	cfg.WorkspaceRoot = value("MOBIUS_WORKSPACE_ROOT", "")
 
 	switch value("LOG_LEVEL", "info") {
 	case "debug":
