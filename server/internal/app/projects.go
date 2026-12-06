@@ -14,6 +14,8 @@ import (
 	sandboxsqlite "github.com/soumajitgh/mobius/server/internal/sandbox/sqlite"
 	"github.com/soumajitgh/mobius/server/internal/session"
 	sessionsqlite "github.com/soumajitgh/mobius/server/internal/session/sqlite"
+	"github.com/soumajitgh/mobius/server/internal/turn"
+	turnsqlite "github.com/soumajitgh/mobius/server/internal/turn/sqlite"
 	"github.com/soumajitgh/mobius/server/internal/workspace"
 	workspacesqlite "github.com/soumajitgh/mobius/server/internal/workspace/sqlite"
 	"github.com/soumajitgh/mobius/server/runner/agent/opencode"
@@ -37,6 +39,7 @@ type managedProvider interface {
 type Projects struct {
 	Workspaces  *workspace.Service
 	Sessions    *session.Service
+	Turns       *turn.Service
 	Allocations *Allocations
 }
 
@@ -54,7 +57,9 @@ func NewProjects(db *gorm.DB, dataDir string, lookup func(string) (string, bool)
 		},
 		logger: logger,
 	}
-	return &Projects{Workspaces: workspaces, Sessions: sessions, Allocations: allocations}
+	return &Projects{
+		Workspaces: workspaces, Sessions: sessions, Turns: turn.New(turnsqlite.New(db)), Allocations: allocations,
+	}
 }
 
 type projectSettings struct {

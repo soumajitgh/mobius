@@ -125,9 +125,17 @@ func TestDockerSecurityManagedStorage(t *testing.T) {
 	secondBox, err := service.Provision(ctx, provider.Name(), second)
 	require.NoError(t, err)
 	item := inspectDocker(t, fixture, secondBox.ExternalID)
-	want, err := provider.managedMounts(second)
-	require.NoError(t, err)
-	require.NoError(t, checkManagedMounts(item, want))
+	require.Len(t, item.Mounts, 2)
+	sources := make(map[string]string, len(item.Mounts))
+	for _, mounted := range item.Mounts {
+		require.Equal(t, mount.TypeBind, mounted.Type)
+		require.True(t, mounted.RW)
+		sources[mounted.Destination] = mounted.Source
+	}
+	require.Equal(t, map[string]string{
+		"/workspace":   path.Join(provider.cfg.ManagedStorageRoot, "workspaces", second.WorkspaceID),
+		"/home/mobius": path.Join(provider.cfg.ManagedStorageRoot, "sessions", second.SessionID),
+	}, sources)
 	file, err := fixture.Engine.CopyFromContainer(ctx, secondBox.ExternalID, client.CopyFromContainerOptions{SourcePath: workspacePath + "/marker"})
 	require.NoError(t, err)
 	require.NoError(t, file.Content.Close())
