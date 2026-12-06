@@ -1,4 +1,4 @@
-package postgres_test
+package sqlite_test
 
 import (
 	"context"
@@ -7,48 +7,38 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/config"
+	"github.com/soumajitgh/mobius/server/internal/database"
 	"github.com/soumajitgh/mobius/server/internal/event"
 	"github.com/soumajitgh/mobius/server/internal/httpserver"
 	"github.com/soumajitgh/mobius/server/internal/identity"
-	identitypostgres "github.com/soumajitgh/mobius/server/internal/identity/postgres"
+	identitysqlite "github.com/soumajitgh/mobius/server/internal/identity/sqlite"
 	"github.com/soumajitgh/mobius/server/internal/system"
 	"github.com/soumajitgh/mobius/server/migrations"
 	"go.uber.org/zap"
-	"gorm.io/driver/postgres"
-	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 )
 
 func TestIdentityLifecycle(t *testing.T) {
-	socket := os.Getenv("MOBIUS_TEST_SOCKET")
-	if socket == "" {
-		t.Skip("run make test-integration")
-	}
 	c := context.Background()
-	db, e := gorm.Open(postgres.Open("host="+socket+" dbname=postgres sslmode=disable"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	db, e := database.OpenSQLite(c, filepath.Join(t.TempDir(), "identity.db"))
 	if e != nil {
 		t.Fatal(e)
 	}
-	pool, e := db.DB()
-	if e != nil {
-		t.Fatal(e)
-	}
-	defer pool.Close()
-	provider, e := migrations.Provider(pool, nil)
+	defer db.Pool.Close()
+	provider, e := migrations.Provider(db.Pool, nil)
 	if e != nil {
 		t.Fatal(e)
 	}
 	if _, e = provider.Up(c); e != nil {
 		t.Fatal(e)
 	}
-	repo := identitypostgres.New(db)
+	repo := identitysqlite.New(db.DB)
 	s := identity.New(repo, make([]byte, 32), zap.NewNop().Sugar())
 	journal := event.New(100)
 	router := httpserver.Router(system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), s, config.Config{}, zap.NewNop().Sugar())
@@ -205,6 +195,34 @@ func TestIdentityLifecycle(t *testing.T) {
 	}
 	if _, e = s.Refresh(c, pair.Refresh); !errors.Is(e, identity.ErrDenied) {
 		t.Fatal(e)
+	}
+	expiring, e := s.Login(c, login, "", "", false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	expiringPrincipal, e := s.Authenticate(c, expiring.Access)
+	if e != nil {
+		t.Fatal(e)
+	}
+	member, e := repo.ByEmail(c, login.Email)
+	if e != nil || member.LastLoginAt == nil {
+		t.Fatalf("read last login time: %v", e)
+	}
+	var expiresAt time.Time
+	var ipAddress *string
+	e = db.Pool.QueryRowContext(c, "SELECT expires_at, ip_address FROM sessions WHERE id=?", expiringPrincipal.Session).Scan(&expiresAt, &ipAddress)
+	if e != nil || !expiresAt.Equal(member.LastLoginAt.AddDate(0, 0, 30)) || ipAddress != nil {
+		t.Fatalf("read session expiry and nullable IP: %v", e)
+	}
+	if _, e = db.Pool.ExecContext(c, "UPDATE sessions SET expires_at=? WHERE id=?",
+		time.Now().UTC().Add(-time.Hour).Format(database.SQLiteTimestamp), expiringPrincipal.Session); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.Authenticate(c, expiring.Access); !errors.Is(e, identity.ErrDenied) {
+		t.Fatalf("expired session authentication: %v", e)
+	}
+	if _, e = s.Refresh(c, expiring.Refresh); !errors.Is(e, identity.ErrDenied) {
+		t.Fatalf("expired session refresh: %v", e)
 	}
 	inactive := false
 	if e = s.Update(c, p.User.ID, identity.UpdateAccountInput{Active: &inactive}, false); e != nil {
