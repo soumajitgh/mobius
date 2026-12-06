@@ -15,6 +15,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/httpserver"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	identitypostgres "github.com/soumajitgh/mobius/server/internal/identity/postgres"
+	"github.com/soumajitgh/mobius/server/internal/runner"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/system"
 	"github.com/soumajitgh/mobius/server/migrations"
@@ -30,6 +31,16 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger) erro
 			return fmt.Errorf("initialize sandbox: %w", err)
 		}
 		defer sandboxes.Close()
+	}
+
+	if cfg.RunnerURL != "" {
+		probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err := runner.CheckHealth(probe, cfg.RunnerURL)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("connect to sandbox runner: %w", err)
+		}
+		logger.Info("sandbox runner is healthy")
 	}
 
 	db, err := database.Open(*cfg.Database)

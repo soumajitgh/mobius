@@ -22,6 +22,7 @@ type Config struct {
 	EventRetention int
 	Database       *Database
 	WorkspaceRoot  string
+	RunnerURL      string
 }
 
 type Database struct {
@@ -57,6 +58,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	}
 	cfg.EventRetention = count
 	cfg.WorkspaceRoot = value("MOBIUS_WORKSPACE_ROOT", "")
+	cfg.RunnerURL = value("MOBIUS_RUNNER_URL", "")
 
 	switch value("LOG_LEVEL", "info") {
 	case "debug":

@@ -5,7 +5,7 @@ SHELL := /bin/sh
 
 .PHONY: help doctor setup clean \
 	dev dev-backend dev-compose dev-mobile dev-android dev-ios web-watch \
-	build build-backend build-mobile backend-image \
+	build build-backend build-mobile backend-image runner-image \
 	docs-setup docs docs-build docs-preview \
 	fmt fmt-check lint typecheck generate generate-check check server-check \
 	infra-up migrate-up migrate-status migrate-down
@@ -33,7 +33,7 @@ dev: ## Start the backend and interactive Expo Metro together
 dev-backend: ## Run the Go server with Air hot reload
 	+$(MAKE) -C server dev
 
-dev-compose: infra-up ## Run the Go server and PostgreSQL with Compose Watch
+dev-compose: infra-up ## Run the server, sandbox runner and PostgreSQL with Compose Watch
 	docker compose up --build --watch
 
 dev-mobile: ## Start Expo Metro in the foreground
@@ -58,6 +58,9 @@ build-mobile: ## Export Android and iOS JavaScript and assets
 
 backend-image: ## Build the local server container image
 	+$(MAKE) -C server image
+
+runner-image: ## Build the local sandbox runner container image
+	docker build -f server/internal/runner/Dockerfile -t mobius-runner:local .
 
 docs-setup: ## Install locked documentation dependencies
 	npm --prefix docs ci

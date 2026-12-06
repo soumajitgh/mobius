@@ -17,8 +17,15 @@ services:
       DB_USER: ${POSTGRES_USER:-mobius}
       DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       DB_SSLMODE: disable
+      MOBIUS_RUNNER_URL: http://runner:8081
     depends_on:
-      - db
+      db:
+        condition: service_started
+      runner:
+        condition: service_healthy
+    networks:
+      - default
+      - sandbox
     ports:
       - '127.0.0.1:${SERVER_HOST_PORT:-8080}:8080'
     stop_grace_period: 20s
@@ -26,6 +33,31 @@ services:
       watch:
         - action: rebuild
           path: .
+
+  runner:
+    build:
+      context: .
+      dockerfile: server/internal/runner/Dockerfile
+    init: true
+    networks:
+      - sandbox
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    develop:
+      watch:
+        - action: rebuild
+          path: ./server/cmd/runner
+        - action: rebuild
+          path: ./server/internal/runner
+        - action: rebuild
+          path: ./server/go.mod
+        - action: rebuild
+          path: ./server/go.sum
 
   db:
     image: postgres:17.12-alpine
@@ -39,3 +71,7 @@ services:
       - db_data:/var/lib/postgresql/data
 volumes:
   db_data:
+
+networks:
+  sandbox:
+    internal: true
