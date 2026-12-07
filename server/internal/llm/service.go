@@ -20,7 +20,9 @@ type APIKeyValidator interface {
 // APIKeyInput identifies the connection and supplies its new secret.
 type APIKeyInput struct {
 	ID       string
+	Name     string
 	Provider string
+	Replace  bool
 	Key      string `json:"-"`
 }
 
@@ -40,7 +42,7 @@ func NewService(store Store, validator APIKeyValidator, chatGPT ChatGPTAuthentic
 
 // SaveAPIKey validates a key before changing the saved connection.
 func (s *Service) SaveAPIKey(ctx context.Context, owner uuid.UUID, input APIKeyInput) (ConnectionMetadata, error) {
-	if owner == uuid.Nil || !ValidID(input.ID) || !ValidToken(input.Key) {
+	if owner == uuid.Nil || !ValidID(input.ID) || !ValidToken(input.Key) || (input.Name != "" && !ValidName(input.Name)) {
 		return ConnectionMetadata{}, ErrInvalidConnection
 	}
 	if s.validator == nil {
@@ -49,8 +51,12 @@ func (s *Service) SaveAPIKey(ctx context.Context, owner uuid.UUID, input APIKeyI
 	if err := s.validator.ValidateAPIKey(ctx, input.Provider, input.Key); err != nil {
 		return ConnectionMetadata{}, err
 	}
-	metadata := ConnectionMetadata{ID: input.ID, Provider: input.Provider, AuthType: AuthAPIKey}
-	if err := s.store.SaveConnection(ctx, owner, Connection{Metadata: metadata, APIKey: input.Key}); err != nil {
+	metadata := ConnectionMetadata{ID: input.ID, Name: input.Name, Provider: input.Provider, AuthType: AuthAPIKey}
+	save := s.store.SaveConnection
+	if input.Replace {
+		save = s.store.ReplaceConnection
+	}
+	if err := save(ctx, owner, Connection{Metadata: metadata, APIKey: input.Key}); err != nil {
 		return ConnectionMetadata{}, err
 	}
 	return metadata, nil
@@ -66,6 +72,10 @@ func (s *Service) DeleteConnection(ctx context.Context, owner uuid.UUID, id stri
 
 func (s *Service) SaveProfile(ctx context.Context, owner uuid.UUID, profile Profile) error {
 	return s.store.SaveProfile(ctx, owner, profile)
+}
+
+func (s *Service) UpdateProfile(ctx context.Context, owner uuid.UUID, profile Profile) error {
+	return s.store.UpdateProfile(ctx, owner, profile)
 }
 
 func (s *Service) ListProfiles(ctx context.Context, owner uuid.UUID) ([]Profile, error) {

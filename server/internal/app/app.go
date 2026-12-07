@@ -92,7 +92,7 @@ func runListener(ctx context.Context, listener net.Listener, cfg config.Config, 
 	journal := event.New(cfg.EventRetention)
 	service := system.New(journal, time.Now)
 	stream := httpserver.NewStream(journal, api.WriteProblem)
-	server := httpserver.New(httpserver.Router(service, journal, stream, identityService, llmService, cfg, logger), logger)
+	server := httpserver.New(httpserver.Router(ctx, service, journal, stream, identityService, llmService, cfg, logger), logger)
 
 	if err := service.Start(); err != nil {
 		return fmt.Errorf("initialize system: %w", err)

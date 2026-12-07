@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"regexp"
-	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -29,11 +26,12 @@ type Profile struct {
 }
 
 func (p Profile) Valid() bool {
-	return ValidID(p.ID) && ValidID(p.ConnectionID) && modelID.MatchString(p.Model) &&
-		len(p.Name) <= 128 && p.Name != "" && utf8.ValidString(p.Name) && strings.TrimSpace(p.Name) == p.Name &&
-		strings.IndexFunc(p.Name, unicode.IsControl) == -1 && p.MaxOutputTokens >= 0 &&
+	return ValidID(p.ID) && ValidID(p.ConnectionID) && ValidModelID(p.Model) &&
+		ValidName(p.Name) && p.MaxOutputTokens >= 0 &&
 		(p.Temperature == nil || *p.Temperature >= 0 && *p.Temperature <= 2)
 }
+
+func ValidModelID(id string) bool { return modelID.MatchString(id) }
 
 // ResolvedProfile is for trusted runtime callers that need the selected secret.
 type ResolvedProfile struct {
@@ -49,6 +47,7 @@ type ProfileResolver interface {
 type ProfileStore interface {
 	ProfileResolver
 	SaveProfile(ctx context.Context, ownerID uuid.UUID, profile Profile) error
+	UpdateProfile(ctx context.Context, ownerID uuid.UUID, profile Profile) error
 	ListProfiles(ctx context.Context, ownerID uuid.UUID) ([]Profile, error)
 	GetProfile(ctx context.Context, ownerID uuid.UUID, id string) (Profile, error)
 	DeleteProfile(ctx context.Context, ownerID uuid.UUID, id string) error

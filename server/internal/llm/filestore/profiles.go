@@ -10,6 +10,14 @@ import (
 )
 
 func (s *Store) SaveProfile(ctx context.Context, owner uuid.UUID, profile llm.Profile) error {
+	return s.saveProfile(ctx, owner, profile, false)
+}
+
+func (s *Store) UpdateProfile(ctx context.Context, owner uuid.UUID, profile llm.Profile) error {
+	return s.saveProfile(ctx, owner, profile, true)
+}
+
+func (s *Store) saveProfile(ctx context.Context, owner uuid.UUID, profile llm.Profile, existing bool) error {
 	if owner == uuid.Nil || !profile.Valid() {
 		return llm.ErrInvalidProfile
 	}
@@ -17,6 +25,9 @@ func (s *Store) SaveProfile(ctx context.Context, owner uuid.UUID, profile llm.Pr
 		all, err := s.read(dir)
 		if err != nil {
 			return err
+		}
+		if _, exists := all.Profiles[owner][profile.ID]; existing && !exists {
+			return llm.ErrNotFound
 		}
 		if _, exists := all.Connections[owner][profile.ConnectionID]; !exists {
 			return llm.ErrNotFound

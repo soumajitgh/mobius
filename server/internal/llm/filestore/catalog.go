@@ -6,6 +6,7 @@ import (
 )
 
 type savedConnection struct {
+	Name     string           `json:"name,omitempty"`
 	Provider string           `json:"provider"`
 	AuthType llm.AuthType     `json:"auth_type"`
 	APIKey   string           `json:"api_key,omitempty"`
@@ -14,9 +15,16 @@ type savedConnection struct {
 
 func (c savedConnection) connection(id string) llm.Connection {
 	return llm.Connection{
-		Metadata: llm.ConnectionMetadata{ID: id, Provider: c.Provider, AuthType: c.AuthType},
+		Metadata: c.metadata(id),
 		APIKey:   c.APIKey,
 		OAuth:    c.OAuth,
+	}
+}
+
+func (c savedConnection) metadata(id string) llm.ConnectionMetadata {
+	return llm.ConnectionMetadata{
+		ID: id, Name: c.Name, Provider: c.Provider, AuthType: c.AuthType,
+		NeedsSignIn: c.Provider == llm.ProviderChatGPT && (c.OAuth == nil || c.OAuth.RefreshToken == ""),
 	}
 }
 

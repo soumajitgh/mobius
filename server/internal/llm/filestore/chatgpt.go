@@ -32,7 +32,7 @@ func (s *Store) ChatGPTHostID(ctx context.Context) (string, error) {
 	return hostID, nil
 }
 
-func (s *Store) UpdateChatGPT(ctx context.Context, owner uuid.UUID, id string, update func(*llm.OAuthTokens) (*llm.OAuthTokens, error)) (llm.Connection, error) {
+func (s *Store) UpdateChatGPT(ctx context.Context, owner uuid.UUID, id, name string, update func(*llm.OAuthTokens) (*llm.OAuthTokens, error)) (llm.Connection, error) {
 	if owner == uuid.Nil || !llm.ValidID(id) || update == nil {
 		return llm.Connection{}, llm.ErrInvalidConnection
 	}
@@ -57,7 +57,10 @@ func (s *Store) UpdateChatGPT(ctx context.Context, owner uuid.UUID, id string, u
 			result = current.connection(id)
 			return nil
 		}
-		saved := savedConnection{Provider: llm.ProviderChatGPT, AuthType: llm.AuthOAuth, OAuth: next}
+		if name == "" {
+			name = current.Name
+		}
+		saved := savedConnection{Name: name, Provider: llm.ProviderChatGPT, AuthType: llm.AuthOAuth, OAuth: next}
 		c := saved.connection(id)
 		if all.ChatGPTHostID == "" || !llm.ValidConnection(c) {
 			return llm.ErrInvalidConnection

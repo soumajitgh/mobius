@@ -18,9 +18,11 @@ const (
 
 // ConnectionMetadata describes a connection without exposing its secret.
 type ConnectionMetadata struct {
-	ID       string
-	Provider string
-	AuthType AuthType
+	ID          string
+	Name        string
+	Provider    string
+	AuthType    AuthType
+	NeedsSignIn bool
 }
 
 // OAuthTokens holds stored OAuth credentials. RefreshToken may be empty and a
@@ -51,6 +53,8 @@ var ErrNotFound = errors.New("LLM resource not found")
 // ErrInvalidConnection indicates that a connection or its owner failed validation.
 var ErrInvalidConnection = errors.New("invalid provider connection")
 
+var ErrConnectionActive = errors.New("sign out of the provider before removing the connection")
+
 // Store scopes all operations to one Mobius account. Callers supply the owner ID
 // from a trusted source. Implementations reject a zero owner ID.
 type Store interface {
@@ -60,6 +64,8 @@ type Store interface {
 	// SaveConnection creates or replaces the owner's connection. A referenced connection
 	// cannot change provider or authentication type. ChatGPT sessions use UpdateChatGPT.
 	SaveConnection(ctx context.Context, ownerID uuid.UUID, connection Connection) error
+
+	ReplaceConnection(ctx context.Context, ownerID uuid.UUID, connection Connection) error
 
 	// ListConnections returns the owner's connection metadata.
 	ListConnections(ctx context.Context, ownerID uuid.UUID) ([]ConnectionMetadata, error)

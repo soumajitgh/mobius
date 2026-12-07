@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"time"
@@ -19,7 +20,7 @@ import (
 	"go.uber.org/zap"
 )
 
-func Router(service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, llmService *llm.Service, cfg config.Config, logger *zap.SugaredLogger) http.Handler {
+func Router(ctx context.Context, service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, llmService *llm.Service, cfg config.Config, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -66,7 +67,7 @@ func Router(service *system.Service, journal *event.Journal, stream *Stream, ide
 			http.Redirect(w, req, "/admin/", http.StatusTemporaryRedirect)
 		}
 		ordinary.Get("/", redirect)
-		ordinary.Mount("/admin", admin.Routes(service, identityService, limit, logger))
+		ordinary.Mount("/admin", admin.Routes(ctx, service, identityService, llmService, limit, logger))
 		api.Identity(ordinary, identityService, limit)
 		if llmService != nil {
 			api.AgentCredentials(ordinary, llmService, identityService, limit)

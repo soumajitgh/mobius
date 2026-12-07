@@ -109,6 +109,18 @@ func (s *Service) Authenticate(c context.Context, raw string) (Principal, error)
 	}
 	return Principal{u, claims.Session}, nil
 }
+
+// CheckSession revalidates a principal for work that outlives its HTTP request.
+func (s *Service) CheckSession(ctx context.Context, p Principal) error {
+	u, err := s.repo.Current(ctx, p.Session)
+	if err != nil {
+		return err
+	}
+	if u.ID != p.User.ID || u.Role != p.User.Role {
+		return ErrDenied
+	}
+	return nil
+}
 func (s *Service) Logout(c context.Context, p Principal) error {
 	e := s.repo.Close(c, p.Session)
 	if e == nil {

@@ -41,6 +41,14 @@ func (s *Store) Check(ctx context.Context) error {
 }
 
 func (s *Store) SaveConnection(ctx context.Context, owner uuid.UUID, c llm.Connection) error {
+	return s.saveConnection(ctx, owner, c, false)
+}
+
+func (s *Store) ReplaceConnection(ctx context.Context, owner uuid.UUID, c llm.Connection) error {
+	return s.saveConnection(ctx, owner, c, true)
+}
+
+func (s *Store) saveConnection(ctx context.Context, owner uuid.UUID, c llm.Connection, replace bool) error {
 	if owner == uuid.Nil || !llm.ValidID(c.Metadata.ID) || c.Metadata.Provider == llm.ProviderChatGPT || !llm.ValidConnection(c) {
 		return llm.ErrInvalidConnection
 	}
@@ -50,6 +58,9 @@ func (s *Store) SaveConnection(ctx context.Context, owner uuid.UUID, c llm.Conne
 			return err
 		}
 		old, exists := all.Connections[owner][c.Metadata.ID]
+		if replace && (!exists || old.Provider != c.Metadata.Provider || old.AuthType != c.Metadata.AuthType) {
+			return llm.ErrNotFound
+		}
 		if exists && old.Provider == llm.ProviderChatGPT {
 			return llm.ErrConnectionConflict
 		}
@@ -63,8 +74,12 @@ func (s *Store) SaveConnection(ctx context.Context, owner uuid.UUID, c llm.Conne
 		if all.Connections[owner] == nil {
 			all.Connections[owner] = make(map[string]savedConnection)
 		}
+		name := c.Metadata.Name
+		if name == "" {
+			name = old.Name
+		}
 		all.Connections[owner][c.Metadata.ID] = savedConnection{
-			Provider: c.Metadata.Provider, AuthType: c.Metadata.AuthType,
+			Name: name, Provider: c.Metadata.Provider, AuthType: c.Metadata.AuthType,
 			APIKey: c.APIKey, OAuth: c.OAuth,
 		}
 		return s.write(dir, all, s.aead)
@@ -82,7 +97,7 @@ func (s *Store) ListConnections(ctx context.Context, owner uuid.UUID) ([]llm.Con
 			return err
 		}
 		for id, c := range all.Connections[owner] {
-			list = append(list, llm.ConnectionMetadata{ID: id, Provider: c.Provider, AuthType: c.AuthType})
+			list = append(list, c.metadata(id))
 		}
 		return nil
 	})
@@ -119,11 +134,15 @@ func (s *Store) DeleteConnection(ctx context.Context, owner uuid.UUID, id string
 		if err != nil {
 			return err
 		}
-		if _, exists := all.Connections[owner][id]; !exists {
+		c, exists := all.Connections[owner][id]
+		if !exists {
 			return llm.ErrNotFound
 		}
 		if all.usesConnection(owner, id) {
 			return llm.ErrConnectionInUse
+		}
+		if c.Provider == llm.ProviderChatGPT && c.OAuth != nil && c.OAuth.RefreshToken != "" {
+			return llm.ErrConnectionActive
 		}
 		delete(all.Connections[owner], id)
 		if len(all.Connections[owner]) == 0 {
