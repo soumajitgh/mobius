@@ -248,3 +248,52 @@ func TestIdentityLifecycle(t *testing.T) {
 		t.Fatalf("last administrator invariant: %v %v", a, b)
 	}
 }
+
+func TestSyncRootRestoresDeletedAndDemotedAdmin(t *testing.T) {
+	c := context.Background()
+	db, e := database.OpenSQLite(c, filepath.Join(t.TempDir(), "identity-sync.db"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer db.Pool.Close()
+	provider, e := migrations.Provider(db.Pool, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = provider.Up(c); e != nil {
+		t.Fatal(e)
+	}
+	repo := identitysqlite.New(db.DB)
+	s := identity.New(repo, make([]byte, 32), zap.NewNop().Sugar())
+
+	input := identity.BootstrapInput{Email: " Root@Example.org ", Password: "initial password", Confirmation: "initial password"}
+	action, e := s.SyncRootUser(c, input)
+	if e != nil || action != identity.SyncCreated {
+		t.Fatalf("initial SyncRootUser = (%v, %v), want SyncCreated", action, e)
+	}
+	action, e = s.SyncRootUser(c, input)
+	if e != nil || action != identity.SyncUnchanged {
+		t.Fatalf("repeat SyncRootUser = (%v, %v), want SyncUnchanged", action, e)
+	}
+
+	u, e := repo.ByEmail(c, "root@example.org")
+	if e != nil {
+		t.Fatal(e)
+	}
+	now := time.Now().UTC().Format(database.SQLiteTimestamp)
+	if e := db.DB.WithContext(c).Exec("UPDATE users SET role='user', is_active=0, deleted_at=? WHERE id=?", now, u.ID).Error; e != nil {
+		t.Fatal(e)
+	}
+	if _, e := s.Login(c, identity.LoginInput{Email: "root@example.org", Password: "initial password"}, "", "", true); !errors.Is(e, identity.ErrDenied) {
+		t.Fatalf("expected deleted/demoted root login to fail, got %v", e)
+	}
+
+	updated := identity.BootstrapInput{Email: "root@example.org", Password: "restored password", Confirmation: "restored password"}
+	action, e = s.SyncRootUser(c, updated)
+	if e != nil || action != identity.SyncUpdated {
+		t.Fatalf("restore SyncRootUser = (%v, %v), want SyncUpdated", action, e)
+	}
+	if _, e := s.Login(c, identity.LoginInput{Email: "root@example.org", Password: "restored password"}, "", "", true); e != nil {
+		t.Fatalf("expected restored admin login to succeed, got %v", e)
+	}
+}

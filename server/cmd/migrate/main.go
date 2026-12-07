@@ -42,6 +42,9 @@ func run(ctx context.Context, dir, action string) error {
 	if action != "up" && action != "status" && action != "down" {
 		return fmt.Errorf("unknown migration command %q", action)
 	}
+	if err := config.LoadDotEnv(); err != nil {
+		return err
+	}
 	dataDir, err := config.LoadDataDir(os.LookupEnv)
 	if err != nil {
 		return err

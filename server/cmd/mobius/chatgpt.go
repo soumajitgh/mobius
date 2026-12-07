@@ -44,6 +44,9 @@ func runChatGPT(command string, args []string) int {
 }
 
 func chatGPTCommand(ctx context.Context, command string, owner uuid.UUID, id string) error {
+	if err := config.LoadDotEnv(); err != nil {
+		return err
+	}
 	layout, err := config.LoadDataDir(os.LookupEnv)
 	if err != nil {
 		return err

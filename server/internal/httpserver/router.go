@@ -39,9 +39,11 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 						routeError(response, req, http.StatusInternalServerError, "internal_error")
 					}
 				}
-				logger.Infof("HTTP request request_id=%s method=%q route=%q status=%d duration=%s",
-					requestID, req.Method, chi.RouteContext(req.Context()).RoutePattern(),
-					response.Status(), time.Since(start))
+				status := response.Status()
+				if status == 0 {
+					status = http.StatusOK
+				}
+				logHTTPRequest(logger, cfg.Production, requestID, req.Method, requestRoute(req), status, time.Since(start))
 			}()
 			next.ServeHTTP(response, req)
 		})
@@ -92,4 +94,45 @@ func routeError(w http.ResponseWriter, req *http.Request, status int, code strin
 	default:
 		http.Error(w, http.StatusText(status), status)
 	}
+}
+
+func requestRoute(req *http.Request) string {
+	var route string
+	if rctx := chi.RouteContext(req.Context()); rctx != nil {
+		route = rctx.RoutePattern()
+	}
+	if route == "" || strings.HasSuffix(route, "/*") {
+		return req.URL.Path
+	}
+	return route
+}
+
+func formatDuration(d time.Duration) time.Duration {
+	switch {
+	case d >= time.Second:
+		return d.Round(time.Millisecond)
+	case d >= time.Millisecond:
+		return d.Round(100 * time.Microsecond)
+	default:
+		return d.Round(time.Microsecond)
+	}
+}
+
+func logHTTPRequest(logger *zap.SugaredLogger, production bool, requestID, method, route string, status int, elapsed time.Duration) {
+	logf := logger.Infof
+	if status >= http.StatusInternalServerError {
+		logf = logger.Errorf
+	} else if status >= http.StatusBadRequest {
+		logf = logger.Warnf
+	}
+	if !production {
+		shortID := requestID
+		if len(shortID) > 8 {
+			shortID = shortID[:8]
+		}
+		logf("%-4s %-28s %d %8s id=%s", method, route, status, formatDuration(elapsed), shortID)
+		return
+	}
+	logf("HTTP request request_id=%s method=%q route=%q status=%d duration=%s",
+		requestID, method, route, status, formatDuration(elapsed))
 }

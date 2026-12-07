@@ -19,6 +19,10 @@ func runRekey(args []string) int {
 		fmt.Fprintln(os.Stderr, "usage: mobius rekey-agent-creds < new-token-input")
 		return 2
 	}
+	if err := config.LoadDotEnv(); err != nil {
+		fmt.Fprintln(os.Stderr, "rekey agent credentials:", err)
+		return 1
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := rekey(ctx, os.Stdin, os.LookupEnv); err != nil {

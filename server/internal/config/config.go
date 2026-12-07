@@ -2,15 +2,23 @@ package config
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
 	"regexp"
 	"strconv"
+	"strings"
 
+	"github.com/go-playground/validator/v10"
 	"github.com/soumajitgh/mobius/server/internal/event"
 	"go.uber.org/zap/zapcore"
 )
+
+type DevRootUser struct {
+	Email    string
+	Password string
+}
 
 type Config struct {
 	Secret         []byte
@@ -23,10 +31,12 @@ type Config struct {
 	DataDir        DataDir
 	WorkspaceRoot  string
 	RunnerURL      string
+	DevRootUser    *DevRootUser
 }
 
 var hostname = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$`)
 var decimal = regexp.MustCompile(`^[0-9]+$`)
+var devRootValidator = validator.New()
 
 func Load(lookup func(string) (string, bool)) (Config, error) {
 	value := withDefaults(lookup)
@@ -69,6 +79,12 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, err
 	}
 	cfg.Production = value("APP_ENV", "production") != "development"
+	if !cfg.Production {
+		cfg.DevRootUser, err = loadDevRootUser(value)
+		if err != nil {
+			return Config{}, err
+		}
+	}
 	if proxy := value("MOBIUS_TRUSTED_PROXY", ""); proxy != "" {
 		cfg.Proxy, err = netip.ParsePrefix(proxy)
 		if err != nil {
@@ -106,4 +122,33 @@ func withDefaults(lookup func(string) (string, bool)) func(string, string) strin
 		}
 		return fallback
 	}
+}
+
+type devRootValidation struct {
+	Email    string `validate:"required,email,max=254"`
+	Password string `validate:"required,min=8,max=128"`
+}
+
+func loadDevRootUser(value func(string, string) string) (*DevRootUser, error) {
+	email := strings.ToLower(strings.TrimSpace(value("MOBIUS_DEV_ROOT_EMAIL", "")))
+	password := value("MOBIUS_DEV_ROOT_PASSWORD", "")
+	if email == "" && password == "" {
+		return nil, nil
+	}
+	if email == "" || password == "" {
+		return nil, fmt.Errorf("MOBIUS_DEV_ROOT_EMAIL and MOBIUS_DEV_ROOT_PASSWORD must both be set when configuring a development root user")
+	}
+	if err := devRootValidator.Struct(devRootValidation{Email: email, Password: password}); err != nil {
+		var errs validator.ValidationErrors
+		if errors.As(err, &errs) {
+			for _, fieldErr := range errs {
+				if fieldErr.StructField() == "Email" {
+					return nil, fmt.Errorf("MOBIUS_DEV_ROOT_EMAIL must be a valid email address (max 254 characters)")
+				}
+				return nil, fmt.Errorf("MOBIUS_DEV_ROOT_PASSWORD must be between 8 and 128 characters")
+			}
+		}
+		return nil, err
+	}
+	return &DevRootUser{Email: email, Password: password}, nil
 }

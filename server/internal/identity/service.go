@@ -17,9 +17,20 @@ type Pair struct {
 	Access  string
 	Refresh string
 }
+
+// SyncAction describes how SyncRoot reconciled a root account in storage.
+type SyncAction uint8
+
+const (
+	SyncUnchanged SyncAction = iota
+	SyncCreated
+	SyncUpdated
+)
+
 type Repository interface {
 	Initialized(context.Context) (bool, error)
 	Bootstrap(context.Context, Credentials) error
+	SyncRoot(context.Context, string, string, func() string, func(string) (bool, bool)) (SyncAction, error)
 	Create(context.Context, Credentials) error
 	List(context.Context, int, int) ([]Account, error)
 	Get(context.Context, uuid.UUID) (Account, error)

@@ -26,7 +26,10 @@ import (
 	"go.uber.org/zap"
 )
 
-func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger) error {
+// StartupHook runs after dependencies and migrations initialize and before the HTTP listener starts.
+type StartupHook func(context.Context) error
+
+func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extraHooks ...StartupHook) error {
 	llmStore, err := filestore.New(cfg.DataDir.LLMStorePath(), cfg.Secret)
 	if err != nil {
 		return fmt.Errorf("configure LLM store: %w", err)
@@ -80,6 +83,16 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger) erro
 	}
 	identityService := identity.New(identitysqlite.New(db.DB), cfg.Secret, logger)
 
+	var hooks []StartupHook
+	if !cfg.Production && cfg.DevRootUser != nil {
+		hooks = append(hooks, syncDevRootUserHook(identityService, *cfg.DevRootUser))
+	}
+	cfg.DevRootUser = nil
+	hooks = append(hooks, extraHooks...)
+	if err := runStartupHooks(ctx, hooks); err != nil {
+		return err
+	}
+
 	listener, err := net.Listen("tcp", cfg.Address())
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", cfg.Address(), err)
@@ -127,4 +140,34 @@ func runListener(ctx context.Context, listener net.Listener, cfg config.Config, 
 		serveErr = nil
 	}
 	return errors.Join(serveErr, httpErr, streamErr)
+}
+
+func runStartupHooks(ctx context.Context, hooks []StartupHook) error {
+	for _, hook := range hooks {
+		if hook == nil {
+			continue
+		}
+		if err := hook(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func syncDevRootUserHook(identityService *identity.Service, root config.DevRootUser) StartupHook {
+	return func(ctx context.Context) error {
+		_, err := identityService.SyncRootUser(ctx, identity.BootstrapInput{
+			Email:        root.Email,
+			Password:     root.Password,
+			Confirmation: root.Password,
+		})
+		if err != nil {
+			var fields identity.Fields
+			if errors.As(err, &fields) {
+				return fmt.Errorf("sync development root user: %w (%v)", err, fields)
+			}
+			return fmt.Errorf("sync development root user: %w", err)
+		}
+		return nil
+	}
 }
