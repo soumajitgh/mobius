@@ -14,7 +14,7 @@
 
 @layer components {
   .admin-shell {
-    @apply min-h-dvh pb-14 md:grid md:grid-cols-[12rem_minmax(0,1fr)] md:pb-0 lg:grid-cols-[13rem_minmax(0,1fr)];
+    @apply min-h-dvh pb-14 md:grid md:grid-cols-[13rem_minmax(0,1fr)] md:pb-0 lg:grid-cols-[14.5rem_minmax(0,1fr)];
     padding-bottom: calc(3.5rem + env(safe-area-inset-bottom));
 
     @variant md {
