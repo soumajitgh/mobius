@@ -9,11 +9,12 @@ type ProviderOption struct {
 }
 
 type ProviderConnection struct {
-	ID       string
-	Name     string
-	Provider string
-	Status   string
-	ChatGPT  bool
+	EnvironmentManaged bool
+	ID                 string
+	Name               string
+	Provider           string
+	Status             string
+	ChatGPT            bool
 }
 
 type ProviderSetup struct {
@@ -118,7 +119,9 @@ templ ProviderConnections(connections []ProviderConnection, saved string, localO
 
 templ providerActions(c ProviderConnection, localOAuth bool) {
 	{{ path := "/admin/settings/providers/" + c.ID }}
-	if c.ChatGPT {
+	if c.EnvironmentManaged {
+		<p class="text-sm text-muted-foreground">Configured by the server.</p>
+	} else if c.ChatGPT {
 		if localOAuth {
 			<form method="post" action={ templ.SafeURL(path + "/reconnect") }>
 				<button class="btn" data-variant="outline" type="submit">Reconnect</button>
@@ -132,7 +135,7 @@ templ providerActions(c ProviderConnection, localOAuth bool) {
 	} else {
 		<a class="btn" data-variant="outline" href={ templ.SafeURL(path + "/replace#providers") }>Replace key</a>
 	}
-	if !c.ChatGPT || c.Status!="Connected" {
+	if !c.EnvironmentManaged && (!c.ChatGPT || c.Status!="Connected") {
 		@removeAction(path+"/remove", "Remove connection", "Remove “"+c.Name+"”?")
 	}
 }

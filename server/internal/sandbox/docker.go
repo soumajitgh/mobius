@@ -59,6 +59,13 @@ func NewDocker(ctx context.Context, workspaceRoot string) (*DockerSandbox, error
 		return nil, fmt.Errorf("workspace root %q must be a directory", root)
 	}
 
+	return connectDocker(ctx, root)
+}
+
+// NewEnvironmentDocker initializes Docker for mount-free builds and Docker-managed project volumes.
+func NewEnvironmentDocker(ctx context.Context) (*DockerSandbox, error) { return connectDocker(ctx, "") }
+
+func connectDocker(ctx context.Context, root string) (*DockerSandbox, error) {
 	docker, err := client.New(client.FromEnv)
 	if err != nil {
 		return nil, fmt.Errorf("configure Docker client: %w", err)
@@ -242,6 +249,9 @@ func dockerStatus(state *container.State) Status {
 }
 
 func (s *DockerSandbox) workspace(path string) (string, string, error) {
+	if s.workspaceRoot == "" {
+		return "", "", fmt.Errorf("host workspace mounts are disabled")
+	}
 	if path == "" {
 		return "", "", fmt.Errorf("workspace path is required")
 	}

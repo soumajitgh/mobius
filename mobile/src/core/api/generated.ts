@@ -232,10 +232,183 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/environments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEnvironmentVersions"];
+        put?: never;
+        post: operations["buildEnvironment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/environments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Unique ID of one build/version. */
+                id: components["parameters"]["EnvironmentVersionID"];
+            };
+            cookie?: never;
+        };
+        get: operations["getEnvironmentVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/environments/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Unique ID of one build/version. */
+                id: components["parameters"]["EnvironmentVersionID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["modifyEnvironment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/environments/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Unique ID of one build/version. */
+                id: components["parameters"]["EnvironmentVersionID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancelEnvironmentBuild"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/environments/{id}/launch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Unique ID of one build/version. */
+                id: components["parameters"]["EnvironmentVersionID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["launchEnvironmentProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/environments/{id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Unique ID of one build/version. */
+                id: components["parameters"]["EnvironmentVersionID"];
+            };
+            cookie?: never;
+        };
+        get: operations["getEnvironmentEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/environments/{id}/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Unique ID of one build/version. */
+                id: components["parameters"]["EnvironmentVersionID"];
+            };
+            cookie?: never;
+        };
+        get: operations["streamEnvironmentProgress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        EnvironmentBuildInput: {
+            name: string;
+            description?: string;
+            profile_id: string;
+            /** @description Complete requested capability set for this version. */
+            requirements: ("git" | "java-21" | "maven" | "postgresql-client")[];
+        };
+        EnvironmentVersion: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            environment_id: string;
+            version: number;
+            /** Format: uuid */
+            parent_id?: string;
+            name: string;
+            description?: string;
+            profile_id: string;
+            requirements: string[];
+            base_image: string;
+            source_image: string;
+            image_id?: string;
+            image_tag?: string;
+            suite: string;
+            /** @enum {string} */
+            status: "pending" | "building" | "validating" | "repairing" | "ready" | "unhealthy" | "failed" | "cancelled";
+            validation_round: number;
+            repair_attempts: number;
+            reason?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            deadline: string;
+        };
+        EnvironmentLogEvent: {
+            /** Format: int64 */
+            sequence: number;
+            /** Format: date-time */
+            timestamp: string;
+            /** @enum {string} */
+            kind: "state" | "tool" | "result" | "validation";
+            message: string;
+        };
         AgentCredential: {
             id: string;
             provider: string;
@@ -357,6 +530,16 @@ export interface components {
         };
     };
     responses: {
+        /** @description Build queued. Location points to the version resource. */
+        EnvironmentAccepted: {
+            headers: {
+                Location?: string;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["EnvironmentVersion"];
+            };
+        };
         /** @description Request error. Codes include invalid_cursor, stream_reset and not_ready. */
         Problem: {
             headers: {
@@ -367,8 +550,19 @@ export interface components {
             };
         };
     };
-    parameters: never;
-    requestBodies: never;
+    parameters: {
+        /** @description Unique ID of one build/version. */
+        EnvironmentVersionID: string;
+        /** @description Exclusive event sequence. */
+        EnvironmentCursor: number;
+    };
+    requestBodies: {
+        EnvironmentBuild: {
+            content: {
+                "application/json": components["schemas"]["EnvironmentBuildInput"];
+            };
+        };
+    };
     headers: never;
     pathItems: never;
 }
@@ -780,6 +974,192 @@ export interface operations {
                 content?: never;
             };
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listEnvironmentVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Versions owned by the authenticated user, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvironmentVersion"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    buildEnvironment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["EnvironmentBuild"];
+        responses: {
+            202: components["responses"]["EnvironmentAccepted"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getEnvironmentVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Unique ID of one build/version. */
+                id: components["parameters"]["EnvironmentVersionID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requested environment version and its build state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvironmentVersion"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    modifyEnvironment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Unique ID of one build/version. */
+                id: components["parameters"]["EnvironmentVersionID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["EnvironmentBuild"];
+        responses: {
+            202: components["responses"]["EnvironmentAccepted"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    cancelEnvironmentBuild: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Unique ID of one build/version. */
+                id: components["parameters"]["EnvironmentVersionID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Build cancellation recorded. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    launchEnvironmentProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Unique ID of one build/version. */
+                id: components["parameters"]["EnvironmentVersionID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    project_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Running container pinned to this version for the given owner and project. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        container_id: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getEnvironmentEvents: {
+        parameters: {
+            query?: {
+                /** @description Exclusive event sequence. */
+                after?: components["parameters"]["EnvironmentCursor"];
+            };
+            header?: never;
+            path: {
+                /** @description Unique ID of one build/version. */
+                id: components["parameters"]["EnvironmentVersionID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Up to 128 durable events in ascending sequence. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvironmentLogEvent"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    streamEnvironmentProgress: {
+        parameters: {
+            query?: {
+                /** @description Exclusive event sequence. */
+                after?: components["parameters"]["EnvironmentCursor"];
+            };
+            header?: {
+                "Last-Event-ID"?: number;
+            };
+            path: {
+                /** @description Unique ID of one build/version. */
+                id: components["parameters"]["EnvironmentVersionID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-sent environment.progress events until build completion. The after query takes precedence over Last-Event-ID. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
             default: components["responses"]["Problem"];
         };
     };

@@ -44,8 +44,14 @@ func connectionRows(connections []llm.ConnectionMetadata) []pages.ProviderConnec
 				status = "Reconnect required"
 			}
 		}
+		if c.EnvironmentManaged {
+			status = "Managed by environment"
+			if c.Disabled {
+				status = "Environment key missing"
+			}
+		}
 		rows = append(rows, pages.ProviderConnection{
-			ID: c.ID, Name: connectionLabel(c), Provider: name, Status: status, ChatGPT: c.Provider == llm.ProviderChatGPT,
+			EnvironmentManaged: c.EnvironmentManaged, ID: c.ID, Name: connectionLabel(c), Provider: name, Status: status, ChatGPT: c.Provider == llm.ProviderChatGPT,
 		})
 	}
 	slices.SortStableFunc(rows, func(a, b pages.ProviderConnection) int {
@@ -104,6 +110,10 @@ func (a llmAdmin) replace(w http.ResponseWriter, r *http.Request) {
 		renderLookupError(w, r, err)
 		return
 	}
+	if c.EnvironmentManaged {
+		a.renderProviders(w, r, http.StatusConflict, "Change this key in the server environment and restart.")
+		return
+	}
 	option, ok := providerOption(c.Provider)
 	if !ok || c.AuthType != llm.AuthAPIKey {
 		Error(w, r, http.StatusNotFound)
@@ -157,6 +167,8 @@ func (a llmAdmin) removeProvider(w http.ResponseWriter, r *http.Request) {
 		redirectAdmin(w, r, settingsSection("providers"))
 	case errors.Is(err, llm.ErrConnectionInUse):
 		a.renderProviders(w, r, http.StatusConflict, "This connection is used by an LLM profile. Change or remove that profile first.")
+	case errors.Is(err, llm.ErrConnectionManaged):
+		a.renderProviders(w, r, http.StatusConflict, "Remove this key from the server environment and restart.")
 	case errors.Is(err, llm.ErrConnectionActive):
 		a.renderProviders(w, r, http.StatusConflict, "Sign out of ChatGPT before removing this connection.")
 	default:

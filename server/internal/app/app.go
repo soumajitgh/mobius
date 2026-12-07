@@ -8,6 +8,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/server/internal/agent/environment"
+	envsqlite "github.com/soumajitgh/mobius/server/internal/agent/environment/sqlite"
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/database"
@@ -39,9 +42,14 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	}
 	llmService := llm.NewService(llmStore, providers.NewValidator(nil), chatgpt.New(nil))
 
-	if cfg.WorkspaceRoot != "" {
+	var sandboxes *sandbox.DockerSandbox
+	if cfg.WorkspaceRoot != "" || cfg.EnvironmentBase != "" {
 		ping, cancel := context.WithTimeout(ctx, 5*time.Second)
-		sandboxes, err := sandbox.NewDocker(ping, cfg.WorkspaceRoot)
+		if cfg.WorkspaceRoot != "" {
+			sandboxes, err = sandbox.NewDocker(ping, cfg.WorkspaceRoot)
+		} else {
+			sandboxes, err = sandbox.NewEnvironmentDocker(ping)
+		}
 		cancel()
 		if err != nil {
 			return fmt.Errorf("initialize sandbox: %w", err)
@@ -81,14 +89,30 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if len(applied) > 0 {
 		logger.Infow("applied database migrations", "count", len(applied))
 	}
-	identityService := identity.New(identitysqlite.New(db.DB), cfg.Secret, logger)
+	identityStore := identitysqlite.New(db.DB)
+	identityService := identity.New(identityStore, cfg.Secret, logger)
 
+	var environments *environment.Manager
+	if cfg.EnvironmentBase != "" {
+
+		base, err := environment.LoadBase(cfg.EnvironmentBase)
+		if err != nil {
+			return fmt.Errorf("load environment base: %w", err)
+		}
+		environments, err = environment.New(ctx, envsqlite.Store{DB: db.Pool}, sandboxes, environment.EinoModels(llmService), base, cfg.EnvironmentLimits)
+		if err != nil {
+			return fmt.Errorf("initialize environment agent: %w", err)
+		}
+		defer environments.Close()
+	}
 	var hooks []StartupHook
 	if !cfg.Production && cfg.DevRootUser != nil {
 		hooks = append(hooks, syncDevRootUserHook(identityService, *cfg.DevRootUser))
 	}
 	cfg.DevRootUser = nil
 	hooks = append(hooks, extraHooks...)
+	hooks = append(hooks, syncEnvironmentKeysHook(identityStore, llmStore, cfg.LLMEnvironment))
+	cfg.LLMEnvironment = llm.EnvironmentKeys{}
 	if err := runStartupHooks(ctx, hooks); err != nil {
 		return err
 	}
@@ -98,14 +122,14 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 		return fmt.Errorf("listen on %s: %w", cfg.Address(), err)
 	}
 	defer listener.Close()
-	return runListener(ctx, listener, cfg, identityService, llmService, logger)
+	return runListener(ctx, listener, cfg, identityService, llmService, environments, logger)
 }
 
-func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, llmService *llm.Service, logger *zap.SugaredLogger) error {
+func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, llmService *llm.Service, environments *environment.Manager, logger *zap.SugaredLogger) error {
 	journal := event.New(cfg.EventRetention)
 	service := system.New(journal, time.Now)
 	stream := httpserver.NewStream(journal, api.WriteProblem)
-	server := httpserver.New(httpserver.Router(ctx, service, journal, stream, identityService, llmService, cfg, logger), logger)
+	server := httpserver.New(httpserver.Router(ctx, service, journal, stream, identityService, llmService, environments, cfg, logger), logger)
 
 	if err := service.Start(); err != nil {
 		return fmt.Errorf("initialize system: %w", err)
@@ -167,6 +191,26 @@ func syncDevRootUserHook(identityService *identity.Service, root config.DevRootU
 				return fmt.Errorf("sync development root user: %w (%v)", err, fields)
 			}
 			return fmt.Errorf("sync development root user: %w", err)
+		}
+		return nil
+	}
+}
+
+func syncEnvironmentKeysHook(identityStore *identitysqlite.Store, llmStore *filestore.Store, keys llm.EnvironmentKeys) StartupHook {
+	return func(ctx context.Context) error {
+		var credentialOwner uuid.UUID
+		if len(keys.Connections) != 0 {
+			account, err := identityStore.ByEmail(ctx, keys.OwnerEmail)
+			if errors.Is(err, identity.ErrMissing) || (err == nil && !account.IsActive) {
+				return errors.New("MOBIUS_LLM_OWNER_EMAIL must identify an existing active account")
+			}
+			if err != nil {
+				return fmt.Errorf("look up environment credential owner: %w", err)
+			}
+			credentialOwner = account.ID
+		}
+		if err := llmStore.SyncEnvironmentKeys(ctx, credentialOwner, keys.Connections); err != nil {
+			return fmt.Errorf("sync environment provider credentials: %w", err)
 		}
 		return nil
 	}

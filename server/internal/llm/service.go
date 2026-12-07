@@ -89,15 +89,3 @@ func (s *Service) GetProfile(ctx context.Context, owner uuid.UUID, id string) (P
 func (s *Service) DeleteProfile(ctx context.Context, owner uuid.UUID, id string) error {
 	return s.store.DeleteProfile(ctx, owner, id)
 }
-
-// ResolveProfile reads the saved model settings and resolves a credential for the run.
-func (s *Service) ResolveProfile(ctx context.Context, owner uuid.UUID, id string) (ResolvedProfile, error) {
-	resolved, err := s.store.ResolveProfile(ctx, owner, id)
-	if err == nil && resolved.Connection.Metadata.Provider == ProviderChatGPT {
-		resolved.Connection, err = s.ChatGPTConnection(ctx, owner, resolved.Connection.Metadata.ID)
-	}
-	if err != nil {
-		return ResolvedProfile{}, err
-	}
-	return resolved, nil
-}

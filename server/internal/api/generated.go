@@ -68,6 +68,90 @@ func (e CreateUserInputRole) Valid() bool {
 	}
 }
 
+// Defines values for EnvironmentBuildInputRequirements.
+const (
+	Git              EnvironmentBuildInputRequirements = "git"
+	Java21           EnvironmentBuildInputRequirements = "java-21"
+	Maven            EnvironmentBuildInputRequirements = "maven"
+	PostgresqlClient EnvironmentBuildInputRequirements = "postgresql-client"
+)
+
+// Valid indicates whether the value is a known member of the EnvironmentBuildInputRequirements enum.
+func (e EnvironmentBuildInputRequirements) Valid() bool {
+	switch e {
+	case Git:
+		return true
+	case Java21:
+		return true
+	case Maven:
+		return true
+	case PostgresqlClient:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EnvironmentLogEventKind.
+const (
+	Result     EnvironmentLogEventKind = "result"
+	State      EnvironmentLogEventKind = "state"
+	Tool       EnvironmentLogEventKind = "tool"
+	Validation EnvironmentLogEventKind = "validation"
+)
+
+// Valid indicates whether the value is a known member of the EnvironmentLogEventKind enum.
+func (e EnvironmentLogEventKind) Valid() bool {
+	switch e {
+	case Result:
+		return true
+	case State:
+		return true
+	case Tool:
+		return true
+	case Validation:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EnvironmentVersionStatus.
+const (
+	Building   EnvironmentVersionStatus = "building"
+	Cancelled  EnvironmentVersionStatus = "cancelled"
+	Failed     EnvironmentVersionStatus = "failed"
+	Pending    EnvironmentVersionStatus = "pending"
+	Ready      EnvironmentVersionStatus = "ready"
+	Repairing  EnvironmentVersionStatus = "repairing"
+	Unhealthy  EnvironmentVersionStatus = "unhealthy"
+	Validating EnvironmentVersionStatus = "validating"
+)
+
+// Valid indicates whether the value is a known member of the EnvironmentVersionStatus enum.
+func (e EnvironmentVersionStatus) Valid() bool {
+	switch e {
+	case Building:
+		return true
+	case Cancelled:
+		return true
+	case Failed:
+		return true
+	case Pending:
+		return true
+	case Ready:
+		return true
+	case Repairing:
+		return true
+	case Unhealthy:
+		return true
+	case Validating:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HealthStatus.
 const (
 	HealthStatusOk HealthStatus = "ok"
@@ -176,6 +260,56 @@ type CreateUserInput struct {
 // CreateUserInputRole defines model for CreateUserInput.Role.
 type CreateUserInputRole string
 
+// EnvironmentBuildInput defines model for EnvironmentBuildInput.
+type EnvironmentBuildInput struct {
+	Description *string `json:"description,omitempty"`
+	Name        string  `json:"name"`
+	ProfileId   string  `json:"profile_id"`
+
+	// Requirements Complete requested capability set for this version.
+	Requirements []EnvironmentBuildInputRequirements `json:"requirements"`
+}
+
+// EnvironmentBuildInputRequirements defines model for EnvironmentBuildInput.Requirements.
+type EnvironmentBuildInputRequirements string
+
+// EnvironmentLogEvent defines model for EnvironmentLogEvent.
+type EnvironmentLogEvent struct {
+	Kind      EnvironmentLogEventKind `json:"kind"`
+	Message   string                  `json:"message"`
+	Sequence  int64                   `json:"sequence"`
+	Timestamp time.Time               `json:"timestamp"`
+}
+
+// EnvironmentLogEventKind defines model for EnvironmentLogEvent.Kind.
+type EnvironmentLogEventKind string
+
+// EnvironmentVersion defines model for EnvironmentVersion.
+type EnvironmentVersion struct {
+	BaseImage       string                   `json:"base_image"`
+	CreatedAt       time.Time                `json:"created_at"`
+	Deadline        time.Time                `json:"deadline"`
+	Description     *string                  `json:"description,omitempty"`
+	EnvironmentId   openapi_types.UUID       `json:"environment_id"`
+	Id              openapi_types.UUID       `json:"id"`
+	ImageId         *string                  `json:"image_id,omitempty"`
+	ImageTag        *string                  `json:"image_tag,omitempty"`
+	Name            string                   `json:"name"`
+	ParentId        *openapi_types.UUID      `json:"parent_id,omitempty"`
+	ProfileId       string                   `json:"profile_id"`
+	Reason          *string                  `json:"reason,omitempty"`
+	RepairAttempts  int                      `json:"repair_attempts"`
+	Requirements    []string                 `json:"requirements"`
+	SourceImage     string                   `json:"source_image"`
+	Status          EnvironmentVersionStatus `json:"status"`
+	Suite           string                   `json:"suite"`
+	ValidationRound int                      `json:"validation_round"`
+	Version         int                      `json:"version"`
+}
+
+// EnvironmentVersionStatus defines model for EnvironmentVersion.Status.
+type EnvironmentVersionStatus string
+
 // EventPage defines model for EventPage.
 type EventPage struct {
 	Events  []SystemEvent `json:"events"`
@@ -283,6 +417,18 @@ type UpdateUserInput struct {
 
 // UpdateUserInputRole defines model for UpdateUserInput.Role.
 type UpdateUserInputRole string
+
+// EnvironmentCursor defines model for EnvironmentCursor.
+type EnvironmentCursor = int64
+
+// EnvironmentVersionID defines model for EnvironmentVersionID.
+type EnvironmentVersionID = openapi_types.UUID
+
+// EnvironmentAccepted defines model for EnvironmentAccepted.
+type EnvironmentAccepted = EnvironmentVersion
+
+// EnvironmentBuild defines model for EnvironmentBuild.
+type EnvironmentBuild = EnvironmentBuildInput
 
 // GetSystemEventsParams defines parameters for GetSystemEvents.
 type GetSystemEventsParams struct {

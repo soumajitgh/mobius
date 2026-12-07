@@ -2,8 +2,10 @@ package config
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"regexp"
@@ -11,7 +13,9 @@ import (
 	"strings"
 
 	"github.com/go-playground/validator/v10"
+	"github.com/soumajitgh/mobius/server/internal/agent/environment"
 	"github.com/soumajitgh/mobius/server/internal/event"
+	"github.com/soumajitgh/mobius/server/internal/llm"
 	"go.uber.org/zap/zapcore"
 )
 
@@ -21,17 +25,20 @@ type DevRootUser struct {
 }
 
 type Config struct {
-	Secret         []byte
-	Production     bool
-	Proxy          netip.Prefix
-	Host           string
-	Port           int
-	LogLevel       zapcore.Level
-	EventRetention int
-	DataDir        DataDir
-	WorkspaceRoot  string
-	RunnerURL      string
-	DevRootUser    *DevRootUser
+	Secret            []byte
+	Production        bool
+	Proxy             netip.Prefix
+	Host              string
+	Port              int
+	LogLevel          zapcore.Level
+	EventRetention    int
+	DataDir           DataDir
+	WorkspaceRoot     string
+	RunnerURL         string
+	EnvironmentBase   string
+	EnvironmentLimits environment.Limits
+	DevRootUser       *DevRootUser
+	LLMEnvironment    llm.EnvironmentKeys
 }
 
 var hostname = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$`)
@@ -58,7 +65,20 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, fmt.Errorf("EVENT_RETENTION must be an integer between 1 and %d", event.MaxRetention)
 	}
 	cfg.EventRetention = count
+	cfg.LLMEnvironment, err = llm.LoadEnvironmentKeys(lookup)
+	if err != nil {
+		return Config{}, err
+	}
 	cfg.WorkspaceRoot = value("MOBIUS_WORKSPACE_ROOT", "")
+	cfg.EnvironmentBase = value("MOBIUS_ENVIRONMENT_BASE", "")
+	cfg.EnvironmentLimits = environment.DefaultLimits()
+	if limits := value("MOBIUS_ENVIRONMENT_LIMITS", ""); limits != "" {
+		dec := json.NewDecoder(strings.NewReader(limits))
+		dec.DisallowUnknownFields()
+		if !strings.HasPrefix(strings.TrimSpace(limits), "{") || dec.Decode(&cfg.EnvironmentLimits) != nil || dec.Decode(new(any)) != io.EOF || !cfg.EnvironmentLimits.Valid() {
+			return Config{}, errors.New("invalid MOBIUS_ENVIRONMENT_LIMITS")
+		}
+	}
 	cfg.RunnerURL = value("MOBIUS_RUNNER_URL", "")
 
 	switch value("LOG_LEVEL", "info") {

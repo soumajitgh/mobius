@@ -8,21 +8,29 @@ import (
 	"github.com/google/uuid"
 )
 
-// AuthType identifies the secret carried by a provider connection.
+// AuthType identifies how a provider connection authenticates.
 type AuthType string
 
 const (
 	AuthAPIKey AuthType = "api_key"
 	AuthOAuth  AuthType = "oauth"
+	AuthNone   AuthType = "none"
+)
+
+const (
+	ProviderOllama           = "ollama"
+	ProviderOpenAICompatible = "openai-compatible"
 )
 
 // ConnectionMetadata describes a connection without exposing its secret.
 type ConnectionMetadata struct {
-	ID          string
-	Name        string
-	Provider    string
-	AuthType    AuthType
-	NeedsSignIn bool
+	ID                 string
+	Name               string
+	Provider           string
+	AuthType           AuthType
+	NeedsSignIn        bool
+	EnvironmentManaged bool
+	Disabled           bool
 }
 
 // OAuthTokens holds stored OAuth credentials. RefreshToken may be empty and a
@@ -40,11 +48,13 @@ type OAuthTokens struct {
 	EarliestRefreshAt time.Time `json:",omitzero"`
 }
 
-// Connection contains exactly one secret matching Metadata.AuthType.
+// Connection carries provider configuration and the secret required by its authentication type.
 type Connection struct {
 	Metadata ConnectionMetadata
-	APIKey   string       `json:"-"`
-	OAuth    *OAuthTokens `json:"-"`
+	// BaseURL is set by trusted server code for OpenAI-compatible or Ollama connections.
+	BaseURL string       `json:"-"`
+	APIKey  string       `json:"-"`
+	OAuth   *OAuthTokens `json:"-"`
 }
 
 // ErrNotFound indicates that the resource does not exist for the given owner.
@@ -52,6 +62,8 @@ var ErrNotFound = errors.New("LLM resource not found")
 
 // ErrInvalidConnection indicates that a connection or its owner failed validation.
 var ErrInvalidConnection = errors.New("invalid provider connection")
+
+var ErrConnectionManaged = errors.New("provider connection is managed by server environment variables")
 
 var ErrConnectionActive = errors.New("sign out of the provider before removing the connection")
 
