@@ -159,7 +159,7 @@ func TestAdminProviderAndLLMProfileForms(t *testing.T) {
 	const settings = "/admin/settings"
 	const providers, connect, profiles = settings + "/providers", settings + "/providers/connect", settings + "/llm-profiles"
 	page := f.request("GET", settings, f.first, nil, false)
-	expect(t, page, 200, `href="/admin/settings" class="admin-nav-link" data-active="true" aria-current="page"`)
+	expect(t, page, 200, `href="/admin/settings" class="admin-settings-button" aria-label="Settings" title="Settings" aria-current="page"`)
 	expect(t, page, 200, "Provider connections")
 	expect(t, page, 200, "Connect a provider first")
 	if w := f.request("GET", settings, adminSession{}, nil, false); w.Code != 303 || w.Header().Get("Location") != "/admin/signin" {
