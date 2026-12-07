@@ -8,25 +8,14 @@ import (
 	"github.com/go-playground/validator/v10"
 )
 
-type AccountInput struct {
-	Name     string `field:"name" validate:"required,min=2,max=100"`
-	Email    string `field:"email" validate:"required,email,max=254"`
-	Password string `field:"password" validate:"required,min=8,max=128"`
-}
 type BootstrapInput struct {
 	Email        string `field:"email" validate:"required,email,max=254"`
 	Password     string `field:"password" validate:"required,min=8,max=128"`
 	Confirmation string `field:"password_confirmation" validate:"required,eqfield=Password"`
 }
-type CreateAccountInput struct {
-	AccountInput
-	Role string `field:"role" validate:"required,oneof=admin user"`
-}
 type UpdateAccountInput struct {
 	Name     *string `field:"name" validate:"omitnil,min=2,max=100"`
 	Email    *string `field:"email" validate:"omitnil,email,max=254"`
-	Role     *string `field:"role" validate:"omitnil,oneof=admin user"`
-	Active   *bool   `field:"is_active"`
 	Password *string `field:"password" validate:"omitnil,min=8,max=128"`
 }
 type LoginInput struct {
@@ -35,11 +24,6 @@ type LoginInput struct {
 }
 
 func normalizeEmail(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
-
-func (c *AccountInput) normalize() {
-	c.Name = strings.TrimSpace(c.Name)
-	c.Email = normalizeEmail(c.Email)
-}
 
 type Fields map[string]string
 

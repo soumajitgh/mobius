@@ -162,39 +162,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/users": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["listUsers"];
-        put?: never;
-        post: operations["createUser"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/users/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["getUser"];
-        put?: never;
-        post?: never;
-        delete: operations["deleteUser"];
-        options?: never;
-        head?: never;
-        patch: operations["updateUser"];
+        /** Update the signed-in Mobius account. */
+        patch: operations["updateAccount"];
         trace?: never;
     };
     "/api/v1/agent-credentials": {
@@ -433,22 +402,11 @@ export interface components {
             email: string;
             password: string;
         };
-        CreateUserInput: {
-            name: string;
-            /** Format: email */
-            email: string;
-            password: string;
-            /** @enum {string} */
-            role: "admin" | "user";
-        };
-        UpdateUserInput: {
+        UpdateAccountInput: {
             name?: string;
             /** Format: email */
             email?: string;
             password?: string;
-            /** @enum {string} */
-            role?: "admin" | "user";
-            is_active?: boolean;
         };
         RefreshInput: {
             refresh_token: string;
@@ -791,31 +749,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    listUsers: {
-        parameters: {
-            query?: {
-                limit?: number;
-                offset?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Success */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Account"][];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    createUser: {
+    updateAccount: {
         parameters: {
             query?: never;
             header?: never;
@@ -824,80 +758,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateUserInput"];
+                "application/json": components["schemas"]["UpdateAccountInput"];
             };
         };
         responses: {
-            /** @description Success */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getUser: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Success */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Account"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    deleteUser: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Success */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    updateUser: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateUserInput"];
-            };
-        };
-        responses: {
-            /** @description Success */
+            /** @description Account updated. Password changes revoke existing sessions. */
             204: {
                 headers: {
                     [name: string]: unknown;

@@ -44,7 +44,10 @@ func (s *Store) Bootstrap(c context.Context, u identity.Credentials) error {
 		if r.RowsAffected != 1 {
 			return identity.ErrConflict
 		}
-		return insert(tx, u)
+		if err := insert(tx, u); err != nil {
+			return err
+		}
+		return tx.Exec("UPDATE instance_state SET owner_id=? WHERE id=1", u.ID).Error
 	})
 }
 
@@ -58,14 +61,15 @@ func (s *Store) SyncRoot(c context.Context, email, name string, hash func() stri
 		var existing struct {
 			ID           uuid.UUID
 			Name         string
+			Email        string
 			Role         string
 			IsActive     bool
 			PasswordHash string
 			Deleted      bool
 		}
 		e := tx.Table("users").
-			Select("id, name, role, is_active, password_hash, deleted_at IS NOT NULL AS deleted").
-			Where("lower(email) = ?", email).
+			Select("id, name, email, role, is_active, password_hash, deleted_at IS NOT NULL AS deleted").
+			Where("id = (SELECT owner_id FROM instance_state WHERE id=1)").
 			Take(&existing).Error
 		if errors.Is(e, gorm.ErrRecordNotFound) {
 			u := identity.Credentials{
@@ -76,19 +80,19 @@ func (s *Store) SyncRoot(c context.Context, email, name string, hash func() stri
 				return e
 			}
 			action = identity.SyncCreated
-			return nil
+			return tx.Exec("UPDATE instance_state SET owner_id=? WHERE id=1", u.ID).Error
 		}
 		if e != nil {
 			return e
 		}
 		valid, rehash := verify(existing.PasswordHash)
-		needsAccessFix := existing.Deleted || existing.Role != "admin" || !existing.IsActive
+		needsAccessFix := existing.Email != email || existing.Deleted || existing.Role != "admin" || !existing.IsActive
 		needsPasswordFix := !valid || rehash
 		if !needsAccessFix && !needsPasswordFix {
 			action = identity.SyncUnchanged
 			return nil
 		}
-		m := map[string]any{"updated_at": now}
+		m := map[string]any{"updated_at": now, "email": email}
 		if existing.Deleted {
 			m["deleted_at"] = nil
 		}
@@ -120,7 +124,7 @@ func (s *Store) SyncRoot(c context.Context, email, name string, hash func() stri
 }
 func accounts(db *gorm.DB) *gorm.DB { return db.Table("users").Where("deleted_at IS NULL") }
 func (s *Store) ByEmail(c context.Context, email string) (u identity.Credentials, e error) {
-	e = dbError(accounts(s.db.WithContext(c)).Where("lower(email)=?", email).Take(&u).Error)
+	e = dbError(accounts(s.db.WithContext(c)).Where("lower(email)=? AND id=(SELECT owner_id FROM instance_state WHERE id=1)", email).Take(&u).Error)
 	return
 }
 func (s *Store) Open(c context.Context, u identity.Credentials, id uuid.UUID, hash, agent, ip, replacement string) error {
@@ -133,7 +137,7 @@ func (s *Store) Open(c context.Context, u identity.Credentials, id uuid.UUID, ha
 	}
 	return s.db.WithContext(c).Transaction(func(tx *gorm.DB) error {
 		now := time.Now().UTC()
-		r := tx.Exec("UPDATE users SET last_login_at=?,password_hash=coalesce(nullif(?,''),password_hash) WHERE id=? AND password_hash=? AND role=? AND is_active AND deleted_at IS NULL", now.Format(database.SQLiteTimestamp), replacement, u.ID, u.PasswordHash, u.Role)
+		r := tx.Exec("UPDATE users SET last_login_at=?,password_hash=coalesce(nullif(?,''),password_hash) WHERE id=? AND password_hash=? AND role=? AND is_active AND deleted_at IS NULL AND users.id=(SELECT owner_id FROM instance_state WHERE id=1)", now.Format(database.SQLiteTimestamp), replacement, u.ID, u.PasswordHash, u.Role)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -144,7 +148,7 @@ func (s *Store) Open(c context.Context, u identity.Credentials, id uuid.UUID, ha
 	})
 }
 func current(db *gorm.DB, id uuid.UUID) (u identity.Account, e error) {
-	e = db.Table("users").Select("users.id,users.name,users.email,users.role,users.is_active").Joins("JOIN sessions ON sessions.user_id=users.id").Where("sessions.id=? AND revoked_at IS NULL AND expires_at>? AND is_active AND deleted_at IS NULL", id, time.Now().UTC().Format(database.SQLiteTimestamp)).Take(&u).Error
+	e = db.Table("users").Select("users.id,users.name,users.email,users.role,users.is_active").Joins("JOIN sessions ON sessions.user_id=users.id").Where("sessions.id=? AND revoked_at IS NULL AND expires_at>? AND is_active AND deleted_at IS NULL AND users.id=(SELECT owner_id FROM instance_state WHERE id=1)", id, time.Now().UTC().Format(database.SQLiteTimestamp)).Take(&u).Error
 	if errors.Is(e, gorm.ErrRecordNotFound) {
 		e = identity.ErrDenied
 	}
@@ -189,59 +193,35 @@ func (s *Store) Rotate(c context.Context, old, next string) (p identity.Principa
 func (s *Store) Close(c context.Context, id uuid.UUID) error {
 	return s.db.WithContext(c).Exec("UPDATE sessions SET revoked_at=? WHERE id=? AND revoked_at IS NULL", time.Now().UTC().Format(database.SQLiteTimestamp), id).Error
 }
-func (s *Store) Create(c context.Context, u identity.Credentials) error {
-	return insert(s.db.WithContext(c), u)
-}
-func (s *Store) List(c context.Context, limit, offset int) (u []identity.Account, e error) {
-	e = accounts(s.db.WithContext(c)).Order("created_at,id").Limit(limit).Offset(offset).Find(&u).Error
+
+// Owner returns the sole account, while keeping archived rows available to foreign keys.
+func (s *Store) Owner(c context.Context) (u identity.Account, e error) {
+	e = dbError(accounts(s.db.WithContext(c)).Where("id=(SELECT owner_id FROM instance_state WHERE id=1) AND is_active AND role='admin'").Take(&u).Error)
 	return
 }
-func (s *Store) Get(c context.Context, id uuid.UUID) (u identity.Account, e error) {
-	e = dbError(accounts(s.db.WithContext(c)).Where("id=?", id).Take(&u).Error)
-	return
-}
+
 func (s *Store) Update(c context.Context, id uuid.UUID, change identity.Changes) error {
-	// The single-connection pool serializes the administrator check and update.
 	return s.db.WithContext(c).Transaction(func(tx *gorm.DB) error {
 		now := time.Now().UTC().Format(database.SQLiteTimestamp)
-		var u identity.Account
-		if e := accounts(tx).Where("id=?", id).Take(&u).Error; e != nil {
-			return dbError(e)
-		}
-		if u.Role == "admin" && u.IsActive && (change.Role != nil && *change.Role == "user" || change.Active != nil && !*change.Active || change.Delete) {
-			var n int64
-			if e := accounts(tx).Where("role='admin' AND is_active").Count(&n).Error; e != nil {
-				return e
-			}
-			if n <= 1 {
-				return identity.ErrConflict
-			}
-		}
-		m := map[string]any{}
+		values := map[string]any{"updated_at": now}
 		if change.Name != nil {
-			m["name"] = *change.Name
+			values["name"] = *change.Name
 		}
 		if change.Email != nil {
-			m["email"] = *change.Email
-		}
-		if change.Role != nil {
-			m["role"] = *change.Role
-		}
-		if change.Active != nil {
-			m["is_active"] = *change.Active
-		}
-		if change.Delete {
-			m["deleted_at"] = now
+			values["email"] = *change.Email
 		}
 		if change.PasswordHash != nil {
-			m["password_hash"] = *change.PasswordHash
-			m["password_changed_at"] = now
+			values["password_hash"] = *change.PasswordHash
+			values["password_changed_at"] = now
 		}
-		m["updated_at"] = now
-		if e := accounts(tx).Where("id=?", id).Updates(m).Error; e != nil {
-			return dbError(e)
+		updated := accounts(tx).Where("id=? AND id=(SELECT owner_id FROM instance_state WHERE id=1)", id).Updates(values)
+		if updated.Error != nil {
+			return dbError(updated.Error)
 		}
-		if change.RevokesSessions() {
+		if updated.RowsAffected != 1 {
+			return identity.ErrMissing
+		}
+		if change.PasswordHash != nil {
 			return tx.Exec("UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL", now, id).Error
 		}
 		return nil

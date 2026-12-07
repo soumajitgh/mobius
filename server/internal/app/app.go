@@ -90,7 +90,8 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 		logger.Infow("applied database migrations", "count", len(applied))
 	}
 	identityStore := identitysqlite.New(db.DB)
-	identityService := identity.New(identityStore, cfg.Secret, logger)
+	syncKeys := syncEnvironmentKeysHook(identityStore, llmStore, cfg.LLMEnvironment)
+	identityService := identity.New(identityStore, cfg.Secret, logger, syncKeys)
 
 	var environments *environment.Manager
 	if cfg.EnvironmentBase != "" {
@@ -111,7 +112,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	}
 	cfg.DevRootUser = nil
 	hooks = append(hooks, extraHooks...)
-	hooks = append(hooks, syncEnvironmentKeysHook(identityStore, llmStore, cfg.LLMEnvironment))
+	hooks = append(hooks, syncKeys)
 	cfg.LLMEnvironment = llm.EnvironmentKeys{}
 	if err := runStartupHooks(ctx, hooks); err != nil {
 		return err
@@ -200,11 +201,10 @@ func syncEnvironmentKeysHook(identityStore *identitysqlite.Store, llmStore *file
 	return func(ctx context.Context) error {
 		var credentialOwner uuid.UUID
 		if len(keys.Connections) != 0 {
-			account, err := identityStore.ByEmail(ctx, keys.OwnerEmail)
-			if errors.Is(err, identity.ErrMissing) || (err == nil && !account.IsActive) {
-				return errors.New("MOBIUS_LLM_OWNER_EMAIL must identify an existing active account")
-			}
-			if err != nil {
+			account, err := identityStore.Owner(ctx)
+			if errors.Is(err, identity.ErrMissing) {
+				return llmStore.SyncEnvironmentKeys(ctx, uuid.Nil, nil)
+			} else if err != nil {
 				return fmt.Errorf("look up environment credential owner: %w", err)
 			}
 			credentialOwner = account.ID

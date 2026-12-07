@@ -24,7 +24,6 @@ func TestPasswordLength(t *testing.T) {
 			for _, input := range []any{
 				BootstrapInput{Email: email, Password: password, Confirmation: password},
 				LoginInput{Email: email, Password: password},
-				CreateAccountInput{AccountInput: AccountInput{Name: "Ada", Email: email, Password: password}, Role: "user"},
 				UpdateAccountInput{Password: &password},
 			} {
 				err := validate(v, input)

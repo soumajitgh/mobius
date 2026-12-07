@@ -40,4 +40,4 @@ Reserve these responsibilities for later phases. Choose persistence schemas, the
 
 Future session stream upgrades and replays require authentication and authorization. Write operations also require validation and idempotency where appropriate, and cookie-authenticated browser mutations need CSRF protection. Arbitrary shell execution belongs outside the control plane.
 
-SQLite stores accounts, sessions, refresh history and bootstrap state. Role changes and account disablement revoke sessions transactionally. Future private resources must store an owner ID and constrain every read and mutation by the authenticated principal, including administrator requests. Agent runtimes also require execution-level isolation.
+SQLite records the sole account in the instance state. On upgrade, the migration selects the earliest active administrator and archives the other accounts, including their sessions. Existing resources retain their account IDs. A development root email change updates the existing owner’s email while preserving its ID.
