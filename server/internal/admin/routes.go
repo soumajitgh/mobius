@@ -39,14 +39,18 @@ var formJS []byte
 func Routes(ctx context.Context, service *system.Service, identityService *identity.Service, llmService *llm.Service, limit func(http.Handler) http.Handler, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(Security)
-	var oauth *oauthAttempts
+	settings := llmAdmin{llm: llmService, identity: identityService, logger: logger}
 	forms(r, identityService, limit, func(p identity.Principal) {
-		if oauth != nil {
-			oauth.cancelSession(p)
+		if settings.oauth != nil {
+			settings.oauth.cancelSession(p)
 		}
 	})
+	r.Get("/settings", func(w http.ResponseWriter, r *http.Request) {
+		settings.renderSettings(w, r, http.StatusOK, pages.SettingsView{}, nil)
+	})
 	if llmService != nil {
-		oauth = llmRoutes(ctx, r, llmService, identityService, limit, logger)
+		settings.oauth = newOAuthAttempts(ctx)
+		settings.routes(r, limit)
 	}
 	dashboardPage := renderStatus(service, logger, pages.Dashboard)
 	r.Get("/", func(w http.ResponseWriter, req *http.Request) {

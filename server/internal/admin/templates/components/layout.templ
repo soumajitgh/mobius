@@ -1,6 +1,33 @@
 package components
 
 templ Layout(title string) {
+	@document(title) {
+		@siteHeader()
+		<main>
+			@pageHeader(title)
+			<div class="page-gutters page-content">
+				{ children... }
+			</div>
+		</main>
+	}
+}
+
+templ AdminLayout(title, section string) {
+	@document(title) {
+		<a href="#main-content" class="admin-skip-link">Skip to content</a>
+		<div class="admin-shell">
+			@adminSidebar(section)
+			<main id="main-content" tabindex="-1" class="min-w-0">
+				@pageHeader(title)
+				<div class="page-gutters page-content">
+					{ children... }
+				</div>
+			</main>
+		</div>
+	}
+}
+
+templ document(title string) {
 	<!DOCTYPE html>
 	<html lang="en" class="dark">
 		<head>
@@ -13,10 +40,7 @@ templ Layout(title string) {
 			<script src="/admin/assets/htmx.min.js" defer></script>
 		</head>
 		<body class="min-h-screen bg-background text-foreground antialiased">
-			@siteHeader()
-			<main class="page-gutters grid grid-cols-1 gap-6 py-8 sm:gap-8 sm:py-12">
-				{ children... }
-			</main>
+			{ children... }
 		</body>
 	</html>
 }

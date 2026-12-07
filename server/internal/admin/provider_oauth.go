@@ -180,7 +180,7 @@ func (a llmAdmin) signOutChatGPT(w http.ResponseWriter, r *http.Request) {
 	err := a.llm.SignOutChatGPT(r.Context(), middleware.Principal(r).User.ID, chi.URLParam(r, "id"))
 	switch {
 	case err == nil:
-		redirectAdmin(w, r, providersPath)
+		redirectAdmin(w, r, settingsSection("providers"))
 	case errors.Is(err, llm.ErrChatGPTRevokeFailed):
 		a.renderProviders(w, r, http.StatusBadGateway, "Signed out locally. You can remove Mobius access in ChatGPT settings.")
 	default:
@@ -196,7 +196,7 @@ func (a llmAdmin) oauthStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	if !attempt.finished.IsZero() && attempt.err == nil {
-		redirectAdmin(w, r, savedPath(providersPath, attempt.connection))
+		redirectAdmin(w, r, savedPath("providers", attempt.connection))
 		return
 	}
 	if isHTMX(r) && r.URL.Query().Get("revision") == strconv.Itoa(attempt.revision) {
@@ -209,7 +209,7 @@ func (a llmAdmin) oauthStatus(w http.ResponseWriter, r *http.Request) {
 		Path: providersPath + "/oauth/" + attempt.id, Revision: strconv.Itoa(attempt.revision),
 		URL: attempt.url, Error: oauthMessage(attempt.err),
 	}
-	a.render(w, r, http.StatusOK, pages.OAuthPage(view), pages.OAuthProgress(view))
+	a.renderSettings(w, r, http.StatusOK, pages.SettingsView{ProviderEditor: pages.OAuthEditor(view)}, pages.OAuthProgress(view))
 }
 
 func (a llmAdmin) cancelOAuth(w http.ResponseWriter, r *http.Request) {
@@ -219,10 +219,10 @@ func (a llmAdmin) cancelOAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !attempt.finished.IsZero() && attempt.err == nil {
-		redirectAdmin(w, r, savedPath(providersPath, attempt.connection))
+		redirectAdmin(w, r, savedPath("providers", attempt.connection))
 		return
 	}
-	redirectAdmin(w, r, providersPath)
+	redirectAdmin(w, r, settingsSection("providers"))
 }
 
 func oauthMessage(err error) string {

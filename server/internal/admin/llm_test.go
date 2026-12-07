@@ -129,6 +129,7 @@ func (f fixture) request(method, path string, user adminSession, values url.Valu
 }
 
 func (f fixture) send(method, path string, user adminSession, values url.Values, htmx bool, peer, origin string) *httptest.ResponseRecorder {
+	path, _, _ = strings.Cut(path, "#")
 	r := httptest.NewRequest(method, "http://127.0.0.1"+path, strings.NewReader(values.Encode()))
 	r.RemoteAddr = peer
 	if method == http.MethodPost {
@@ -155,13 +156,25 @@ func expect(t *testing.T, w *httptest.ResponseRecorder, status int, text string)
 
 func TestAdminProviderAndLLMProfileForms(t *testing.T) {
 	f := setup(t, nil)
-	const providers, connect, profiles = "/admin/providers", "/admin/providers/connect", "/admin/llm-profiles"
-	expect(t, f.request("GET", providers, f.first, nil, false), 200, "Connect provider")
+	const settings = "/admin/settings"
+	const providers, connect, profiles = settings + "/providers", settings + "/providers/connect", settings + "/llm-profiles"
+	page := f.request("GET", settings, f.first, nil, false)
+	expect(t, page, 200, `href="/admin/settings" class="admin-nav-link" data-active="true" aria-current="page"`)
+	expect(t, page, 200, "Provider connections")
+	expect(t, page, 200, "Connect a provider first")
+	if w := f.request("GET", settings, adminSession{}, nil, false); w.Code != 303 || w.Header().Get("Location") != "/admin/signin" {
+		t.Fatal("settings did not require sign-in")
+	}
+	if w := f.request("GET", "/settings", f.first, nil, false); w.Code != 307 || w.Header().Get("Location") != settings {
+		t.Fatal("settings shortcut did not redirect to the admin")
+	}
+	for _, oldPath := range []string{"/admin/providers", "/admin/providers/connect", "/admin/llm-profiles"} {
+		expect(t, f.request("GET", oldPath, f.first, nil, false), 404, "")
+	}
 	chooser := f.request("GET", connect, f.first, nil, false)
 	for _, provider := range []string{"ChatGPT", "OpenAI Platform", "Anthropic", "Google Gemini", "OpenRouter"} {
 		expect(t, chooser, 200, provider)
 	}
-	expect(t, f.request("GET", profiles, f.first, nil, false), 200, "Connect a provider first")
 	key := url.Values{"provider": {"anthropic"}, "name": {"Team account"}, "api_key": {"example-invalid-key"}}
 	expect(t, f.send("POST", connect, f.first, key, true, "127.0.0.1:54321", "http://elsewhere.test"), 403, "")
 	result := f.request("POST", connect, f.first, key, true)
@@ -171,7 +184,7 @@ func TestAdminProviderAndLLMProfileForms(t *testing.T) {
 	}
 	key.Set("api_key", "example-valid-key")
 	result = f.request("POST", connect, f.first, key, true)
-	if result.Code != 200 || !strings.HasPrefix(result.Header().Get("HX-Redirect"), providers+"?saved=") {
+	if result.Code != 200 || !strings.HasPrefix(result.Header().Get("HX-Redirect"), settings+"?saved=") {
 		t.Fatal("successful save did not redirect", result.Code)
 	}
 	connections, err := f.sdk.ListConnections(t.Context(), f.first.owner)
@@ -181,10 +194,11 @@ func TestAdminProviderAndLLMProfileForms(t *testing.T) {
 	c := connections[0].ID
 	list := f.request("GET", result.Header().Get("HX-Redirect"), f.first, nil, false)
 	expect(t, list, 200, "Team account")
+	expect(t, list, 200, "Connection saved.")
 	if strings.Contains(list.Body.String(), "example-valid-key") {
 		t.Fatal("provider list exposed the key")
 	}
-	expect(t, f.request("GET", providers, f.second, nil, false), 200, "No connected providers")
+	expect(t, f.request("GET", settings, f.second, nil, false), 200, "No connected providers")
 	expect(t, f.request("GET", providers+"/"+c+"/replace", f.second, nil, false), 404, "")
 	expect(t, f.request("GET", profiles+"/new", f.first, nil, false), 200, "Team account · Anthropic")
 	profile := url.Values{"name": {"Code review"}, "connection": {c}, "model": {"example-model"}, "temperature": {"5"}}
@@ -193,14 +207,21 @@ func TestAdminProviderAndLLMProfileForms(t *testing.T) {
 	profile.Set("max_tokens", "1024")
 	result = f.request("POST", profiles+"/new", f.first, profile, false)
 	expect(t, result, 303, "")
-	expect(t, f.request("GET", result.Header().Get("Location"), f.first, nil, false), 200, "Code review")
+	profileSettings := f.request("GET", result.Header().Get("Location"), f.first, nil, false)
+	expect(t, profileSettings, 200, "Code review")
+	expect(t, profileSettings, 200, "Profile saved.")
+	expect(t, profileSettings, 200, "Team account")
 	expect(t, f.request("POST", providers+"/"+c+"/remove", f.first, nil, false), 409, "used by an LLM profile")
 	expect(t, f.request("POST", providers+"/"+c+"/replace", f.first, url.Values{"api_key": {"example-replacement"}}, false), 303, "")
 	got, err := f.store.GetConnection(t.Context(), f.first.owner, c)
 	if err != nil || got.Metadata.Name != "Team account" || got.APIKey != "example-replacement" {
 		t.Fatal("replacing the key changed the connection identity", err)
 	}
-	profileID := strings.TrimPrefix(result.Header().Get("Location"), profiles+"?saved=")
+	location, err := url.Parse(result.Header().Get("Location"))
+	if err != nil || location.Path != settings || location.Fragment != "llm-profiles" {
+		t.Fatal("profile save did not redirect to its settings section", result.Header().Get("Location"))
+	}
+	profileID := location.Query().Get("saved")
 	expect(t, f.request("GET", profiles+"/"+profileID+"/edit", f.first, nil, false), 200, "1024")
 	expect(t, f.request("POST", profiles+"/"+profileID+"/remove", f.first, nil, false), 303, "")
 	expect(t, f.request("POST", providers+"/"+c+"/remove", f.first, nil, false), 303, "")
@@ -209,7 +230,9 @@ func TestAdminProviderAndLLMProfileForms(t *testing.T) {
 func TestAdminChatGPTOAuth(t *testing.T) {
 	allow := make(chan struct{}, 1)
 	f := setup(t, chatGPT{allow: allow})
-	const connect = "/admin/providers/connect"
+	const settings = "/admin/settings"
+	const providers = settings + "/providers"
+	const connect = providers + "/connect"
 	input := url.Values{"provider": {"chatgpt"}, "name": {"Personal ChatGPT"}}
 	expect(t, f.send("GET", connect+"?provider=chatgpt", f.first, nil, false, "192.0.2.1:1000", ""), 200, "requires a native Mobius server")
 	expect(t, f.send("POST", connect, f.first, input, true, "192.0.2.1:1000", "http://127.0.0.1"), 403, "")
@@ -217,7 +240,7 @@ func TestAdminChatGPTOAuth(t *testing.T) {
 		t.Helper()
 		w := f.request("POST", connect, f.first, input, true)
 		location := w.Header().Get("HX-Redirect")
-		if w.Code != 200 || !strings.HasPrefix(location, "/admin/providers/oauth/") {
+		if w.Code != 200 || !strings.HasPrefix(location, providers+"/oauth/") {
 			t.Fatal("OAuth did not return a waiting page", w.Code)
 		}
 		f.waitFor(t, location, "Continue with ChatGPT")
@@ -229,15 +252,15 @@ func TestAdminChatGPTOAuth(t *testing.T) {
 	expect(t, f.request("GET", path, f.first, nil, true), 404, "")
 	path = start()
 	allow <- struct{}{}
-	saved := f.waitFor(t, path, "/admin/providers?saved=")
-	c := strings.TrimPrefix(saved.Header().Get("HX-Redirect"), "/admin/providers?saved=")
-	list := f.request("GET", "/admin/providers", f.first, nil, false)
+	saved := f.waitFor(t, path, settings+"?saved=")
+	c := strings.TrimSuffix(strings.TrimPrefix(saved.Header().Get("HX-Redirect"), settings+"?saved="), "#providers")
+	list := f.request("GET", settings, f.first, nil, false)
 	expect(t, list, 200, "Personal ChatGPT")
 	if strings.Contains(list.Body.String(), "example-access-token") {
 		t.Fatal("provider list exposed an OAuth token")
 	}
-	expect(t, f.request("POST", "/admin/providers/"+c+"/signout", f.first, nil, false), 303, "")
-	expect(t, f.request("GET", "/admin/providers", f.first, nil, false), 200, "Reconnect required")
+	expect(t, f.request("POST", providers+"/"+c+"/signout", f.first, nil, false), 303, "")
+	expect(t, f.request("GET", settings, f.first, nil, false), 200, "Reconnect required")
 	path = start()
 	p, err := f.ids.Authenticate(t.Context(), f.first.token)
 	if err != nil || f.ids.Logout(t.Context(), p) != nil {

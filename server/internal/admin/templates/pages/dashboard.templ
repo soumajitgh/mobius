@@ -12,16 +12,7 @@ type Status struct {
 }
 
 templ Dashboard(status Status) {
-	@components.Layout("System status") {
-		@components.AdminNav("system")
-		@components.PageHeader("System status") {
-			<a class="btn" data-variant="outline" href="/admin/" hx-get="/admin/partials/system-status" hx-target="#system-status" hx-swap="outerHTML">
-				Refresh status
-			</a>
-			<form method="post" action="/admin/logout">
-				<button class="btn" type="submit">Sign out</button>
-			</form>
-		}
+	@components.AdminLayout("Monitoring", "monitoring") {
 		@StatusFragment(status)
 	}
 }

@@ -9,8 +9,7 @@ templ IdentityForm(onboarding bool, message string, fields map[string]string) {
 			title = "Create administrator"
 		}
 	}}
-	@components.Layout("Account access") {
-		@components.PageHeader(title)
+	@components.Layout(title) {
 		<form class="card grid gap-5 p-4 sm:p-6" method="post">
 			if message!="" {
 				<p role="alert">{ message }</p>

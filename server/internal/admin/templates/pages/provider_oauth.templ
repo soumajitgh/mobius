@@ -1,7 +1,5 @@
 package pages
 
-import "github.com/soumajitgh/mobius/server/internal/admin/templates/components"
-
 type OAuthStatus struct {
 	Path     string
 	Revision string
@@ -9,14 +7,11 @@ type OAuthStatus struct {
 	Error    string
 }
 
-templ OAuthPage(status OAuthStatus) {
-	@components.Layout("ChatGPT sign-in") {
-		@components.AdminNav("providers")
-		<section class="mx-auto grid w-full max-w-2xl gap-5">
-			@components.PageHeader("ChatGPT sign-in")
-			@OAuthProgress(status)
-		</section>
-	}
+templ OAuthEditor(status OAuthStatus) {
+	<div class="grid max-w-2xl gap-3">
+		<h3 class="font-semibold">ChatGPT sign-in</h3>
+		@OAuthProgress(status)
+	</div>
 }
 
 templ OAuthProgress(status OAuthStatus) {
@@ -31,7 +26,7 @@ templ OAuthProgress(status OAuthStatus) {
 	>
 		if status.Error!="" {
 			@fieldError("oauth-error", status.Error)
-			<a class="btn w-fit" data-variant="outline" href="/admin/providers">Back to providers</a>
+			<a class="btn w-fit" data-variant="outline" href="/admin/settings#providers">Back to providers</a>
 		} else {
 			if status.URL=="" {
 				<p role="status">Preparing ChatGPT sign-in…</p>
