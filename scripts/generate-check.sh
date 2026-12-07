@@ -4,7 +4,7 @@ set -euo pipefail
 scope=$1
 shift
 admin=server/internal/admin
-outputs=(server/internal/api/generated.go "$admin"/assets/{app.css,htmx.min.js,htmx.LICENSE,tailwind.LICENSE,basecoat.LICENSE})
+outputs=(server/internal/api/generated.go "$admin"/assets/{app.css,htmx.min.js,htmx.LICENSE,tailwind.LICENSE,basecoat.LICENSE,geist.woff2,geist-mono.woff2,geist.LICENSE,geist-mono.LICENSE})
 while IFS= read -r -d '' file; do
   case "$file" in
     *.templ) outputs+=("${file%.templ}_templ.go") ;;

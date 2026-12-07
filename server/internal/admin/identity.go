@@ -3,6 +3,7 @@ package admin
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/soumajitgh/mobius/server/internal/admin/templates/pages"
@@ -52,7 +53,8 @@ func forms(r chi.Router, s *identity.Service, limit func(http.Handler) http.Hand
 	r.Use(middleware.CSRF, func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			path := r.URL.Path
-			if path == "/admin/assets/app.css" || path == "/admin/assets/htmx.min.js" || path == "/admin/assets/form.js" {
+			asset, publicAssetPath := strings.CutPrefix(path, "/admin/assets/")
+			if _, ok := assets[asset]; publicAssetPath && ok {
 				next.ServeHTTP(w, r)
 				return
 			}

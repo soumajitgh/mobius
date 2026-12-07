@@ -35,7 +35,7 @@ templ ProfileList(profiles []ProfileRow, saved string, hasConnections bool) {
 				<li class={ "settings-row", templ.KV("settings-row-saved", profile.ID == saved) }>
 					<div class="min-w-0">
 						<h3 class="text-sm font-medium wrap-anywhere">{ profile.Name }</h3>
-						<p class="mt-1 text-sm wrap-anywhere">{ profile.Model }</p>
+						<p class="mt-1 font-mono text-sm wrap-anywhere">{ profile.Model }</p>
 						<p class="text-sm text-muted-foreground wrap-anywhere">{ profile.Connection }</p>
 						if profile.ID == saved {
 							<p class="mt-1 text-xs text-muted-foreground" role="status">Profile saved.</p>

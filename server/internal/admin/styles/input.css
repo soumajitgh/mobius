@@ -2,6 +2,27 @@
 @import "basecoat-css/vega.css";
 @source "../templates/**/*.templ";
 
+@font-face {
+  font-family: Geist;
+  src: url("/admin/assets/geist.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/admin/assets/geist-mono.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@theme {
+  --font-sans: Geist, ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+}
+
 @utility page-gutters {
   padding-inline: clamp(1rem, 2.5vw, 2.5rem);
 }
@@ -75,7 +96,7 @@
   }
 
   .admin-nav-link svg {
-    @apply size-4 shrink-0 fill-none stroke-current;
+    @apply size-[1.125rem] shrink-0 fill-none stroke-current;
     stroke-width: 1.65;
     stroke-linecap: round;
     stroke-linejoin: round;
