@@ -81,7 +81,8 @@
   }
 
   .admin-settings-button {
-    @apply grid size-9 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 md:size-8;
+    @apply grid size-9 shrink-0 place-items-center rounded-full border text-muted-foreground transition-colors duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 md:size-8;
+    border-color: var(--sidebar-border);
     outline-color: var(--sidebar-ring);
   }
 
