@@ -22,7 +22,7 @@ func TestProfilesResolveCurrentConnection(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "credentials", "providers.json")
 	key := bytes.Repeat([]byte{42}, 32)
 	owner, other := uuid.New(), uuid.New()
-	service := llm.NewService(testStore(t, path, key), testValidator{})
+	service := llm.NewService(testStore(t, path, key), testValidator{}, nil)
 	saveKey := func(provider, key string) error {
 		_, err := service.SaveAPIKey(ctx, owner, llm.APIKeyInput{ID: "shared", Provider: provider, Key: key})
 		return err
@@ -60,7 +60,7 @@ func TestProfilesResolveCurrentConnection(t *testing.T) {
 	if err := saveKey("openai", "test-key-replacement"); err != nil {
 		t.Fatal(err)
 	}
-	reopened := llm.NewService(testStore(t, path, key), testValidator{})
+	reopened := llm.NewService(testStore(t, path, key), testValidator{}, nil)
 	items, err := reopened.ListProfiles(ctx, owner)
 	if err != nil || len(items) != 2 || items[0].ID != profile.ID || items[1].ID != reviewer.ID {
 		t.Fatal("profiles did not survive reopening", err)
@@ -139,8 +139,8 @@ func TestConcurrentProfileSaveAndConnectionDelete(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "credentials", "providers.json")
 	key := bytes.Repeat([]byte{42}, 32)
 	owner := uuid.New()
-	first := llm.NewService(testStore(t, path, key), testValidator{})
-	second := llm.NewService(testStore(t, path, key), testValidator{})
+	first := llm.NewService(testStore(t, path, key), testValidator{}, nil)
+	second := llm.NewService(testStore(t, path, key), testValidator{}, nil)
 	if _, err := first.SaveAPIKey(ctx, owner, llm.APIKeyInput{ID: "shared", Provider: "openai", Key: "test-key"}); err != nil {
 		t.Fatal(err)
 	}

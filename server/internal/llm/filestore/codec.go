@@ -16,10 +16,12 @@ import (
 const (
 	connectionsVersion = 1
 	catalogVersion     = 2
+	chatGPTVersion     = 3
 	maxFileSize        = 8 << 20
 	// Keep deriving the same key so the SDK can open credential files written before profiles.
 	keyPurpose = "mobius/agentcreds/providers/v1"
 	catalogAAD = "mobius/llm/catalog/v2"
+	chatGPTAAD = "mobius/llm/catalog/v3"
 )
 
 var ErrUnreadable = errors.New("cannot decrypt or decode the LLM store")
@@ -69,6 +71,8 @@ func (s *Store) read(dir *os.Root) (catalog, error) {
 		aad = keyPurpose
 	case catalogVersion:
 		aad = catalogAAD
+	case chatGPTVersion:
+		aad = chatGPTAAD
 	default:
 		return catalog{}, ErrUnreadable
 	}
@@ -95,7 +99,11 @@ func (s *Store) write(dir *os.Root, all catalog, aead cipher.AEAD) error {
 		return errors.New("encode the LLM store")
 	}
 	defer clear(plain)
-	data, err := json.Marshal(envelope{Version: catalogVersion, Sealed: aead.Seal(nil, nil, plain, []byte(catalogAAD))})
+	version, aad := catalogVersion, catalogAAD
+	if all.ChatGPTHostID != "" {
+		version, aad = chatGPTVersion, chatGPTAAD
+	}
+	data, err := json.Marshal(envelope{Version: version, Sealed: aead.Seal(nil, nil, plain, []byte(aad))})
 	if err != nil {
 		return errors.New("encode the LLM store")
 	}

@@ -8,4 +8,8 @@
 // ResolveProfile loads the selected model settings and the current credential in
 // one operation. Callers should use the credential for that run and keep it out
 // of logs and public responses.
+//
+// ConnectChatGPT registers a local ChatGPT session through a browser. The service
+// renews its tokens when a profile needs them and passes only the access token to
+// the runtime. SignOutChatGPT retains the registration so the account can reconnect.
 package llm

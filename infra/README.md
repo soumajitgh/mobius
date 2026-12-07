@@ -26,6 +26,16 @@ Mobius applies pending migrations before listening. To manage the schema explici
 
 Stop the old server and its PostgreSQL service before starting the SQLite-backed stack. Mobius creates a fresh database. Complete onboarding again to create the first administrator.
 
+## Connect a local ChatGPT account
+
+Run the Mobius binary on the computer with your browser. Use the instance's `MOBIUS_DATA_DIR` and `MOBIUS_SECRET_TOKEN`. Get the Mobius account ID from the signed-in account's `GET /api/v1/auth/me` response and choose an ID for the ChatGPT connection.
+
+```sh
+mobius connect-chatgpt -owner MOBIUS_ACCOUNT_ID -id chatgpt-personal
+```
+
+Open the address printed by the command and consent to ChatGPT plan access. Use the same connection ID to reconnect the same ChatGPT account, or use a new ID to connect another account. Use `mobius signout-chatgpt -owner MOBIUS_ACCOUNT_ID -id chatgpt-personal` to end the session and keep its registration for reconnection.
+
 ## Rotate the signing key
 
 Stop the Mobius server. Keep the old `MOBIUS_SECRET_TOKEN` configured while re-encrypting provider credentials. If you have a provider credential file, supply the new token as a single line on standard input.

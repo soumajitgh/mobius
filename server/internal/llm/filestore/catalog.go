@@ -24,8 +24,9 @@ type connections map[uuid.UUID]map[string]savedConnection
 type profiles map[uuid.UUID]map[string]llm.Profile
 
 type catalog struct {
-	Connections connections `json:"connections"`
-	Profiles    profiles    `json:"profiles,omitempty"`
+	Connections   connections `json:"connections"`
+	Profiles      profiles    `json:"profiles,omitempty"`
+	ChatGPTHostID string      `json:"chatgpt_host_id,omitempty"`
 }
 
 func (c catalog) usesConnection(owner uuid.UUID, connectionID string) bool {

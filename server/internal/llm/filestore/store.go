@@ -41,7 +41,7 @@ func (s *Store) Check(ctx context.Context) error {
 }
 
 func (s *Store) SaveConnection(ctx context.Context, owner uuid.UUID, c llm.Connection) error {
-	if owner == uuid.Nil || !llm.ValidID(c.Metadata.ID) || !llm.ValidConnection(c) {
+	if owner == uuid.Nil || !llm.ValidID(c.Metadata.ID) || c.Metadata.Provider == llm.ProviderChatGPT || !llm.ValidConnection(c) {
 		return llm.ErrInvalidConnection
 	}
 	return s.locked(ctx, func(dir *os.Root) error {
@@ -50,6 +50,9 @@ func (s *Store) SaveConnection(ctx context.Context, owner uuid.UUID, c llm.Conne
 			return err
 		}
 		old, exists := all.Connections[owner][c.Metadata.ID]
+		if exists && old.Provider == llm.ProviderChatGPT {
+			return llm.ErrConnectionConflict
+		}
 		if exists && (old.Provider != c.Metadata.Provider || old.AuthType != c.Metadata.AuthType) &&
 			all.usesConnection(owner, c.Metadata.ID) {
 			return llm.ErrConnectionInUse

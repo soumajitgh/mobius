@@ -29,12 +29,13 @@ type APIKeyInput struct {
 type Service struct {
 	store     Store
 	validator APIKeyValidator
+	chatGPT   ChatGPTAuthenticator
 }
 
 var _ ProfileResolver = (*Service)(nil)
 
-func NewService(store Store, validator APIKeyValidator) *Service {
-	return &Service{store: store, validator: validator}
+func NewService(store Store, validator APIKeyValidator, chatGPT ChatGPTAuthenticator) *Service {
+	return &Service{store: store, validator: validator, chatGPT: chatGPT}
 }
 
 // SaveAPIKey validates a key before changing the saved connection.
@@ -79,7 +80,14 @@ func (s *Service) DeleteProfile(ctx context.Context, owner uuid.UUID, id string)
 	return s.store.DeleteProfile(ctx, owner, id)
 }
 
-// ResolveProfile reads the profile and its current connection in one store operation.
+// ResolveProfile reads the saved model settings and resolves a credential for the run.
 func (s *Service) ResolveProfile(ctx context.Context, owner uuid.UUID, id string) (ResolvedProfile, error) {
-	return s.store.ResolveProfile(ctx, owner, id)
+	resolved, err := s.store.ResolveProfile(ctx, owner, id)
+	if err == nil && resolved.Connection.Metadata.Provider == ProviderChatGPT {
+		resolved.Connection, err = s.ChatGPTConnection(ctx, owner, resolved.Connection.Metadata.ID)
+	}
+	if err != nil {
+		return ResolvedProfile{}, err
+	}
+	return resolved, nil
 }

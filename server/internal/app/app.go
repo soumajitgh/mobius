@@ -18,6 +18,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/llm/filestore"
 	"github.com/soumajitgh/mobius/server/internal/llm/providers"
+	"github.com/soumajitgh/mobius/server/internal/llm/providers/chatgpt"
 	"github.com/soumajitgh/mobius/server/internal/runner"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/system"
@@ -33,7 +34,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger) erro
 	if err := llmStore.Check(ctx); err != nil {
 		return fmt.Errorf("open LLM store: %w", err)
 	}
-	llmService := llm.NewService(llmStore, providers.NewValidator(nil))
+	llmService := llm.NewService(llmStore, providers.NewValidator(nil), chatgpt.New(nil))
 
 	if cfg.WorkspaceRoot != "" {
 		ping, cancel := context.WithTimeout(ctx, 5*time.Second)

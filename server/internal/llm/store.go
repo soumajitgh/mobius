@@ -29,6 +29,13 @@ type OAuthTokens struct {
 	AccessToken  string
 	RefreshToken string
 	ExpiresAt    time.Time
+
+	ClientID          string    `json:",omitempty"`
+	Subject           string    `json:",omitempty"`
+	Email             string    `json:",omitempty"`
+	IDToken           string    `json:",omitempty"`
+	Scope             string    `json:",omitempty"`
+	EarliestRefreshAt time.Time `json:",omitzero"`
 }
 
 // Connection contains exactly one secret matching Metadata.AuthType.
@@ -48,9 +55,10 @@ var ErrInvalidConnection = errors.New("invalid provider connection")
 // from a trusted source. Implementations reject a zero owner ID.
 type Store interface {
 	ProfileStore
+	ChatGPTStore
 
 	// SaveConnection creates or replaces the owner's connection. A referenced connection
-	// cannot change provider or authentication type.
+	// cannot change provider or authentication type. ChatGPT sessions use UpdateChatGPT.
 	SaveConnection(ctx context.Context, ownerID uuid.UUID, connection Connection) error
 
 	// ListConnections returns the owner's connection metadata.

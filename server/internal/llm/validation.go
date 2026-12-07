@@ -15,6 +15,9 @@ func ValidConnection(c Connection) bool {
 	if c.Metadata.Provider == "" || len(c.Metadata.Provider) > 128 {
 		return false
 	}
+	if c.Metadata.Provider == ProviderChatGPT {
+		return c.Metadata.AuthType == AuthOAuth && c.APIKey == "" && validChatGPTSession(c.OAuth)
+	}
 	switch c.Metadata.AuthType {
 	case AuthAPIKey:
 		return ValidToken(c.APIKey) && c.OAuth == nil
