@@ -12,16 +12,7 @@ type Status struct {
 }
 
 templ Dashboard(status Status) {
-	@components.Layout("System status") {
-		@components.AdminNav("system")
-		@components.PageHeader("System status") {
-			<a class="btn" data-variant="outline" href="/admin/" hx-get="/admin/partials/system-status" hx-target="#system-status" hx-swap="outerHTML">
-				Refresh status
-			</a>
-			<form method="post" action="/admin/logout">
-				<button class="btn" type="submit">Sign out</button>
-			</form>
-		}
+	@components.AdminLayout("Monitoring", "monitoring") {
 		@StatusFragment(status)
 	}
 }
@@ -41,11 +32,11 @@ templ StatusFragment(status Status) {
 			</div>
 			<div class="card gap-2 p-5">
 				<dt class="text-sm font-medium text-muted-foreground">Uptime</dt>
-				<dd class="text-xl font-semibold tabular-nums">{ fmt.Sprintf("%d seconds", status.UptimeSeconds) }</dd>
+				<dd class="font-mono text-xl font-semibold tabular-nums">{ fmt.Sprintf("%d seconds", status.UptimeSeconds) }</dd>
 			</div>
 			<div class="card gap-2 p-5">
 				<dt class="text-sm font-medium text-muted-foreground">Version</dt>
-				<dd class="text-xl font-semibold wrap-anywhere">{ status.Version }</dd>
+				<dd class="font-mono text-xl font-semibold wrap-anywhere">{ status.Version }</dd>
 			</div>
 		</dl>
 	</section>

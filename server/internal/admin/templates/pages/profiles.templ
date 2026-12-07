@@ -1,7 +1,5 @@
 package pages
 
-import "github.com/soumajitgh/mobius/server/internal/admin/templates/components"
-
 type ProfileRow struct {
 	ID         string
 	Name       string
@@ -22,73 +20,62 @@ type ProfileSetup struct {
 	Error       string
 }
 
-templ Profiles(profiles []ProfileRow, saved string, hasConnections bool) {
-	@components.Layout("LLM profiles") {
-		@components.AdminNav("profiles")
-		<section class="mx-auto grid w-full max-w-5xl gap-6">
-			@components.PageHeader("LLM profiles") {
-				if hasConnections {
-					<a class="btn" href="/admin/llm-profiles/new">Add LLM profile</a>
-				}
+templ ProfileList(profiles []ProfileRow, saved string, hasConnections bool) {
+	if !hasConnections {
+		@profilesNeedConnection()
+	} else if len(profiles) == 0 {
+		<div class="settings-empty">
+			<h3 class="text-sm font-medium">No LLM profiles yet</h3>
+			<p class="text-sm text-muted-foreground">Choose a connection and model to create your first profile.</p>
+		</div>
+	} else {
+		<ul class="settings-list" aria-label="Saved LLM profiles">
+			for _, profile := range profiles {
+				{{ path := "/admin/settings/llm-profiles/" + profile.ID }}
+				<li class={ "settings-row", templ.KV("settings-row-saved", profile.ID == saved) }>
+					<div class="min-w-0">
+						<h3 class="text-sm font-medium wrap-anywhere">{ profile.Name }</h3>
+						<p class="mt-1 font-mono text-sm wrap-anywhere">{ profile.Model }</p>
+						<p class="text-sm text-muted-foreground wrap-anywhere">{ profile.Connection }</p>
+						if profile.ID == saved {
+							<p class="mt-1 text-xs text-muted-foreground" role="status">Profile saved.</p>
+						}
+					</div>
+					<div class="flex flex-wrap items-center gap-2">
+						<a class="btn" data-variant="outline" href={ templ.SafeURL(path + "/edit#llm-profiles") }>Edit</a>
+						@removeAction(path+"/remove", "Remove profile", "Remove “"+profile.Name+"”?")
+					</div>
+				</li>
 			}
-			if saved!="" {
-				<p class="text-sm text-muted-foreground" role="status">Profile saved.</p>
-			}
-			if !hasConnections {
-				@profilesNeedConnection()
-			} else if len(profiles)==0 {
-				<div class="card gap-2 p-6">
-					<h2 class="font-medium">No LLM profiles yet</h2>
-					<p class="text-sm text-muted-foreground">Choose a connection and model to create your first profile.</p>
-				</div>
-			} else {
-				<ul class="grid gap-3" aria-label="Saved LLM profiles">
-					for _, profile := range profiles {
-						{{ path := "/admin/llm-profiles/" + profile.ID }}
-						<li class={ "card flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5", templ.KV("border-primary", profile.ID==saved) }>
-							<div class="min-w-0">
-								<h2 class="font-medium wrap-anywhere">{ profile.Name }</h2>
-								<p class="mt-1 text-sm wrap-anywhere">{ profile.Model }</p>
-								<p class="text-sm text-muted-foreground wrap-anywhere">{ profile.Connection }</p>
-							</div>
-							<div class="flex flex-wrap items-center gap-2">
-								<a class="btn" data-variant="outline" href={ templ.SafeURL(path + "/edit") }>Edit</a>
-								@removeAction(path+"/remove", "Remove profile", "Remove “"+profile.Name+"”?")
-							</div>
-						</li>
-					}
-				</ul>
-			}
-		</section>
+		</ul>
 	}
 }
 
 templ profilesNeedConnection() {
-	<div class="card gap-3 p-6">
-		<h2 class="font-medium">Connect a provider first</h2>
-		<a class="btn w-fit" href="/admin/providers/connect">Connect provider</a>
+	<div class="settings-empty">
+		<h3 class="text-sm font-medium">Connect a provider first</h3>
+		<a class="w-fit text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground" href="/admin/settings/providers/connect#providers">Connect provider</a>
 	</div>
 }
 
-templ ProfileSetupPage(form ProfileSetup) {
-	{{
-		title := "Add LLM profile"
-		if form.Editing {
-			title = "Edit LLM profile"
-		}
-	}}
-	@components.Layout(title) {
-		@components.AdminNav("profiles")
-		<section class="mx-auto grid w-full max-w-2xl gap-5">
-			@backLink("/admin/llm-profiles", "LLM profiles")
-			@components.PageHeader(title)
-			@ProfileSetupForm(form)
-		</section>
-	}
+templ ProfileSetupEditor(form ProfileSetup) {
+	<div class="grid max-w-2xl gap-3">
+		<div class="flex flex-wrap items-center justify-between gap-3">
+			<h3 class="font-semibold">
+				if form.Editing {
+					Edit LLM profile
+				} else {
+					Add LLM profile
+				}
+			</h3>
+			@backLink("/admin/settings#llm-profiles", "Cancel")
+		</div>
+		@ProfileSetupForm(form)
+	</div>
 }
 
 templ ProfileSetupForm(form ProfileSetup) {
-	if len(form.Connections)==0 {
+	if len(form.Connections) == 0 {
 		<div id="profile-form">
 			@profilesNeedConnection()
 		</div>
@@ -97,7 +84,7 @@ templ ProfileSetupForm(form ProfileSetup) {
 			id="profile-form"
 			class="card grid gap-5 p-5"
 			method="post"
-			action={ templ.SafeURL(form.Action) }
+			action={ templ.SafeURL(form.Action + "#llm-profiles") }
 			hx-post={ form.Action }
 			hx-target="this"
 			hx-swap="outerHTML"

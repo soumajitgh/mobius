@@ -26,7 +26,7 @@ var htmx []byte
 
 func Security(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("X-Frame-Options", "DENY")
 		next.ServeHTTP(w, r)
@@ -36,17 +36,38 @@ func Security(next http.Handler) http.Handler {
 //go:embed assets/form.js
 var formJS []byte
 
+//go:embed assets/geist.woff2
+var geist []byte
+
+//go:embed assets/geist-mono.woff2
+var geistMono []byte
+
+var assets = map[string]struct {
+	contentType string
+	body        []byte
+}{
+	"form.js":          {"application/javascript", formJS},
+	"app.css":          {"text/css; charset=utf-8", css},
+	"htmx.min.js":      {"text/javascript; charset=utf-8", htmx},
+	"geist.woff2":      {"font/woff2", geist},
+	"geist-mono.woff2": {"font/woff2", geistMono},
+}
+
 func Routes(ctx context.Context, service *system.Service, identityService *identity.Service, llmService *llm.Service, limit func(http.Handler) http.Handler, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(Security)
-	var oauth *oauthAttempts
+	settings := llmAdmin{llm: llmService, identity: identityService, logger: logger}
 	forms(r, identityService, limit, func(p identity.Principal) {
-		if oauth != nil {
-			oauth.cancelSession(p)
+		if settings.oauth != nil {
+			settings.oauth.cancelSession(p)
 		}
 	})
+	r.Get("/settings", func(w http.ResponseWriter, r *http.Request) {
+		settings.renderSettings(w, r, http.StatusOK, pages.SettingsView{}, nil)
+	})
 	if llmService != nil {
-		oauth = llmRoutes(ctx, r, llmService, identityService, limit, logger)
+		settings.oauth = newOAuthAttempts(ctx)
+		settings.routes(r, limit)
 	}
 	dashboardPage := renderStatus(service, logger, pages.Dashboard)
 	r.Get("/", func(w http.ResponseWriter, req *http.Request) {
@@ -57,24 +78,16 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 		dashboardPage(w, req)
 	})
 	r.Get("/partials/system-status", renderStatus(service, logger, pages.StatusFragment))
-	assets := []struct {
-		name, contentType string
-		body              []byte
-	}{
-		{"form.js", "application/javascript", formJS},
-		{"app.css", "text/css; charset=utf-8", css},
-		{"htmx.min.js", "text/javascript; charset=utf-8", htmx},
-	}
-	for _, asset := range assets {
+	for name, asset := range assets {
 		etag := fmt.Sprintf(`"%x"`, sha256.Sum256(asset.body))
 		h := func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", asset.contentType)
 			w.Header().Set("Cache-Control", "no-cache")
 			w.Header().Set("ETag", etag)
-			http.ServeContent(w, r, asset.name, time.Time{}, bytes.NewReader(asset.body))
+			http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(asset.body))
 		}
-		r.Get("/assets/"+asset.name, h)
-		r.Head("/assets/"+asset.name, h)
+		r.Get("/assets/"+name, h)
+		r.Head("/assets/"+name, h)
 	}
 	return r
 }

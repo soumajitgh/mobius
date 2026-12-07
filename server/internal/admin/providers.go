@@ -54,23 +54,6 @@ func connectionRows(connections []llm.ConnectionMetadata) []pages.ProviderConnec
 	return rows
 }
 
-func (a llmAdmin) providers(w http.ResponseWriter, r *http.Request) {
-	a.renderProviders(w, r, http.StatusOK, "")
-}
-
-func (a llmAdmin) renderProviders(w http.ResponseWriter, r *http.Request, status int, message string) {
-	connections, err := a.llm.ListConnections(r.Context(), middleware.Principal(r).User.ID)
-	if err != nil {
-		Error(w, r, http.StatusServiceUnavailable)
-		return
-	}
-	saved := highlightID(r)
-	if !slices.ContainsFunc(connections, func(c llm.ConnectionMetadata) bool { return c.ID == saved }) {
-		saved = ""
-	}
-	a.render(w, r, status, pages.Providers(connectionRows(connections), saved, message, localOAuth(r)), nil)
-}
-
 func (a llmAdmin) connect(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("provider")
 	if r.Method == http.MethodPost {
@@ -80,7 +63,7 @@ func (a llmAdmin) connect(w http.ResponseWriter, r *http.Request) {
 		id = r.PostForm.Get("provider")
 	}
 	if id == "" && r.Method == http.MethodGet {
-		a.render(w, r, http.StatusOK, pages.ProviderPicker(providerOptions), nil)
+		a.renderSettings(w, r, http.StatusOK, pages.SettingsView{ProviderEditor: pages.ProviderPicker(providerOptions)}, nil)
 		return
 	}
 	option, ok := providerOption(id)
@@ -148,7 +131,7 @@ func (a llmAdmin) saveAPIKey(w http.ResponseWriter, r *http.Request, form pages.
 	})
 	switch {
 	case err == nil:
-		redirectAdmin(w, r, savedPath(providersPath, id))
+		redirectAdmin(w, r, savedPath("providers", id))
 		return
 	case errors.Is(err, llm.ErrProviderRejected):
 		form.KeyError = "The provider rejected this key."
@@ -163,14 +146,15 @@ func (a llmAdmin) saveAPIKey(w http.ResponseWriter, r *http.Request, form pages.
 }
 
 func (a llmAdmin) renderProviderSetup(w http.ResponseWriter, r *http.Request, status int, form pages.ProviderSetup) {
-	a.render(w, r, status, pages.ProviderSetupPage(form), pages.ProviderSetupForm(form))
+	fragment := pages.ProviderSetupForm(form)
+	a.renderSettings(w, r, status, pages.SettingsView{ProviderEditor: pages.ProviderSetupEditor(form)}, fragment)
 }
 
 func (a llmAdmin) removeProvider(w http.ResponseWriter, r *http.Request) {
 	err := a.llm.DeleteConnection(r.Context(), middleware.Principal(r).User.ID, chi.URLParam(r, "id"))
 	switch {
 	case err == nil:
-		redirectAdmin(w, r, providersPath)
+		redirectAdmin(w, r, settingsSection("providers"))
 	case errors.Is(err, llm.ErrConnectionInUse):
 		a.renderProviders(w, r, http.StatusConflict, "This connection is used by an LLM profile. Change or remove that profile first.")
 	case errors.Is(err, llm.ErrConnectionActive):

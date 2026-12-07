@@ -69,6 +69,9 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 			http.Redirect(w, req, "/admin/", http.StatusTemporaryRedirect)
 		}
 		ordinary.Get("/", redirect)
+		ordinary.Get("/settings", func(w http.ResponseWriter, req *http.Request) {
+			http.Redirect(w, req, "/admin/settings", http.StatusTemporaryRedirect)
+		})
 		ordinary.Mount("/admin", admin.Routes(ctx, service, identityService, llmService, limit, logger))
 		api.Identity(ordinary, identityService, limit)
 		if llmService != nil {

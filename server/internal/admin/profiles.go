@@ -14,20 +14,9 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/llm"
 )
 
-func (a llmAdmin) profiles(w http.ResponseWriter, r *http.Request) {
-	owner := middleware.Principal(r).User.ID
-	profiles, err := a.llm.ListProfiles(r.Context(), owner)
-	if err != nil {
-		renderLookupError(w, r, err)
-		return
-	}
-	connections, err := a.llm.ListConnections(r.Context(), owner)
-	if err != nil {
-		renderLookupError(w, r, err)
-		return
-	}
+func profileRows(profiles []llm.Profile, connections []pages.ProviderConnection) []pages.ProfileRow {
 	labels := make(map[string]string, len(connections))
-	for _, connection := range connectionRows(connections) {
+	for _, connection := range connections {
 		labels[connection.ID] = connection.Name + " · " + connection.Provider
 	}
 	slices.SortStableFunc(profiles, func(a, b llm.Profile) int {
@@ -37,11 +26,7 @@ func (a llmAdmin) profiles(w http.ResponseWriter, r *http.Request) {
 	for _, profile := range profiles {
 		rows = append(rows, pages.ProfileRow{ID: profile.ID, Name: profile.Name, Model: profile.Model, Connection: labels[profile.ConnectionID]})
 	}
-	saved := highlightID(r)
-	if !slices.ContainsFunc(profiles, func(profile llm.Profile) bool { return profile.ID == saved }) {
-		saved = ""
-	}
-	a.render(w, r, http.StatusOK, pages.Profiles(rows, saved, len(connections) > 0), nil)
+	return rows
 }
 
 func (a llmAdmin) profileForm(w http.ResponseWriter, r *http.Request) {
@@ -92,7 +77,7 @@ func (a llmAdmin) profileForm(w http.ResponseWriter, r *http.Request) {
 	}
 	err = save(r.Context(), owner, profile)
 	if err == nil {
-		redirectAdmin(w, r, savedPath(profilesPath, id))
+		redirectAdmin(w, r, savedPath("llm-profiles", id))
 		return
 	}
 	if errors.Is(err, llm.ErrNotFound) {
@@ -140,7 +125,11 @@ func parseProfile(r *http.Request, id string, form *pages.ProfileSetup) (llm.Pro
 }
 
 func (a llmAdmin) renderProfileForm(w http.ResponseWriter, r *http.Request, status int, form pages.ProfileSetup) {
-	a.render(w, r, status, pages.ProfileSetupPage(form), pages.ProfileSetupForm(form))
+	var view pages.SettingsView
+	if len(form.Connections) > 0 {
+		view.ProfileEditor = pages.ProfileSetupEditor(form)
+	}
+	a.renderSettings(w, r, status, view, pages.ProfileSetupForm(form))
 }
 
 func (a llmAdmin) removeProfile(w http.ResponseWriter, r *http.Request) {
@@ -149,5 +138,5 @@ func (a llmAdmin) removeProfile(w http.ResponseWriter, r *http.Request) {
 		renderLookupError(w, r, err)
 		return
 	}
-	redirectAdmin(w, r, profilesPath)
+	redirectAdmin(w, r, settingsSection("llm-profiles"))
 }

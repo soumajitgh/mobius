@@ -8,15 +8,18 @@ import (
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/server/internal/admin/templates/pages"
+	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	"github.com/soumajitgh/mobius/server/internal/llm"
 	"go.uber.org/zap"
 )
 
 const (
-	providersPath = "/admin/providers"
+	settingsPath  = "/admin/settings"
+	providersPath = settingsPath + "/providers"
 	connectPath   = providersPath + "/connect"
-	profilesPath  = "/admin/llm-profiles"
+	profilesPath  = settingsPath + "/llm-profiles"
 )
 
 type llmAdmin struct {
@@ -26,26 +29,22 @@ type llmAdmin struct {
 	logger   *zap.SugaredLogger
 }
 
-func llmRoutes(ctx context.Context, r chi.Router, service *llm.Service, ids *identity.Service, limit func(http.Handler) http.Handler, logger *zap.SugaredLogger) *oauthAttempts {
-	a := llmAdmin{llm: service, identity: ids, oauth: newOAuthAttempts(ctx), logger: logger}
-	r.Get("/providers", a.providers)
-	r.Get("/providers/connect", a.connect)
-	r.With(limit).Post("/providers/connect", a.connect)
-	r.Get("/providers/{id}/replace", a.replace)
-	r.With(limit).Post("/providers/{id}/replace", a.replace)
-	r.Post("/providers/{id}/remove", a.removeProvider)
-	r.With(limit).Post("/providers/{id}/reconnect", a.reconnect)
-	r.With(limit).Post("/providers/{id}/signout", a.signOutChatGPT)
-	r.Get("/providers/oauth/{attempt}", a.oauthStatus)
-	r.Post("/providers/oauth/{attempt}/cancel", a.cancelOAuth)
+func (a llmAdmin) routes(r chi.Router, limit func(http.Handler) http.Handler) {
+	r.Get("/settings/providers/connect", a.connect)
+	r.With(limit).Post("/settings/providers/connect", a.connect)
+	r.Get("/settings/providers/{id}/replace", a.replace)
+	r.With(limit).Post("/settings/providers/{id}/replace", a.replace)
+	r.Post("/settings/providers/{id}/remove", a.removeProvider)
+	r.With(limit).Post("/settings/providers/{id}/reconnect", a.reconnect)
+	r.With(limit).Post("/settings/providers/{id}/signout", a.signOutChatGPT)
+	r.Get("/settings/providers/oauth/{attempt}", a.oauthStatus)
+	r.Post("/settings/providers/oauth/{attempt}/cancel", a.cancelOAuth)
 
-	r.Get("/llm-profiles", a.profiles)
-	r.Get("/llm-profiles/new", a.profileForm)
-	r.Post("/llm-profiles/new", a.profileForm)
-	r.Get("/llm-profiles/{id}/edit", a.profileForm)
-	r.Post("/llm-profiles/{id}/edit", a.profileForm)
-	r.Post("/llm-profiles/{id}/remove", a.removeProfile)
-	return a.oauth
+	r.Get("/settings/llm-profiles/new", a.profileForm)
+	r.Post("/settings/llm-profiles/new", a.profileForm)
+	r.Get("/settings/llm-profiles/{id}/edit", a.profileForm)
+	r.Post("/settings/llm-profiles/{id}/edit", a.profileForm)
+	r.Post("/settings/llm-profiles/{id}/remove", a.removeProfile)
 }
 
 func isHTMX(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" }
@@ -60,11 +59,7 @@ func redirectAdmin(w http.ResponseWriter, r *http.Request, location string) {
 	http.Redirect(w, r, location, http.StatusSeeOther)
 }
 
-func (a llmAdmin) render(w http.ResponseWriter, r *http.Request, status int, page, fragment templ.Component) {
-	w.Header().Add("Vary", "HX-Request")
-	if isHTMX(r) && fragment != nil {
-		page, status = fragment, http.StatusOK
-	}
+func (a llmAdmin) render(w http.ResponseWriter, r *http.Request, status int, page templ.Component) {
 	var body bytes.Buffer
 	if err := page.Render(r.Context(), &body); err != nil {
 		a.logger.Error("render admin LLM settings")
@@ -75,6 +70,39 @@ func (a llmAdmin) render(w http.ResponseWriter, r *http.Request, status int, pag
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_, _ = body.WriteTo(w)
+}
+
+func (a llmAdmin) renderSettings(w http.ResponseWriter, r *http.Request, status int, view pages.SettingsView, fragment templ.Component) {
+	w.Header().Add("Vary", "HX-Request")
+	if isHTMX(r) && fragment != nil {
+		a.render(w, r, http.StatusOK, fragment)
+		return
+	}
+	if a.llm == nil {
+		a.render(w, r, status, pages.Settings(view))
+		return
+	}
+	owner := middleware.Principal(r).User.ID
+	connections, err := a.llm.ListConnections(r.Context(), owner)
+	if err != nil {
+		renderLookupError(w, r, err)
+		return
+	}
+	profiles, err := a.llm.ListProfiles(r.Context(), owner)
+	if err != nil {
+		renderLookupError(w, r, err)
+		return
+	}
+	view.LLMAvailable = true
+	view.Connections = connectionRows(connections)
+	view.Profiles = profileRows(profiles, view.Connections)
+	view.LocalOAuth = localOAuth(r)
+	view.Saved = highlightID(r)
+	a.render(w, r, status, pages.Settings(view))
+}
+
+func (a llmAdmin) renderProviders(w http.ResponseWriter, r *http.Request, status int, message string) {
+	a.renderSettings(w, r, status, pages.SettingsView{ProviderMessage: message}, nil)
 }
 
 func parseForm(w http.ResponseWriter, r *http.Request) bool {
@@ -94,8 +122,12 @@ func highlightID(r *http.Request) string {
 	return ""
 }
 
-func savedPath(path string, id string) string {
-	return path + "?saved=" + id
+func settingsSection(section string) string {
+	return settingsPath + "#" + section
+}
+
+func savedPath(section, id string) string {
+	return settingsPath + "?saved=" + id + "#" + section
 }
 
 func connectionLabel(connection llm.ConnectionMetadata) string {

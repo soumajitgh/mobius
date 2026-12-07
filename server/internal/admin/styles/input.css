@@ -2,6 +2,145 @@
 @import "basecoat-css/vega.css";
 @source "../templates/**/*.templ";
 
+@font-face {
+  font-family: Geist;
+  src: url("/admin/assets/geist.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/admin/assets/geist-mono.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@theme {
+  --font-sans: Geist, ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+}
+
 @utility page-gutters {
   padding-inline: clamp(1rem, 2.5vw, 2.5rem);
+}
+
+/* Basecoat already ships the neutral palette. Match the default shadcn dark accents. */
+.dark {
+  --accent: oklch(0.269 0 0);
+  --sidebar-ring: var(--ring);
+}
+
+@layer components {
+  .admin-shell {
+    @apply min-h-dvh pb-14 md:grid md:grid-cols-[13rem_minmax(0,1fr)] md:pb-0 lg:grid-cols-[14.5rem_minmax(0,1fr)];
+    padding-bottom: calc(3.5rem + env(safe-area-inset-bottom));
+
+    @variant md {
+      padding-bottom: 0;
+    }
+  }
+
+  .admin-top-row {
+    @apply flex h-12 min-w-0 items-center border-b border-border;
+  }
+
+  .site-header,
+  .admin-sidebar {
+    background: var(--sidebar);
+    color: var(--sidebar-foreground);
+  }
+
+  .admin-sidebar {
+    @apply md:sticky md:top-0 md:flex md:h-dvh md:flex-col md:border-r;
+    border-color: var(--sidebar-border);
+  }
+
+  .admin-sidebar-header {
+    @apply px-3;
+    border-color: var(--sidebar-border);
+  }
+
+  .admin-brand {
+    @apply inline-flex h-8 items-center rounded-sm text-[1.375rem] leading-none font-bold tracking-[-0.065em] focus-visible:outline-2 focus-visible:outline-offset-2;
+    outline-color: var(--sidebar-ring);
+  }
+
+  .admin-navigation {
+    @apply fixed inset-x-0 bottom-0 z-20 flex min-h-12 items-center justify-around gap-2 border-t px-2 py-1.5;
+    @apply md:static md:min-h-0 md:flex-1 md:flex-col md:items-stretch md:justify-between md:overflow-y-auto md:border-t-0 md:p-2;
+    background: var(--sidebar);
+    border-color: var(--sidebar-border);
+    padding-bottom: calc(0.375rem + env(safe-area-inset-bottom));
+
+    @variant md {
+      padding-bottom: 0.5rem;
+    }
+  }
+
+  .admin-navigation-main,
+  .admin-navigation-footer {
+    @apply min-w-0 flex-1 md:flex-none;
+  }
+
+  .admin-navigation-footer {
+    @apply md:border-t md:pt-2;
+    border-color: var(--sidebar-border);
+  }
+
+  .admin-nav-link {
+    @apply flex min-h-8 w-full items-center justify-center gap-2 rounded-md px-2 py-1 text-sm font-medium text-muted-foreground transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 md:justify-start;
+    outline-color: var(--sidebar-ring);
+  }
+
+  .admin-nav-link svg {
+    @apply size-[1.125rem] shrink-0 fill-none stroke-current;
+    stroke-width: 1.65;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .admin-nav-link:hover,
+  .admin-nav-link[data-active="true"] {
+    background: var(--sidebar-accent);
+    color: var(--sidebar-accent-foreground);
+  }
+
+  .page-content {
+    @apply mx-auto grid w-full max-w-7xl content-start gap-5 py-5 sm:gap-6 sm:py-6;
+  }
+
+  .admin-skip-link {
+    @apply sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-30 focus:rounded-md focus:bg-background focus:px-3 focus:py-2;
+  }
+
+  .settings-section {
+    @apply grid min-w-0 scroll-mt-4 gap-3 border-t border-border pt-5;
+  }
+
+  .settings-section:first-child {
+    @apply border-t-0 pt-0;
+  }
+
+  .settings-section-header {
+    @apply flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center;
+  }
+
+  .settings-empty {
+    @apply grid gap-1.5 rounded-xl border border-dashed border-border bg-card/45 px-4 py-6 sm:px-5;
+  }
+
+  .settings-list {
+    @apply divide-y divide-border rounded-xl border border-border bg-card;
+  }
+
+  .settings-row {
+    @apply flex flex-col gap-3 px-4 py-4 first:rounded-t-xl last:rounded-b-xl lg:flex-row lg:items-center lg:justify-between lg:px-5;
+  }
+
+  .settings-row-saved {
+    @apply bg-muted;
+  }
 }

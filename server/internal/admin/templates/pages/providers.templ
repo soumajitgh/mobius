@@ -28,46 +28,96 @@ type ProviderSetup struct {
 	KeyError   string
 }
 
-templ Providers(connections []ProviderConnection, saved, message string, localOAuth bool) {
-	@components.Layout("Providers") {
-		@components.AdminNav("providers")
-		<section class="mx-auto grid w-full max-w-5xl gap-6">
-			@components.PageHeader("Providers") {
-				<a class="btn" href="/admin/providers/connect">Connect provider</a>
-			}
-			if message!="" {
-				<p class="rounded-md border border-border px-4 py-3 text-sm" role="alert">{ message }</p>
-			}
-			if saved!="" {
-				<p class="text-sm text-muted-foreground" role="status">Connection saved.</p>
-			}
-			if len(connections)==0 {
-				<div class="card gap-2 p-6">
-					<h2 class="font-medium">No connected providers</h2>
-					<p class="text-sm text-muted-foreground">Connect a provider to use it in an LLM profile.</p>
-				</div>
-			} else {
-				<ul class="grid gap-3" aria-label="Saved provider connections">
-					for _, c := range connections {
-						<li class={ "card flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5", templ.KV("border-primary", c.ID==saved) }>
-							<div class="min-w-0">
-								<h2 class="font-medium wrap-anywhere">{ c.Name }</h2>
-								<p class="mt-1 text-sm text-muted-foreground">{ c.Provider }</p>
-							</div>
-							<div class="flex flex-wrap items-center gap-2">
-								<span class="badge" data-variant="secondary">{ c.Status }</span>
-								@providerActions(c, localOAuth)
-							</div>
-						</li>
+type SettingsView struct {
+	LLMAvailable    bool
+	LocalOAuth      bool
+	Connections     []ProviderConnection
+	Profiles        []ProfileRow
+	Saved           string
+	ProviderMessage string
+	ProviderEditor  templ.Component
+	ProfileEditor   templ.Component
+}
+
+templ Settings(view SettingsView) {
+	@components.AdminLayout("Settings", "settings") {
+		if view.LLMAvailable {
+			<section id="providers" class="settings-section" aria-labelledby="providers-title" tabindex="-1">
+				<header class="settings-section-header">
+					<div>
+						<h2 id="providers-title" class="text-base font-semibold tracking-tight">Provider connections</h2>
+						<p class="mt-1 text-sm text-muted-foreground">Manage API keys and ChatGPT sign-in for your LLM providers.</p>
+					</div>
+					if view.ProviderEditor == nil {
+						<a class="btn w-fit" href="/admin/settings/providers/connect#providers">Connect provider</a>
 					}
-				</ul>
-			}
+				</header>
+				if view.ProviderEditor != nil {
+					@view.ProviderEditor
+				}
+				if view.ProviderMessage != "" {
+					<p class="rounded-md border border-border px-4 py-3 text-sm" role="alert">{ view.ProviderMessage }</p>
+				}
+				@ProviderConnections(view.Connections, view.Saved, view.LocalOAuth)
+			</section>
+			<section id="llm-profiles" class="settings-section" aria-labelledby="profiles-title" tabindex="-1">
+				<header class="settings-section-header">
+					<div>
+						<h2 id="profiles-title" class="text-base font-semibold tracking-tight">LLM profiles</h2>
+						<p class="mt-1 text-sm text-muted-foreground">Choose a connection, model, and generation defaults for each profile.</p>
+					</div>
+					if len(view.Connections) > 0 && view.ProfileEditor == nil {
+						<a class="btn w-fit" data-variant="outline" href="/admin/settings/llm-profiles/new#llm-profiles">Add LLM profile</a>
+					}
+				</header>
+				if view.ProfileEditor != nil {
+					@view.ProfileEditor
+				}
+				@ProfileList(view.Profiles, view.Saved, len(view.Connections) > 0)
+			</section>
+		} else {
+			<p class="card p-5 text-sm">LLM settings are unavailable on this server.</p>
+		}
+		<section class="settings-section" aria-labelledby="session-title">
+			<header class="settings-section-header">
+				<h2 id="session-title" class="text-base font-semibold tracking-tight">Session</h2>
+				<form method="post" action="/admin/logout">
+					<button class="btn" data-variant="outline" type="submit">Sign out</button>
+				</form>
+			</header>
 		</section>
 	}
 }
 
+templ ProviderConnections(connections []ProviderConnection, saved string, localOAuth bool) {
+	if len(connections) == 0 {
+		<div class="settings-empty">
+			<h3 class="text-sm font-medium">No connected providers</h3>
+			<p class="text-sm text-muted-foreground">Connect a provider to use it in an LLM profile.</p>
+		</div>
+	} else {
+		<ul class="settings-list" aria-label="Saved provider connections">
+			for _, c := range connections {
+				<li class={ "settings-row", templ.KV("settings-row-saved", c.ID == saved) }>
+					<div class="min-w-0">
+						<h3 class="text-sm font-medium wrap-anywhere">{ c.Name }</h3>
+						<p class="mt-1 text-sm text-muted-foreground">{ c.Provider }</p>
+						if c.ID == saved {
+							<p class="mt-1 text-xs text-muted-foreground" role="status">Connection saved.</p>
+						}
+					</div>
+					<div class="flex flex-wrap items-center gap-2">
+						<span class="badge" data-variant="secondary">{ c.Status }</span>
+						@providerActions(c, localOAuth)
+					</div>
+				</li>
+			}
+		</ul>
+	}
+}
+
 templ providerActions(c ProviderConnection, localOAuth bool) {
-	{{ path := "/admin/providers/" + c.ID }}
+	{{ path := "/admin/settings/providers/" + c.ID }}
 	if c.ChatGPT {
 		if localOAuth {
 			<form method="post" action={ templ.SafeURL(path + "/reconnect") }>
@@ -80,7 +130,7 @@ templ providerActions(c ProviderConnection, localOAuth bool) {
 			</form>
 		}
 	} else {
-		<a class="btn" data-variant="outline" href={ templ.SafeURL(path + "/replace") }>Replace key</a>
+		<a class="btn" data-variant="outline" href={ templ.SafeURL(path + "/replace#providers") }>Replace key</a>
 	}
 	if !c.ChatGPT || c.Status!="Connected" {
 		@removeAction(path+"/remove", "Remove connection", "Remove “"+c.Name+"”?")
@@ -88,56 +138,54 @@ templ providerActions(c ProviderConnection, localOAuth bool) {
 }
 
 templ ProviderPicker(options []ProviderOption) {
-	@components.Layout("Connect provider") {
-		@components.AdminNav("providers")
-		<section class="mx-auto grid w-full max-w-2xl gap-5">
-			@backLink("/admin/providers", "Providers")
-			@components.PageHeader("Connect provider")
-			<form method="get" action="/admin/providers/connect" class="grid gap-4">
-				<fieldset class="grid gap-2">
-					<legend class="mb-3 text-sm font-medium">Choose a provider</legend>
-					for _, option := range options {
-						<label class="flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 hover:border-primary has-checked:border-primary">
-							<input type="radio" name="provider" value={ option.ID } required class="size-4 shrink-0 accent-primary"/>
-							<span class="flex-1 font-medium">{ option.Name }</span>
-							<span class="text-sm text-muted-foreground">{ option.Method }</span>
-						</label>
-					}
-				</fieldset>
-				<button type="submit" class="btn w-fit">Continue</button>
-			</form>
-		</section>
-	}
+	<div class="card grid max-w-2xl gap-4 p-5">
+		<div class="flex flex-wrap items-center justify-between gap-3">
+			<h3 class="font-semibold">Choose a provider</h3>
+			@backLink("/admin/settings#providers", "Cancel")
+		</div>
+		<form method="get" action="/admin/settings/providers/connect#providers" class="grid gap-4">
+			<fieldset class="grid gap-2">
+				<legend class="sr-only">Provider</legend>
+				for _, option := range options {
+					<label class="flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 hover:border-primary has-checked:border-primary">
+						<input type="radio" name="provider" value={ option.ID } required class="size-4 shrink-0 accent-primary"/>
+						<span class="flex-1 text-sm font-medium">{ option.Name }</span>
+						<span class="text-sm text-muted-foreground">{ option.Method }</span>
+					</label>
+				}
+			</fieldset>
+			<button type="submit" class="btn w-fit">Continue</button>
+		</form>
+	</div>
 }
 
-templ ProviderSetupPage(form ProviderSetup) {
-	@components.Layout(form.Provider.Name) {
-		@components.AdminNav("providers")
-		<section class="mx-auto grid w-full max-w-2xl gap-5">
+templ ProviderSetupEditor(form ProviderSetup) {
+	<div class="grid max-w-2xl gap-3">
+		<div class="flex flex-wrap items-center justify-between gap-3">
 			if form.Replace {
-				@backLink("/admin/providers", "Providers")
-				@components.PageHeader("Replace API key")
+				<h3 class="font-semibold">Replace API key</h3>
+				@backLink("/admin/settings#providers", "Cancel")
 			} else {
-				@backLink("/admin/providers/connect", "Choose provider")
-				@components.PageHeader("Connect " + form.Provider.Name)
+				<h3 class="font-semibold">Connect { form.Provider.Name }</h3>
+				@backLink("/admin/settings/providers/connect#providers", "Change provider")
 			}
-			@ProviderSetupForm(form)
-		</section>
-	}
+		</div>
+		@ProviderSetupForm(form)
+	</div>
 }
 
 templ ProviderSetupForm(form ProviderSetup) {
 	if form.ChatGPT && !form.LocalOAuth {
 		<div id="provider-form" class="card gap-4 p-5">
 			<p>ChatGPT sign-in requires a native Mobius server on this computer.</p>
-			<a class="btn w-fit" data-variant="outline" href="/admin/providers/connect">Choose another provider</a>
+			<a class="btn w-fit" data-variant="outline" href="/admin/settings/providers/connect#providers">Choose another provider</a>
 		</div>
 	} else {
 		<form
 			id="provider-form"
 			class="card grid gap-5 p-5"
 			method="post"
-			action={ templ.SafeURL(form.Action) }
+			action={ templ.SafeURL(form.Action + "#providers") }
 			hx-post={ form.Action }
 			hx-target="this"
 			hx-swap="outerHTML"
