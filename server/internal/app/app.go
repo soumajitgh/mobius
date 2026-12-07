@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/soumajitgh/mobius/server/internal/agentcreds/filestore"
+	"github.com/soumajitgh/mobius/server/internal/agentcreds/providers"
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/database"
@@ -23,6 +25,15 @@ import (
 )
 
 func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger) error {
+	credentialStore, err := filestore.New(cfg.DataDir.ProviderCredentialsPath(), cfg.Secret)
+	if err != nil {
+		return fmt.Errorf("configure agent credentials: %w", err)
+	}
+	if err := credentialStore.Check(ctx); err != nil {
+		return fmt.Errorf("open agent credentials: %w", err)
+	}
+	providerManager := providers.New(credentialStore, nil)
+
 	if cfg.WorkspaceRoot != "" {
 		ping, cancel := context.WithTimeout(ctx, 5*time.Second)
 		sandboxes, err := sandbox.NewDocker(ping, cfg.WorkspaceRoot)
@@ -72,14 +83,14 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger) erro
 		return fmt.Errorf("listen on %s: %w", cfg.Address(), err)
 	}
 	defer listener.Close()
-	return runListener(ctx, listener, cfg, identityService, logger)
+	return runListener(ctx, listener, cfg, identityService, providerManager, logger)
 }
 
-func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, logger *zap.SugaredLogger) error {
+func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, providerManager *providers.Manager, logger *zap.SugaredLogger) error {
 	journal := event.New(cfg.EventRetention)
 	service := system.New(journal, time.Now)
 	stream := httpserver.NewStream(journal, api.WriteProblem)
-	server := httpserver.New(httpserver.Router(service, journal, stream, identityService, cfg, logger), logger)
+	server := httpserver.New(httpserver.Router(service, journal, stream, identityService, providerManager, cfg, logger), logger)
 
 	if err := service.Start(); err != nil {
 		return fmt.Errorf("initialize system: %w", err)

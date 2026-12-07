@@ -64,10 +64,9 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, fmt.Errorf("LOG_LEVEL must be debug, info, warn, or error")
 	}
 
-	raw := value("MOBIUS_SECRET_TOKEN", "")
-	cfg.Secret, err = base64.StdEncoding.Strict().DecodeString(raw)
-	if err != nil || len(cfg.Secret) < 32 || base64.StdEncoding.EncodeToString(cfg.Secret) != raw {
-		return Config{}, fmt.Errorf("MOBIUS_SECRET_TOKEN requires base64 encoding of at least 32 random bytes")
+	cfg.Secret, err = DecodeSecretToken(value("MOBIUS_SECRET_TOKEN", ""))
+	if err != nil {
+		return Config{}, err
 	}
 	cfg.Production = value("APP_ENV", "production") != "development"
 	if proxy := value("MOBIUS_TRUSTED_PROXY", ""); proxy != "" {
@@ -81,6 +80,14 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+func DecodeSecretToken(raw string) ([]byte, error) {
+	secret, err := base64.StdEncoding.Strict().DecodeString(raw)
+	if err != nil || len(secret) < 32 || base64.StdEncoding.EncodeToString(secret) != raw {
+		return nil, fmt.Errorf("MOBIUS_SECRET_TOKEN requires base64 encoding of at least 32 random bytes")
+	}
+	return secret, nil
 }
 
 func (c Config) Address() string {

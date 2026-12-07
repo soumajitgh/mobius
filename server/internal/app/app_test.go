@@ -155,7 +155,7 @@ func TestFailedSQLiteMigrationPreventsStartup(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	cfg := config.Config{DataDir: dataDir, Host: "127.0.0.1"}
+	cfg := config.Config{DataDir: dataDir, Host: "127.0.0.1", Secret: make([]byte, 32)}
 	err = Run(ctx, cfg, zap.NewNop().Sugar())
 	if err == nil || !strings.Contains(err.Error(), "apply SQLite migrations") || !strings.Contains(err.Error(), path) {
 		t.Fatalf("startup migration error: %v", err)

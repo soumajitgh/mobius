@@ -17,6 +17,9 @@ func main() {
 }
 
 func run() int {
+	if len(os.Args) > 1 && os.Args[1] == "rekey-agent-creds" {
+		return runRekey(os.Args[2:])
+	}
 	development := os.Getenv("APP_ENV") == "development"
 	cfg, err := config.Load(os.LookupEnv)
 	if err != nil {

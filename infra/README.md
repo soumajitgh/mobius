@@ -18,6 +18,8 @@ Run `make runner-image` to build `mobius-runner:local` from the [runner Dockerfi
 
 Compose mounts the `mobius_data` volume at `/var/lib/mobius`. SQLite stores `db/mobius.db` and its write-ahead log sidecars there. `docker compose down` retains the volume. For a custom mount, choose an absolute `MOBIUS_DATA_DIR` on local persistent storage that the server account can write to. The container runs as UID/GID `65532:65532`.
 
+The same data directory holds `credentials/providers.json`. Mobius creates the encrypted file when an account first saves a provider connection. Keep the corresponding `MOBIUS_SECRET_TOKEN` available when restoring that file from a backup.
+
 Mobius applies pending migrations before listening. To manage the schema explicitly, stop the server with `docker compose stop server`, then run `make migrate-status`, `make migrate-up`, or `make migrate-down`. For a native server, stop the process and run `CGO_ENABLED=1 go run -mod=readonly ./cmd/migrate status` from `server/` with the same `MOBIUS_DATA_DIR`. [Writing SQL migrations](../server/migrations/README.md)
 
 ### Switching an existing installation
@@ -26,7 +28,12 @@ Stop the old server and its PostgreSQL service before starting the SQLite-backed
 
 ## Rotate the signing key
 
-Stop the Mobius server. With the `sqlite3` CLI, open `db/mobius.db` under the instance data directory and revoke all active sign-in sessions.
+Stop the Mobius server. Keep the old `MOBIUS_SECRET_TOKEN` configured while re-encrypting provider credentials. If you have a provider credential file, supply the new token as a single line on standard input.
+
+- For a native server, run `mobius rekey-agent-creds` with the instance's `MOBIUS_DATA_DIR`.
+- For Compose, run `docker compose run --rm -T --no-deps server rekey-agent-creds` with the old token still in the Compose environment.
+
+Start the server with the new token only after the rekey command succeeds. Before starting it, use the `sqlite3` CLI to open `db/mobius.db` under the instance data directory and revoke all active sign-in sessions.
 
 ```sql
 UPDATE sessions

@@ -42,6 +42,9 @@ type Connection struct {
 // ErrNotFound indicates that the connection does not exist for the given owner.
 var ErrNotFound = errors.New("provider connection not found")
 
+// ErrInvalid indicates that a connection or its owner failed validation.
+var ErrInvalid = errors.New("invalid provider connection")
+
 // Store scopes all operations to one Mobius account. Callers supply the owner ID
 // from a trusted source. Implementations reject a zero owner ID.
 type Store interface {
