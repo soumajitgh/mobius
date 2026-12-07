@@ -5,10 +5,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strconv"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/identity"
@@ -24,21 +22,6 @@ type bootstrapRequest struct {
 type loginRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
-}
-
-type createAccountRequest struct {
-	Name     string `json:"name"`
-	Email    string `json:"email"`
-	Password string `json:"password"`
-	Role     string `json:"role"`
-}
-
-type updateAccountRequest struct {
-	Name     *string `json:"name"`
-	Email    *string `json:"email"`
-	Role     *string `json:"role"`
-	Active   *bool   `json:"is_active"`
-	Password *string `json:"password"`
 }
 
 func decode[T any](w http.ResponseWriter, r *http.Request) (T, error) {
@@ -136,63 +119,15 @@ func Identity(r chi.Router, s *identity.Service, limit func(http.Handler) http.H
 	protected.Post("/api/v1/auth/logout", endpoint(204, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, s.Logout(r.Context(), middleware.Principal(r))
 	}))
-	admins := protected.With(middleware.Role("admin"))
-	admins.Post("/api/v1/users", endpoint(201, func(w http.ResponseWriter, r *http.Request) (any, error) {
-		i, e := decode[createAccountRequest](w, r)
-		if e != nil {
-			return nil, e
+	protected.Patch("/api/v1/auth/me", endpoint(204, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		i, err := decode[struct {
+			Name     *string `json:"name"`
+			Email    *string `json:"email"`
+			Password *string `json:"password"`
+		}](w, r)
+		if err != nil {
+			return nil, err
 		}
-		return nil, s.Create(r.Context(), identity.CreateAccountInput{
-			AccountInput: identity.AccountInput{Name: i.Name, Email: i.Email, Password: i.Password},
-			Role:         i.Role,
-		})
+		return nil, s.Update(r.Context(), middleware.Principal(r).User.ID, identity.UpdateAccountInput{Name: i.Name, Email: i.Email, Password: i.Password})
 	}))
-	admins.Get("/api/v1/users", endpoint(200, func(w http.ResponseWriter, r *http.Request) (any, error) {
-		q := r.URL.Query()
-		n, o := 100, 0
-		var e error
-		if q.Has("limit") {
-			n, e = strconv.Atoi(q.Get("limit"))
-		}
-		if e != nil || n < 1 || n > 100 {
-			return nil, identity.Fields{"limit": "range"}
-		}
-		if q.Has("offset") {
-			o, e = strconv.Atoi(q.Get("offset"))
-		}
-		if e != nil || o < 0 {
-			return nil, identity.Fields{"offset": "range"}
-		}
-		users, e := s.List(r.Context(), n, o)
-		out := make([]Account, 0, len(users))
-		for _, u := range users {
-			out = append(out, view(u))
-		}
-		return out, e
-	}))
-	for _, method := range []string{"GET", "PATCH", "DELETE"} {
-		code := 204
-		if method == "GET" {
-			code = 200
-		}
-		admins.Method(method, "/api/v1/users/{id}", endpoint(code, func(w http.ResponseWriter, r *http.Request) (any, error) {
-			id, e := uuid.Parse(chi.URLParam(r, "id"))
-			if e != nil {
-				return nil, identity.Fields{"id": "uuid"}
-			}
-			if method == "GET" {
-				u, e := s.Get(r.Context(), id)
-				return view(u), e
-			}
-			var change identity.UpdateAccountInput
-			if method == "PATCH" {
-				input, e := decode[updateAccountRequest](w, r)
-				if e != nil {
-					return nil, e
-				}
-				change = identity.UpdateAccountInput(input)
-			}
-			return nil, s.Update(r.Context(), id, change, method == "DELETE")
-		}))
-	}
 }

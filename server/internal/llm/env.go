@@ -1,15 +1,11 @@
 package llm
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 )
 
-const APIKeyOwnerEnv = "MOBIUS_LLM_OWNER_EMAIL"
-
 type EnvironmentKeys struct {
-	OwnerEmail  string
 	Connections []Connection `json:"-"`
 }
 
@@ -43,11 +39,6 @@ func LoadEnvironmentKeys(lookup func(string) (string, bool)) (EnvironmentKeys, e
 			return EnvironmentKeys{}, fmt.Errorf("%s must be an HTTP or HTTPS base URL when %s is set", spec.endpoint, spec.key)
 		}
 		config.Connections = append(config.Connections, c)
-	}
-	email, _ := lookup(APIKeyOwnerEnv)
-	config.OwnerEmail = strings.ToLower(strings.TrimSpace(email))
-	if len(config.Connections) != 0 && config.OwnerEmail == "" {
-		return EnvironmentKeys{}, errors.New(APIKeyOwnerEnv + " is required when provider API keys are configured")
 	}
 	return config, nil
 }

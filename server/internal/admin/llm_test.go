@@ -92,14 +92,8 @@ func setup(t *testing.T, oauth llm.ChatGPTAuthenticator) fixture {
 		t.Fatal(err)
 	}
 	ids := identity.New(identitysqlite.New(db.DB), secret, log)
-	const first, second, password = "first@example.test", "second@example.test", "example test password"
+	const first, password = "first@example.test", "example test password"
 	if err := ids.Bootstrap(ctx, identity.BootstrapInput{Email: first, Password: password, Confirmation: password}); err != nil {
-		t.Fatal(err)
-	}
-	if err := ids.Create(ctx, identity.CreateAccountInput{
-		AccountInput: identity.AccountInput{Email: second, Name: "Second", Password: password},
-		Role:         "admin",
-	}); err != nil {
 		t.Fatal(err)
 	}
 	login := func(email string) adminSession {
@@ -121,7 +115,7 @@ func setup(t *testing.T, oauth llm.ChatGPTAuthenticator) fixture {
 	sdk := llm.NewService(store, validator{}, oauth)
 	journal := event.New(50)
 	router := httpserver.Router(ctx, system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), ids, sdk, nil, config.Config{}, log)
-	return fixture{router: router, store: store, sdk: sdk, first: login(first), second: login(second), ids: ids}
+	return fixture{router: router, store: store, sdk: sdk, first: login(first), second: login(first), ids: ids}
 }
 
 func (f fixture) request(method, path string, user adminSession, values url.Values, htmx bool) *httptest.ResponseRecorder {
@@ -198,8 +192,6 @@ func TestAdminProviderAndLLMProfileForms(t *testing.T) {
 	if strings.Contains(list.Body.String(), "example-valid-key") {
 		t.Fatal("provider list exposed the key")
 	}
-	expect(t, f.request("GET", settings, f.second, nil, false), 200, "No connected providers")
-	expect(t, f.request("GET", providers+"/"+c+"/replace", f.second, nil, false), 404, "")
 	expect(t, f.request("GET", profiles+"/new", f.first, nil, false), 200, "Team account · Anthropic")
 	profile := url.Values{"name": {"Code review"}, "connection": {c}, "model": {"example-model"}, "temperature": {"5"}}
 	expect(t, f.request("POST", profiles+"/new", f.first, profile, true), 200, "Enter a number from 0 to 2.")

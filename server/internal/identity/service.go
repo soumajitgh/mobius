@@ -31,9 +31,6 @@ type Repository interface {
 	Initialized(context.Context) (bool, error)
 	Bootstrap(context.Context, Credentials) error
 	SyncRoot(context.Context, string, string, func() string, func(string) (bool, bool)) (SyncAction, error)
-	Create(context.Context, Credentials) error
-	List(context.Context, int, int) ([]Account, error)
-	Get(context.Context, uuid.UUID) (Account, error)
 	Update(context.Context, uuid.UUID, Changes) error
 	ByEmail(context.Context, string) (Credentials, error)
 	Open(context.Context, Credentials, uuid.UUID, string, string, string, string) error
@@ -42,15 +39,16 @@ type Repository interface {
 	Close(context.Context, uuid.UUID) error
 }
 type Service struct {
-	repo      Repository
-	passwords *passwordHasher
-	tokens    tokens
-	dummy     string
-	v         *validator.Validate
-	log       *zap.SugaredLogger
+	repo           Repository
+	passwords      *passwordHasher
+	tokens         tokens
+	dummy          string
+	v              *validator.Validate
+	log            *zap.SugaredLogger
+	afterBootstrap func(context.Context) error
 }
 
-func New(r Repository, key []byte, log *zap.SugaredLogger) *Service {
+func New(r Repository, key []byte, log *zap.SugaredLogger, afterBootstrap ...func(context.Context) error) *Service {
 	passwords := newPasswordHasher()
 	return &Service{
 		repo:      r,
@@ -59,6 +57,14 @@ func New(r Repository, key []byte, log *zap.SugaredLogger) *Service {
 		dummy:     passwords.Hash(randomToken()),
 		v:         newValidator(),
 		log:       log,
+		afterBootstrap: func(ctx context.Context) error {
+			for _, hook := range afterBootstrap {
+				if err := hook(ctx); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
 	}
 }
 func (s *Service) Login(c context.Context, i LoginInput, agent, ip string, admin bool) (pair Pair, err error) {

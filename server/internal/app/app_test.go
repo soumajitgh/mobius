@@ -14,6 +14,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/database"
+	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/migrations"
 	"go.uber.org/zap"
 )
@@ -25,6 +26,16 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 	}
 	cfg := config.Config{Host: "127.0.0.1", Port: freeTestPort(t),
 		DataDir: dataDir, Secret: make([]byte, 32), EventRetention: 256}
+	keys, err := llm.LoadEnvironmentKeys(func(name string) (string, bool) {
+		if name == "OPENAI_API_KEY" {
+			return "test-provider-key", true
+		}
+		return "", false
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.LLMEnvironment = keys
 	client := &http.Client{Timeout: time.Second}
 	t.Cleanup(client.CloseIdleConnections)
 	base := "http://" + cfg.Address()
@@ -37,6 +48,12 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 		requestTestJSON(t, client, base, "POST", "/api/v1/onboarding", bootstrap, "", 201, nil)
 		requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", credentials, "", 200, &originalTokens)
 		requestTestJSON(t, client, base, "GET", "/api/v1/auth/me", "", originalTokens.AccessToken, 200, &original)
+		var connections []api.AgentCredential
+		requestTestJSON(t, client, base, "GET", "/api/v1/agent-credentials", "", originalTokens.AccessToken, 200, &connections)
+		if len(connections) != 1 || connections[0].Id != "env-openai" {
+			t.Fatal("onboarding did not sync the provider connection")
+		}
+
 	})
 	t.Run("restart", func(t *testing.T) {
 		startTestServer(t, client, cfg)
@@ -173,7 +190,7 @@ func TestDevelopmentRootUserSyncedOnStartup(t *testing.T) {
 			requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", `{"email":"root@example.org","password":"second-dev-password"}`, "", 200, nil)
 		})
 
-		t.Run("restart with new root email creates admin while keeping existing accounts", func(t *testing.T) {
+		t.Run("restart with new email renames the sole account", func(t *testing.T) {
 			cfg := config.Config{
 				Host:           "127.0.0.1",
 				Port:           freeTestPort(t),
@@ -185,7 +202,7 @@ func TestDevelopmentRootUserSyncedOnStartup(t *testing.T) {
 			}
 			base := startTestServer(t, client, cfg)
 			requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", `{"email":"other@example.org","password":"different password"}`, "", 200, nil)
-			requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", `{"email":"root@example.org","password":"second-dev-password"}`, "", 200, nil)
+			requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", `{"email":"root@example.org","password":"second-dev-password"}`, "", 401, nil)
 		})
 	})
 

@@ -15,10 +15,10 @@ func (s *Service) Bootstrap(c context.Context, i BootstrapInput) error {
 	if e := validate(s.v, i); e != nil {
 		return e
 	}
-	account := AccountInput{Name: "Administrator", Email: i.Email}
-	e = s.repo.Bootstrap(c, newCredentials(account, "admin", s.passwords.Hash(i.Password)))
+	e = s.repo.Bootstrap(c, newCredentials(i.Email, s.passwords.Hash(i.Password)))
 	if e == nil {
 		s.log.Info("onboarding completed")
+		return s.afterBootstrap(c)
 	}
 	return e
 }

@@ -8,6 +8,8 @@ The Environment Agent builds reusable Docker development environments from a sav
 2. Set `MOBIUS_ENVIRONMENT_BASE=bin/environment-base` in `server/.env` and restart the backend with `make dev-backend`. If you run the backend from another directory, use the manifest’s absolute path.
 3. Sign in and configure an LLM profile with tool-calling support. The build request must reference a profile owned by the same account as the API access token.
 
+Server-side API key variables such as `OPENAI_API_KEY` attach to the sole Mobius account on onboarding and on startup. Restart after changing a key.
+
 ## Build and launch an environment
 
 Send requests with an `Authorization: Bearer <access-token>` header. To start a build, send this JSON body to `POST /api/v1/environments`, replacing `my-profile` with your saved profile ID.

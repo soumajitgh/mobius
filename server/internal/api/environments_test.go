@@ -40,9 +40,6 @@ func TestEnvironmentReplayOwnership(t *testing.T) {
 	if err = users.Bootstrap(ctx, identity.BootstrapInput{Email: "admin@example.org", Password: password, Confirmation: password}); err != nil {
 		t.Fatal(err)
 	}
-	if err = users.Create(ctx, identity.CreateAccountInput{AccountInput: identity.AccountInput{Name: "Member", Email: "member@example.org", Password: password}, Role: "user"}); err != nil {
-		t.Fatal(err)
-	}
 	login := func(email string) identity.Pair {
 		pair, err := users.Login(ctx, identity.LoginInput{Email: email, Password: password}, "", "", false)
 		if err != nil {
@@ -50,7 +47,7 @@ func TestEnvironmentReplayOwnership(t *testing.T) {
 		}
 		return pair
 	}
-	admin, member := login("admin@example.org"), login("member@example.org")
+	admin := login("admin@example.org")
 	p, err := users.Authenticate(ctx, admin.Access)
 	if err != nil {
 		t.Fatal(err)
@@ -73,8 +70,6 @@ func TestEnvironmentReplayOwnership(t *testing.T) {
 		return w
 	}
 	request("GET", "", "", 401)
-	request("GET", "/events", member.Access, 404)
-	request("POST", "/cancel", member.Access, 404)
 	request("POST", "/cancel", admin.Access, 204)
 	history := request("GET", "/events", admin.Access, 200)
 	var events []env.Event

@@ -16,16 +16,16 @@ import (
 
 // Defines values for AccountRole.
 const (
-	AccountRoleAdmin AccountRole = "admin"
-	AccountRoleUser  AccountRole = "user"
+	Admin AccountRole = "admin"
+	User  AccountRole = "user"
 )
 
 // Valid indicates whether the value is a known member of the AccountRole enum.
 func (e AccountRole) Valid() bool {
 	switch e {
-	case AccountRoleAdmin:
+	case Admin:
 		return true
-	case AccountRoleUser:
+	case User:
 		return true
 	default:
 		return false
@@ -44,24 +44,6 @@ func (e AgentCredentialAuthType) Valid() bool {
 	case ApiKey:
 		return true
 	case Oauth:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for CreateUserInputRole.
-const (
-	CreateUserInputRoleAdmin CreateUserInputRole = "admin"
-	CreateUserInputRoleUser  CreateUserInputRole = "user"
-)
-
-// Valid indicates whether the value is a known member of the CreateUserInputRole enum.
-func (e CreateUserInputRole) Valid() bool {
-	switch e {
-	case CreateUserInputRoleAdmin:
-		return true
-	case CreateUserInputRoleUser:
 		return true
 	default:
 		return false
@@ -209,24 +191,6 @@ func (e SystemStatusStatus) Valid() bool {
 	}
 }
 
-// Defines values for UpdateUserInputRole.
-const (
-	UpdateUserInputRoleAdmin UpdateUserInputRole = "admin"
-	UpdateUserInputRoleUser  UpdateUserInputRole = "user"
-)
-
-// Valid indicates whether the value is a known member of the UpdateUserInputRole enum.
-func (e UpdateUserInputRole) Valid() bool {
-	switch e {
-	case UpdateUserInputRoleAdmin:
-		return true
-	case UpdateUserInputRoleUser:
-		return true
-	default:
-		return false
-	}
-}
-
 // Account defines model for Account.
 type Account struct {
 	Email    openapi_types.Email `json:"email"`
@@ -248,17 +212,6 @@ type AgentCredential struct {
 
 // AgentCredentialAuthType defines model for AgentCredential.AuthType.
 type AgentCredentialAuthType string
-
-// CreateUserInput defines model for CreateUserInput.
-type CreateUserInput struct {
-	Email    openapi_types.Email `json:"email"`
-	Name     string              `json:"name"`
-	Password string              `json:"password"`
-	Role     CreateUserInputRole `json:"role"`
-}
-
-// CreateUserInputRole defines model for CreateUserInput.Role.
-type CreateUserInputRole string
 
 // EnvironmentBuildInput defines model for EnvironmentBuildInput.
 type EnvironmentBuildInput struct {
@@ -406,17 +359,12 @@ type TokenPair struct {
 	RefreshToken string `json:"refresh_token"`
 }
 
-// UpdateUserInput defines model for UpdateUserInput.
-type UpdateUserInput struct {
+// UpdateAccountInput defines model for UpdateAccountInput.
+type UpdateAccountInput struct {
 	Email    *openapi_types.Email `json:"email,omitempty"`
-	IsActive *bool                `json:"is_active,omitempty"`
 	Name     *string              `json:"name,omitempty"`
 	Password *string              `json:"password,omitempty"`
-	Role     *UpdateUserInputRole `json:"role,omitempty"`
 }
-
-// UpdateUserInputRole defines model for UpdateUserInput.Role.
-type UpdateUserInputRole string
 
 // EnvironmentCursor defines model for EnvironmentCursor.
 type EnvironmentCursor = int64

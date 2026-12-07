@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/database"
@@ -141,10 +142,6 @@ func TestIdentityLifecycle(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = s.Update(c, p.User.ID, identity.UpdateAccountInput{}, true); !errors.Is(e, identity.ErrConflict) {
-		t.Fatal(e)
-	}
-	adminID := p.User.ID
 	fresh, e := s.Refresh(c, pair.Refresh)
 	if e != nil {
 		t.Fatal(e)
@@ -155,23 +152,10 @@ func TestIdentityLifecycle(t *testing.T) {
 	if _, e = s.Authenticate(c, fresh.Access); !errors.Is(e, identity.ErrDenied) {
 		t.Fatal(e)
 	}
-	managedAccount := identity.AccountInput{Name: "Managed account", Email: i.Email, Password: i.Password}
-	u := identity.CreateAccountInput{AccountInput: managedAccount, Role: "user"}
-	if e = s.Create(c, u); !errors.Is(e, identity.ErrConflict) {
-		t.Fatal(e)
-	}
-	u.Email = "member@example.org"
-	if e = s.Create(c, u); e != nil {
-		t.Fatal(e)
-	}
 	wrong := login
 	wrong.Password = "incorrect example password"
 	if _, err := s.Login(c, wrong, "", "", false); !errors.Is(err, identity.ErrDenied) {
 		t.Fatal(err)
-	}
-	login.Email = u.Email
-	if _, e = s.Login(c, login, "", "", true); !errors.Is(e, identity.ErrDenied) {
-		t.Fatal(e)
 	}
 	pair, e = s.Login(c, login, "", "", false)
 	if e != nil {
@@ -181,9 +165,10 @@ func TestIdentityLifecycle(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if w := request("GET", "/api/v1/users/"+adminID.String(), "", pair.Access, nil); w.Code != 403 {
+	if w := request("POST", "/api/v1/users", "{}", pair.Access, nil); w.Code != 404 {
 		t.Fatal(w.Code)
 	}
+
 	if w := request("GET", "/api/v1/auth/me", "", pair.Access, nil); w.Code != 200 || strings.Contains(w.Body.String(), "password") {
 		t.Fatal(w.Code)
 	}
@@ -204,7 +189,7 @@ func TestIdentityLifecycle(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	member, e := repo.ByEmail(c, login.Email)
+	member, e := repo.ByEmail(c, strings.ToLower(strings.TrimSpace(login.Email)))
 	if e != nil || member.LastLoginAt == nil {
 		t.Fatalf("read last login time: %v", e)
 	}
@@ -224,29 +209,20 @@ func TestIdentityLifecycle(t *testing.T) {
 	if _, e = s.Refresh(c, expiring.Refresh); !errors.Is(e, identity.ErrDenied) {
 		t.Fatalf("expired session refresh: %v", e)
 	}
-	inactive := false
-	if e = s.Update(c, p.User.ID, identity.UpdateAccountInput{Active: &inactive}, false); e != nil {
-		t.Fatal(e)
+	if w := request("PATCH", "/api/v1/auth/me", `{"password":"new instance password"}`, pair.Access, nil); w.Code != 401 {
+		t.Fatal(w.Code)
 	}
-	if _, e = s.Login(c, login, "", "", false); !errors.Is(e, identity.ErrDenied) {
-		t.Fatal(e)
+	updated, err := s.Login(c, login, "", "", false)
+	if err != nil {
+		t.Fatal(err)
 	}
-	second := identity.CreateAccountInput{AccountInput: managedAccount, Role: "admin"}
-	second.Email = "other@example.com"
-	if e := s.Create(c, second); e != nil {
-		t.Fatal(e)
+	if w := request("PATCH", "/api/v1/auth/me", `{"password":"new instance password"}`, updated.Access, nil); w.Code != 204 {
+		t.Fatal(w.Code)
 	}
-	other, e := repo.ByEmail(c, second.Email)
-	if e != nil {
-		t.Fatal(e)
+	if _, err = s.Authenticate(c, updated.Access); !errors.Is(err, identity.ErrDenied) {
+		t.Fatal(err)
 	}
-	demote := "user"
-	go func() { results <- s.Update(c, adminID, identity.UpdateAccountInput{Role: &demote}, false) }()
-	go func() { results <- s.Update(c, other.ID, identity.UpdateAccountInput{Active: &inactive}, false) }()
-	a, b = <-results, <-results
-	if !(a == nil && errors.Is(b, identity.ErrConflict) || b == nil && errors.Is(a, identity.ErrConflict)) {
-		t.Fatalf("last administrator invariant: %v %v", a, b)
-	}
+
 }
 
 func TestSyncRootRestoresDeletedAndDemotedAdmin(t *testing.T) {
@@ -295,5 +271,65 @@ func TestSyncRootRestoresDeletedAndDemotedAdmin(t *testing.T) {
 	}
 	if _, e := s.Login(c, identity.LoginInput{Email: "root@example.org", Password: "restored password"}, "", "", true); e != nil {
 		t.Fatalf("expected restored admin login to succeed, got %v", e)
+	}
+}
+
+func TestMigrateToSingleAccount(t *testing.T) {
+	ctx := t.Context()
+	db, err := database.OpenSQLite(ctx, filepath.Join(t.TempDir(), "upgrade.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Pool.Close()
+	migration, err := migrations.Provider(db.Pool, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = migration.UpTo(ctx, 20261207000000); err != nil {
+		t.Fatal(err)
+	}
+	owner := uuid.New()
+	secondary := uuid.New()
+	session := uuid.New()
+	_, err = db.Pool.ExecContext(ctx, `
+		INSERT INTO users (id,name,email,password_hash,role,created_at) VALUES
+		  (?,'Owner','owner@example.org','unused','admin','2026-12-01'),
+		  (?,'Secondary','secondary@example.org','unused','admin','2026-12-02');
+	`, owner, secondary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Pool.ExecContext(ctx, `
+		INSERT INTO sessions(id,user_id,token_family_id,refresh_token_hash,user_agent,expires_at)
+		VALUES(?,?,'family','hash','','2099-01-01')
+	`, session, secondary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = migration.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	repo := identitysqlite.New(db.DB)
+	got, err := repo.Owner(ctx)
+	if err != nil || got.ID != owner {
+		t.Fatalf("selected owner %v: %v", got.ID, err)
+	}
+	if _, err = repo.ByEmail(ctx, "secondary@example.org"); !errors.Is(err, identity.ErrMissing) {
+		t.Fatalf("archived account lookup: %v", err)
+	}
+	if _, err = repo.Current(ctx, session); !errors.Is(err, identity.ErrDenied) {
+		t.Fatalf("archived session authentication: %v", err)
+	}
+	var archived, revoked bool
+	err = db.Pool.QueryRowContext(ctx, `
+		SELECT (SELECT NOT is_active AND deleted_at IS NOT NULL FROM users WHERE id=?),
+		       (SELECT revoked_at IS NOT NULL FROM sessions WHERE id=?)
+	`, secondary, session).Scan(&archived, &revoked)
+	if err != nil || !archived || !revoked {
+		t.Fatalf("archive or revocation missing: %v", err)
+	}
+	_, err = db.Pool.ExecContext(ctx, "INSERT INTO users(id,name,email,password_hash) VALUES(?,'Extra','extra@example.org','unused')", uuid.New())
+	if err == nil {
+		t.Fatal("SQLite accepted a second live account")
 	}
 }

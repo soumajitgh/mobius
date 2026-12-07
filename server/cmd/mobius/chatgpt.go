@@ -29,11 +29,20 @@ func runChatGPT(command string, args []string) int {
 		}
 		return 2
 	}
-	ownerID, err := uuid.Parse(*owner)
-	if err != nil || ownerID == uuid.Nil || !llm.ValidID(*id) || flags.NArg() != 0 {
-		fmt.Fprintln(os.Stderr, "usage: mobius", command, "-owner ACCOUNT_ID -id CONNECTION_ID")
+	var ownerID uuid.UUID
+	if *owner != "" {
+		parsed, err := uuid.Parse(*owner)
+		if err != nil || parsed == uuid.Nil {
+			fmt.Fprintln(os.Stderr, "invalid Mobius account ID")
+			return 2
+		}
+		ownerID = parsed
+	}
+	if !llm.ValidID(*id) || flags.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, "usage: mobius", command, "-id CONNECTION_ID")
 		return 2
 	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := chatGPTCommand(ctx, command, ownerID, *id); err != nil {
@@ -56,11 +65,15 @@ func chatGPTCommand(ctx context.Context, command string, owner uuid.UUID, id str
 		return err
 	}
 	defer clear(secret)
-	if command == "connect-chatgpt" {
-		if err := verifyChatGPTOwner(ctx, layout.DatabasePath(), owner); err != nil {
-			return err
-		}
+	soleOwner, err := chatGPTOwner(ctx, layout.DatabasePath())
+	if err != nil {
+		return err
 	}
+	if owner != uuid.Nil && owner != soleOwner {
+		return errors.New("account ID does not match the Mobius owner")
+	}
+	owner = soleOwner
+
 	store, err := filestore.New(layout.LLMStorePath(), secret)
 	if err != nil {
 		return err
@@ -84,21 +97,21 @@ func chatGPTCommand(ctx context.Context, command string, owner uuid.UUID, id str
 	return err
 }
 
-func verifyChatGPTOwner(ctx context.Context, path string, owner uuid.UUID) error {
+func chatGPTOwner(ctx context.Context, path string) (uuid.UUID, error) {
 	if _, err := os.Stat(path); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return errors.New("complete Mobius onboarding before connecting ChatGPT")
+			return uuid.Nil, errors.New("complete Mobius onboarding before managing ChatGPT")
 		}
-		return err
+		return uuid.Nil, err
 	}
 	db, err := database.OpenSQLite(ctx, path)
 	if err != nil {
-		return err
+		return uuid.Nil, err
 	}
 	defer db.Pool.Close()
-	account, err := identitysqlite.New(db.DB).Get(ctx, owner)
-	if errors.Is(err, identity.ErrMissing) || (err == nil && !account.IsActive) {
-		return errors.New("Mobius account is missing or inactive")
+	account, err := identitysqlite.New(db.DB).Owner(ctx)
+	if errors.Is(err, identity.ErrMissing) {
+		return uuid.Nil, errors.New("complete Mobius onboarding before managing ChatGPT")
 	}
-	return err
+	return account.ID, err
 }
