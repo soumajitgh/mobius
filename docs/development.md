@@ -33,14 +33,15 @@
 
 | Input | Behavior |
 | --- | --- |
-| Root `.env` | Compose interpolation only |
-| Server `.env.example` and local `server/.env` | Reference values. Set overrides in the process environment, for example `HOST=127.0.0.1 PORT=8090 LOG_LEVEL=debug make dev-backend`. |
+| Root `.env` | Compose interpolation, `.env` when running from the repository root, and fallback values when running from `server/` for keys absent or empty in `server/.env`. |
+| Server `.env.example` and local `server/.env` | Loaded automatically when present in `server/` by the Go server and migration CLI. Exported process environment variables take precedence, for example `HOST=127.0.0.1 PORT=8090 LOG_LEVEL=debug make dev-backend`. |
 | `HOST` | Hostname or unbracketed IP. Defaults to `127.0.0.1`. Set a specific private LAN address or explicitly use `0.0.0.0` for device access. The connectivity demo is public. Administrator routes require sign-in. Keep the listener on trusted local networks, away from the public internet. |
-| `PORT` | Defaults to `8080`. Set the same port in the mobile API origin. The combined launcher probes the configured host and port. |
+| `PORT` | Defaults to `8080`. Set the same port in the mobile API origin. The combined launcher probes `HOST` and `PORT` from the shell environment. |
 | `EVENT_RETENTION` | Number of retained system events, from 1 to 256. Default 256. |
-| `APP_ENV` | Zap writes plain-text logs to stderr. `development` color-codes the log levels and is the default for `make dev` and `make dev-backend`. Other values and direct server runs with the variable unset use uncolored output. |
+| `APP_ENV` | Zap writes plain-text logs to stderr. `development` enables compact timestamps, space-separated output, color-coded log levels, and single-line HTTP request logs, and is included in `server/.env.example` as well as set by `make dev` and `make dev-backend`. Other values and direct runs with the variable unset use uncolored ISO8601 output. |
 | `LOG_LEVEL` | `debug`, `info` (default), `warn` or `error` |
 | `MOBIUS_DATA_DIR` | Absolute directory for `db/mobius.db` and its SQLite sidecars. Direct runs default to `~/.mobius`, root Make dev targets use the checkout’s `.mobius/`, and Compose uses `/var/lib/mobius`. |
+| `MOBIUS_DEV_ROOT_EMAIL`, `MOBIUS_DEV_ROOT_PASSWORD` | Optional development-only root administrator credentials (`min 8` characters for password) synced into the database on every startup when `APP_ENV=development`. Creates or restores the admin user and updates its password on change; ignored in production. |
 | `mobile/.env` | Expo reads `EXPO_PUBLIC_API_URL` at bundle time. Set an explicit HTTP or HTTPS origin. Public Expo variables must contain no secrets. |
 
 | Client | Example value for `EXPO_PUBLIC_API_URL` |

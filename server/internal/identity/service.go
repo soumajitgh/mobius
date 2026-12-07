@@ -17,9 +17,20 @@ type Pair struct {
 	Access  string
 	Refresh string
 }
+
+// SyncAction describes how SyncRoot reconciled a root account in storage.
+type SyncAction uint8
+
+const (
+	SyncUnchanged SyncAction = iota
+	SyncCreated
+	SyncUpdated
+)
+
 type Repository interface {
 	Initialized(context.Context) (bool, error)
 	Bootstrap(context.Context, Credentials) error
+	SyncRoot(context.Context, string, string, func() string, func(string) (bool, bool)) (SyncAction, error)
 	Create(context.Context, Credentials) error
 	List(context.Context, int, int) ([]Account, error)
 	Get(context.Context, uuid.UUID) (Account, error)
@@ -108,6 +119,18 @@ func (s *Service) Authenticate(c context.Context, raw string) (Principal, error)
 		return Principal{}, ErrDenied
 	}
 	return Principal{u, claims.Session}, nil
+}
+
+// CheckSession revalidates a principal for work that outlives its HTTP request.
+func (s *Service) CheckSession(ctx context.Context, p Principal) error {
+	u, err := s.repo.Current(ctx, p.Session)
+	if err != nil {
+		return err
+	}
+	if u.ID != p.User.ID || u.Role != p.User.Role {
+		return ErrDenied
+	}
+	return nil
 }
 func (s *Service) Logout(c context.Context, p Principal) error {
 	e := s.repo.Close(c, p.Session)

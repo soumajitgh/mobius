@@ -357,6 +357,67 @@ paths:
           },
       }
 
+  /api/v1/agent-credentials:
+    get:
+      operationId: listAgentCredentials
+      tags: [Agent Credentials]
+      summary: List the signed-in account's provider connections
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Provider connection metadata.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AgentCredential"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: saveAgentCredential
+      tags: [Agent Credentials]
+      summary: Validate and save a provider API key
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveAgentCredentialInput"
+      responses:
+        "200":
+          description: Saved provider connection metadata.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentCredential"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "502":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/agent-credentials/{id}:
+    delete:
+      operationId: deleteAgentCredential
+      tags: [Agent Credentials]
+      summary: Delete a connection owned by the signed-in account
+      security: [{ Bearer: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$'
+      responses:
+        "204":
+          description: Deleted.
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
 components:
   securitySchemes:
     Bearer: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -368,6 +429,34 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
   schemas:
+    AgentCredential:
+      type: object
+      required: [id, provider, auth_type]
+      properties:
+        id:
+          type: string
+        provider:
+          type: string
+        auth_type:
+          type: string
+          enum: [api_key, oauth]
+    SaveAgentCredentialInput:
+      type: object
+      additionalProperties: false
+      required: [id, provider, api_key]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$'
+        provider:
+          type: string
+          enum: [openai, anthropic, gemini, openrouter]
+        api_key:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 8192
+          writeOnly: true
     SetupInput:
       type: object
       additionalProperties: false

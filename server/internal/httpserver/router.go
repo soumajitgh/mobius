@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"time"
@@ -14,11 +15,12 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/event"
 	identitymw "github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/identity"
+	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/system"
 	"go.uber.org/zap"
 )
 
-func Router(service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, cfg config.Config, logger *zap.SugaredLogger) http.Handler {
+func Router(ctx context.Context, service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, llmService *llm.Service, cfg config.Config, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -37,9 +39,11 @@ func Router(service *system.Service, journal *event.Journal, stream *Stream, ide
 						routeError(response, req, http.StatusInternalServerError, "internal_error")
 					}
 				}
-				logger.Infof("HTTP request request_id=%s method=%q route=%q status=%d duration=%s",
-					requestID, req.Method, chi.RouteContext(req.Context()).RoutePattern(),
-					response.Status(), time.Since(start))
+				status := response.Status()
+				if status == 0 {
+					status = http.StatusOK
+				}
+				logHTTPRequest(logger, cfg.Production, requestID, req.Method, requestRoute(req), status, time.Since(start))
 			}()
 			next.ServeHTTP(response, req)
 		})
@@ -65,8 +69,11 @@ func Router(service *system.Service, journal *event.Journal, stream *Stream, ide
 			http.Redirect(w, req, "/admin/", http.StatusTemporaryRedirect)
 		}
 		ordinary.Get("/", redirect)
-		ordinary.Mount("/admin", admin.Routes(service, identityService, limit, logger))
+		ordinary.Mount("/admin", admin.Routes(ctx, service, identityService, llmService, limit, logger))
 		api.Identity(ordinary, identityService, limit)
+		if llmService != nil {
+			api.AgentCredentials(ordinary, llmService, identityService, limit)
+		}
 		api.HandlerWithOptions(api.New(service, journal), api.ChiServerOptions{
 			BaseRouter: ordinary, ErrorHandlerFunc: api.InvalidParams,
 		})
@@ -87,4 +94,45 @@ func routeError(w http.ResponseWriter, req *http.Request, status int, code strin
 	default:
 		http.Error(w, http.StatusText(status), status)
 	}
+}
+
+func requestRoute(req *http.Request) string {
+	var route string
+	if rctx := chi.RouteContext(req.Context()); rctx != nil {
+		route = rctx.RoutePattern()
+	}
+	if route == "" || strings.HasSuffix(route, "/*") {
+		return req.URL.Path
+	}
+	return route
+}
+
+func formatDuration(d time.Duration) time.Duration {
+	switch {
+	case d >= time.Second:
+		return d.Round(time.Millisecond)
+	case d >= time.Millisecond:
+		return d.Round(100 * time.Microsecond)
+	default:
+		return d.Round(time.Microsecond)
+	}
+}
+
+func logHTTPRequest(logger *zap.SugaredLogger, production bool, requestID, method, route string, status int, elapsed time.Duration) {
+	logf := logger.Infof
+	if status >= http.StatusInternalServerError {
+		logf = logger.Errorf
+	} else if status >= http.StatusBadRequest {
+		logf = logger.Warnf
+	}
+	if !production {
+		shortID := requestID
+		if len(shortID) > 8 {
+			shortID = shortID[:8]
+		}
+		logf("%-4s %-28s %d %8s id=%s", method, route, status, formatDuration(elapsed), shortID)
+		return
+	}
+	logf("HTTP request request_id=%s method=%q route=%q status=%d duration=%s",
+		requestID, method, route, status, formatDuration(elapsed))
 }

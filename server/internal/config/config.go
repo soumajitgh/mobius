@@ -2,17 +2,23 @@ package config
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 
+	"github.com/go-playground/validator/v10"
 	"github.com/soumajitgh/mobius/server/internal/event"
 	"go.uber.org/zap/zapcore"
 )
+
+type DevRootUser struct {
+	Email    string
+	Password string
+}
 
 type Config struct {
 	Secret         []byte
@@ -22,13 +28,15 @@ type Config struct {
 	Port           int
 	LogLevel       zapcore.Level
 	EventRetention int
-	DataDir        string
+	DataDir        DataDir
 	WorkspaceRoot  string
 	RunnerURL      string
+	DevRootUser    *DevRootUser
 }
 
 var hostname = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$`)
 var decimal = regexp.MustCompile(`^[0-9]+$`)
+var devRootValidator = validator.New()
 
 func Load(lookup func(string) (string, bool)) (Config, error) {
 	value := withDefaults(lookup)
@@ -66,12 +74,17 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, fmt.Errorf("LOG_LEVEL must be debug, info, warn, or error")
 	}
 
-	raw := value("MOBIUS_SECRET_TOKEN", "")
-	cfg.Secret, err = base64.StdEncoding.Strict().DecodeString(raw)
-	if err != nil || len(cfg.Secret) < 32 || base64.StdEncoding.EncodeToString(cfg.Secret) != raw {
-		return Config{}, fmt.Errorf("MOBIUS_SECRET_TOKEN requires base64 encoding of at least 32 random bytes")
+	cfg.Secret, err = DecodeSecretToken(value("MOBIUS_SECRET_TOKEN", ""))
+	if err != nil {
+		return Config{}, err
 	}
 	cfg.Production = value("APP_ENV", "production") != "development"
+	if !cfg.Production {
+		cfg.DevRootUser, err = loadDevRootUser(value)
+		if err != nil {
+			return Config{}, err
+		}
+	}
 	if proxy := value("MOBIUS_TRUSTED_PROXY", ""); proxy != "" {
 		cfg.Proxy, err = netip.ParsePrefix(proxy)
 		if err != nil {
@@ -85,6 +98,14 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	return cfg, nil
 }
 
+func DecodeSecretToken(raw string) ([]byte, error) {
+	secret, err := base64.StdEncoding.Strict().DecodeString(raw)
+	if err != nil || len(secret) < 32 || base64.StdEncoding.EncodeToString(secret) != raw {
+		return nil, fmt.Errorf("MOBIUS_SECRET_TOKEN requires base64 encoding of at least 32 random bytes")
+	}
+	return secret, nil
+}
+
 func (c Config) Address() string {
 	return net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
 }
@@ -94,23 +115,6 @@ func parsePort(value string) (int, bool) {
 	return port, err == nil && decimal.MatchString(value) && port >= 1 && port <= 65535
 }
 
-func LoadDataDir(lookup func(string) (string, bool)) (string, error) {
-	if path, explicit := lookup("MOBIUS_DATA_DIR"); explicit {
-		if !filepath.IsAbs(path) {
-			return "", fmt.Errorf("MOBIUS_DATA_DIR must be an absolute path, got %q", path)
-		}
-		return filepath.Clean(path), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("set MOBIUS_DATA_DIR: resolve home directory: %w", err)
-	}
-	if !filepath.IsAbs(home) {
-		return "", fmt.Errorf("set MOBIUS_DATA_DIR: home directory %q is not absolute", home)
-	}
-	return filepath.Join(home, ".mobius"), nil
-}
-
 func withDefaults(lookup func(string) (string, bool)) func(string, string) string {
 	return func(key, fallback string) string {
 		if v, ok := lookup(key); ok {
@@ -118,4 +122,33 @@ func withDefaults(lookup func(string) (string, bool)) func(string, string) strin
 		}
 		return fallback
 	}
+}
+
+type devRootValidation struct {
+	Email    string `validate:"required,email,max=254"`
+	Password string `validate:"required,min=8,max=128"`
+}
+
+func loadDevRootUser(value func(string, string) string) (*DevRootUser, error) {
+	email := strings.ToLower(strings.TrimSpace(value("MOBIUS_DEV_ROOT_EMAIL", "")))
+	password := value("MOBIUS_DEV_ROOT_PASSWORD", "")
+	if email == "" && password == "" {
+		return nil, nil
+	}
+	if email == "" || password == "" {
+		return nil, fmt.Errorf("MOBIUS_DEV_ROOT_EMAIL and MOBIUS_DEV_ROOT_PASSWORD must both be set when configuring a development root user")
+	}
+	if err := devRootValidator.Struct(devRootValidation{Email: email, Password: password}); err != nil {
+		var errs validator.ValidationErrors
+		if errors.As(err, &errs) {
+			for _, fieldErr := range errs {
+				if fieldErr.StructField() == "Email" {
+					return nil, fmt.Errorf("MOBIUS_DEV_ROOT_EMAIL must be a valid email address (max 254 characters)")
+				}
+				return nil, fmt.Errorf("MOBIUS_DEV_ROOT_PASSWORD must be between 8 and 128 characters")
+			}
+		}
+		return nil, err
+	}
+	return &DevRootUser{Email: email, Password: password}, nil
 }

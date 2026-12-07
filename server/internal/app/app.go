@@ -15,6 +15,10 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/httpserver"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	identitysqlite "github.com/soumajitgh/mobius/server/internal/identity/sqlite"
+	"github.com/soumajitgh/mobius/server/internal/llm"
+	"github.com/soumajitgh/mobius/server/internal/llm/filestore"
+	"github.com/soumajitgh/mobius/server/internal/llm/providers"
+	"github.com/soumajitgh/mobius/server/internal/llm/providers/chatgpt"
 	"github.com/soumajitgh/mobius/server/internal/runner"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/system"
@@ -22,7 +26,19 @@ import (
 	"go.uber.org/zap"
 )
 
-func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger) error {
+// StartupHook runs after dependencies and migrations initialize and before the HTTP listener starts.
+type StartupHook func(context.Context) error
+
+func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extraHooks ...StartupHook) error {
+	llmStore, err := filestore.New(cfg.DataDir.LLMStorePath(), cfg.Secret)
+	if err != nil {
+		return fmt.Errorf("configure LLM store: %w", err)
+	}
+	if err := llmStore.Check(ctx); err != nil {
+		return fmt.Errorf("open LLM store: %w", err)
+	}
+	llmService := llm.NewService(llmStore, providers.NewValidator(nil), chatgpt.New(nil))
+
 	if cfg.WorkspaceRoot != "" {
 		ping, cancel := context.WithTimeout(ctx, 5*time.Second)
 		sandboxes, err := sandbox.NewDocker(ping, cfg.WorkspaceRoot)
@@ -43,8 +59,8 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger) erro
 		logger.Info("sandbox runner is healthy")
 	}
 
-	path, err := database.PrepareDataDir(cfg.DataDir)
-	if err != nil {
+	path := cfg.DataDir.DatabasePath()
+	if err := database.PrepareSQLite(path); err != nil {
 		return err
 	}
 	db, err := database.OpenSQLite(ctx, path)
@@ -67,19 +83,29 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger) erro
 	}
 	identityService := identity.New(identitysqlite.New(db.DB), cfg.Secret, logger)
 
+	var hooks []StartupHook
+	if !cfg.Production && cfg.DevRootUser != nil {
+		hooks = append(hooks, syncDevRootUserHook(identityService, *cfg.DevRootUser))
+	}
+	cfg.DevRootUser = nil
+	hooks = append(hooks, extraHooks...)
+	if err := runStartupHooks(ctx, hooks); err != nil {
+		return err
+	}
+
 	listener, err := net.Listen("tcp", cfg.Address())
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", cfg.Address(), err)
 	}
 	defer listener.Close()
-	return runListener(ctx, listener, cfg, identityService, logger)
+	return runListener(ctx, listener, cfg, identityService, llmService, logger)
 }
 
-func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, logger *zap.SugaredLogger) error {
+func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, llmService *llm.Service, logger *zap.SugaredLogger) error {
 	journal := event.New(cfg.EventRetention)
 	service := system.New(journal, time.Now)
 	stream := httpserver.NewStream(journal, api.WriteProblem)
-	server := httpserver.New(httpserver.Router(service, journal, stream, identityService, cfg, logger), logger)
+	server := httpserver.New(httpserver.Router(ctx, service, journal, stream, identityService, llmService, cfg, logger), logger)
 
 	if err := service.Start(); err != nil {
 		return fmt.Errorf("initialize system: %w", err)
@@ -114,4 +140,34 @@ func runListener(ctx context.Context, listener net.Listener, cfg config.Config, 
 		serveErr = nil
 	}
 	return errors.Join(serveErr, httpErr, streamErr)
+}
+
+func runStartupHooks(ctx context.Context, hooks []StartupHook) error {
+	for _, hook := range hooks {
+		if hook == nil {
+			continue
+		}
+		if err := hook(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func syncDevRootUserHook(identityService *identity.Service, root config.DevRootUser) StartupHook {
+	return func(ctx context.Context) error {
+		_, err := identityService.SyncRootUser(ctx, identity.BootstrapInput{
+			Email:        root.Email,
+			Password:     root.Password,
+			Confirmation: root.Password,
+		})
+		if err != nil {
+			var fields identity.Fields
+			if errors.As(err, &fields) {
+				return fmt.Errorf("sync development root user: %w (%v)", err, fields)
+			}
+			return fmt.Errorf("sync development root user: %w", err)
+		}
+		return nil
+	}
 }

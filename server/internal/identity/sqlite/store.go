@@ -47,6 +47,77 @@ func (s *Store) Bootstrap(c context.Context, u identity.Credentials) error {
 		return insert(tx, u)
 	})
 }
+
+func (s *Store) SyncRoot(c context.Context, email, name string, hash func() string, verify func(string) (bool, bool)) (identity.SyncAction, error) {
+	var action identity.SyncAction
+	err := s.db.WithContext(c).Transaction(func(tx *gorm.DB) error {
+		now := time.Now().UTC().Format(database.SQLiteTimestamp)
+		if e := tx.Exec("UPDATE instance_state SET initialized=true,initialized_at=coalesce(initialized_at,?),updated_at=? WHERE id=1 AND NOT initialized", now, now).Error; e != nil {
+			return e
+		}
+		var existing struct {
+			ID           uuid.UUID
+			Name         string
+			Role         string
+			IsActive     bool
+			PasswordHash string
+			Deleted      bool
+		}
+		e := tx.Table("users").
+			Select("id, name, role, is_active, password_hash, deleted_at IS NOT NULL AS deleted").
+			Where("lower(email) = ?", email).
+			Take(&existing).Error
+		if errors.Is(e, gorm.ErrRecordNotFound) {
+			u := identity.Credentials{
+				Account:      identity.Account{ID: uuid.New(), Name: name, Email: email, Role: "admin", IsActive: true},
+				PasswordHash: hash(),
+			}
+			if e := insert(tx, u); e != nil {
+				return e
+			}
+			action = identity.SyncCreated
+			return nil
+		}
+		if e != nil {
+			return e
+		}
+		valid, rehash := verify(existing.PasswordHash)
+		needsAccessFix := existing.Deleted || existing.Role != "admin" || !existing.IsActive
+		needsPasswordFix := !valid || rehash
+		if !needsAccessFix && !needsPasswordFix {
+			action = identity.SyncUnchanged
+			return nil
+		}
+		m := map[string]any{"updated_at": now}
+		if existing.Deleted {
+			m["deleted_at"] = nil
+		}
+		if existing.Name == "" {
+			m["name"] = name
+		}
+		if existing.Role != "admin" {
+			m["role"] = "admin"
+		}
+		if !existing.IsActive {
+			m["is_active"] = true
+		}
+		if needsPasswordFix {
+			m["password_hash"] = hash()
+			m["password_changed_at"] = now
+		}
+		if e := tx.Table("users").Where("id = ?", existing.ID).Updates(m).Error; e != nil {
+			return dbError(e)
+		}
+		if !valid || needsAccessFix {
+			if e := tx.Exec("UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL", now, existing.ID).Error; e != nil {
+				return e
+			}
+		}
+		action = identity.SyncUpdated
+		return nil
+	})
+	return action, err
+}
 func accounts(db *gorm.DB) *gorm.DB { return db.Table("users").Where("deleted_at IS NULL") }
 func (s *Store) ByEmail(c context.Context, email string) (u identity.Credentials, e error) {
 	e = dbError(accounts(s.db.WithContext(c)).Where("lower(email)=?", email).Take(&u).Error)

@@ -1,0 +1,213 @@
+package pages
+
+import "github.com/soumajitgh/mobius/server/internal/admin/templates/components"
+
+type ProviderOption struct {
+	ID     string
+	Name   string
+	Method string
+}
+
+type ProviderConnection struct {
+	ID       string
+	Name     string
+	Provider string
+	Status   string
+	ChatGPT  bool
+}
+
+type ProviderSetup struct {
+	Provider   ProviderOption
+	Action     string
+	Name       string
+	ChatGPT    bool
+	LocalOAuth bool
+	Replace    bool
+	Error      string
+	NameError  string
+	KeyError   string
+}
+
+templ Providers(connections []ProviderConnection, saved, message string, localOAuth bool) {
+	@components.Layout("Providers") {
+		@components.AdminNav("providers")
+		<section class="mx-auto grid w-full max-w-5xl gap-6">
+			@components.PageHeader("Providers") {
+				<a class="btn" href="/admin/providers/connect">Connect provider</a>
+			}
+			if message!="" {
+				<p class="rounded-md border border-border px-4 py-3 text-sm" role="alert">{ message }</p>
+			}
+			if saved!="" {
+				<p class="text-sm text-muted-foreground" role="status">Connection saved.</p>
+			}
+			if len(connections)==0 {
+				<div class="card gap-2 p-6">
+					<h2 class="font-medium">No connected providers</h2>
+					<p class="text-sm text-muted-foreground">Connect a provider to use it in an LLM profile.</p>
+				</div>
+			} else {
+				<ul class="grid gap-3" aria-label="Saved provider connections">
+					for _, c := range connections {
+						<li class={ "card flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5", templ.KV("border-primary", c.ID==saved) }>
+							<div class="min-w-0">
+								<h2 class="font-medium wrap-anywhere">{ c.Name }</h2>
+								<p class="mt-1 text-sm text-muted-foreground">{ c.Provider }</p>
+							</div>
+							<div class="flex flex-wrap items-center gap-2">
+								<span class="badge" data-variant="secondary">{ c.Status }</span>
+								@providerActions(c, localOAuth)
+							</div>
+						</li>
+					}
+				</ul>
+			}
+		</section>
+	}
+}
+
+templ providerActions(c ProviderConnection, localOAuth bool) {
+	{{ path := "/admin/providers/" + c.ID }}
+	if c.ChatGPT {
+		if localOAuth {
+			<form method="post" action={ templ.SafeURL(path + "/reconnect") }>
+				<button class="btn" data-variant="outline" type="submit">Reconnect</button>
+			</form>
+		}
+		if c.Status=="Connected" {
+			<form method="post" action={ templ.SafeURL(path + "/signout") }>
+				<button class="btn" data-variant="ghost" type="submit">Sign out of ChatGPT</button>
+			</form>
+		}
+	} else {
+		<a class="btn" data-variant="outline" href={ templ.SafeURL(path + "/replace") }>Replace key</a>
+	}
+	if !c.ChatGPT || c.Status!="Connected" {
+		@removeAction(path+"/remove", "Remove connection", "Remove “"+c.Name+"”?")
+	}
+}
+
+templ ProviderPicker(options []ProviderOption) {
+	@components.Layout("Connect provider") {
+		@components.AdminNav("providers")
+		<section class="mx-auto grid w-full max-w-2xl gap-5">
+			@backLink("/admin/providers", "Providers")
+			@components.PageHeader("Connect provider")
+			<form method="get" action="/admin/providers/connect" class="grid gap-4">
+				<fieldset class="grid gap-2">
+					<legend class="mb-3 text-sm font-medium">Choose a provider</legend>
+					for _, option := range options {
+						<label class="flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 hover:border-primary has-checked:border-primary">
+							<input type="radio" name="provider" value={ option.ID } required class="size-4 shrink-0 accent-primary"/>
+							<span class="flex-1 font-medium">{ option.Name }</span>
+							<span class="text-sm text-muted-foreground">{ option.Method }</span>
+						</label>
+					}
+				</fieldset>
+				<button type="submit" class="btn w-fit">Continue</button>
+			</form>
+		</section>
+	}
+}
+
+templ ProviderSetupPage(form ProviderSetup) {
+	@components.Layout(form.Provider.Name) {
+		@components.AdminNav("providers")
+		<section class="mx-auto grid w-full max-w-2xl gap-5">
+			if form.Replace {
+				@backLink("/admin/providers", "Providers")
+				@components.PageHeader("Replace API key")
+			} else {
+				@backLink("/admin/providers/connect", "Choose provider")
+				@components.PageHeader("Connect " + form.Provider.Name)
+			}
+			@ProviderSetupForm(form)
+		</section>
+	}
+}
+
+templ ProviderSetupForm(form ProviderSetup) {
+	if form.ChatGPT && !form.LocalOAuth {
+		<div id="provider-form" class="card gap-4 p-5">
+			<p>ChatGPT sign-in requires a native Mobius server on this computer.</p>
+			<a class="btn w-fit" data-variant="outline" href="/admin/providers/connect">Choose another provider</a>
+		</div>
+	} else {
+		<form
+			id="provider-form"
+			class="card grid gap-5 p-5"
+			method="post"
+			action={ templ.SafeURL(form.Action) }
+			hx-post={ form.Action }
+			hx-target="this"
+			hx-swap="outerHTML"
+			hx-disabled-elt="find button"
+		>
+			<input type="hidden" name="provider" value={ form.Provider.ID }/>
+			@fieldError("provider-error", form.Error)
+			if form.Replace {
+				<p class="font-medium">{ form.Name } · { form.Provider.Name }</p>
+			} else {
+				<label class="grid gap-2">
+					<span class="text-sm font-medium">Connection name</span>
+					<input
+						class="input w-full"
+						name="name"
+						value={ form.Name }
+						required
+						maxlength="128"
+						autocomplete="off"
+						placeholder="e.g. Personal"
+						if form.NameError!="" {
+							aria-invalid="true"
+							aria-describedby="provider-name-error"
+						}
+					/>
+					@fieldError("provider-name-error", form.NameError)
+				</label>
+			}
+			if form.ChatGPT {
+				<button class="btn w-fit" type="submit">Continue with ChatGPT</button>
+			} else {
+				<label class="grid gap-2">
+					<span class="text-sm font-medium">API key</span>
+					<input
+						class="input w-full"
+						type="password"
+						name="api_key"
+						required
+						maxlength="8192"
+						autocomplete="off"
+						spellcheck="false"
+						if form.KeyError!="" {
+							aria-invalid="true"
+							aria-describedby="provider-key-error"
+						}
+					/>
+					@fieldError("provider-key-error", form.KeyError)
+				</label>
+				<button class="btn w-fit" type="submit">Save connection</button>
+			}
+		</form>
+	}
+}
+
+templ backLink(path, text string) {
+	<a class="w-fit text-sm text-muted-foreground hover:text-foreground" href={ templ.SafeURL(path) }>← { text }</a>
+}
+
+templ fieldError(id, message string) {
+	if message!="" {
+		<p id={ id } class="text-sm text-destructive" role="alert">{ message }</p>
+	}
+}
+
+templ removeAction(path, submit, prompt string) {
+	<details class="relative">
+		<summary class="btn list-none" data-variant="ghost">Remove</summary>
+		<form class="card mt-2 gap-3 p-4 sm:absolute sm:right-0 sm:z-10 sm:w-64" method="post" action={ templ.SafeURL(path) }>
+			<p class="text-sm wrap-anywhere">{ prompt }</p>
+			<button class="btn w-fit" data-variant="destructive" type="submit">{ submit }</button>
+		</form>
+	</details>
+}

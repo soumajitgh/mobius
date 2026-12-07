@@ -18,8 +18,8 @@ func TestSQLiteFileAndReplacementConnection(t *testing.T) {
 		name += "?"
 	}
 	root := filepath.Join(t.TempDir(), name)
-	path, err := database.PrepareDataDir(root)
-	if err != nil {
+	path := filepath.Join(root, "db", "mobius.db")
+	if err := database.PrepareSQLite(path); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(filepath.Join(root, "db"))
@@ -75,7 +75,7 @@ func TestDataDirReportsFileInsteadOfDirectory(t *testing.T) {
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := database.PrepareDataDir(root); err == nil || !strings.Contains(err.Error(), path) {
+	if err := database.PrepareSQLite(filepath.Join(path, "mobius.db")); err == nil || !strings.Contains(err.Error(), path) {
 		t.Fatalf("invalid directory error: %v", err)
 	}
 }
@@ -90,7 +90,7 @@ func TestDataDirReportsUnwritableDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(path, 0o700) })
-	if _, err := database.PrepareDataDir(root); err == nil || !strings.Contains(err.Error(), path) {
+	if err := database.PrepareSQLite(filepath.Join(path, "mobius.db")); err == nil || !strings.Contains(err.Error(), path) {
 		t.Fatalf("unwritable directory error: %v", err)
 	}
 }

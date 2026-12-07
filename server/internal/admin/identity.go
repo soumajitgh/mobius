@@ -47,8 +47,8 @@ func browser(w http.ResponseWriter, r *http.Request, s *identity.Service) (ident
 	}
 	return identity.Principal{}, identity.ErrDenied
 }
-func forms(r chi.Router, s *identity.Service, limit func(http.Handler) http.Handler) {
-	redirect := func(w http.ResponseWriter, r *http.Request, path string) { http.Redirect(w, r, "/admin/"+path, 303) }
+func forms(r chi.Router, s *identity.Service, limit func(http.Handler) http.Handler, onLogout func(identity.Principal)) {
+	redirect := func(w http.ResponseWriter, r *http.Request, path string) { redirectAdmin(w, r, "/admin/"+path) }
 	r.Use(middleware.CSRF, func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			path := r.URL.Path
@@ -154,6 +154,7 @@ func forms(r chi.Router, s *identity.Service, limit func(http.Handler) http.Hand
 				Error(w, r, 503)
 				return
 			}
+			onLogout(p)
 		}
 		cookies(w, r, identity.Pair{})
 		redirect(w, r, "signin")

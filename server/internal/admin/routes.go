@@ -2,6 +2,7 @@ package admin
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	_ "embed"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/soumajitgh/mobius/server/internal/admin/templates/pages"
 	"github.com/soumajitgh/mobius/server/internal/identity"
+	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/system"
 	"go.uber.org/zap"
 )
@@ -34,10 +36,18 @@ func Security(next http.Handler) http.Handler {
 //go:embed assets/form.js
 var formJS []byte
 
-func Routes(service *system.Service, identityService *identity.Service, limit func(http.Handler) http.Handler, logger *zap.SugaredLogger) http.Handler {
+func Routes(ctx context.Context, service *system.Service, identityService *identity.Service, llmService *llm.Service, limit func(http.Handler) http.Handler, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(Security)
-	forms(r, identityService, limit)
+	var oauth *oauthAttempts
+	forms(r, identityService, limit, func(p identity.Principal) {
+		if oauth != nil {
+			oauth.cancelSession(p)
+		}
+	})
+	if llmService != nil {
+		oauth = llmRoutes(ctx, r, llmService, identityService, limit, logger)
+	}
 	dashboardPage := renderStatus(service, logger, pages.Dashboard)
 	r.Get("/", func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/admin" {

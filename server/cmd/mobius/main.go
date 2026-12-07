@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/soumajitgh/mobius/server/internal/app"
@@ -17,6 +18,18 @@ func main() {
 }
 
 func run() int {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "rekey-agent-creds":
+			return runRekey(os.Args[2:])
+		case "connect-chatgpt", "signout-chatgpt":
+			return runChatGPT(os.Args[1], os.Args[2:])
+		}
+	}
+	if err := config.LoadDotEnv(); err != nil {
+		newLogger(zap.InfoLevel, os.Getenv("APP_ENV") == "development").Errorf("invalid .env configuration error=%q", err)
+		return 1
+	}
 	development := os.Getenv("APP_ENV") == "development"
 	cfg, err := config.Load(os.LookupEnv)
 	if err != nil {
@@ -35,10 +48,35 @@ func run() int {
 }
 
 func newLogger(level zapcore.Level, development bool) *zap.SugaredLogger {
+	return newLoggerWithSink(level, development, zapcore.Lock(os.Stderr))
+}
+
+func newLoggerWithSink(level zapcore.Level, development bool, sink zapcore.WriteSyncer) *zap.SugaredLogger {
 	encoder := zap.NewDevelopmentEncoderConfig()
 	if development {
-		encoder.EncodeLevel = zapcore.CapitalColorLevelEncoder
+		encoder.EncodeTime = zapcore.TimeEncoderOfLayout("15:04:05.000")
+		encoder.EncodeLevel = paddedCapitalColorLevelEncoder
+		encoder.ConsoleSeparator = " "
 	}
-	core := zapcore.NewCore(zapcore.NewConsoleEncoder(encoder), zapcore.Lock(os.Stderr), level)
+	core := zapcore.NewCore(zapcore.NewConsoleEncoder(encoder), sink, level)
 	return zap.New(core).Sugar()
+}
+
+func paddedCapitalColorLevelEncoder(level zapcore.Level, enc zapcore.PrimitiveArrayEncoder) {
+	zapcore.CapitalColorLevelEncoder(level, &paddedLevelEncoder{
+		PrimitiveArrayEncoder: enc,
+		pad:                   max(0, 5-len(level.CapitalString())),
+	})
+}
+
+type paddedLevelEncoder struct {
+	zapcore.PrimitiveArrayEncoder
+	pad int
+}
+
+func (p *paddedLevelEncoder) AppendString(value string) {
+	if p.pad > 0 {
+		value += strings.Repeat(" ", p.pad)
+	}
+	p.PrimitiveArrayEncoder.AppendString(value)
 }

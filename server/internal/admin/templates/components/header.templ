@@ -10,3 +10,21 @@ templ PageHeader(title string) {
 		{ children... }
 	</header>
 }
+
+templ AdminNav(section string) {
+	<nav aria-label="Admin" class="flex flex-wrap gap-1 border-b border-border pb-2">
+		@adminNavLink("/admin/", "System status", section == "system")
+		@adminNavLink("/admin/providers", "Providers", section == "providers")
+		@adminNavLink("/admin/llm-profiles", "LLM profiles", section == "profiles")
+	</nav>
+}
+
+templ adminNavLink(href, label string, current bool) {
+	<a
+		href={ templ.SafeURL(href) }
+		class={ "rounded-md px-3 py-2 text-sm font-medium hover:bg-muted", templ.KV("bg-muted text-foreground", current), templ.KV("text-muted-foreground", !current) }
+		if current {
+			aria-current="page"
+		}
+	>{ label }</a>
+}

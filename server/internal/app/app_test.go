@@ -3,9 +3,10 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
-	"path/filepath"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -18,107 +19,43 @@ import (
 )
 
 func TestSQLiteRestartPreservesIdentity(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	dataDir, err := config.NewDataDir(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := config.Config{Host: "127.0.0.1", Port: listener.Addr().(*net.TCPAddr).Port,
-		DataDir: t.TempDir(), Secret: make([]byte, 32), EventRetention: 256}
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
+	cfg := config.Config{Host: "127.0.0.1", Port: freeTestPort(t),
+		DataDir: dataDir, Secret: make([]byte, 32), EventRetention: 256}
 	client := &http.Client{Timeout: time.Second}
 	t.Cleanup(client.CloseIdleConnections)
 	base := "http://" + cfg.Address()
-	start := func(t *testing.T) {
-		t.Helper()
-		ctx, cancel := context.WithCancel(t.Context())
-		done := make(chan struct{})
-		var runErr error
-		go func() {
-			runErr = Run(ctx, cfg, zap.NewNop().Sugar())
-			close(done)
-		}()
-		t.Cleanup(func() {
-			cancel()
-			<-done
-			if runErr != nil {
-				t.Error(runErr)
-			}
-		})
-		deadline := time.NewTimer(10 * time.Second)
-		defer deadline.Stop()
-		probe := time.NewTicker(20 * time.Millisecond)
-		defer probe.Stop()
-		for {
-			select {
-			case <-done:
-				t.Fatalf("server stopped before readiness: %v", runErr)
-			case <-deadline.C:
-				t.Fatal("server did not become ready")
-			case <-probe.C:
-				response, err := client.Get(base + "/readyz")
-				if err == nil {
-					response.Body.Close()
-					if response.StatusCode == http.StatusOK {
-						return
-					}
-				}
-			}
-		}
-	}
-	request := func(t *testing.T, method, route, body, token string, status int, out any) {
-		t.Helper()
-		req, err := http.NewRequestWithContext(t.Context(), method, base+route, strings.NewReader(body))
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header.Set("Content-Type", "application/json")
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		response, err := client.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer response.Body.Close()
-		if response.StatusCode != status {
-			t.Fatalf("%s %s returned %d, want %d", method, route, response.StatusCode, status)
-		}
-		if out != nil {
-			if err := json.NewDecoder(response.Body).Decode(out); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
 	const credentials = `{"email":"admin@example.org","password":"test-only password"}`
 	const bootstrap = `{"email":"admin@example.org","password":"test-only password","password_confirmation":"test-only password"}`
 	var original api.Account
 	var originalTokens api.TokenPair
 	t.Run("onboard", func(t *testing.T) {
-		start(t)
-		request(t, "POST", "/api/v1/onboarding", bootstrap, "", 201, nil)
-		request(t, "POST", "/api/v1/auth/signin", credentials, "", 200, &originalTokens)
-		request(t, "GET", "/api/v1/auth/me", "", originalTokens.AccessToken, 200, &original)
+		startTestServer(t, client, cfg)
+		requestTestJSON(t, client, base, "POST", "/api/v1/onboarding", bootstrap, "", 201, nil)
+		requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", credentials, "", 200, &originalTokens)
+		requestTestJSON(t, client, base, "GET", "/api/v1/auth/me", "", originalTokens.AccessToken, 200, &original)
 	})
 	t.Run("restart", func(t *testing.T) {
-		start(t)
-		request(t, "POST", "/api/v1/onboarding", bootstrap, "", 409, nil)
+		startTestServer(t, client, cfg)
+		requestTestJSON(t, client, base, "POST", "/api/v1/onboarding", bootstrap, "", 409, nil)
 		var rotated api.TokenPair
-		request(t, "POST", "/api/v1/auth/refresh", `{"refresh_token":"`+originalTokens.RefreshToken+`"}`, "", 200, &rotated)
+		requestTestJSON(t, client, base, "POST", "/api/v1/auth/refresh", `{"refresh_token":"`+originalTokens.RefreshToken+`"}`, "", 200, &rotated)
 		var current api.Account
-		request(t, "GET", "/api/v1/auth/me", "", rotated.AccessToken, 200, &current)
+		requestTestJSON(t, client, base, "GET", "/api/v1/auth/me", "", rotated.AccessToken, 200, &current)
 		if current.Id != original.Id || current.Role != original.Role || current.Role != "admin" {
 			t.Fatalf("unexpected account on restart: %+v", current)
 		}
 		var fresh api.TokenPair
-		request(t, "POST", "/api/v1/auth/signin", credentials, "", 200, &fresh)
-		request(t, "GET", "/api/v1/auth/me", "", fresh.AccessToken, 200, &current)
+		requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", credentials, "", 200, &fresh)
+		requestTestJSON(t, client, base, "GET", "/api/v1/auth/me", "", fresh.AccessToken, 200, &current)
 		if current.Id != original.Id || current.Role != original.Role {
 			t.Fatalf("unexpected account on sign-in: %+v", current)
 		}
 	})
-	db, err := database.OpenSQLite(t.Context(), filepath.Join(cfg.DataDir, "db", "mobius.db"))
+	db, err := database.OpenSQLite(t.Context(), cfg.DataDir.DatabasePath())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,9 +70,12 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 }
 
 func TestFailedSQLiteMigrationPreventsStartup(t *testing.T) {
-	root := t.TempDir()
-	path, err := database.PrepareDataDir(root)
+	dataDir, err := config.NewDataDir(t.TempDir())
 	if err != nil {
+		t.Fatal(err)
+	}
+	path := dataDir.DatabasePath()
+	if err := database.PrepareSQLite(path); err != nil {
 		t.Fatal(err)
 	}
 	db, err := database.OpenSQLite(t.Context(), path)
@@ -149,7 +89,7 @@ func TestFailedSQLiteMigrationPreventsStartup(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	cfg := config.Config{DataDir: root, Host: "127.0.0.1"}
+	cfg := config.Config{DataDir: dataDir, Host: "127.0.0.1", Secret: make([]byte, 32)}
 	err = Run(ctx, cfg, zap.NewNop().Sugar())
 	if err == nil || !strings.Contains(err.Error(), "apply SQLite migrations") || !strings.Contains(err.Error(), path) {
 		t.Fatalf("startup migration error: %v", err)
@@ -164,5 +104,221 @@ func TestFailedSQLiteMigrationPreventsStartup(t *testing.T) {
 		+ (SELECT count(*) FROM goose_db_version WHERE version_id = 20261205000000)`).Scan(&committed)
 	if err != nil || committed != 0 {
 		t.Fatalf("failed baseline left schema or version records: %d, %v", committed, err)
+	}
+}
+
+func TestDevelopmentRootUserSyncedOnStartup(t *testing.T) {
+	client := &http.Client{Timeout: time.Second}
+	t.Cleanup(client.CloseIdleConnections)
+
+	t.Run("syncs root user across startups in development", func(t *testing.T) {
+		dataDir, err := config.NewDataDir(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var initialTokens api.TokenPair
+		t.Run("initial boot creates root admin", func(t *testing.T) {
+			cfg := config.Config{
+				Host:           "127.0.0.1",
+				Port:           freeTestPort(t),
+				DataDir:        dataDir,
+				Secret:         make([]byte, 32),
+				EventRetention: 256,
+				Production:     false,
+				DevRootUser:    &config.DevRootUser{Email: "root@example.org", Password: "first-dev-password"},
+			}
+			base := startTestServer(t, client, cfg)
+			var status struct {
+				Initialized bool `json:"initialized"`
+			}
+			requestTestJSON(t, client, base, "GET", "/api/v1/onboarding/status", "", "", 200, &status)
+			if !status.Initialized {
+				t.Fatal("expected initialized=true")
+			}
+			requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", `{"email":"root@example.org","password":"first-dev-password"}`, "", 200, &initialTokens)
+			var account api.Account
+			requestTestJSON(t, client, base, "GET", "/api/v1/auth/me", "", initialTokens.AccessToken, 200, &account)
+			if string(account.Email) != "root@example.org" || account.Role != "admin" || account.Name != "Administrator" {
+				t.Fatalf("unexpected bootstrapped account: %+v", account)
+			}
+		})
+
+		t.Run("restart with same credentials preserves session", func(t *testing.T) {
+			cfg := config.Config{
+				Host:           "127.0.0.1",
+				Port:           freeTestPort(t),
+				DataDir:        dataDir,
+				Secret:         make([]byte, 32),
+				EventRetention: 256,
+				Production:     false,
+				DevRootUser:    &config.DevRootUser{Email: "root@example.org", Password: "first-dev-password"},
+			}
+			base := startTestServer(t, client, cfg)
+			requestTestJSON(t, client, base, "POST", "/api/v1/auth/refresh", `{"refresh_token":"`+initialTokens.RefreshToken+`"}`, "", 200, &initialTokens)
+		})
+
+		t.Run("restart with updated password rotates credentials and revokes sessions", func(t *testing.T) {
+			cfg := config.Config{
+				Host:           "127.0.0.1",
+				Port:           freeTestPort(t),
+				DataDir:        dataDir,
+				Secret:         make([]byte, 32),
+				EventRetention: 256,
+				Production:     false,
+				DevRootUser:    &config.DevRootUser{Email: "root@example.org", Password: "second-dev-password"},
+			}
+			base := startTestServer(t, client, cfg)
+			requestTestJSON(t, client, base, "POST", "/api/v1/auth/refresh", `{"refresh_token":"`+initialTokens.RefreshToken+`"}`, "", 401, nil)
+			requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", `{"email":"root@example.org","password":"first-dev-password"}`, "", 401, nil)
+			requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", `{"email":"root@example.org","password":"second-dev-password"}`, "", 200, nil)
+		})
+
+		t.Run("restart with new root email creates admin while keeping existing accounts", func(t *testing.T) {
+			cfg := config.Config{
+				Host:           "127.0.0.1",
+				Port:           freeTestPort(t),
+				DataDir:        dataDir,
+				Secret:         make([]byte, 32),
+				EventRetention: 256,
+				Production:     false,
+				DevRootUser:    &config.DevRootUser{Email: "other@example.org", Password: "different password"},
+			}
+			base := startTestServer(t, client, cfg)
+			requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", `{"email":"other@example.org","password":"different password"}`, "", 200, nil)
+			requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", `{"email":"root@example.org","password":"second-dev-password"}`, "", 200, nil)
+		})
+	})
+
+	t.Run("ignored in production", func(t *testing.T) {
+		dataDir, err := config.NewDataDir(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := config.Config{
+			Host:           "127.0.0.1",
+			Port:           freeTestPort(t),
+			DataDir:        dataDir,
+			Secret:         make([]byte, 32),
+			EventRetention: 256,
+			Production:     true,
+			Proxy:          netip.MustParsePrefix("127.0.0.1/32"),
+			DevRootUser:    &config.DevRootUser{Email: "root@example.org", Password: "test-only password"},
+		}
+		base := startTestServer(t, client, cfg)
+		var status struct {
+			Initialized bool `json:"initialized"`
+		}
+		requestTestJSON(t, client, base, "GET", "/api/v1/onboarding/status", "", "", 200, &status, "https")
+		if status.Initialized {
+			t.Fatal("expected initialized=false in production")
+		}
+	})
+}
+
+func TestStartupHookFailurePreventsListener(t *testing.T) {
+	dataDir, err := config.NewDataDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hookErr := errors.New("boom")
+	cfg := config.Config{
+		Host:           "127.0.0.1",
+		Port:           freeTestPort(t),
+		DataDir:        dataDir,
+		Secret:         make([]byte, 32),
+		EventRetention: 256,
+	}
+	err = Run(t.Context(), cfg, zap.NewNop().Sugar(), func(context.Context) error {
+		return hookErr
+	})
+	if !errors.Is(err, hookErr) {
+		t.Fatalf("Run() error = %v, want %v", err, hookErr)
+	}
+}
+
+func freeTestPort(t *testing.T) int {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return port
+}
+
+func startTestServer(t *testing.T, client *http.Client, cfg config.Config) string {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	var runErr error
+	go func() {
+		runErr = Run(ctx, cfg, zap.NewNop().Sugar())
+		close(done)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+		if runErr != nil {
+			t.Error(runErr)
+		}
+	})
+	base := "http://" + cfg.Address()
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
+	probe := time.NewTicker(20 * time.Millisecond)
+	defer probe.Stop()
+	for {
+		select {
+		case <-done:
+			t.Fatalf("server stopped before readiness: %v", runErr)
+		case <-deadline.C:
+			t.Fatal("server did not become ready")
+		case <-probe.C:
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+"/readyz", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Production {
+				req.Header.Set("X-Forwarded-Proto", "https")
+			}
+			response, err := client.Do(req)
+			if err == nil {
+				response.Body.Close()
+				if response.StatusCode == http.StatusOK {
+					return base
+				}
+			}
+		}
+	}
+}
+
+func requestTestJSON(t *testing.T, client *http.Client, base, method, route, body, token string, status int, out any, forwardedProto ...string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, base+route, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if len(forwardedProto) > 0 && forwardedProto[0] != "" {
+		req.Header.Set("X-Forwarded-Proto", forwardedProto[0])
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	response, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != status {
+		t.Fatalf("%s %s returned %d, want %d", method, route, response.StatusCode, status)
+	}
+	if out != nil {
+		if err := json.NewDecoder(response.Body).Decode(out); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

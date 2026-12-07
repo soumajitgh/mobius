@@ -32,6 +32,24 @@ func (e AccountRole) Valid() bool {
 	}
 }
 
+// Defines values for AgentCredentialAuthType.
+const (
+	ApiKey AgentCredentialAuthType = "api_key"
+	Oauth  AgentCredentialAuthType = "oauth"
+)
+
+// Valid indicates whether the value is a known member of the AgentCredentialAuthType enum.
+func (e AgentCredentialAuthType) Valid() bool {
+	switch e {
+	case ApiKey:
+		return true
+	case Oauth:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateUserInputRole.
 const (
 	CreateUserInputRoleAdmin CreateUserInputRole = "admin"
@@ -59,6 +77,30 @@ const (
 func (e HealthStatus) Valid() bool {
 	switch e {
 	case HealthStatusOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SaveAgentCredentialInputProvider.
+const (
+	Anthropic  SaveAgentCredentialInputProvider = "anthropic"
+	Gemini     SaveAgentCredentialInputProvider = "gemini"
+	Openai     SaveAgentCredentialInputProvider = "openai"
+	Openrouter SaveAgentCredentialInputProvider = "openrouter"
+)
+
+// Valid indicates whether the value is a known member of the SaveAgentCredentialInputProvider enum.
+func (e SaveAgentCredentialInputProvider) Valid() bool {
+	switch e {
+	case Anthropic:
+		return true
+	case Gemini:
+		return true
+	case Openai:
+		return true
+	case Openrouter:
 		return true
 	default:
 		return false
@@ -112,6 +154,16 @@ type Account struct {
 
 // AccountRole defines model for Account.Role.
 type AccountRole string
+
+// AgentCredential defines model for AgentCredential.
+type AgentCredential struct {
+	AuthType AgentCredentialAuthType `json:"auth_type"`
+	Id       string                  `json:"id"`
+	Provider string                  `json:"provider"`
+}
+
+// AgentCredentialAuthType defines model for AgentCredential.AuthType.
+type AgentCredentialAuthType string
 
 // CreateUserInput defines model for CreateUserInput.
 type CreateUserInput struct {
@@ -169,6 +221,16 @@ type Problem struct {
 type RefreshInput struct {
 	RefreshToken string `json:"refresh_token"`
 }
+
+// SaveAgentCredentialInput defines model for SaveAgentCredentialInput.
+type SaveAgentCredentialInput struct {
+	ApiKey   *string                          `json:"api_key,omitempty"`
+	Id       string                           `json:"id"`
+	Provider SaveAgentCredentialInputProvider `json:"provider"`
+}
+
+// SaveAgentCredentialInputProvider defines model for SaveAgentCredentialInput.Provider.
+type SaveAgentCredentialInputProvider string
 
 // SetupInput defines model for SetupInput.
 type SetupInput struct {

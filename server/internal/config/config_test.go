@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -29,16 +30,107 @@ func TestLoadDataDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if path, err := LoadDataDir(lookup(nil)); err != nil || path != filepath.Join(home, ".mobius") {
-		t.Fatalf("default data directory = %q, %v", path, err)
+	checkLayout := func(values map[string]string, root string) {
+		t.Helper()
+		layout, err := LoadDataDir(lookup(values))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := layout.DatabasePath(), filepath.Join(root, "db", "mobius.db"); got != want {
+			t.Errorf("database path = %q, want %q", got, want)
+		}
+		if got, want := layout.LLMStorePath(), filepath.Join(root, "credentials", "providers.json"); got != want {
+			t.Errorf("LLM store path = %q, want %q", got, want)
+		}
 	}
-	root := t.TempDir()
-	if path, err := LoadDataDir(lookup(map[string]string{"MOBIUS_DATA_DIR": root})); err != nil || path != root {
-		t.Fatalf("explicit data directory = %q, %v", path, err)
+	checkLayout(nil, filepath.Join(home, ".mobius"))
+	root := filepath.Join(t.TempDir(), ".mobius")
+	checkLayout(map[string]string{"MOBIUS_DATA_DIR": root}, root)
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Errorf("loading configuration should leave the data directory absent, got %v", err)
 	}
 	for _, path := range []string{"", "relative", "~/.mobius"} {
 		if _, err := LoadDataDir(lookup(map[string]string{"MOBIUS_DATA_DIR": path})); err == nil {
 			t.Errorf("accepted data directory %q", path)
+		}
+	}
+}
+
+func TestLoadDevRootUser(t *testing.T) {
+	secret := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	dataDir := filepath.Join(t.TempDir(), ".mobius")
+	load := func(overrides map[string]string) (Config, error) {
+		values := map[string]string{
+			"MOBIUS_SECRET_TOKEN": secret,
+			"MOBIUS_DATA_DIR":     dataDir,
+		}
+		for k, v := range overrides {
+			values[k] = v
+		}
+		return Load(func(key string) (string, bool) {
+			value, ok := values[key]
+			return value, ok
+		})
+	}
+
+	cfg, err := load(map[string]string{"APP_ENV": "development"})
+	if err != nil {
+		t.Fatalf("development without dev root user: %v", err)
+	}
+	if cfg.DevRootUser != nil {
+		t.Fatalf("expected nil DevRootUser when unset, got %+v", cfg.DevRootUser)
+	}
+
+	cfg, err = load(map[string]string{
+		"APP_ENV":                  "development",
+		"MOBIUS_DEV_ROOT_EMAIL":    "  ",
+		"MOBIUS_DEV_ROOT_PASSWORD": "",
+	})
+	if err != nil {
+		t.Fatalf("development with empty dev root user: %v", err)
+	}
+	if cfg.DevRootUser != nil {
+		t.Fatalf("expected nil DevRootUser when empty, got %+v", cfg.DevRootUser)
+	}
+
+	cfg, err = load(map[string]string{
+		"APP_ENV":                  "development",
+		"MOBIUS_DEV_ROOT_EMAIL":    "  Admin@Example.org ",
+		"MOBIUS_DEV_ROOT_PASSWORD": "test-only password",
+	})
+	if err != nil {
+		t.Fatalf("development with valid dev root user: %v", err)
+	}
+	if cfg.DevRootUser == nil || cfg.DevRootUser.Email != "admin@example.org" || cfg.DevRootUser.Password != "test-only password" {
+		t.Fatalf("unexpected DevRootUser: %+v", cfg.DevRootUser)
+	}
+
+	for _, invalid := range []map[string]string{
+		{"APP_ENV": "development", "MOBIUS_DEV_ROOT_EMAIL": "admin@example.org"},
+		{"APP_ENV": "development", "MOBIUS_DEV_ROOT_PASSWORD": "test-only password"},
+		{"APP_ENV": "development", "MOBIUS_DEV_ROOT_EMAIL": "not-an-email", "MOBIUS_DEV_ROOT_PASSWORD": "test-only password"},
+		{"APP_ENV": "development", "MOBIUS_DEV_ROOT_EMAIL": "admin@example.org", "MOBIUS_DEV_ROOT_PASSWORD": "short"},
+		{"APP_ENV": "development", "MOBIUS_DEV_ROOT_EMAIL": "admin@example.org", "MOBIUS_DEV_ROOT_PASSWORD": strings.Repeat("a", 129)},
+	} {
+		if _, err := load(invalid); err == nil {
+			t.Errorf("expected error for invalid dev root config %+v", invalid)
+		}
+	}
+
+	for _, env := range []string{"", "production"} {
+		overrides := map[string]string{
+			"MOBIUS_DEV_ROOT_EMAIL":    "not-an-email",
+			"MOBIUS_DEV_ROOT_PASSWORD": "short",
+		}
+		if env != "" {
+			overrides["APP_ENV"] = env
+		}
+		cfg, err := load(overrides)
+		if err != nil {
+			t.Fatalf("production (%q) should ignore dev root user, got %v", env, err)
+		}
+		if cfg.DevRootUser != nil {
+			t.Fatalf("production (%q) expected nil DevRootUser, got %+v", env, cfg.DevRootUser)
 		}
 	}
 }
