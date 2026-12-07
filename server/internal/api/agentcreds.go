@@ -68,6 +68,8 @@ func failAgentCredential(w http.ResponseWriter, err error) {
 		WriteProblem(w, http.StatusConflict, "provider_connection_in_use")
 	case errors.Is(err, llm.ErrConnectionActive):
 		WriteProblem(w, http.StatusConflict, "provider_connection_active")
+	case errors.Is(err, llm.ErrConnectionManaged):
+		WriteProblem(w, http.StatusConflict, "provider_connection_managed")
 	case errors.Is(err, llm.ErrConnectionConflict):
 		WriteProblem(w, http.StatusConflict, "provider_connection_conflict")
 	case errors.Is(err, llm.ErrProviderRejected):

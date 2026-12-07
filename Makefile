@@ -131,3 +131,14 @@ test-sandbox: ## Run sandbox lifecycle tests against Docker
 
 vuln: ## Check server dependencies against the Go vulnerability database
 	cd server && go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
+
+.PHONY: environment-base test-environment
+environment-base: ## Build the trusted Environment Agent base and record its local image ID and runner checksum
+	docker build -f docker/base/Dockerfile -t mobius/base:v1 .
+	@set -eu; mkdir -p server/bin; id=$$(docker image inspect -f '{{.Id}}' mobius/base:v1); \
+	 c=$$(docker create "$$id"); d=$$(mktemp -d); trap 'docker rm "$$c" >/dev/null; rm -rf "$$d"' EXIT; \
+	 docker cp "$$c":/mobius-runner "$$d/runner"; sum=$$(shasum -a 256 "$$d/runner" | cut -d' ' -f1); \
+	 printf '%s %s\n' "$$id" "$$sum" >server/bin/environment-base.tmp; mv server/bin/environment-base.tmp server/bin/environment-base
+
+test-environment: environment-base ## Exercise the environment lifecycle against local Docker
+	cd server && MOBIUS_TEST_ENVIRONMENT=1 go test -race -count=1 -v ./internal/agent/environment/...

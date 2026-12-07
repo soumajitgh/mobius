@@ -58,6 +58,9 @@ func (s *Store) saveConnection(ctx context.Context, owner uuid.UUID, c llm.Conne
 			return err
 		}
 		old, exists := all.Connections[owner][c.Metadata.ID]
+		if old.EnvironmentManaged {
+			return llm.ErrConnectionManaged
+		}
 		if replace && (!exists || old.Provider != c.Metadata.Provider || old.AuthType != c.Metadata.AuthType) {
 			return llm.ErrNotFound
 		}
@@ -80,7 +83,7 @@ func (s *Store) saveConnection(ctx context.Context, owner uuid.UUID, c llm.Conne
 		}
 		all.Connections[owner][c.Metadata.ID] = savedConnection{
 			Name: name, Provider: c.Metadata.Provider, AuthType: c.Metadata.AuthType,
-			APIKey: c.APIKey, OAuth: c.OAuth,
+			BaseURL: c.BaseURL, APIKey: c.APIKey, OAuth: c.OAuth,
 		}
 		return s.write(dir, all, s.aead)
 	})
@@ -137,6 +140,9 @@ func (s *Store) DeleteConnection(ctx context.Context, owner uuid.UUID, id string
 		c, exists := all.Connections[owner][id]
 		if !exists {
 			return llm.ErrNotFound
+		}
+		if c.EnvironmentManaged {
+			return llm.ErrConnectionManaged
 		}
 		if all.usesConnection(owner, id) {
 			return llm.ErrConnectionInUse

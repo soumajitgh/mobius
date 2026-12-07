@@ -6,16 +6,19 @@ import (
 )
 
 type savedConnection struct {
-	Name     string           `json:"name,omitempty"`
-	Provider string           `json:"provider"`
-	AuthType llm.AuthType     `json:"auth_type"`
-	APIKey   string           `json:"api_key,omitempty"`
-	OAuth    *llm.OAuthTokens `json:"oauth,omitempty"`
+	EnvironmentManaged bool             `json:"environment_managed,omitempty"`
+	Name               string           `json:"name,omitempty"`
+	Provider           string           `json:"provider"`
+	AuthType           llm.AuthType     `json:"auth_type"`
+	BaseURL            string           `json:"base_url,omitempty"`
+	APIKey             string           `json:"api_key,omitempty"`
+	OAuth              *llm.OAuthTokens `json:"oauth,omitempty"`
 }
 
 func (c savedConnection) connection(id string) llm.Connection {
 	return llm.Connection{
 		Metadata: c.metadata(id),
+		BaseURL:  c.BaseURL,
 		APIKey:   c.APIKey,
 		OAuth:    c.OAuth,
 	}
@@ -24,6 +27,7 @@ func (c savedConnection) connection(id string) llm.Connection {
 func (c savedConnection) metadata(id string) llm.ConnectionMetadata {
 	return llm.ConnectionMetadata{
 		ID: id, Name: c.Name, Provider: c.Provider, AuthType: c.AuthType,
+		EnvironmentManaged: c.EnvironmentManaged, Disabled: c.EnvironmentManaged && c.APIKey == "",
 		NeedsSignIn: c.Provider == llm.ProviderChatGPT && (c.OAuth == nil || c.OAuth.RefreshToken == ""),
 	}
 }

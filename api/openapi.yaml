@@ -418,10 +418,152 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+
+  /api/v1/environments:
+    get:
+      operationId: listEnvironmentVersions
+      tags: [Environments]
+      security: [{Bearer: []}]
+      responses:
+        "200":
+          description: Versions owned by the authenticated user, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/EnvironmentVersion"}
+        default: {$ref: "#/components/responses/Problem"}
+    post:
+      operationId: buildEnvironment
+      tags: [Environments]
+      security: [{Bearer: []}]
+      requestBody: {$ref: "#/components/requestBodies/EnvironmentBuild"}
+      responses:
+        "202": {$ref: "#/components/responses/EnvironmentAccepted"}
+        default: {$ref: "#/components/responses/Problem"}
+  /api/v1/environments/{id}:
+    parameters: [{$ref: "#/components/parameters/EnvironmentVersionID"}]
+    get:
+      operationId: getEnvironmentVersion
+      tags: [Environments]
+      security: [{Bearer: []}]
+      responses:
+        "200":
+          description: The requested environment version and its build state.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EnvironmentVersion"}
+        default: {$ref: "#/components/responses/Problem"}
+  /api/v1/environments/{id}/versions:
+    parameters: [{$ref: "#/components/parameters/EnvironmentVersionID"}]
+    post:
+      operationId: modifyEnvironment
+      tags: [Environments]
+      security: [{Bearer: []}]
+      requestBody: {$ref: "#/components/requestBodies/EnvironmentBuild"}
+      responses:
+        "202": {$ref: "#/components/responses/EnvironmentAccepted"}
+        default: {$ref: "#/components/responses/Problem"}
+  /api/v1/environments/{id}/cancel:
+    parameters: [{$ref: "#/components/parameters/EnvironmentVersionID"}]
+    post:
+      operationId: cancelEnvironmentBuild
+      tags: [Environments]
+      security: [{Bearer: []}]
+      responses:
+        "204": {description: Build cancellation recorded.}
+        "409": {$ref: "#/components/responses/Problem"}
+        default: {$ref: "#/components/responses/Problem"}
+  /api/v1/environments/{id}/launch:
+    parameters: [{$ref: "#/components/parameters/EnvironmentVersionID"}]
+    post:
+      operationId: launchEnvironmentProject
+      tags: [Environments]
+      security: [{Bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project_id]
+              properties:
+                project_id: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Running container pinned to this version for the given owner and project.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [container_id]
+                properties:
+                  container_id: {type: string}
+        default: {$ref: "#/components/responses/Problem"}
+  /api/v1/environments/{id}/events:
+    parameters: [{$ref: "#/components/parameters/EnvironmentVersionID"}]
+    get:
+      operationId: getEnvironmentEvents
+      tags: [Environments]
+      security: [{Bearer: []}]
+      parameters: [{$ref: "#/components/parameters/EnvironmentCursor"}]
+      responses:
+        "200":
+          description: Up to 128 durable events in ascending sequence.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/EnvironmentLogEvent"}
+        default: {$ref: "#/components/responses/Problem"}
+  /api/v1/environments/{id}/stream:
+    parameters: [{$ref: "#/components/parameters/EnvironmentVersionID"}]
+    get:
+      operationId: streamEnvironmentProgress
+      tags: [Environments]
+      security: [{Bearer: []}]
+      parameters:
+        - {$ref: "#/components/parameters/EnvironmentCursor"}
+        - name: Last-Event-ID
+          in: header
+          schema: {type: integer, format: int64, minimum: 0}
+      responses:
+        "200":
+          description: Server-sent environment.progress events until build completion. The after query takes precedence over Last-Event-ID.
+          content:
+            text/event-stream:
+              schema: {type: string}
+        default: {$ref: "#/components/responses/Problem"}
 components:
+  parameters:
+    EnvironmentVersionID:
+      name: id
+      in: path
+      required: true
+      description: Unique ID of one build/version.
+      schema: {type: string, format: uuid}
+    EnvironmentCursor:
+      name: after
+      in: query
+      description: Exclusive event sequence.
+      schema: {type: integer, format: int64, minimum: 0}
+  requestBodies:
+    EnvironmentBuild:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/EnvironmentBuildInput"}
   securitySchemes:
     Bearer: { type: http, scheme: bearer, bearerFormat: JWT }
   responses:
+    EnvironmentAccepted:
+      description: Build queued. Location points to the version resource.
+      headers:
+        Location:
+          schema: {type: string}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/EnvironmentVersion"}
     Problem:
       description: Request error. Codes include invalid_cursor, stream_reset and not_ready.
       content:
@@ -429,6 +571,52 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
   schemas:
+    EnvironmentBuildInput:
+      type: object
+      additionalProperties: false
+      required: [name, profile_id, requirements]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        description: {type: string, maxLength: 2048}
+        profile_id: {type: string, minLength: 1, maxLength: 128}
+        requirements:
+          type: array
+          minItems: 1
+          maxItems: 4
+          uniqueItems: true
+          description: Complete requested capability set for this version.
+          items: {type: string, enum: [git, java-21, maven, postgresql-client]}
+    EnvironmentVersion:
+      type: object
+      required: [id, environment_id, version, name, profile_id, requirements, base_image, source_image, suite, status, validation_round, repair_attempts, created_at, deadline]
+      properties:
+        id: {type: string, format: uuid}
+        environment_id: {type: string, format: uuid}
+        version: {type: integer}
+        parent_id: {type: string, format: uuid}
+        name: {type: string}
+        description: {type: string}
+        profile_id: {type: string}
+        requirements: {type: array, items: {type: string}}
+        base_image: {type: string}
+        source_image: {type: string}
+        image_id: {type: string}
+        image_tag: {type: string}
+        suite: {type: string}
+        status: {type: string, enum: [pending, building, validating, repairing, ready, unhealthy, failed, cancelled]}
+        validation_round: {type: integer}
+        repair_attempts: {type: integer}
+        reason: {type: string}
+        created_at: {type: string, format: date-time}
+        deadline: {type: string, format: date-time}
+    EnvironmentLogEvent:
+      type: object
+      required: [sequence, timestamp, kind, message]
+      properties:
+        sequence: {type: integer, format: int64}
+        timestamp: {type: string, format: date-time}
+        kind: {type: string, enum: [state, tool, result, validation]}
+        message: {type: string}
     AgentCredential:
       type: object
       required: [id, provider, auth_type]
