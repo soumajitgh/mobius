@@ -1,0 +1,164 @@
+package filestore
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/server/internal/llm"
+)
+
+type testValidator struct{}
+
+func (testValidator) ValidateAPIKey(context.Context, string, string) error { return nil }
+
+func TestProfilesResolveCurrentConnection(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "credentials", "providers.json")
+	key := bytes.Repeat([]byte{42}, 32)
+	owner, other := uuid.New(), uuid.New()
+	service := llm.NewService(testStore(t, path, key), testValidator{})
+	saveKey := func(provider, key string) error {
+		_, err := service.SaveAPIKey(ctx, owner, llm.APIKeyInput{ID: "shared", Provider: provider, Key: key})
+		return err
+	}
+	if err := saveKey("openai", "test-key-original"); err != nil {
+		t.Fatal(err)
+	}
+	temperature := 0.25
+	profile := llm.Profile{
+		ID: "planner", Name: "Planner", ConnectionID: "shared", Model: "gpt-example",
+		Temperature: &temperature, MaxOutputTokens: 1000,
+	}
+	if err := service.SaveProfile(ctx, other, profile); !errors.Is(err, llm.ErrNotFound) {
+		t.Fatal("profile could link to another owner's connection", err)
+	}
+	if err := service.SaveProfile(ctx, owner, profile); err != nil {
+		t.Fatal(err)
+	}
+	reviewer := llm.Profile{ID: "reviewer", Name: "Reviewer", ConnectionID: "shared", Model: "gpt-example-review"}
+	if err := service.SaveProfile(ctx, owner, reviewer); err != nil {
+		t.Fatal(err)
+	}
+	if items, err := service.ListProfiles(ctx, other); err != nil || len(items) != 0 {
+		t.Fatal("profile list crossed the owner boundary", err)
+	}
+	if _, err := service.ResolveProfile(ctx, other, profile.ID); !errors.Is(err, llm.ErrNotFound) {
+		t.Fatal("profile resolver crossed the owner boundary", err)
+	}
+	if err := service.DeleteConnection(ctx, owner, "shared"); !errors.Is(err, llm.ErrConnectionInUse) {
+		t.Fatal("could delete a connection linked by profiles", err)
+	}
+	if err := saveKey("anthropic", "test-key-wrong-provider"); !errors.Is(err, llm.ErrConnectionInUse) {
+		t.Fatal("could change the provider of a linked connection", err)
+	}
+	if err := saveKey("openai", "test-key-replacement"); err != nil {
+		t.Fatal(err)
+	}
+	reopened := llm.NewService(testStore(t, path, key), testValidator{})
+	items, err := reopened.ListProfiles(ctx, owner)
+	if err != nil || len(items) != 2 || items[0].ID != profile.ID || items[1].ID != reviewer.ID {
+		t.Fatal("profiles did not survive reopening", err)
+	}
+	planner, err := reopened.GetProfile(ctx, owner, profile.ID)
+	if err != nil || planner.Temperature == nil || *planner.Temperature != temperature || planner.MaxOutputTokens != 1000 {
+		t.Fatal("model settings did not round-trip", err)
+	}
+	for _, expected := range []llm.Profile{profile, reviewer} {
+		var runtime llm.ProfileResolver = reopened
+		resolved, err := runtime.ResolveProfile(ctx, owner, expected.ID)
+		if err != nil || resolved.Profile.Model != expected.Model || resolved.Connection.APIKey != "test-key-replacement" {
+			t.Fatal("runtime did not receive the profile model and rotated key", err)
+		}
+		data, err := json.Marshal(resolved)
+		if err != nil || bytes.Contains(data, []byte("test-key-replacement")) {
+			t.Fatal("credential appeared in serialized profile", err)
+		}
+		if err := reopened.DeleteProfile(ctx, owner, expected.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := reopened.DeleteConnection(ctx, owner, "shared"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProfileWriteUpgradesCredentialOnlyFile(t *testing.T) {
+	ctx := t.Context()
+	dir := filepath.Join(t.TempDir(), "credentials")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "providers.json")
+	key := bytes.Repeat([]byte{42}, 32)
+	owner := uuid.MustParse("1c946581-3c58-4780-aa04-1f6adee00a56")
+	s := testStore(t, path, key)
+	legacy := []byte(`{"1c946581-3c58-4780-aa04-1f6adee00a56":{"shared":{"provider":"openai","auth_type":"api_key","api_key":"test-key-legacy"}}}`)
+	original, err := json.Marshal(envelope{
+		Version: 1, Sealed: s.aead.Seal(nil, nil, legacy, []byte("mobius/agentcreds/providers/v1")),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, original) {
+		t.Fatal("opening the existing file changed its contents", err)
+	}
+	profile := llm.Profile{ID: "legacy-profile", Name: "Legacy profile", ConnectionID: "shared", Model: "gpt-example"}
+	if err := s.SaveProfile(ctx, owner, profile); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := os.ReadFile(path)
+	var encoded envelope
+	if err != nil || json.Unmarshal(updated, &encoded) != nil || encoded.Version != catalogVersion {
+		t.Fatal("profile write did not upgrade the catalog", err)
+	}
+	next := bytes.Repeat([]byte{85}, 32)
+	if err := s.Rekey(ctx, next); err != nil {
+		t.Fatal(err)
+	}
+	reopened := testStore(t, path, next)
+	got, err := reopened.ResolveProfile(ctx, owner, profile.ID)
+	if err != nil || got.Profile != profile || got.Connection.APIKey != "test-key-legacy" {
+		t.Fatal("profile or legacy credential did not survive the upgrade and rekey", err)
+	}
+}
+
+func TestConcurrentProfileSaveAndConnectionDelete(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "credentials", "providers.json")
+	key := bytes.Repeat([]byte{42}, 32)
+	owner := uuid.New()
+	first := llm.NewService(testStore(t, path, key), testValidator{})
+	second := llm.NewService(testStore(t, path, key), testValidator{})
+	if _, err := first.SaveAPIKey(ctx, owner, llm.APIKeyInput{ID: "shared", Provider: "openai", Key: "test-key"}); err != nil {
+		t.Fatal(err)
+	}
+	profile := llm.Profile{ID: "planner", Name: "Planner", ConnectionID: "shared", Model: "gpt-example"}
+	saved, deleted := make(chan error, 1), make(chan error, 1)
+	go func() { saved <- first.SaveProfile(ctx, owner, profile) }()
+	go func() { deleted <- second.DeleteConnection(ctx, owner, profile.ConnectionID) }()
+	saveErr, deleteErr := <-saved, <-deleted
+	switch {
+	case saveErr == nil && errors.Is(deleteErr, llm.ErrConnectionInUse):
+		if _, err := first.ResolveProfile(ctx, owner, profile.ID); err != nil {
+			t.Fatal("saved profile has no live connection", err)
+		}
+	case errors.Is(saveErr, llm.ErrNotFound) && deleteErr == nil:
+		if _, err := first.GetProfile(ctx, owner, profile.ID); !errors.Is(err, llm.ErrNotFound) {
+			t.Fatal("profile was saved after its connection was deleted", err)
+		}
+	default:
+		t.Fatalf("unexpected concurrent results: save %v, delete %v", saveErr, deleteErr)
+	}
+}

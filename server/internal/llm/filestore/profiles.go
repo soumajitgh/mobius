@@ -1,0 +1,101 @@
+package filestore
+
+import (
+	"context"
+	"os"
+	"sort"
+
+	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/server/internal/llm"
+)
+
+func (s *Store) SaveProfile(ctx context.Context, owner uuid.UUID, profile llm.Profile) error {
+	if owner == uuid.Nil || !profile.Valid() {
+		return llm.ErrInvalidProfile
+	}
+	return s.locked(ctx, func(dir *os.Root) error {
+		all, err := s.read(dir)
+		if err != nil {
+			return err
+		}
+		if _, exists := all.Connections[owner][profile.ConnectionID]; !exists {
+			return llm.ErrNotFound
+		}
+		if all.Profiles == nil {
+			all.Profiles = make(profiles)
+		}
+		if all.Profiles[owner] == nil {
+			all.Profiles[owner] = make(map[string]llm.Profile)
+		}
+		all.Profiles[owner][profile.ID] = profile
+		return s.write(dir, all, s.aead)
+	})
+}
+
+func (s *Store) ListProfiles(ctx context.Context, owner uuid.UUID) ([]llm.Profile, error) {
+	if owner == uuid.Nil {
+		return nil, llm.ErrInvalidProfile
+	}
+	list := make([]llm.Profile, 0)
+	err := s.locked(ctx, func(dir *os.Root) error {
+		all, err := s.read(dir)
+		if err != nil {
+			return err
+		}
+		for _, profile := range all.Profiles[owner] {
+			list = append(list, profile)
+		}
+		return nil
+	})
+	sort.Slice(list, func(i, j int) bool { return list[i].ID < list[j].ID })
+	return list, err
+}
+
+func (s *Store) GetProfile(ctx context.Context, owner uuid.UUID, id string) (llm.Profile, error) {
+	var profile llm.Profile
+	err := s.withProfile(ctx, owner, id, func(_ *os.Root, _ catalog, stored llm.Profile) error {
+		profile = stored
+		return nil
+	})
+	return profile, err
+}
+
+func (s *Store) DeleteProfile(ctx context.Context, owner uuid.UUID, id string) error {
+	return s.withProfile(ctx, owner, id, func(dir *os.Root, all catalog, _ llm.Profile) error {
+		delete(all.Profiles[owner], id)
+		if len(all.Profiles[owner]) == 0 {
+			delete(all.Profiles, owner)
+		}
+		return s.write(dir, all, s.aead)
+	})
+}
+
+func (s *Store) ResolveProfile(ctx context.Context, owner uuid.UUID, id string) (llm.ResolvedProfile, error) {
+	var resolved llm.ResolvedProfile
+	err := s.withProfile(ctx, owner, id, func(_ *os.Root, all catalog, profile llm.Profile) error {
+		connection, exists := all.Connections[owner][profile.ConnectionID]
+		if !exists {
+			return llm.ErrNotFound
+		}
+		resolved = llm.ResolvedProfile{Profile: profile, Connection: connection.connection(profile.ConnectionID)}
+		return nil
+	})
+	return resolved, err
+}
+
+func (s *Store) withProfile(ctx context.Context, owner uuid.UUID, id string, action func(*os.Root, catalog, llm.Profile) error) error {
+	if owner == uuid.Nil || !llm.ValidID(id) {
+		return llm.ErrInvalidProfile
+	}
+	return s.locked(ctx, func(dir *os.Root) error {
+		all, err := s.read(dir)
+		if err != nil {
+			return err
+		}
+		profile, exists := all.Profiles[owner][id]
+		if !exists {
+			return llm.ErrNotFound
+		}
+		return action(dir, all, profile)
+	})
+}

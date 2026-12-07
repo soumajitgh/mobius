@@ -38,8 +38,8 @@ func TestLoadDataDir(t *testing.T) {
 		if got, want := layout.DatabasePath(), filepath.Join(root, "db", "mobius.db"); got != want {
 			t.Errorf("database path = %q, want %q", got, want)
 		}
-		if got, want := layout.ProviderCredentialsPath(), filepath.Join(root, "credentials", "providers.json"); got != want {
-			t.Errorf("provider credential path = %q, want %q", got, want)
+		if got, want := layout.LLMStorePath(), filepath.Join(root, "credentials", "providers.json"); got != want {
+			t.Errorf("LLM store path = %q, want %q", got, want)
 		}
 	}
 	checkLayout(nil, filepath.Join(home, ".mobius"))

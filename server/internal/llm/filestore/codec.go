@@ -14,12 +14,15 @@ import (
 )
 
 const (
-	fileVersion = 1
-	maxFileSize = 8 << 20
-	keyPurpose  = "mobius/agentcreds/providers/v1"
+	connectionsVersion = 1
+	catalogVersion     = 2
+	maxFileSize        = 8 << 20
+	// Keep deriving the same key so the SDK can open credential files written before profiles.
+	keyPurpose = "mobius/agentcreds/providers/v1"
+	catalogAAD = "mobius/llm/catalog/v2"
 )
 
-var ErrUnreadable = errors.New("cannot decrypt or decode provider credentials")
+var ErrUnreadable = errors.New("cannot decrypt or decode the LLM store")
 
 type envelope struct {
 	Version int    `json:"version"`
@@ -42,48 +45,62 @@ func credentialCipher(secret []byte) (cipher.AEAD, error) {
 	return cipher.NewGCMWithRandomNonce(block)
 }
 
-// read returns a nil map when the file has never been written.
-func (s *Store) read(dir *os.Root) (connections, error) {
+// read returns an empty catalog when the file has never been written.
+func (s *Store) read(dir *os.Root) (catalog, error) {
 	f, err := openPrivate(dir, filepath.Base(s.path), os.O_RDONLY)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return catalog{}, nil
 	}
 	if err != nil {
-		return nil, err
+		return catalog{}, err
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, maxFileSize+1))
 	if err != nil {
-		return nil, err
+		return catalog{}, err
 	}
 	var encoded envelope
-	if len(data) > maxFileSize || json.Unmarshal(data, &encoded) != nil || encoded.Version != fileVersion {
-		return nil, ErrUnreadable
+	if len(data) > maxFileSize || json.Unmarshal(data, &encoded) != nil {
+		return catalog{}, ErrUnreadable
 	}
-	plain, err := s.aead.Open(nil, nil, encoded.Sealed, []byte(keyPurpose))
+	var aad string
+	switch encoded.Version {
+	case connectionsVersion:
+		aad = keyPurpose
+	case catalogVersion:
+		aad = catalogAAD
+	default:
+		return catalog{}, ErrUnreadable
+	}
+	plain, err := s.aead.Open(nil, nil, encoded.Sealed, []byte(aad))
 	if err != nil {
-		return nil, ErrUnreadable
+		return catalog{}, ErrUnreadable
 	}
 	defer clear(plain)
-	var all connections
-	if err := json.Unmarshal(plain, &all); err != nil || all == nil {
-		return nil, ErrUnreadable
+	var all catalog
+	if encoded.Version == connectionsVersion {
+		err = json.Unmarshal(plain, &all.Connections)
+	} else {
+		err = json.Unmarshal(plain, &all)
+	}
+	if err != nil || all.Connections == nil {
+		return catalog{}, ErrUnreadable
 	}
 	return all, nil
 }
 
-func (s *Store) write(dir *os.Root, all connections, aead cipher.AEAD) error {
+func (s *Store) write(dir *os.Root, all catalog, aead cipher.AEAD) error {
 	plain, err := json.Marshal(all)
 	if err != nil {
-		return errors.New("encode provider credentials")
+		return errors.New("encode the LLM store")
 	}
 	defer clear(plain)
-	data, err := json.Marshal(envelope{Version: fileVersion, Sealed: aead.Seal(nil, nil, plain, []byte(keyPurpose))})
+	data, err := json.Marshal(envelope{Version: catalogVersion, Sealed: aead.Seal(nil, nil, plain, []byte(catalogAAD))})
 	if err != nil {
-		return errors.New("encode provider credentials")
+		return errors.New("encode the LLM store")
 	}
 	if len(data) > maxFileSize {
-		return errors.New("provider credential store is full")
+		return errors.New("LLM store is full")
 	}
 
 	name := ".providers-" + rand.Text()

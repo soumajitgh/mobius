@@ -10,8 +10,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/soumajitgh/mobius/server/internal/agentcreds/filestore"
 	"github.com/soumajitgh/mobius/server/internal/config"
+	"github.com/soumajitgh/mobius/server/internal/llm/filestore"
 )
 
 func runRekey(args []string) int {
@@ -52,7 +52,7 @@ func rekey(ctx context.Context, input io.Reader, lookup func(string) (string, bo
 		return fmt.Errorf("new token: %w", err)
 	}
 	defer clear(next)
-	store, err := filestore.New(data.ProviderCredentialsPath(), old)
+	store, err := filestore.New(data.LLMStorePath(), old)
 	if err != nil {
 		return err
 	}

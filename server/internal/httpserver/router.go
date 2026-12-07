@@ -9,17 +9,17 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/admin"
-	"github.com/soumajitgh/mobius/server/internal/agentcreds/providers"
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/event"
 	identitymw "github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/identity"
+	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/system"
 	"go.uber.org/zap"
 )
 
-func Router(service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, providerManager *providers.Manager, cfg config.Config, logger *zap.SugaredLogger) http.Handler {
+func Router(service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, llmService *llm.Service, cfg config.Config, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -68,8 +68,8 @@ func Router(service *system.Service, journal *event.Journal, stream *Stream, ide
 		ordinary.Get("/", redirect)
 		ordinary.Mount("/admin", admin.Routes(service, identityService, limit, logger))
 		api.Identity(ordinary, identityService, limit)
-		if providerManager != nil {
-			api.AgentCredentials(ordinary, providerManager, identityService, limit)
+		if llmService != nil {
+			api.AgentCredentials(ordinary, llmService, identityService, limit)
 		}
 		api.HandlerWithOptions(api.New(service, journal), api.ChiServerOptions{
 			BaseRouter: ordinary, ErrorHandlerFunc: api.InvalidParams,

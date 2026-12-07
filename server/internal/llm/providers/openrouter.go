@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+
+	"github.com/soumajitgh/mobius/server/internal/llm"
 )
 
 const OpenRouter = "openrouter"
@@ -18,7 +20,7 @@ func openRouterKeyCheck(key string) keyCheck {
 
 func openRouterKeyResult(res *http.Response) error {
 	if res.StatusCode != http.StatusOK {
-		return ErrUnavailable
+		return llm.ErrProviderUnavailable
 	}
 	var result struct {
 		Data *struct {
@@ -27,10 +29,10 @@ func openRouterKeyResult(res *http.Response) error {
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 16<<10)).Decode(&result); err != nil || result.Data == nil {
-		return ErrUnavailable
+		return llm.ErrProviderUnavailable
 	}
 	if result.Data.Management || result.Data.Provisioning {
-		return ErrRejected
+		return llm.ErrProviderRejected
 	}
 	return nil
 }

@@ -8,8 +8,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/soumajitgh/mobius/server/internal/agentcreds/filestore"
-	"github.com/soumajitgh/mobius/server/internal/agentcreds/providers"
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/database"
@@ -17,6 +15,9 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/httpserver"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	identitysqlite "github.com/soumajitgh/mobius/server/internal/identity/sqlite"
+	"github.com/soumajitgh/mobius/server/internal/llm"
+	"github.com/soumajitgh/mobius/server/internal/llm/filestore"
+	"github.com/soumajitgh/mobius/server/internal/llm/providers"
 	"github.com/soumajitgh/mobius/server/internal/runner"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/system"
@@ -25,14 +26,14 @@ import (
 )
 
 func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger) error {
-	credentialStore, err := filestore.New(cfg.DataDir.ProviderCredentialsPath(), cfg.Secret)
+	llmStore, err := filestore.New(cfg.DataDir.LLMStorePath(), cfg.Secret)
 	if err != nil {
-		return fmt.Errorf("configure agent credentials: %w", err)
+		return fmt.Errorf("configure LLM store: %w", err)
 	}
-	if err := credentialStore.Check(ctx); err != nil {
-		return fmt.Errorf("open agent credentials: %w", err)
+	if err := llmStore.Check(ctx); err != nil {
+		return fmt.Errorf("open LLM store: %w", err)
 	}
-	providerManager := providers.New(credentialStore, nil)
+	llmService := llm.NewService(llmStore, providers.NewValidator(nil))
 
 	if cfg.WorkspaceRoot != "" {
 		ping, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -83,14 +84,14 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger) erro
 		return fmt.Errorf("listen on %s: %w", cfg.Address(), err)
 	}
 	defer listener.Close()
-	return runListener(ctx, listener, cfg, identityService, providerManager, logger)
+	return runListener(ctx, listener, cfg, identityService, llmService, logger)
 }
 
-func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, providerManager *providers.Manager, logger *zap.SugaredLogger) error {
+func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, llmService *llm.Service, logger *zap.SugaredLogger) error {
 	journal := event.New(cfg.EventRetention)
 	service := system.New(journal, time.Now)
 	stream := httpserver.NewStream(journal, api.WriteProblem)
-	server := httpserver.New(httpserver.Router(service, journal, stream, identityService, providerManager, cfg, logger), logger)
+	server := httpserver.New(httpserver.Router(service, journal, stream, identityService, llmService, cfg, logger), logger)
 
 	if err := service.Start(); err != nil {
 		return fmt.Errorf("initialize system: %w", err)

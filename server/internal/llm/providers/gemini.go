@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/soumajitgh/mobius/server/internal/llm"
 )
 
 const Gemini = "gemini"
@@ -29,12 +31,12 @@ func geminiKeyResult(res *http.Response) error {
 		} `json:"error"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 16<<10)).Decode(&result); err != nil {
-		return ErrUnavailable
+		return llm.ErrProviderUnavailable
 	}
 	for _, detail := range result.Error.Details {
 		if strings.HasPrefix(detail.Reason, "API_KEY_") {
-			return ErrRejected
+			return llm.ErrProviderRejected
 		}
 	}
-	return ErrUnavailable
+	return llm.ErrProviderUnavailable
 }

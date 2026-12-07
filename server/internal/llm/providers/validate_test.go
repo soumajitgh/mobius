@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/soumajitgh/mobius/server/internal/llm"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -23,14 +25,14 @@ func TestValidateProviderAPIKey(t *testing.T) {
 		{"Anthropic", Anthropic, "https://api.anthropic.com/v1/models?limit=1", "", 200, nil},
 		{"Gemini", Gemini, "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", "", 200, nil},
 		{"Gemini invalid key", Gemini, "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1",
-			`{"error":{"details":[{"reason":"API_KEY_INVALID"}]}}`, 400, ErrRejected},
+			`{"error":{"details":[{"reason":"API_KEY_INVALID"}]}}`, 400, llm.ErrProviderRejected},
 		{"OpenRouter", OpenRouter, "https://openrouter.ai/api/v1/key", `{"data":{"is_management_key":false}}`, 200, nil},
 		{"OpenRouter management key", OpenRouter, "https://openrouter.ai/api/v1/key",
-			`{"data":{"is_management_key":true}}`, 200, ErrRejected},
-		{"redirect", OpenAI, "https://api.openai.com/v1/models", "", 302, ErrUnavailable},
+			`{"data":{"is_management_key":true}}`, 200, llm.ErrProviderRejected},
+		{"redirect", OpenAI, "https://api.openai.com/v1/models", "", 302, llm.ErrProviderUnavailable},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			p := New(nil, roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			p := NewValidator(roundTripFunc(func(req *http.Request) (*http.Response, error) {
 				if req.Method != http.MethodGet || req.URL.String() != test.endpoint {
 					t.Fatalf("unexpected request method or destination: %s %s", req.Method, req.URL)
 				}
@@ -50,7 +52,7 @@ func TestValidateProviderAPIKey(t *testing.T) {
 					Body:       io.NopCloser(strings.NewReader(test.body)),
 				}, nil
 			}))
-			if err := p.validateAPIKey(t.Context(), test.provider, token); !errors.Is(err, test.want) {
+			if err := p.ValidateAPIKey(t.Context(), test.provider, token); !errors.Is(err, test.want) {
 				t.Fatalf("validation returned %v, want %v", err, test.want)
 			}
 		})

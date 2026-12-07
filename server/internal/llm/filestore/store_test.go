@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/soumajitgh/mobius/server/internal/agentcreds"
+	"github.com/soumajitgh/mobius/server/internal/llm"
 )
 
 func testStore(t *testing.T, path string, secret []byte) *Store {
@@ -27,24 +27,24 @@ func TestFileStoreOwnerIsolationAndRekey(t *testing.T) {
 	oldKey, newKey := bytes.Repeat([]byte{42}, 32), bytes.Repeat([]byte{85}, 32)
 	owner, other := uuid.New(), uuid.New()
 	first := testStore(t, path, oldKey)
-	c := agentcreds.Connection{Metadata: agentcreds.Metadata{ID: "personal", Provider: "openai", AuthType: agentcreds.AuthAPIKey}, APIKey: "example-key-one"}
+	c := llm.Connection{Metadata: llm.ConnectionMetadata{ID: "personal", Provider: "openai", AuthType: llm.AuthAPIKey}, APIKey: "example-key-one"}
 	if err := first.Check(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("empty store created a data file: %v", err)
 	}
-	if err := first.Save(ctx, owner, c); err != nil {
+	if err := first.SaveConnection(ctx, owner, c); err != nil {
 		t.Fatal(err)
 	}
 	reopened := testStore(t, path, oldKey)
-	if got, err := reopened.Get(ctx, owner, c.Metadata.ID); err != nil || got != c {
+	if got, err := reopened.GetConnection(ctx, owner, c.Metadata.ID); err != nil || got != c {
 		t.Fatal("connection did not survive reopening", err)
 	}
-	if _, err := reopened.Get(ctx, other, c.Metadata.ID); !errors.Is(err, agentcreds.ErrNotFound) {
+	if _, err := reopened.GetConnection(ctx, other, c.Metadata.ID); !errors.Is(err, llm.ErrNotFound) {
 		t.Fatal("another owner could read the connection", err)
 	}
-	if err := reopened.Delete(ctx, other, c.Metadata.ID); !errors.Is(err, agentcreds.ErrNotFound) {
+	if err := reopened.DeleteConnection(ctx, other, c.Metadata.ID); !errors.Is(err, llm.ErrNotFound) {
 		t.Fatal("another owner could delete the connection", err)
 	}
 	before, err := os.ReadFile(path)
@@ -62,7 +62,7 @@ func TestFileStoreOwnerIsolationAndRekey(t *testing.T) {
 		}
 	}
 	wrong := testStore(t, path, newKey)
-	if err := wrong.Save(ctx, owner, c); !errors.Is(err, ErrUnreadable) {
+	if err := wrong.SaveConnection(ctx, owner, c); !errors.Is(err, ErrUnreadable) {
 		t.Fatal("wrong key accepted for write", err)
 	}
 	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(after, before) {
@@ -74,13 +74,13 @@ func TestFileStoreOwnerIsolationAndRekey(t *testing.T) {
 	if err := reopened.Check(ctx); !errors.Is(err, ErrUnreadable) {
 		t.Fatal("old key opened the rekeyed file", err)
 	}
-	if got, err := wrong.Get(ctx, owner, c.Metadata.ID); err != nil || got != c {
+	if got, err := wrong.GetConnection(ctx, owner, c.Metadata.ID); err != nil || got != c {
 		t.Fatal("new key could not open the rekeyed file", err)
 	}
-	if err := wrong.Delete(ctx, owner, c.Metadata.ID); err != nil {
+	if err := wrong.DeleteConnection(ctx, owner, c.Metadata.ID); err != nil {
 		t.Fatal(err)
 	}
-	if items, err := wrong.List(ctx, owner); err != nil || len(items) != 0 {
+	if items, err := wrong.ListConnections(ctx, owner); err != nil || len(items) != 0 {
 		t.Fatal("deleted connection remained in the list", err)
 	}
 }
@@ -94,8 +94,8 @@ func TestFileStoreConcurrentWriters(t *testing.T) {
 	for i := range count {
 		store := testStore(t, path, key)
 		go func() {
-			results <- store.Save(t.Context(), owner, agentcreds.Connection{
-				Metadata: agentcreds.Metadata{ID: fmt.Sprintf("connection-%d", i), Provider: "openai", AuthType: agentcreds.AuthAPIKey},
+			results <- store.SaveConnection(t.Context(), owner, llm.Connection{
+				Metadata: llm.ConnectionMetadata{ID: fmt.Sprintf("connection-%d", i), Provider: "openai", AuthType: llm.AuthAPIKey},
 				APIKey:   "example-test-key",
 			})
 		}()
@@ -105,7 +105,7 @@ func TestFileStoreConcurrentWriters(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	items, err := testStore(t, path, key).List(t.Context(), owner)
+	items, err := testStore(t, path, key).ListConnections(t.Context(), owner)
 	if err != nil || len(items) != count {
 		t.Fatalf("saved %d of %d connections: %v", len(items), count, err)
 	}
@@ -121,8 +121,8 @@ func TestFileStorePreservesCorruptFile(t *testing.T) {
 		if err := os.WriteFile(path, []byte(payload), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.Save(t.Context(), uuid.New(), agentcreds.Connection{
-			Metadata: agentcreds.Metadata{ID: "test", Provider: "openai", AuthType: agentcreds.AuthAPIKey}, APIKey: "example-test-key",
+		if err := s.SaveConnection(t.Context(), uuid.New(), llm.Connection{
+			Metadata: llm.ConnectionMetadata{ID: "test", Provider: "openai", AuthType: llm.AuthAPIKey}, APIKey: "example-test-key",
 		}); !errors.Is(err, ErrUnreadable) {
 			t.Fatal("malformed file was accepted", err)
 		}

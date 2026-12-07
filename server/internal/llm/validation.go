@@ -1,4 +1,4 @@
-package agentcreds
+package llm
 
 import (
 	"regexp"

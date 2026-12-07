@@ -8,8 +8,8 @@ import (
 
 // DataDir holds the absolute paths of the stores under an instance data directory.
 type DataDir struct {
-	databasePath            string
-	providerCredentialsPath string
+	databasePath string
+	llmStorePath string
 }
 
 // NewDataDir resolves the store paths under root without creating anything on disk.
@@ -18,8 +18,8 @@ func NewDataDir(root string) (DataDir, error) {
 		return DataDir{}, fmt.Errorf("MOBIUS_DATA_DIR must be an absolute path, got %q", root)
 	}
 	return DataDir{
-		databasePath:            filepath.Join(root, "db", "mobius.db"),
-		providerCredentialsPath: filepath.Join(root, "credentials", "providers.json"),
+		databasePath: filepath.Join(root, "db", "mobius.db"),
+		llmStorePath: filepath.Join(root, "credentials", "providers.json"),
 	}, nil
 }
 
@@ -38,5 +38,5 @@ func LoadDataDir(lookup func(string) (string, bool)) (DataDir, error) {
 // DatabasePath returns the SQLite database path. SQLite keeps its sidecars beside it.
 func (d DataDir) DatabasePath() string { return d.databasePath }
 
-// ProviderCredentialsPath returns the path reserved for the provider credential store.
-func (d DataDir) ProviderCredentialsPath() string { return d.providerCredentialsPath }
+// LLMStorePath returns the path to the encrypted profiles and connections store.
+func (d DataDir) LLMStorePath() string { return d.llmStorePath }

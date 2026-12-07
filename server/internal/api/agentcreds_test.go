@@ -10,9 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soumajitgh/mobius/server/internal/agentcreds"
-	"github.com/soumajitgh/mobius/server/internal/agentcreds/filestore"
-	"github.com/soumajitgh/mobius/server/internal/agentcreds/providers"
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/database"
@@ -20,6 +17,9 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/httpserver"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	identitysqlite "github.com/soumajitgh/mobius/server/internal/identity/sqlite"
+	"github.com/soumajitgh/mobius/server/internal/llm"
+	"github.com/soumajitgh/mobius/server/internal/llm/filestore"
+	"github.com/soumajitgh/mobius/server/internal/llm/providers"
 	"github.com/soumajitgh/mobius/server/internal/system"
 	"github.com/soumajitgh/mobius/server/migrations"
 	"go.uber.org/zap"
@@ -75,7 +75,7 @@ func TestOpenAIProviderConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	providerManager := providers.New(store, providerTransport(func(r *http.Request) (*http.Response, error) {
+	validator := providers.NewValidator(providerTransport(func(r *http.Request) (*http.Response, error) {
 		if r.Method != http.MethodGet || r.URL.String() != "https://api.openai.com/v1/models" {
 			t.Errorf("unexpected validation request: %s %s", r.Method, r.URL)
 		}
@@ -86,7 +86,7 @@ func TestOpenAIProviderConnection(t *testing.T) {
 		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader("example-upstream-detail"))}, nil
 	}))
 	journal := event.New(100)
-	router := httpserver.Router(system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), users, providerManager, config.Config{}, log)
+	router := httpserver.Router(system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), users, llm.NewService(store, validator), config.Config{}, log)
 
 	const route = "/api/v1/agent-credentials"
 	check := func(method, path, input, token string, status int, body string) {
@@ -112,11 +112,11 @@ func TestOpenAIProviderConnection(t *testing.T) {
 	check("GET", route, "", admin.Access, 200, `"id":"personal"`)
 	check("GET", route, "", member.Access, 200, "[]")
 	check("DELETE", route+"/personal", "", member.Access, 404, "not_found")
-	if got, err := store.Get(ctx, principal.User.ID, "personal"); err != nil || got.APIKey != "example-valid-key" {
+	if got, err := store.GetConnection(ctx, principal.User.ID, "personal"); err != nil || got.APIKey != "example-valid-key" {
 		t.Fatal("rejected replacement changed the previously accepted key", err)
 	}
 	check("DELETE", route+"/personal", "", admin.Access, 204, "")
-	if _, err := store.Get(ctx, principal.User.ID, "personal"); !errors.Is(err, agentcreds.ErrNotFound) {
+	if _, err := store.GetConnection(ctx, principal.User.ID, "personal"); !errors.Is(err, llm.ErrNotFound) {
 		t.Fatal("delete did not remove the stored key", err)
 	}
 }
