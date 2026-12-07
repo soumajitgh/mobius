@@ -42,7 +42,7 @@ func run(ctx context.Context, dir, action string) error {
 	if action != "up" && action != "status" && action != "down" {
 		return fmt.Errorf("unknown migration command %q", action)
 	}
-	rootDir, err := config.LoadDataDir(os.LookupEnv)
+	dataDir, err := config.LoadDataDir(os.LookupEnv)
 	if err != nil {
 		return err
 	}
@@ -55,8 +55,8 @@ func run(ctx context.Context, dir, action string) error {
 		defer root.Close()
 		source = root.FS()
 	}
-	dbPath, err := database.PrepareDataDir(rootDir)
-	if err != nil {
+	dbPath := dataDir.DatabasePath()
+	if err := database.PrepareSQLite(dbPath); err != nil {
 		return err
 	}
 	db, err := database.OpenSQLite(ctx, dbPath)

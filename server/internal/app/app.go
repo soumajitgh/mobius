@@ -43,8 +43,8 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger) erro
 		logger.Info("sandbox runner is healthy")
 	}
 
-	path, err := database.PrepareDataDir(cfg.DataDir)
-	if err != nil {
+	path := cfg.DataDir.DatabasePath()
+	if err := database.PrepareSQLite(path); err != nil {
 		return err
 	}
 	db, err := database.OpenSQLite(ctx, path)

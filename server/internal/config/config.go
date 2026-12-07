@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 
@@ -22,7 +20,7 @@ type Config struct {
 	Port           int
 	LogLevel       zapcore.Level
 	EventRetention int
-	DataDir        string
+	DataDir        DataDir
 	WorkspaceRoot  string
 	RunnerURL      string
 }
@@ -92,23 +90,6 @@ func (c Config) Address() string {
 func parsePort(value string) (int, bool) {
 	port, err := strconv.Atoi(value)
 	return port, err == nil && decimal.MatchString(value) && port >= 1 && port <= 65535
-}
-
-func LoadDataDir(lookup func(string) (string, bool)) (string, error) {
-	if path, explicit := lookup("MOBIUS_DATA_DIR"); explicit {
-		if !filepath.IsAbs(path) {
-			return "", fmt.Errorf("MOBIUS_DATA_DIR must be an absolute path, got %q", path)
-		}
-		return filepath.Clean(path), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("set MOBIUS_DATA_DIR: resolve home directory: %w", err)
-	}
-	if !filepath.IsAbs(home) {
-		return "", fmt.Errorf("set MOBIUS_DATA_DIR: home directory %q is not absolute", home)
-	}
-	return filepath.Join(home, ".mobius"), nil
 }
 
 func withDefaults(lookup func(string) (string, bool)) func(string, string) string {

@@ -29,12 +29,24 @@ func TestLoadDataDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if path, err := LoadDataDir(lookup(nil)); err != nil || path != filepath.Join(home, ".mobius") {
-		t.Fatalf("default data directory = %q, %v", path, err)
+	checkLayout := func(values map[string]string, root string) {
+		t.Helper()
+		layout, err := LoadDataDir(lookup(values))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := layout.DatabasePath(), filepath.Join(root, "db", "mobius.db"); got != want {
+			t.Errorf("database path = %q, want %q", got, want)
+		}
+		if got, want := layout.ProviderCredentialsPath(), filepath.Join(root, "credentials", "providers.json"); got != want {
+			t.Errorf("provider credential path = %q, want %q", got, want)
+		}
 	}
-	root := t.TempDir()
-	if path, err := LoadDataDir(lookup(map[string]string{"MOBIUS_DATA_DIR": root})); err != nil || path != root {
-		t.Fatalf("explicit data directory = %q, %v", path, err)
+	checkLayout(nil, filepath.Join(home, ".mobius"))
+	root := filepath.Join(t.TempDir(), ".mobius")
+	checkLayout(map[string]string{"MOBIUS_DATA_DIR": root}, root)
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Errorf("loading configuration should leave the data directory absent, got %v", err)
 	}
 	for _, path := range []string{"", "relative", "~/.mobius"} {
 		if _, err := LoadDataDir(lookup(map[string]string{"MOBIUS_DATA_DIR": path})); err == nil {

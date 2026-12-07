@@ -24,24 +24,23 @@ type SQLite struct {
 // SQLiteTimestamp is the UTC representation used for stored identity timestamps.
 const SQLiteTimestamp = "2006-01-02 15:04:05.000000"
 
-// PrepareDataDir creates the database directory and file if needed.
-func PrepareDataDir(root string) (string, error) {
-	if !filepath.IsAbs(root) {
-		return "", fmt.Errorf("data directory must be an absolute path, got %q", root)
+// PrepareSQLite creates the database directory and file if needed.
+func PrepareSQLite(path string) error {
+	if !filepath.IsAbs(path) {
+		return fmt.Errorf("SQLite database path must be absolute, got %q", path)
 	}
-	dbDir := filepath.Join(root, "db")
+	dbDir := filepath.Dir(path)
 	if err := os.MkdirAll(dbDir, 0o700); err != nil {
-		return "", fmt.Errorf("create database directory %q: %w", dbDir, err)
+		return fmt.Errorf("create database directory %q: %w", dbDir, err)
 	}
-	path := filepath.Join(dbDir, "mobius.db")
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
-		return "", fmt.Errorf("open database file %q: %w", path, err)
+		return fmt.Errorf("open database file %q: %w", path, err)
 	}
 	if err := file.Close(); err != nil {
-		return "", fmt.Errorf("close database file %q: %w", path, err)
+		return fmt.Errorf("close database file %q: %w", path, err)
 	}
-	return path, nil
+	return nil
 }
 
 func OpenSQLite(ctx context.Context, path string) (_ *SQLite, err error) {

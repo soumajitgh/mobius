@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -22,8 +21,12 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	dataDir, err := config.NewDataDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	cfg := config.Config{Host: "127.0.0.1", Port: listener.Addr().(*net.TCPAddr).Port,
-		DataDir: t.TempDir(), Secret: make([]byte, 32), EventRetention: 256}
+		DataDir: dataDir, Secret: make([]byte, 32), EventRetention: 256}
 	if err := listener.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +121,7 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 			t.Fatalf("unexpected account on sign-in: %+v", current)
 		}
 	})
-	db, err := database.OpenSQLite(t.Context(), filepath.Join(cfg.DataDir, "db", "mobius.db"))
+	db, err := database.OpenSQLite(t.Context(), cfg.DataDir.DatabasePath())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,9 +136,12 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 }
 
 func TestFailedSQLiteMigrationPreventsStartup(t *testing.T) {
-	root := t.TempDir()
-	path, err := database.PrepareDataDir(root)
+	dataDir, err := config.NewDataDir(t.TempDir())
 	if err != nil {
+		t.Fatal(err)
+	}
+	path := dataDir.DatabasePath()
+	if err := database.PrepareSQLite(path); err != nil {
 		t.Fatal(err)
 	}
 	db, err := database.OpenSQLite(t.Context(), path)
@@ -149,7 +155,7 @@ func TestFailedSQLiteMigrationPreventsStartup(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	cfg := config.Config{DataDir: root, Host: "127.0.0.1"}
+	cfg := config.Config{DataDir: dataDir, Host: "127.0.0.1"}
 	err = Run(ctx, cfg, zap.NewNop().Sugar())
 	if err == nil || !strings.Contains(err.Error(), "apply SQLite migrations") || !strings.Contains(err.Error(), path) {
 		t.Fatalf("startup migration error: %v", err)
