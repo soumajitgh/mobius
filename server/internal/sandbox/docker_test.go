@@ -1,219 +1,195 @@
-package sandbox
+package sandbox_test
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
-	"github.com/containerd/errdefs"
-	"github.com/moby/moby/api/types/container"
-	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/client"
+	"github.com/soumajitgh/mobius/server/internal/project"
+	"github.com/soumajitgh/mobius/server/internal/sandbox"
+	"github.com/soumajitgh/mobius/server/internal/sandbox/docker"
 )
 
-const testImage = "redis:7.4-alpine"
-
-func TestDockerSandbox(t *testing.T) {
+func TestDockerLifecycle(t *testing.T) {
 	if os.Getenv("MOBIUS_TEST_DOCKER") != "1" {
 		t.Skip("run make test-sandbox to test against Docker")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 
-	root := t.TempDir()
-	workspace := filepath.Join(root, "workspace")
-	check(t, os.Mkdir(workspace, 0o700))
-	sandboxes, err := NewDocker(ctx, root)
+	engine, err := docker.New(ctx)
 	check(t, err)
-	t.Cleanup(func() { check(t, sandboxes.Close()) })
-	docker := sandboxes.client
+	t.Cleanup(func() { _ = engine.Close() })
+	dir := t.TempDir()
+	dbPath, projectsDir := filepath.Join(dir, "db", "mobius.db"), filepath.Join(dir, "projects")
+	db := openDB(t, dbPath)
+	migrate(t, db)
+	projects, first, workspace := managers(t, db, projectsDir, engine)
+	_, second, _ := managers(t, openDB(t, dbPath), projectsDir, engine)
 
-	if _, err := docker.ImageInspect(ctx, testImage); errdefs.IsNotFound(err) {
-		pull, err := docker.ImagePull(ctx, testImage, client.ImagePullOptions{})
-		check(t, err)
-		check(t, pull.Wait(ctx))
-	} else {
-		check(t, err)
-	}
-
-	t.Run("lifecycle", func(t *testing.T) {
-		name := filepath.Base(filepath.Dir(root)) + "-mobius-test"
-		info, err := sandboxes.Create(ctx, Config{
-			Name:          name,
-			Image:         testImage,
-			WorkspacePath: "workspace",
-			Env:           map[string]string{"SANDBOX_TEST": "a=b"},
-		})
-		cleanupContainer(t, docker, info.ID)
-		check(t, err)
-		if info.ID == "" || info.Name != name || info.Image != testImage || info.Status != StatusCreated || info.CreatedAt.IsZero() {
-			t.Fatalf("unexpected create result: %+v", info)
-		}
-
-		raw, err := docker.ContainerInspect(ctx, info.ID, client.ContainerInspectOptions{})
-		check(t, err)
-		config, host := raw.Container.Config, raw.Container.HostConfig
-		if host.NanoCPUs != 2e9 || host.Memory != 2<<30 || host.MemorySwap != 2<<30 || host.PidsLimit == nil || *host.PidsLimit != 512 {
-			t.Fatalf("unexpected resource limits: %+v", host.Resources)
-		}
-		if host.NetworkMode != "bridge" || host.RestartPolicy.Name != container.RestartPolicyDisabled ||
-			host.Privileged || host.AutoRemove || host.PublishAllPorts || len(host.PortBindings) != 0 ||
-			len(host.CapAdd) != 0 || !slices.Equal(host.CapDrop, []string{"ALL"}) ||
-			!slices.Contains(host.SecurityOpt, "no-new-privileges") {
-			t.Fatalf("unexpected host configuration: %+v", host)
-		}
-		uid, gid, ok := strings.Cut(config.User, ":")
-		if !ok || uid == "" || uid == "0" || gid == "" || gid == "0" || config.WorkingDir != "/workspace" ||
-			config.Labels["mobius.managed"] != "true" || !slices.Contains(config.Env, "SANDBOX_TEST=a=b") {
-			t.Fatalf("unexpected container configuration: %+v", config)
-		}
-		mounts := host.Mounts
-		realWorkspace, err := filepath.EvalSymlinks(workspace)
-		check(t, err)
-		if len(mounts) != 1 || len(host.Binds) != 0 || mounts[0].Type != mount.TypeBind || mounts[0].Source != realWorkspace ||
-			mounts[0].Target != "/workspace" || mounts[0].ReadOnly || mounts[0].BindOptions == nil || !mounts[0].BindOptions.NonRecursive {
-			t.Fatalf("unexpected mounts: %+v", mounts)
-		}
-
-		check(t, sandboxes.Start(ctx, info.ID))
-		assertStatus(t, ctx, sandboxes, info.ID, StatusRunning)
-		if err := sandboxes.Remove(ctx, info.ID); !errdefs.IsConflict(err) {
-			t.Fatalf("remove running sandbox: got %v, want conflict", err)
-		}
-		marker := filepath.Join(workspace, "marker")
-		check(t, os.WriteFile(marker, []byte("persistent workspace"), 0o644))
-		copyWorkspaceMarker(t, ctx, docker, info.ID, "first-copy")
-
-		check(t, sandboxes.Stop(ctx, info.ID))
-		check(t, sandboxes.Stop(ctx, info.ID))
-		assertStatus(t, ctx, sandboxes, info.ID, StatusStopped)
-		check(t, sandboxes.Start(ctx, info.ID))
-		assertStatus(t, ctx, sandboxes, info.ID, StatusRunning)
-		copyWorkspaceMarker(t, ctx, docker, info.ID, "second-copy")
-		check(t, sandboxes.Stop(ctx, info.ID))
-
-		check(t, sandboxes.Remove(ctx, info.ID))
-		check(t, sandboxes.Remove(ctx, info.ID))
-		check(t, sandboxes.Stop(ctx, info.ID))
-		if _, err := sandboxes.Inspect(ctx, info.ID); !errdefs.IsNotFound(err) {
-			t.Fatalf("inspect removed sandbox: got %v, want not found", err)
-		}
-		if err := sandboxes.Start(ctx, info.ID); !errdefs.IsNotFound(err) {
-			t.Fatalf("start removed sandbox: got %v, want not found", err)
-		}
-		for _, file := range []string{"marker", "first-copy", "second-copy"} {
-			got, err := os.ReadFile(filepath.Join(workspace, file))
-			check(t, err)
-			if string(got) != "persistent workspace" {
-				t.Errorf("workspace file %q contains %q", file, got)
-			}
-		}
-	})
-
-	t.Run("custom limits", func(t *testing.T) {
-		const memory = 128 << 20
-		info, err := sandboxes.Create(ctx, Config{Image: testImage, WorkspacePath: workspace, CPUs: 0.5, MemoryBytes: memory})
-		cleanupContainer(t, docker, info.ID)
-		check(t, err)
-		raw, err := docker.ContainerInspect(ctx, info.ID, client.ContainerInspectOptions{})
-		check(t, err)
-		limits := raw.Container.HostConfig.Resources
-		if limits.NanoCPUs != 5e8 || limits.Memory != memory || limits.MemorySwap != memory {
-			t.Fatalf("unexpected resource limits: %+v", limits)
-		}
-		check(t, sandboxes.Remove(ctx, info.ID))
-	})
-
-	t.Run("ownership and invalid IDs", func(t *testing.T) {
-		unmanaged, err := docker.ContainerCreate(ctx, client.ContainerCreateOptions{Image: testImage})
-		check(t, err)
-		cleanupContainer(t, docker, unmanaged.ID)
-		for _, id := range []string{unmanaged.ID, "", unmanaged.ID[:12]} {
-			_, inspectErr := sandboxes.Inspect(ctx, id)
-			for operation, err := range map[string]error{
-				"inspect": inspectErr, "start": sandboxes.Start(ctx, id), "stop": sandboxes.Stop(ctx, id), "remove": sandboxes.Remove(ctx, id),
-			} {
-				want := "invalid Docker container ID"
-				if id == unmanaged.ID {
-					want = "not managed by Mobius"
-				}
-				if err == nil || !strings.Contains(err.Error(), want) {
-					t.Errorf("%s %q: got %v, want %q", operation, id, err, want)
-				}
-			}
-		}
-		raw, err := docker.ContainerInspect(ctx, unmanaged.ID, client.ContainerInspectOptions{})
-		check(t, err)
-		if raw.Container.State.Status != container.StateCreated {
-			t.Fatalf("unmanaged container state changed to %s", raw.Container.State.Status)
-		}
-	})
-
-	t.Run("workspace validation", func(t *testing.T) {
-		outside := t.TempDir()
-		check(t, os.Symlink(outside, filepath.Join(root, "escape")))
-		check(t, os.Mkdir(filepath.Join(root, "read-only"), 0o500))
-		check(t, os.WriteFile(filepath.Join(root, "file"), nil, 0o600))
-		for _, path := range []string{"", ".", outside, "escape", "read-only", "file", "missing"} {
-			if info, err := sandboxes.Create(ctx, Config{Image: testImage, WorkspacePath: path}); err == nil {
-				cleanupContainer(t, docker, info.ID)
-				t.Errorf("accepted invalid workspace %q", path)
-			}
-		}
-	})
-}
-
-func check(t *testing.T, err error) {
-	t.Helper()
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-func assertStatus(t *testing.T, ctx context.Context, sandboxes Sandbox, id string, want Status) {
-	t.Helper()
-	info, err := sandboxes.Inspect(ctx, id)
+	p, err := projects.Create(ctx, project.CreateRequest{Name: "Docker lifecycle"})
 	check(t, err)
-	if info.Status != want {
-		t.Fatalf("sandbox %q status = %s, want %s", id, info.Status, want)
-	}
-}
-
-func cleanupContainer(t *testing.T, docker *client.Client, id string) {
-	t.Helper()
-	if id == "" {
-		return
-	}
+	tag := "mobius/project/" + p.ID + ":v1"
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		_, err := docker.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
-		if err != nil && !errdefs.IsNotFound(err) {
-			t.Errorf("clean up test container %s: %v", id, err)
+		if err := engine.RemoveImage(cleanup, tag); err != nil {
+			t.Errorf("remove test image: %v", err)
 		}
 	})
+	t.Cleanup(func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := second.Remove(cleanup, p.ID); err != nil {
+			t.Errorf("remove test sandbox: %v", err)
+		}
+	})
+	_, err = first.Initialize(ctx, p.ID)
+	check(t, err)
+	base, err := engine.InspectImage(ctx, sandbox.BaseImageTag)
+	check(t, err)
+	labels := map[string]string{docker.ManagedLabel: "true", "mobius.project.id": p.ID, "mobius.resource.type": "image"}
+	img := buildTestImage(t, ctx, engine, tag, labels)
+	if img == base.ID {
+		t.Fatal("project image has the base image ID")
+	}
+	// Publishing is a later milestone. Assign the fixture image by immutable ID.
+	execSQL(t, db, "UPDATE sandboxes SET base_image_id=?, image_id=?, image_tag=?, status='ready' WHERE project_id=?",
+		base.ID, img, tag, p.ID)
+
+	var starts sync.WaitGroup
+	for _, m := range []sandbox.Manager{first, second, first, second} {
+		starts.Go(func() {
+			if err := m.EnsureRunning(ctx, p.ID); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	starts.Wait()
+	runtime := current(t, ctx, first, p.ID, sandbox.Running)
+	labels = map[string]string{docker.ManagedLabel: "true", "mobius.project.id": p.ID, "mobius.resource.type": "runtime"}
+	found, err := engine.Find(ctx, labels)
+	check(t, err)
+	if len(found) != 1 || found[0].ID != runtime.ContainerID || found[0].ImageID != img ||
+		found[0].Name != "mobius-project-"+p.ID {
+		t.Fatalf("unexpected Docker resources: %+v", found)
+	}
+	waitForRunner(t, ctx, first, p.ID)
+	if s := current(t, ctx, first, p.ID, sandbox.Running); s.Health != sandbox.Healthy {
+		t.Fatalf("runner health = %s", s.Health)
+	}
+
+	var uid bytes.Buffer
+	exit, err := engine.Exec(ctx, runtime.ContainerID, []string{"id", "-u"}, &uid, io.Discard)
+	check(t, err)
+	if exit != 0 || strings.TrimSpace(uid.String()) == "0" || uid.Len() == 0 {
+		t.Fatalf("runtime did not run as non-root: uid=%q exit=%d", uid.String(), exit)
+	}
+	marker := filepath.Join(workspace.RepositoryPath(p.ID), "marker")
+	check(t, os.WriteFile(marker, []byte("persistent"), 0o600))
+	exit, err = engine.Exec(ctx, runtime.ContainerID, []string{"cp", "/workspace/repository/marker", "/workspace/worktrees/copied"}, io.Discard, io.Discard)
+	check(t, err)
+	if exit != 0 {
+		t.Fatalf("workspace is not writable, exit %d", exit)
+	}
+	exit, err = engine.Exec(ctx, runtime.ContainerID, []string{"test", "!", "-S", "/var/run/docker.sock"}, io.Discard, io.Discard)
+	check(t, err)
+	if exit != 0 {
+		t.Fatalf("Docker socket is accessible, exit %d", exit)
+	}
+
+	// Model a crash after Docker created a runtime but before SQLite recorded it.
+	execSQL(t, db, "UPDATE sandboxes SET container_id=NULL, status='ready', health='unknown' WHERE project_id=?", p.ID)
+	check(t, db.Close())
+	_, recovered, _ := managers(t, openDB(t, dbPath), projectsDir, engine)
+	check(t, recovered.Recover(ctx))
+	if s := current(t, ctx, recovered, p.ID, sandbox.Running); s.ContainerID != runtime.ContainerID {
+		t.Fatalf("recovered runtime = %s, want %s", s.ContainerID, runtime.ContainerID)
+	}
+
+	check(t, recovered.Stop(ctx, p.ID))
+	check(t, recovered.Stop(ctx, p.ID))
+	current(t, ctx, recovered, p.ID, sandbox.Stopped)
+	if err := recovered.HealthCheck(ctx, p.ID); !errors.Is(err, sandbox.ErrNotRunning) {
+		t.Fatalf("health check stopped sandbox: %v", err)
+	}
+	check(t, recovered.Restart(ctx, p.ID))
+	waitForRunner(t, ctx, recovered, p.ID)
+	check(t, recovered.Restart(ctx, p.ID))
+	waitForRunner(t, ctx, recovered, p.ID)
+
+	// Delete the container outside Mobius. EnsureRunning must recreate it with the same project workspace.
+	check(t, engine.Stop(ctx, runtime.ContainerID))
+	check(t, engine.Remove(ctx, runtime.ContainerID))
+	check(t, recovered.Recover(ctx))
+	current(t, ctx, recovered, p.ID, sandbox.Ready)
+	check(t, recovered.EnsureRunning(ctx, p.ID))
+	replacement := current(t, ctx, recovered, p.ID, sandbox.Running)
+	if replacement.ContainerID == runtime.ContainerID {
+		t.Fatal("runtime was not recreated")
+	}
+	waitForRunner(t, ctx, recovered, p.ID)
+	var data bytes.Buffer
+	exit, err = engine.Exec(ctx, replacement.ContainerID, []string{"cat", "/workspace/worktrees/copied"}, &data, io.Discard)
+	check(t, err)
+	if exit != 0 || data.String() != "persistent" {
+		t.Fatalf("data in recreated container = %q, exit %d", data.String(), exit)
+	}
+
+	check(t, recovered.Remove(ctx, p.ID))
+	found, err = engine.Find(ctx, labels)
+	check(t, err)
+	if len(found) != 0 {
+		t.Fatalf("runtime remains after removal: %+v", found)
+	}
+	_, err = engine.InspectImage(ctx, img)
+	check(t, err)
+	_, err = os.Stat(marker)
+	check(t, err)
 }
 
-func copyWorkspaceMarker(t *testing.T, ctx context.Context, docker *client.Client, id, destination string) {
+func waitForRunner(t *testing.T, ctx context.Context, m sandbox.Manager, id string) {
 	t.Helper()
-	exec, err := docker.ExecCreate(ctx, id, client.ExecCreateOptions{
-		AttachStderr: true,
-		Cmd:          []string{"cp", "/workspace/marker", filepath.Join("/workspace", destination)},
-	})
-	check(t, err)
-	stream, err := docker.ExecAttach(ctx, exec.ID, client.ExecAttachOptions{})
-	check(t, err)
-	defer stream.Close()
-	output, err := io.ReadAll(stream.Reader)
-	check(t, err)
-	result, err := docker.ExecInspect(ctx, exec.ID, client.ExecInspectOptions{})
-	check(t, err)
-	if result.Running || result.ExitCode != 0 {
-		t.Fatalf("copy workspace marker: running=%v exit=%d output=%q", result.Running, result.ExitCode, output)
+	deadline, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	for {
+		err := m.HealthCheck(deadline, id)
+		if err == nil {
+			return
+		}
+		select {
+		case <-deadline.Done():
+			t.Fatalf("runner never became healthy: %v", err)
+		case <-time.After(200 * time.Millisecond):
+		}
 	}
+}
+
+func buildTestImage(t *testing.T, ctx context.Context, engine *docker.Backend, tag string, labels map[string]string) string {
+	t.Helper()
+	dockerfile := "FROM " + sandbox.BaseImageTag + "\n"
+	var buildContext bytes.Buffer
+	w := tar.NewWriter(&buildContext)
+	check(t, w.WriteHeader(&tar.Header{Name: "Dockerfile", Mode: 0o644, Size: int64(len(dockerfile))}))
+	_, err := io.WriteString(w, dockerfile)
+	check(t, err)
+	check(t, w.Close())
+	check(t, engine.BuildImage(ctx, &buildContext, client.ImageBuildOptions{Tags: []string{tag}, Labels: labels, Remove: true}))
+	image, err := engine.InspectImage(ctx, tag)
+	check(t, err)
+	items, err := engine.FindImages(ctx, labels)
+	check(t, err)
+	if len(items) != 1 || items[0].ID != image.ID {
+		t.Fatalf("project image %s was not discovered by its labels: %+v", image.ID, items)
+	}
+	return image.ID
 }

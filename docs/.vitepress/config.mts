@@ -12,7 +12,7 @@ export default defineConfig({
       { text: 'Introduction', link: '/' },
       {
         text: 'Features',
-        items: [{ text: 'Environment Agent', link: '/features/environment-agent' }],
+        items: [{ text: 'Project sandboxes', link: '/features/project-sandboxes' }],
       },
     ],
     socialLinks: [{ icon: 'github', link: 'https://github.com/soumajitgh/mobius' }],

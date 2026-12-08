@@ -1,3 +1,14 @@
+FROM ghcr.io/anomalyco/opencode:2.4.5@sha256:43f16071bfdb76c734c30d9b93d56cbfd6702846f821ac28ada5d2dc386ba15a AS opencode
+USER root
+# Keep the pinned Alpine binary and its musl libraries together on Ubuntu.
+RUN apk add --no-cache patchelf \
+    && install -d /opt/mobius/opencode \
+    && set -- /lib/ld-musl-*.so.1 \
+    && cp -L "$1" /usr/lib/libstdc++.so.6 /usr/lib/libgcc_s.so.1 /opt/mobius/opencode/ \
+    && cp /usr/local/bin/opencode /opt/mobius/opencode/opencode \
+    && patchelf --set-interpreter "/opt/mobius/opencode/${1##*/}" \
+        --set-rpath /opt/mobius/opencode /opt/mobius/opencode/opencode
+
 FROM golang:1.27.4-alpine3.23@sha256:f70850ef6ce341e8b6427f677049145d63c0b7ce002d4d7e3d464828b1b96dcd AS build
 WORKDIR /src/server
 ENV GOTOOLCHAIN=local
@@ -15,9 +26,13 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     && git config --system init.defaultBranch main \
     && git config --system pull.ff only
 COPY --from=build /mobius-runner /mobius-runner
-COPY --from=build /src/server/internal/runner/licenses/acp-go-sdk.LICENSE /usr/share/licenses/mobius/
+COPY --from=opencode /opt/mobius/opencode /opt/mobius/opencode
+RUN ln -s /opt/mobius/opencode/opencode /usr/local/bin/opencode
+COPY --from=build /src/server/internal/runner/licenses/ /usr/share/licenses/mobius/
+EXPOSE 8081
 USER mobius
 WORKDIR /workspace
+RUN opencode --version
 ENTRYPOINT ["/mobius-runner"]
-CMD ["environment"]
+
 HEALTHCHECK --interval=10s --timeout=3s CMD ["/mobius-runner","healthcheck"]

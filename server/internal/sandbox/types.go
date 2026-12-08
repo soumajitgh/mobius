@@ -1,32 +1,49 @@
+// Package sandbox manages the infrastructure owned by a Mobius project.
 package sandbox
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
-type Config struct {
-	Name  string
-	Image string
-	// WorkspacePath is an existing directory, absolute or relative to the workspace root.
-	WorkspacePath string
-	Env           map[string]string
-	// Zero CPU and memory limits select the provider defaults.
-	CPUs        float64
-	MemoryBytes int64
+type Sandbox struct {
+	ID          string
+	ProjectID   string
+	BaseImageID string
+	ImageID     string
+	ImageTag    string
+	ContainerID string
+	Status      SandboxStatus
+	Health      SandboxHealth
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
-type Info struct {
-	ID        string
-	Name      string
-	Image     string
-	Status    Status
-	CreatedAt time.Time
-}
-
-type Status string
+type SandboxStatus string
 
 const (
-	StatusCreated Status = "created"
-	StatusRunning Status = "running"
-	StatusStopped Status = "stopped"
-	StatusFailed  Status = "failed"
-	StatusUnknown Status = "unknown"
+	Pending      SandboxStatus = "pending"
+	Provisioning SandboxStatus = "provisioning"
+	Ready        SandboxStatus = "ready"
+	Running      SandboxStatus = "running"
+	Stopped      SandboxStatus = "stopped"
+	Failed       SandboxStatus = "failed"
 )
+
+type SandboxHealth string
+
+const (
+	Unknown   SandboxHealth = "unknown"
+	Healthy   SandboxHealth = "healthy"
+	Unhealthy SandboxHealth = "unhealthy"
+)
+
+type Manager interface {
+	Initialize(ctx context.Context, projectID string) (*Sandbox, error)
+	Get(ctx context.Context, projectID string) (*Sandbox, error)
+	EnsureRunning(ctx context.Context, projectID string) error
+	Stop(ctx context.Context, projectID string) error
+	Restart(ctx context.Context, projectID string) error
+	Remove(ctx context.Context, projectID string) error
+	HealthCheck(ctx context.Context, projectID string) error
+}

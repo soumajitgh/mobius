@@ -10,7 +10,6 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/admin"
-	"github.com/soumajitgh/mobius/server/internal/agent/environment"
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/event"
@@ -21,7 +20,7 @@ import (
 	"go.uber.org/zap"
 )
 
-func Router(ctx context.Context, service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, llmService *llm.Service, environments *environment.Manager, cfg config.Config, logger *zap.SugaredLogger) http.Handler {
+func Router(ctx context.Context, service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, llmService *llm.Service, cfg config.Config, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -82,9 +81,6 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 			BaseRouter: ordinary, ErrorHandlerFunc: api.InvalidParams,
 		})
 	})
-	if identityService != nil {
-		api.Environments(r, environments, identityService, limit)
-	}
 	r.Get("/api/v1/system/stream", stream.ServeHTTP)
 	return r
 }

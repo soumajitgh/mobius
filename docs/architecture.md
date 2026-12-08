@@ -15,6 +15,9 @@ Mobius uses one Go module and one public-facing server listener. A parent Chi ro
 | `internal/admin` | Dashboard routes, cookie authentication, templ views and embedded assets |
 | `internal/identity` | Shared sign-in, sessions, onboarding, account management and validation |
 | `internal/identity/sqlite` | GORM-backed identity store and transactions |
+| `internal/project` | Project metadata, setup instructions and persistent workspace directories |
+| `internal/sandbox` | Project-owned sandbox records, lifecycle and recovery |
+| `internal/sandbox/docker` | Docker Engine image, container, execution and health operations |
 | `internal/system` | Process start, version, uptime, readiness and startup publication |
 | `internal/event` | Bounded process-local journal and atomic replay/subscription |
 | `mobile/src/core` | API origin, typed status requests and reconnectable event client |
@@ -33,8 +36,8 @@ Reserve these responsibilities for later phases. Choose persistence schemas, the
 
 - `session` owns durable conversation state, message submission and execution lifecycle. A future run must outlive client disconnection.
 - `agent` owns orchestration and provider integration.
-- `workspace` owns repositories, file access, authorization and path containment.
-- `runtime` owns isolated execution and its privileges, filesystems, credentials, network and resource limits. Hostile multi-tenant workloads need isolation beyond containers alone. Keep runtime privileges and sockets away from the HTTP process.
+- Future workspace services can add repository checkout and authorized file access to the project-owned workspace.
+- Future execution services can use the sandbox lifecycle to manage task execution and scoped credential delivery.
 - `approval` owns durable human authorization and audit history.
 - `event` can gain a durable session journal with transactional sequencing and publication after persistence. Record and recover session events across server restarts.
 

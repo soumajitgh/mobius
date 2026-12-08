@@ -5,7 +5,7 @@ SHELL := /bin/sh
 
 .PHONY: help doctor setup clean \
 	dev dev-backend dev-compose dev-mobile dev-android dev-ios web-watch \
-	build build-backend build-mobile backend-image runner-image \
+	build build-backend build-mobile backend-image sandbox-base \
 	docs-setup docs docs-build docs-preview \
 	fmt fmt-check lint typecheck generate generate-check check server-check \
 	migrate-up migrate-status migrate-down
@@ -61,8 +61,8 @@ build-mobile: ## Export Android and iOS JavaScript and assets
 backend-image: ## Build the local server container image
 	+$(MAKE) -C server image
 
-runner-image: ## Build the local sandbox runner container image
-	docker build -f server/internal/runner/Dockerfile -t mobius-runner:local .
+sandbox-base: ## Build the official Mobius sandbox base image
+	docker build -f docker/base/Dockerfile -t mobius/base:v1 .
 
 docs-setup: ## Install locked documentation dependencies
 	npm --prefix docs ci
@@ -126,19 +126,8 @@ test: ## Run Go tests with the race detector
 test-integration: ## Run the SQLite identity integration tests
 	cd server && CGO_ENABLED=1 go test -race -count=1 ./internal/database ./internal/identity/sqlite ./internal/app
 
-test-sandbox: ## Run sandbox lifecycle tests against Docker
+test-sandbox: sandbox-base ## Run sandbox lifecycle tests against Docker
 	cd server && MOBIUS_TEST_DOCKER=1 go test -race -count=1 -v ./internal/sandbox
 
 vuln: ## Check server dependencies against the Go vulnerability database
 	cd server && go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
-
-.PHONY: environment-base test-environment
-environment-base: ## Build the trusted Environment Agent base and record its local image ID and runner checksum
-	docker build -f docker/base/Dockerfile -t mobius/base:v1 .
-	@set -eu; mkdir -p server/bin; id=$$(docker image inspect -f '{{.Id}}' mobius/base:v1); \
-	 c=$$(docker create "$$id"); d=$$(mktemp -d); trap 'docker rm "$$c" >/dev/null; rm -rf "$$d"' EXIT; \
-	 docker cp "$$c":/mobius-runner "$$d/runner"; sum=$$(shasum -a 256 "$$d/runner" | cut -d' ' -f1); \
-	 printf '%s %s\n' "$$id" "$$sum" >server/bin/environment-base.tmp; mv server/bin/environment-base.tmp server/bin/environment-base
-
-test-environment: environment-base ## Exercise the environment lifecycle against local Docker
-	cd server && MOBIUS_TEST_ENVIRONMENT=1 go test -race -count=1 -v ./internal/agent/environment/...

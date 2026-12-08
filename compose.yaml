@@ -40,7 +40,8 @@ services:
   runner:
     build:
       context: .
-      dockerfile: server/internal/runner/Dockerfile
+      dockerfile: docker/base/Dockerfile
+    image: mobius/base:v1
     init: true
     networks:
       - sandbox
@@ -53,6 +54,8 @@ services:
       - /tmp:mode=1777
     develop:
       watch:
+        - action: rebuild
+          path: ./docker/base/Dockerfile
         - action: rebuild
           path: ./server/cmd/runner
         - action: rebuild

@@ -13,9 +13,9 @@ import (
 	"strings"
 
 	"github.com/go-playground/validator/v10"
-	"github.com/soumajitgh/mobius/server/internal/agent/environment"
 	"github.com/soumajitgh/mobius/server/internal/event"
 	"github.com/soumajitgh/mobius/server/internal/llm"
+	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"go.uber.org/zap/zapcore"
 )
 
@@ -25,20 +25,19 @@ type DevRootUser struct {
 }
 
 type Config struct {
-	Secret            []byte
-	Production        bool
-	Proxy             netip.Prefix
-	Host              string
-	Port              int
-	LogLevel          zapcore.Level
-	EventRetention    int
-	DataDir           DataDir
-	WorkspaceRoot     string
-	RunnerURL         string
-	EnvironmentBase   string
-	EnvironmentLimits environment.Limits
-	DevRootUser       *DevRootUser
-	LLMEnvironment    llm.EnvironmentKeys
+	Secret         []byte
+	Production     bool
+	Proxy          netip.Prefix
+	Host           string
+	Port           int
+	LogLevel       zapcore.Level
+	EventRetention int
+	DataDir        DataDir
+	SandboxEnabled bool
+	RunnerURL      string
+	SandboxLimits  sandbox.Limits
+	DevRootUser    *DevRootUser
+	LLMEnvironment llm.EnvironmentKeys
 }
 
 var hostname = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$`)
@@ -69,14 +68,19 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	cfg.WorkspaceRoot = value("MOBIUS_WORKSPACE_ROOT", "")
-	cfg.EnvironmentBase = value("MOBIUS_ENVIRONMENT_BASE", "")
-	cfg.EnvironmentLimits = environment.DefaultLimits()
-	if limits := value("MOBIUS_ENVIRONMENT_LIMITS", ""); limits != "" {
+	cfg.SandboxEnabled, err = strconv.ParseBool(value("MOBIUS_SANDBOX_ENABLED", "false"))
+	if err != nil {
+		return Config{}, errors.New("invalid MOBIUS_SANDBOX_ENABLED")
+	}
+	cfg.SandboxLimits = sandbox.DefaultLimits()
+	if limits := value("MOBIUS_SANDBOX_LIMITS", ""); limits != "" {
 		dec := json.NewDecoder(strings.NewReader(limits))
 		dec.DisallowUnknownFields()
-		if !strings.HasPrefix(strings.TrimSpace(limits), "{") || dec.Decode(&cfg.EnvironmentLimits) != nil || dec.Decode(new(any)) != io.EOF || !cfg.EnvironmentLimits.Valid() {
-			return Config{}, errors.New("invalid MOBIUS_ENVIRONMENT_LIMITS")
+		if !strings.HasPrefix(strings.TrimSpace(limits), "{") || dec.Decode(&cfg.SandboxLimits) != nil || dec.Decode(new(any)) != io.EOF {
+			return Config{}, errors.New("invalid MOBIUS_SANDBOX_LIMITS")
+		}
+		if err := cfg.SandboxLimits.Validate(); err != nil {
+			return Config{}, fmt.Errorf("invalid MOBIUS_SANDBOX_LIMITS: %w", err)
 		}
 	}
 	cfg.RunnerURL = value("MOBIUS_RUNNER_URL", "")

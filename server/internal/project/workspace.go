@@ -32,6 +32,10 @@ func (w Workspace) WorktreesPath(projectID string) string {
 	return w.path(projectID, "workspace", "worktrees")
 }
 
+func (w Workspace) LogsPath(projectID string) string {
+	return w.path(projectID, "logs")
+}
+
 func (w Workspace) path(id string, parts ...string) string {
 	if !validID(id) || w.root == "" {
 		return ""
@@ -139,7 +143,10 @@ func populate(root *os.Root, id string) error {
 	if err := workspace.Mkdir("repository", 0o700); err != nil {
 		return err
 	}
-	return workspace.Mkdir("worktrees", 0o700)
+	if err := workspace.Mkdir("worktrees", 0o700); err != nil {
+		return err
+	}
+	return project.Mkdir("logs", 0o700)
 }
 
 func readDirectory(root *os.Root) ([]os.DirEntry, error) {
@@ -181,6 +188,9 @@ func pruneEmpty(parent *os.Root, name string) error {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+	if err := removeDirectory(project, "logs"); err != nil {
+		return err
+	}
 	return removeDirectory(parent, name)
 }
 
@@ -189,36 +199,55 @@ func emptyScaffold(project *os.Root) (bool, error) {
 	if err != nil || len(entries) == 0 {
 		return err == nil, err
 	}
-	if len(entries) != 1 || entries[0].Name() != "workspace" || !entries[0].IsDir() {
-		return false, nil
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			return false, nil
+		}
+		var empty bool
+		switch entry.Name() {
+		case "logs":
+			empty, err = emptyDirectory(project, "logs")
+		case "workspace":
+			empty, err = emptyWorkspace(project)
+		default:
+			return false, nil
+		}
+		if err != nil || !empty {
+			return false, err
+		}
 	}
+	return true, nil
+}
+
+func emptyWorkspace(project *os.Root) (bool, error) {
 	workspace, err := openDirectory(project, "workspace")
 	if err != nil {
 		return false, err
 	}
 	defer workspace.Close()
-	entries, err = readDirectory(workspace)
+	entries, err := readDirectory(workspace)
 	if err != nil {
 		return false, err
 	}
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		if !entry.IsDir() || (entry.Name() != "repository" && entry.Name() != "worktrees") {
 			return false, nil
 		}
-		if entry.Name() != "repository" && entry.Name() != "worktrees" {
-			return false, nil
-		}
-		dir, err := openDirectory(workspace, entry.Name())
-		if err != nil {
-			return false, err
-		}
-		files, err := readDirectory(dir)
-		dir.Close()
-		if err != nil || len(files) > 0 {
+		if empty, err := emptyDirectory(workspace, entry.Name()); err != nil || !empty {
 			return false, err
 		}
 	}
 	return true, nil
+}
+
+func emptyDirectory(parent *os.Root, name string) (bool, error) {
+	dir, err := openDirectory(parent, name)
+	if err != nil {
+		return false, err
+	}
+	defer dir.Close()
+	entries, err := readDirectory(dir)
+	return len(entries) == 0, err
 }
 
 func removeDirectory(parent *os.Root, name string) error {
