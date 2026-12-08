@@ -20,6 +20,8 @@ func main() {
 func run() int {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "create-project", "provision-project":
+			return runProject(os.Args[1], os.Args[2:])
 		case "rekey-agent-creds":
 			return runRekey(os.Args[2:])
 		case "connect-chatgpt", "signout-chatgpt":

@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/soumajitgh/mobius/server/internal/agent/environment"
-	envsqlite "github.com/soumajitgh/mobius/server/internal/agent/environment/sqlite"
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/database"
@@ -25,6 +23,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/runner"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
+	"github.com/soumajitgh/mobius/server/internal/sandbox/docker"
 	"github.com/soumajitgh/mobius/server/internal/system"
 	"github.com/soumajitgh/mobius/server/migrations"
 	"go.uber.org/zap"
@@ -42,21 +41,6 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 		return fmt.Errorf("open LLM store: %w", err)
 	}
 	llmService := llm.NewService(llmStore, providers.NewValidator(nil), chatgpt.New(nil))
-
-	var sandboxes *sandbox.DockerSandbox
-	if cfg.WorkspaceRoot != "" || cfg.EnvironmentBase != "" {
-		ping, cancel := context.WithTimeout(ctx, 5*time.Second)
-		if cfg.WorkspaceRoot != "" {
-			sandboxes, err = sandbox.NewDocker(ping, cfg.WorkspaceRoot)
-		} else {
-			sandboxes, err = sandbox.NewEnvironmentDocker(ping)
-		}
-		cancel()
-		if err != nil {
-			return fmt.Errorf("initialize sandbox: %w", err)
-		}
-		defer sandboxes.Close()
-	}
 
 	if cfg.RunnerURL != "" {
 		probe, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -97,18 +81,28 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	syncKeys := syncEnvironmentKeysHook(identityStore, llmStore, cfg.LLMEnvironment)
 	identityService := identity.New(identityStore, cfg.Secret, logger, syncKeys)
 
-	var environments *environment.Manager
-	if cfg.EnvironmentBase != "" {
-
-		base, err := environment.LoadBase(cfg.EnvironmentBase)
+	if cfg.SandboxEnabled {
+		ping, cancel := context.WithTimeout(ctx, 5*time.Second)
+		engine, err := docker.New(ping)
+		cancel()
 		if err != nil {
-			return fmt.Errorf("load environment base: %w", err)
+			return fmt.Errorf("initialize sandbox backend: %w", err)
 		}
-		environments, err = environment.New(ctx, envsqlite.Store{DB: db.Pool}, sandboxes, environment.EinoModels(llmService), base, cfg.EnvironmentLimits)
+		defer engine.Close()
+		workspace, err := project.NewWorkspace(cfg.DataDir.ProjectsPath())
 		if err != nil {
-			return fmt.Errorf("initialize environment agent: %w", err)
+			return err
 		}
-		defer environments.Close()
+		sandboxes, err := sandbox.New(db.Pool, workspace, engine, cfg.SandboxLimits)
+		if err != nil {
+			return err
+		}
+		recovery, cancel := context.WithTimeout(ctx, 30*time.Second)
+		err = sandboxes.Recover(recovery)
+		cancel()
+		if err != nil {
+			logger.Warnw("recover project sandboxes", "error", err)
+		}
 	}
 	var hooks []StartupHook
 	if !cfg.Production && cfg.DevRootUser != nil {
@@ -127,14 +121,14 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 		return fmt.Errorf("listen on %s: %w", cfg.Address(), err)
 	}
 	defer listener.Close()
-	return runListener(ctx, listener, cfg, identityService, llmService, environments, logger)
+	return runListener(ctx, listener, cfg, identityService, llmService, logger)
 }
 
-func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, llmService *llm.Service, environments *environment.Manager, logger *zap.SugaredLogger) error {
+func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, llmService *llm.Service, logger *zap.SugaredLogger) error {
 	journal := event.New(cfg.EventRetention)
 	service := system.New(journal, time.Now)
 	stream := httpserver.NewStream(journal, api.WriteProblem)
-	server := httpserver.New(httpserver.Router(ctx, service, journal, stream, identityService, llmService, environments, cfg, logger), logger)
+	server := httpserver.New(httpserver.Router(ctx, service, journal, stream, identityService, llmService, cfg, logger), logger)
 
 	if err := service.Start(); err != nil {
 		return fmt.Errorf("initialize system: %w", err)

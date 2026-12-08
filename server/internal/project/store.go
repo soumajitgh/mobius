@@ -4,21 +4,19 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
-	"regexp"
 	"time"
 )
 
 type store struct{ db *sql.DB }
 
-const projectColumns = "id, name, description, repository_url, default_branch, environment_id, image_id, created_at, updated_at"
+const projectColumns = "id, name, description, repository_url, default_branch, setup_instructions, created_at, updated_at"
 
 type scanner interface{ Scan(...any) error }
 
 func scanProject(row scanner) (*Project, error) {
 	var p Project
 	var created, updated string
-	if err := row.Scan(&p.ID, &p.Name, &p.Description, &p.RepositoryURL, &p.DefaultBranch, &p.EnvironmentID, &p.ImageID, &created, &updated); err != nil {
+	if err := row.Scan(&p.ID, &p.Name, &p.Description, &p.RepositoryURL, &p.DefaultBranch, &p.SetupInstructions, &created, &updated); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -59,47 +57,21 @@ func (s store) list(ctx context.Context) ([]Project, error) {
 	return projects, rows.Err()
 }
 
-var imageIDPattern = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
-
-// Resolve in the same write transaction that pins the image. Instance ownership
-// follows the existing single-account environment registry.
-func resolveEnvironment(ctx context.Context, tx *sql.Tx, id string) (version, image string, err error) {
-	err = tx.QueryRowContext(ctx, `
-		SELECT ev.id, ev.image_id
-		FROM environment_versions ev
-		JOIN instance_state instance ON instance.id=1 AND instance.owner_id=ev.owner_id
-		JOIN users owner ON owner.id=ev.owner_id AND owner.is_active AND owner.deleted_at IS NULL
-		WHERE ev.environment_id=? AND ev.status='ready'
-		ORDER BY ev.version DESC LIMIT 1`, id).Scan(&version, &image)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", ErrEnvironmentNotReady
-	}
-	if err != nil {
-		return "", "", fmt.Errorf("resolve project environment: %w", err)
-	}
-	if !imageIDPattern.MatchString(image) {
-		return "", "", ErrEnvironmentNotReady
-	}
-	return version, image, nil
-}
-
-func insertProject(ctx context.Context, tx *sql.Tx, p *Project, version string) error {
+func insertProject(ctx context.Context, tx *sql.Tx, p *Project) error {
 	_, err := tx.ExecContext(ctx, `
-		INSERT INTO projects (`+projectColumns+`, environment_version_id)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		p.ID, p.Name, p.Description, p.RepositoryURL, p.DefaultBranch, p.EnvironmentID, p.ImageID,
-		p.CreatedAt.Format(time.RFC3339Nano), p.UpdatedAt.Format(time.RFC3339Nano), version)
+		INSERT INTO projects (`+projectColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.ID, p.Name, p.Description, p.RepositoryURL, p.DefaultBranch, p.SetupInstructions,
+		p.CreatedAt.Format(time.RFC3339Nano), p.UpdatedAt.Format(time.RFC3339Nano))
 	return err
 }
 
-func updateProject(ctx context.Context, tx *sql.Tx, p *Project, version string) error {
+func updateProject(ctx context.Context, tx *sql.Tx, p *Project) error {
 	_, err := tx.ExecContext(ctx, `
 		UPDATE projects
-		SET name=?, description=?, repository_url=?, default_branch=?, environment_id=?,
-			image_id=?, environment_version_id=COALESCE(NULLIF(?, ''), environment_version_id), updated_at=?
+		SET name=?, description=?, repository_url=?, default_branch=?, setup_instructions=?, updated_at=?
 		WHERE id=? AND deleted_at IS NULL`,
-		p.Name, p.Description, p.RepositoryURL, p.DefaultBranch, p.EnvironmentID,
-		p.ImageID, version, p.UpdatedAt.Format(time.RFC3339Nano), p.ID)
+		p.Name, p.Description, p.RepositoryURL, p.DefaultBranch, p.SetupInstructions,
+		p.UpdatedAt.Format(time.RFC3339Nano), p.ID)
 	return err
 }
 

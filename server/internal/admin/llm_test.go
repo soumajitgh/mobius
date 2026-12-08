@@ -114,7 +114,7 @@ func setup(t *testing.T, oauth llm.ChatGPTAuthenticator) fixture {
 	}
 	sdk := llm.NewService(store, validator{}, oauth)
 	journal := event.New(50)
-	router := httpserver.Router(ctx, system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), ids, sdk, nil, config.Config{}, log)
+	router := httpserver.Router(ctx, system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), ids, sdk, config.Config{}, log)
 	return fixture{router: router, store: store, sdk: sdk, first: login(first), second: login(first), ids: ids}
 }
 

@@ -46,21 +46,18 @@ func manager(t *testing.T, db *sql.DB, data config.DataDir) project.Manager {
 	return m
 }
 
-func setup(t *testing.T) (config.DataDir, *sql.DB, project.Manager, project.Workspace, string) {
+func setup(t *testing.T) (config.DataDir, *sql.DB, project.Manager, project.Workspace) {
 	t.Helper()
 	data, err := config.NewDataDir(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	db := openRegistry(t, data)
-	owner := uuid.NewString()
-	exec(t, db, "INSERT INTO users(id,name,email,password_hash,role) VALUES(?, 'Owner','owner@example.com','unused','admin')", owner)
-	exec(t, db, "UPDATE instance_state SET owner_id=? WHERE id=1", owner)
 	workspace, err := project.NewWorkspace(data.ProjectsPath())
 	if err != nil {
 		t.Fatal(err)
 	}
-	return data, db, manager(t, db, data), workspace, owner
+	return data, db, manager(t, db, data), workspace
 }
 
 func exec(t *testing.T, db *sql.DB, query string, args ...any) {
@@ -70,33 +67,18 @@ func exec(t *testing.T, db *sql.DB, query string, args ...any) {
 	}
 }
 
-func seedVersion(t *testing.T, db *sql.DB, owner, group string, number int, status, image string) string {
-	t.Helper()
-	id := uuid.NewString()
-	exec(t, db, `INSERT INTO environment_versions
-		(id,owner_id,environment_id,version,input,base_image,runner_checksum,source_image,suite,status,image_id,created,deadline)
-		VALUES(?,?,?,?,'{}','','','','',?,?,'','')`, id, owner, group, number, status, image)
-	return id
-}
-
-var imageA = "sha256:" + strings.Repeat("a", 64)
-var imageB = "sha256:" + strings.Repeat("b", 64)
-
-func TestProjectsPersistAndPinImages(t *testing.T) {
-	data, db, m, workspace, owner := setup(t)
+func TestProjectsPersistWithSetupInstructions(t *testing.T) {
+	data, db, m, workspace := setup(t)
 	ctx := t.Context()
-	group := uuid.NewString()
-	seedVersion(t, db, owner, group, 1, "ready", imageA)
-	seedVersion(t, db, owner, group, 2, "validating", imageB)
 	req := project.CreateRequest{
 		Name: " First project ", Description: "Initial description",
-		RepositoryURL: "git@example.com:org/repo.git", DefaultBranch: "release/v1", EnvironmentID: group,
+		RepositoryURL: "git@example.com:org/repo.git", DefaultBranch: "release/v1", SetupInstructions: "Install Go and run tests",
 	}
 	first, err := m.Create(ctx, req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.ImageID != imageA || first.EnvironmentID != group || first.Name != "First project" ||
+	if first.SetupInstructions != req.SetupInstructions || first.Name != "First project" ||
 		first.CreatedAt.IsZero() || first.CreatedAt != first.UpdatedAt {
 		t.Fatalf("unexpected project: %+v", first)
 	}
@@ -104,7 +86,7 @@ func TestProjectsPersistAndPinImages(t *testing.T) {
 	if err != nil || !exists {
 		t.Fatalf("workspace exists = %v, %v", exists, err)
 	}
-	for _, path := range []string{workspace.ProjectRoot(first.ID), workspace.WorkspacePath(first.ID), workspace.RepositoryPath(first.ID), workspace.WorktreesPath(first.ID)} {
+	for _, path := range []string{workspace.ProjectRoot(first.ID), workspace.WorkspacePath(first.ID), workspace.RepositoryPath(first.ID), workspace.WorktreesPath(first.ID), workspace.LogsPath(first.ID)} {
 		info, err := os.Stat(path)
 		if err != nil {
 			t.Fatal(err)
@@ -117,17 +99,9 @@ func TestProjectsPersistAndPinImages(t *testing.T) {
 	if err := os.WriteFile(source, []byte("local edits"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	latest := seedVersion(t, db, owner, group, 3, "ready", imageB)
 	second, err := m.Create(ctx, req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if second.ID == first.ID || second.ImageID != imageB {
-		t.Fatalf("unexpected second project: %+v", second)
-	}
-	var pinned string
-	if err := db.QueryRowContext(ctx, "SELECT environment_version_id FROM projects WHERE id=?", second.ID).Scan(&pinned); err != nil || pinned != latest {
-		t.Fatalf("pinned version = %q, %v, want %q", pinned, err, latest)
+	if err != nil || second.ID == first.ID {
+		t.Fatalf("second project = %+v, %v", second, err)
 	}
 
 	if err := db.Close(); err != nil {
@@ -139,24 +113,15 @@ func TestProjectsPersistAndPinImages(t *testing.T) {
 	if err != nil || *persisted != *first {
 		t.Fatalf("project after restart = %+v, %v, want %+v", persisted, err, first)
 	}
-	name, clear := "Renamed", ""
-	if err := m.Update(ctx, first.ID, project.UpdateRequest{Name: &name, Description: &clear}); err != nil {
+	name, clear, instructions := "Renamed", "", "Use the project toolchain"
+	if err := m.Update(ctx, first.ID, project.UpdateRequest{Name: &name, Description: &clear, SetupInstructions: &instructions}); err != nil {
 		t.Fatal(err)
 	}
 	updated, err := m.Get(ctx, first.ID)
 	if err != nil || updated.ID != first.ID || updated.Name != name || updated.Description != "" ||
 		updated.RepositoryURL != req.RepositoryURL || updated.DefaultBranch != req.DefaultBranch ||
-		updated.ImageID != imageA || updated.CreatedAt != first.CreatedAt || !updated.UpdatedAt.After(first.UpdatedAt) {
+		updated.SetupInstructions != instructions || updated.CreatedAt != first.CreatedAt || !updated.UpdatedAt.After(first.UpdatedAt) {
 		t.Fatalf("updated project = %+v, %v", updated, err)
-	}
-	otherGroup := uuid.NewString()
-	seedVersion(t, db, owner, otherGroup, 1, "ready", imageB)
-	if err := m.Update(ctx, first.ID, project.UpdateRequest{EnvironmentID: &otherGroup}); err != nil {
-		t.Fatal(err)
-	}
-	updated, err = m.Get(ctx, first.ID)
-	if err != nil || updated.ImageID != imageB || updated.EnvironmentID != otherGroup {
-		t.Fatalf("project after reassigning environment = %+v, %v", updated, err)
 	}
 
 	if err := m.Delete(ctx, first.ID); err != nil {
@@ -183,33 +148,18 @@ func TestProjectsPersistAndPinImages(t *testing.T) {
 }
 
 func TestValidationAndFailedCreateRollback(t *testing.T) {
-	data, db, m, workspace, owner := setup(t)
+	data, db, m, workspace := setup(t)
 	ctx := t.Context()
-	group := uuid.NewString()
-	pending := uuid.NewString()
-	malformed := uuid.NewString()
-	seedVersion(t, db, owner, group, 1, "ready", imageA)
-	seedVersion(t, db, owner, pending, 1, "validating", imageB)
-	seedVersion(t, db, owner, malformed, 1, "ready", "mobius/env:mutable")
-	previousOwner := uuid.NewString()
-	exec(t, db, "INSERT INTO users(id,name,email,password_hash,is_active,deleted_at) VALUES(?, 'Previous','previous@example.com','unused',0,'2026-12-01')", previousOwner)
-	previousGroup := uuid.NewString()
-	seedVersion(t, db, previousOwner, previousGroup, 1, "ready", imageB)
 
 	for _, tc := range []struct {
 		name string
 		req  project.CreateRequest
 		want error
 	}{
-		{"blank name", project.CreateRequest{Name: " ", EnvironmentID: group}, project.ErrInvalid},
-		{"bad environment ID", project.CreateRequest{Name: "name", EnvironmentID: "../env"}, project.ErrInvalid},
-		{"local URL", project.CreateRequest{Name: "name", EnvironmentID: group, RepositoryURL: "file:///tmp/repo"}, project.ErrInvalid},
-		{"remote helper", project.CreateRequest{Name: "name", EnvironmentID: group, RepositoryURL: "helper::repository"}, project.ErrInvalid},
-		{"bad branch", project.CreateRequest{Name: "name", EnvironmentID: group, DefaultBranch: "release/../main"}, project.ErrInvalid},
-		{"missing environment", project.CreateRequest{Name: "name", EnvironmentID: uuid.NewString()}, project.ErrEnvironmentNotReady},
-		{"unvalidated environment", project.CreateRequest{Name: "name", EnvironmentID: pending}, project.ErrEnvironmentNotReady},
-		{"mutable image", project.CreateRequest{Name: "name", EnvironmentID: malformed}, project.ErrEnvironmentNotReady},
-		{"previous owner's environment", project.CreateRequest{Name: "name", EnvironmentID: previousGroup}, project.ErrEnvironmentNotReady},
+		{"blank name", project.CreateRequest{Name: " "}, project.ErrInvalid},
+		{"local URL", project.CreateRequest{Name: "name", RepositoryURL: "file:///tmp/repo"}, project.ErrInvalid},
+		{"remote helper", project.CreateRequest{Name: "name", RepositoryURL: "helper::repository"}, project.ErrInvalid},
+		{"bad branch", project.CreateRequest{Name: "name", DefaultBranch: "release/../main"}, project.ErrInvalid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := m.Create(t.Context(), tc.req); !errors.Is(err, tc.want) {
@@ -220,7 +170,7 @@ func TestValidationAndFailedCreateRollback(t *testing.T) {
 
 	exec(t, db, `CREATE TRIGGER reject_project BEFORE INSERT ON projects
 		BEGIN SELECT RAISE(ABORT, 'test rejection'); END`)
-	req := project.CreateRequest{Name: "name", EnvironmentID: group}
+	req := project.CreateRequest{Name: "name"}
 	if _, err := m.Create(ctx, req); err == nil || !strings.Contains(err.Error(), "test rejection") {
 		t.Fatalf("create with rejecting database = %v", err)
 	}
@@ -259,9 +209,9 @@ func TestValidationAndFailedCreateRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	updatedName := "should not apply"
-	if err := m.Update(ctx, p.ID, project.UpdateRequest{Name: &updatedName, EnvironmentID: &pending}); !errors.Is(err, project.ErrEnvironmentNotReady) {
-		t.Fatalf("switch to unvalidated environment = %v", err)
+	updatedName, invalidBranch := "should not apply", "release/../main"
+	if err := m.Update(ctx, p.ID, project.UpdateRequest{Name: &updatedName, DefaultBranch: &invalidBranch}); !errors.Is(err, project.ErrInvalid) {
+		t.Fatalf("update with an invalid branch = %v", err)
 	}
 	got, err := m.Get(ctx, p.ID)
 	if err != nil || *got != *p {
@@ -269,7 +219,7 @@ func TestValidationAndFailedCreateRollback(t *testing.T) {
 	}
 	for _, id := range []string{"../escape", p.ID + "/..", strings.ToUpper(p.ID), uuid.Nil.String()} {
 		if workspace.ProjectRoot(id) != "" || workspace.WorkspacePath(id) != "" ||
-			workspace.RepositoryPath(id) != "" || workspace.WorktreesPath(id) != "" {
+			workspace.RepositoryPath(id) != "" || workspace.WorktreesPath(id) != "" || workspace.LogsPath(id) != "" {
 			t.Fatalf("derived paths for invalid ID %q", id)
 		}
 		if _, err := workspace.Exists(id); !errors.Is(err, project.ErrInvalid) {
@@ -282,10 +232,8 @@ func TestValidationAndFailedCreateRollback(t *testing.T) {
 }
 
 func TestRecoveryPreservesRetainedDataAndSymlinks(t *testing.T) {
-	data, db, m, workspace, owner := setup(t)
-	group := uuid.NewString()
-	seedVersion(t, db, owner, group, 1, "ready", imageA)
-	deleted, err := m.Create(t.Context(), project.CreateRequest{Name: "Empty project", EnvironmentID: group})
+	data, db, m, workspace := setup(t)
+	deleted, err := m.Create(t.Context(), project.CreateRequest{Name: "Empty project"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,10 +291,8 @@ func TestRecoveryPreservesRetainedDataAndSymlinks(t *testing.T) {
 }
 
 func TestConcurrentManagers(t *testing.T) {
-	data, db, first, workspace, owner := setup(t)
+	data, _, first, workspace := setup(t)
 	second := manager(t, openRegistry(t, data), data)
-	group := uuid.NewString()
-	seedVersion(t, db, owner, group, 1, "ready", imageA)
 	ctx := t.Context()
 
 	const count = 12
@@ -355,7 +301,7 @@ func TestConcurrentManagers(t *testing.T) {
 	for i := range count {
 		wg.Go(func() {
 			m := []project.Manager{first, second}[i%2]
-			p, err := m.Create(ctx, project.CreateRequest{Name: fmt.Sprintf("project %d", i), EnvironmentID: group})
+			p, err := m.Create(ctx, project.CreateRequest{Name: fmt.Sprintf("project %d", i)})
 			if err != nil {
 				t.Errorf("concurrent create: %v", err)
 				return

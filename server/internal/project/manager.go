@@ -36,7 +36,7 @@ func New(ctx context.Context, db *sql.DB, projectsDir string) (Manager, error) {
 func (m *manager) Create(ctx context.Context, req CreateRequest) (_ *Project, err error) {
 	p := &Project{
 		Name: req.Name, Description: req.Description, RepositoryURL: req.RepositoryURL,
-		DefaultBranch: req.DefaultBranch, EnvironmentID: req.EnvironmentID,
+		DefaultBranch: req.DefaultBranch, SetupInstructions: req.SetupInstructions,
 	}
 	if err := p.validate(); err != nil {
 		return nil, err
@@ -46,15 +46,11 @@ func (m *manager) Create(ctx context.Context, req CreateRequest) (_ *Project, er
 		return nil, err
 	}
 	defer tx.Rollback()
-	version, image, err := resolveEnvironment(ctx, tx, p.EnvironmentID)
-	if err != nil {
-		return nil, err
-	}
 	id, err := uuid.NewRandom()
 	if err != nil {
 		return nil, fmt.Errorf("generate project ID: %w", err)
 	}
-	p.ID, p.ImageID = id.String(), image
+	p.ID = id.String()
 	p.CreatedAt = time.Now().UTC()
 	p.UpdatedAt = p.CreatedAt
 
@@ -76,7 +72,10 @@ func (m *manager) Create(ctx context.Context, req CreateRequest) (_ *Project, er
 	if err := populate(root, p.ID); err != nil {
 		return nil, fmt.Errorf("create workspace: %w", err)
 	}
-	if err := insertProject(ctx, tx, p, version); err != nil {
+	if err := m.workspace.RuntimeOwnership(p.ID, m.workspace.WorkspacePath(p.ID)); err != nil {
+		return nil, err
+	}
+	if err := insertProject(ctx, tx, p); err != nil {
 		return nil, fmt.Errorf("insert project: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -116,7 +115,7 @@ func (m *manager) Update(ctx context.Context, id string, req UpdateRequest) erro
 	}{
 		{&p.Name, req.Name}, {&p.Description, req.Description},
 		{&p.RepositoryURL, req.RepositoryURL}, {&p.DefaultBranch, req.DefaultBranch},
-		{&p.EnvironmentID, req.EnvironmentID},
+		{&p.SetupInstructions, req.SetupInstructions},
 	} {
 		if field.src != nil {
 			*field.dst = *field.src
@@ -128,15 +127,8 @@ func (m *manager) Update(ctx context.Context, id string, req UpdateRequest) erro
 	if *p == original {
 		return nil
 	}
-	var version string
-	if p.EnvironmentID != original.EnvironmentID {
-		version, p.ImageID, err = resolveEnvironment(ctx, tx, p.EnvironmentID)
-		if err != nil {
-			return err
-		}
-	}
 	p.UpdatedAt = time.Now().UTC()
-	if err := updateProject(ctx, tx, p, version); err != nil {
+	if err := updateProject(ctx, tx, p); err != nil {
 		return fmt.Errorf("update project: %w", err)
 	}
 	return tx.Commit()

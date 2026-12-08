@@ -14,33 +14,31 @@ import (
 )
 
 type Project struct {
-	ID            string
-	Name          string
-	Description   string
-	RepositoryURL string
-	DefaultBranch string
-	EnvironmentID string
-	ImageID       string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	ID                string
+	Name              string
+	Description       string
+	RepositoryURL     string
+	DefaultBranch     string
+	SetupInstructions string
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 type CreateRequest struct {
-	Name          string
-	Description   string
-	RepositoryURL string
-	DefaultBranch string
-	EnvironmentID string
+	Name              string
+	Description       string
+	RepositoryURL     string
+	DefaultBranch     string
+	SetupInstructions string
 }
 
 // UpdateRequest changes only the fields supplied. Empty strings clear optional fields.
-// Selecting a different environment pins its latest ready image.
 type UpdateRequest struct {
-	Name          *string
-	Description   *string
-	RepositoryURL *string
-	DefaultBranch *string
-	EnvironmentID *string
+	Name              *string
+	Description       *string
+	RepositoryURL     *string
+	DefaultBranch     *string
+	SetupInstructions *string
 }
 
 type Manager interface {
@@ -69,9 +67,6 @@ func (p *Project) validate() error {
 	if p.Name == "" || strings.ContainsFunc(p.Name, unicode.IsControl) {
 		return fmt.Errorf("%w: name must be nonblank and contain no control characters", ErrInvalid)
 	}
-	if !validID(p.EnvironmentID) {
-		return fmt.Errorf("%w: environment ID must be a canonical UUID", ErrInvalid)
-	}
 	if p.RepositoryURL != "" && !validRemote(p.RepositoryURL) {
 		return fmt.Errorf("%w: repository URL must be a remote Git address", ErrInvalid)
 	}
@@ -93,6 +88,14 @@ func validRemote(raw string) bool {
 	remote, err := url.Parse(raw)
 	if err != nil || remote.Hostname() == "" || remote.Path == "" || remote.Path == "/" {
 		return false
+	}
+	if remote.RawQuery != "" || remote.Fragment != "" || (remote.User != nil && remote.Scheme != "ssh") {
+		return false
+	}
+	if remote.User != nil {
+		if _, ok := remote.User.Password(); ok {
+			return false
+		}
 	}
 	switch remote.Scheme {
 	case "http", "https", "ssh", "git":

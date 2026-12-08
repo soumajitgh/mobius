@@ -1,0 +1,54 @@
+# Project sandboxes
+
+A project owns its persistent workspace and can have one sandbox record in SQLite. The sandbox owns the project image reference and the runtime container. The native CLI creates the project, prepares its repository, and publishes a validated image to the local Docker Engine. The runtime starts on demand.
+
+## Enable Docker integration
+
+1. Start Docker and run `make sandbox-base` from the repository root to build `mobius/base:v1`.
+2. Set `MOBIUS_SANDBOX_ENABLED=true` for the native server. Run it on the same host as Docker so the daemon can mount the project workspace at its local path.
+3. Run `make dev-backend`. At startup Mobius reconciles sandbox records with containers identified by project labels. Containers start on demand through the sandbox manager.
+
+New runtime containers have a default limit of 2 CPUs, 2 GiB of memory and 512 process IDs. Override individual defaults with `MOBIUS_SANDBOX_LIMITS`. For example, `{"cpus":1,"memory_bytes":1073741824,"pids":256}` applies to newly created containers.
+
+## Create a project with a development image
+
+Complete Mobius onboarding and save an LLM profile. Use the same native account, data directory and secret token as the server. The CLI needs Git and access to the local Docker Engine. Use trusted repositories and a restricted provider key. The builder has root privileges inside its container and can read its temporary credentials.
+
+From the repository root, build the CLI with `make build-backend`. If you use the development defaults, point the CLI at the server's data directory.
+
+```sh
+export MOBIUS_DATA_DIR="$PWD/.mobius"
+export MOBIUS_SANDBOX_ENABLED=true
+server/bin/mobius create-project -name example \
+  -repository https://github.com/OWNER/REPO.git -branch main -profile PROFILE_ID
+```
+
+Omit `-repository` to initialize an empty project. Omit `-branch` to use the remote default. Supply optional context with `-description` and `-setup`. For private GitHub repositories, provide a read-only `MOBIUS_GITHUB_TOKEN` through the native process environment. The clone receives a GitHub-scoped HTTPS authorization header.
+
+The command prints the project ID before provisioning. Follow stages in `projects/<project-id>/logs/provisioning.log`. A successful run prints the image tag and immutable ID. Interrupt the foreground command with Ctrl-C. To retry the same checkout, run the following command.
+
+```sh
+server/bin/mobius provision-project -project PROJECT_ID -profile PROFILE_ID
+```
+
+## How a project image qualifies for publication
+
+See the [sandbox provisioning implementation](../sandbox-provisioning.md) for component boundaries, validation rules, and recovery details.
+
+Mobius checks out the current repository commit into a private read-only source mount and configures OpenCode 2.4.5 from the selected profile. The runner starts the authenticated OpenCode HTTP server on container loopback. The builder's system, setup and repair prompts live under `server/internal/sandbox/builder/prompts/`. Its home and session database live in a temporary volume. The persistent project checkout stays outside the builder.
+
+Mobius stops the builder, scans its filesystem for known credentials and sensitive files, verifies runner integrity, then commits a candidate. A fresh container runs the normal runner and project probes as the runtime user against a disposable checkout. Manifest checks and accepted builder tool probes are frozen on the first round. Application test outcomes appear alongside environment checks in the sandbox's validation results.
+
+One build runs per Mobius data directory. Each agent turn has 40 steps. Provisioning allows 30 minutes overall, five minutes per validation round and up to three repairs. Two consecutive rounds with the same failed checks and exit codes end the build early. Repairs resume the original OpenCode session. A failed rebuild retains the prior validated image ID.
+
+API-key profiles support OpenAI, Anthropic, Gemini, OpenRouter and OpenAI-compatible endpoints. An Ollama endpoint must be reachable from inside the container. OAuth profiles are unsupported for provisioning.
+
+## Images, workspaces and recovery
+
+The base image includes Ubuntu 24.04, the Mobius Runner, OpenCode, Git and basic build tools. Project image tags follow `mobius/project/<project-id>:v1`. Docker starts a runtime named `mobius-project-<project-id>` using the immutable image ID stored in SQLite.
+
+The container mounts only `projects/<project-id>/workspace` at `/workspace`. Project logs, credentials, profiles, the database and server configuration stay outside the mount. The runtime uses a non-root UID and GID that can write to the workspace. Recreating a container preserves the workspace.
+
+The SQLite migration preserves project metadata and copies each project's existing image pin into its sandbox record. Projects that shared an image retain that image ID. Legacy environment images, containers and Docker volumes remain available in Docker. The old launch route stored its files in a Docker volume, so copy any files you still need from that volume into the project workspace before using them in the new runtime.
+
+`make test-sandbox` builds the base image and exercises runtime health, ownership, startup concurrency, recovery and workspace persistence against Docker.
