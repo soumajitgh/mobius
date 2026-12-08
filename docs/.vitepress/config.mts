@@ -12,7 +12,10 @@ export default defineConfig({
       { text: 'Introduction', link: '/' },
       {
         text: 'Features',
-        items: [{ text: 'Project sandboxes', link: '/features/project-sandboxes' }],
+        items: [
+          { text: 'Project sandboxes', link: '/features/project-sandboxes' },
+          { text: 'Sandbox provisioning implementation', link: '/sandbox-provisioning' },
+        ],
       },
     ],
     socialLinks: [{ icon: 'github', link: 'https://github.com/soumajitgh/mobius' }],
