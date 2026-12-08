@@ -8,7 +8,7 @@ Mobius prepares a project-specific Docker image from a Git commit and an owner-s
 | --- | --- |
 | `server/cmd/mobius/project.go` | Opens the native data directory, loads the onboarded owner and LLM profile service, and starts provisioning. `create-project` creates the project first and prints its ID before the build. `provision-project` retries an existing project. |
 | `server/internal/project/repository.go` | Initializes or clones the repository, resolves its current commit, and materializes snapshots from Git objects. |
-| `server/internal/gitprovider/` | Stores one encrypted access token per owner and Git provider, verifies tokens with the provider API, and supplies a repository-scoped authorization header. GitHub is the only supported provider. |
+| `server/internal/gitprovider/` | Stores one encrypted access token per owner and Git provider, verifies tokens with the provider API, and supplies a repository-scoped authorization header. GitHub on `github.com` is the only supported provider. |
 | `server/internal/sandbox/provisioner.go` | Serializes builds, coordinates candidate creation and repair, publishes the image, and reconciles interrupted runs. |
 | `server/internal/sandbox/builder/` | Maps the profile to OpenCode configuration, embeds the prompts, and validates the builder's structured handoff. |
 | `server/internal/runner/builder.go` and `server/internal/opencode/` | Start the authenticated OpenCode server inside the builder and use its V2 session API. The normal runtime runner continues to use ACP. |
@@ -18,7 +18,7 @@ Mobius prepares a project-specific Docker image from a Git commit and an owner-s
 
 The native process uses Git to clone over HTTPS. A new checkout is staged on the same filesystem and moved into the persistent repository directory after Git succeeds. An existing checkout is reused on retry. Its configured origin and any explicitly requested branch must match the project. Reprovisioning uses the current checked-out commit. Updating the checkout to a newer revision is a separate Git operation.
 
-For private repositories, Mobius matches the remote host against the owner's saved Git provider tokens. The token is sealed in SQLite with a key derived from `MOBIUS_SECRET_TOKEN`, and `mobius rekey-agent-creds` reseals it with the LLM credentials. Before cloning, Mobius checks that the token can read the repository. Git receives the authorization header through environment configuration scoped to the repository URL. The token is absent from the command line, the stored remote URL and `.git/config`, and it stays outside the builder. Without a repository URL, Mobius initializes an empty Git repository with the requested branch or `main`.
+For private repositories, Mobius matches the remote host to a supported provider and uses the owner's saved token for it. The token is sealed in SQLite with a key derived from `MOBIUS_SECRET_TOKEN`, and `mobius rekey-agent-creds` reseals it with the LLM credentials. Before cloning, Mobius checks that the token can read the repository. Git receives the authorization header through environment configuration scoped to the repository URL. The token is absent from the command line, the stored remote URL and `.git/config`, and it stays outside the builder. Without a repository URL, Mobius initializes an empty Git repository with the requested branch or `main`.
 
 ```text
 projects/<project-id>/

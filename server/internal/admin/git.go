@@ -26,10 +26,9 @@ const (
 // server registry does not implement appear as coming soon.
 var gitProviderCatalog = []pages.GitProviderOption{
 	{
-		ID: string(gitprovider.GitHub), Name: "GitHub", DefaultHost: "github.com",
+		ID: string(gitprovider.GitHub), Name: "GitHub",
 		TokenURL:  "https://github.com/settings/personal-access-tokens/new",
 		TokenHelp: "Create a fine-grained token with read-only Contents access to the repositories Mobius should clone. Classic tokens with the repo scope also work.",
-		HostHelp:  "For GitHub Enterprise Server, enter your server's host. Leave blank for github.com.",
 	},
 	{ID: "gitlab", Name: "GitLab"},
 	{ID: "bitbucket", Name: "Bitbucket"},
@@ -167,11 +166,7 @@ func (a llmAdmin) connection(ctx context.Context, owner uuid.UUID, kind string) 
 }
 
 func replaceForm(option pages.GitProviderOption, c gitprovider.Connection) pages.GitProviderSetup {
-	form := pages.GitProviderSetup{Provider: option, Action: gitConnectPath, Replace: true, Login: c.Login}
-	if c.Host != option.DefaultHost {
-		form.Host = c.Host
-	}
-	return form
+	return pages.GitProviderSetup{Provider: option, Action: gitConnectPath, Replace: true, Login: c.Login}
 }
 
 func (a llmAdmin) replaceGitToken(w http.ResponseWriter, r *http.Request) {
@@ -214,21 +209,18 @@ func (a llmAdmin) connectGit(w http.ResponseWriter, r *http.Request) {
 			form = replaceForm(option, c)
 		}
 	}
-	form.Host = strings.TrimSpace(r.PostForm.Get("host"))
 	token := strings.TrimSpace(r.PostForm.Get("token"))
-	_, err := a.git.Connect(r.Context(), owner, gitprovider.Kind(option.ID), form.Host, token)
+	_, err := a.git.Connect(r.Context(), owner, gitprovider.Kind(option.ID), token)
 	switch {
 	case err == nil:
 		redirectAdmin(w, r, settingsPath+"?git="+option.ID+"#"+gitSection)
 		return
-	case errors.Is(err, gitprovider.ErrInvalidHost):
-		form.HostError = "Enter a host name such as github.example.com."
 	case errors.Is(err, gitprovider.ErrInvalidToken):
 		form.TokenError = "Enter a valid access token."
 	case errors.Is(err, gitprovider.ErrRejected):
 		form.TokenError = option.Name + " rejected this token. Check that it has not expired or been revoked."
 	case errors.Is(err, gitprovider.ErrUnavailable):
-		form.Error = option.Name + " could not verify the token. Check the host and try again."
+		form.Error = option.Name + " could not verify the token. Try again."
 	default:
 		a.logger.Errorw("save Git provider token", "provider", option.ID, "error", err)
 		form.Error = "The token could not be saved."

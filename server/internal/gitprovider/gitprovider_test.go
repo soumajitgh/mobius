@@ -21,9 +21,8 @@ import (
 const token = "github_pat_example1234567890"
 
 // fakeGitHub serves the two REST endpoints Mobius uses.
-func fakeGitHub(t *testing.T) (*gitprovider.GitHubProvider, *[]string) {
+func fakeGitHub(t *testing.T) *gitprovider.GitHubProvider {
 	t.Helper()
-	var hosts []string
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+token {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -44,11 +43,8 @@ func fakeGitHub(t *testing.T) (*gitprovider.GitHubProvider, *[]string) {
 	}))
 	t.Cleanup(server.Close)
 	gh := gitprovider.NewGitHub(server.Client())
-	gh.APIBase = func(host string) string {
-		hosts = append(hosts, host)
-		return server.URL
-	}
-	return gh, &hosts
+	gh.APIBase = server.URL
+	return gh
 }
 
 func openDB(t *testing.T) (*sql.DB, uuid.UUID) {
@@ -81,18 +77,7 @@ func openDB(t *testing.T) (*sql.DB, uuid.UUID) {
 
 func secret(b byte) []byte { return bytes.Repeat([]byte{b}, 32) }
 
-func TestNormalizeHostAndToken(t *testing.T) {
-	for raw, want := range map[string]string{"": "github.com", " GitHub.Example.COM ": "github.example.com", "git.example.com:8443": "git.example.com:8443"} {
-		got, err := gitprovider.NormalizeHost(raw, "github.com")
-		if err != nil || got != want {
-			t.Errorf("NormalizeHost(%q) = %q, %v; want %q", raw, got, err, want)
-		}
-	}
-	for _, raw := range []string{"https://github.com", "github.com/org", "user@github.com", "git hub.com", "github.com?x"} {
-		if _, err := gitprovider.NormalizeHost(raw, "github.com"); !errors.Is(err, gitprovider.ErrInvalidHost) {
-			t.Errorf("NormalizeHost(%q) accepted an invalid host", raw)
-		}
-	}
+func TestValidToken(t *testing.T) {
 	if gitprovider.ValidToken("") || gitprovider.ValidToken("has space") || gitprovider.ValidToken("tab\t") || !gitprovider.ValidToken(token) {
 		t.Fatal("ValidToken classification changed")
 	}
@@ -120,15 +105,15 @@ func TestGitHubParseRepository(t *testing.T) {
 }
 
 func TestGitHubVerify(t *testing.T) {
-	gh, _ := fakeGitHub(t)
-	account, err := gh.Verify(t.Context(), "github.com", token)
+	gh := fakeGitHub(t)
+	account, err := gh.Verify(t.Context(), token)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if account.Login != "octocat" || strings.Join(account.Scopes, ",") != "repo,read:org" || account.ExpiresAt == nil || account.ExpiresAt.Year() != 2027 {
 		t.Fatalf("account = %+v", account)
 	}
-	if _, err := gh.Verify(t.Context(), "github.com", "wrong"); !errors.Is(err, gitprovider.ErrRejected) {
+	if _, err := gh.Verify(t.Context(), "wrong"); !errors.Is(err, gitprovider.ErrRejected) {
 		t.Fatalf("Verify(wrong) error = %v", err)
 	}
 	header := gh.AuthHeader(token)
@@ -139,18 +124,18 @@ func TestGitHubVerify(t *testing.T) {
 
 func TestServiceStoresSealedTokenAndResolvesByHost(t *testing.T) {
 	db, owner := openDB(t)
-	gh, hosts := fakeGitHub(t)
+	gh := fakeGitHub(t)
 	svc, err := gitprovider.New(db, secret(1), gitprovider.NewRegistry(gh))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Connect(t.Context(), owner, "gitlab", "", token); !errors.Is(err, gitprovider.ErrUnsupported) {
+	if _, err := svc.Connect(t.Context(), owner, "gitlab", token); !errors.Is(err, gitprovider.ErrUnsupported) {
 		t.Fatalf("unsupported provider error = %v", err)
 	}
-	if _, err := svc.Connect(t.Context(), owner, gitprovider.GitHub, "", "wrong"); !errors.Is(err, gitprovider.ErrRejected) {
+	if _, err := svc.Connect(t.Context(), owner, gitprovider.GitHub, "wrong"); !errors.Is(err, gitprovider.ErrRejected) {
 		t.Fatalf("rejected token error = %v", err)
 	}
-	c, err := svc.Connect(t.Context(), owner, gitprovider.GitHub, "", token)
+	c, err := svc.Connect(t.Context(), owner, gitprovider.GitHub, token)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,10 +158,7 @@ func TestServiceStoresSealedTokenAndResolvesByHost(t *testing.T) {
 	if err != nil || auth == nil || auth.URL != "https://github.com/octocat/private.git" || auth.Header != gh.AuthHeader(token) {
 		t.Fatalf("RepositoryAuth = %+v, %v", auth, err)
 	}
-	if (*hosts)[len(*hosts)-1] != "github.com" {
-		t.Fatalf("API host = %v", *hosts)
-	}
-	for _, remote := range []string{"https://gitlab.com/octocat/private.git", "git@github.com:octocat/private.git", "https://evil.example/octocat/private.git"} {
+	for _, remote := range []string{"https://gitlab.com/octocat/private.git", "git@github.com:octocat/private.git", "https://github.com.evil.example/octocat/private.git", "https://ghe.example.com/octocat/private.git"} {
 		if auth, err := svc.RepositoryAuth(t.Context(), owner, remote); auth != nil || err != nil {
 			t.Errorf("RepositoryAuth(%q) = %+v, %v; want anonymous", remote, auth, err)
 		}
@@ -223,26 +205,5 @@ func TestServiceStoresSealedTokenAndResolvesByHost(t *testing.T) {
 	}
 	if list, _ := rekeyed.Connections(t.Context(), owner); len(list) != 0 {
 		t.Fatalf("Connections after disconnect = %+v", list)
-	}
-}
-
-func TestServiceEnterpriseHost(t *testing.T) {
-	db, owner := openDB(t)
-	gh, hosts := fakeGitHub(t)
-	svc, err := gitprovider.New(db, secret(1), gitprovider.NewRegistry(gh))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.Connect(t.Context(), owner, gitprovider.GitHub, "GHE.Example.com", token); err != nil {
-		t.Fatal(err)
-	}
-	if (*hosts)[0] != "ghe.example.com" {
-		t.Fatalf("verified against %v", *hosts)
-	}
-	if auth, _ := svc.RepositoryAuth(t.Context(), owner, "https://github.com/octocat/private.git"); auth != nil {
-		t.Fatal("an enterprise token was sent to github.com")
-	}
-	if auth, err := svc.RepositoryAuth(t.Context(), owner, "https://ghe.example.com/octocat/private.git"); err != nil || auth == nil {
-		t.Fatalf("enterprise RepositoryAuth = %+v, %v", auth, err)
 	}
 }

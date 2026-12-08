@@ -1,9 +1,9 @@
 // Package gitprovider connects an owner's Git hosting accounts with access tokens
 // and supplies scoped HTTP credentials for repository operations.
 //
-// Each owner can save one token per provider. Mobius picks the token for a
-// repository by matching the remote's host against the saved connections, so a
-// project names only its repository URL.
+// Each owner can save one token per provider. Each provider serves one public
+// host, and Mobius picks the token for a repository by matching the remote's
+// host to a connected provider, so a project names only its repository URL.
 package gitprovider
 
 import (
@@ -22,7 +22,6 @@ const GitHub Kind = "github"
 
 var (
 	ErrUnsupported      = errors.New("unsupported Git provider")
-	ErrInvalidHost      = errors.New("invalid Git provider host")
 	ErrInvalidToken     = errors.New("invalid access token")
 	ErrInvalidRemote    = errors.New("repository URL does not name a provider repository")
 	ErrRejected         = errors.New("the provider rejected the access token")
@@ -51,17 +50,18 @@ type RepositoryInfo struct {
 }
 
 // Provider adapts one Git hosting service. Implementations must send the token
-// only to the host they are given.
+// only to their own host and API.
 type Provider interface {
 	Kind() Kind
 	Name() string
-	DefaultHost() string
+	// Host is the Git host whose HTTPS remotes use this provider's token.
+	Host() string
 	// ParseRepository extracts the provider repository from an HTTPS remote.
 	ParseRepository(remote *url.URL) (Repository, error)
 	// Verify checks the token and returns the account it belongs to.
-	Verify(ctx context.Context, host, token string) (Account, error)
+	Verify(ctx context.Context, token string) (Account, error)
 	// Repository checks that the token can read the repository.
-	Repository(ctx context.Context, host, token string, repo Repository) (RepositoryInfo, error)
+	Repository(ctx context.Context, token string, repo Repository) (RepositoryInfo, error)
 	// AuthHeader returns the HTTP header Git sends with each request.
 	AuthHeader(token string) string
 }
@@ -92,23 +92,6 @@ func (r *Registry) Get(kind Kind) (Provider, error) {
 type HTTPAuth struct {
 	URL    string
 	Header string
-}
-
-// NormalizeHost returns a lowercase host with an optional port, or the
-// fallback when raw is blank.
-func NormalizeHost(raw, fallback string) (string, error) {
-	raw = strings.ToLower(strings.TrimSpace(raw))
-	if raw == "" {
-		return fallback, nil
-	}
-	if len(raw) > 253 || strings.ContainsFunc(raw, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
-		return "", ErrInvalidHost
-	}
-	u, err := url.Parse("https://" + raw)
-	if err != nil || u.Host != raw || u.User != nil || u.Path != "" || u.Hostname() == "" {
-		return "", ErrInvalidHost
-	}
-	return raw, nil
 }
 
 // ValidToken accepts a nonblank printable token without whitespace.

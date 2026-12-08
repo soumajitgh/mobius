@@ -16,13 +16,13 @@ type gitStub struct{}
 
 func (gitStub) Kind() gitprovider.Kind { return gitprovider.GitHub }
 func (gitStub) Name() string           { return "GitHub" }
-func (gitStub) DefaultHost() string    { return "github.com" }
+func (gitStub) Host() string           { return "github.com" }
 func (gitStub) ParseRepository(u *url.URL) (gitprovider.Repository, error) {
 	owner, name, _ := strings.Cut(strings.Trim(u.Path, "/"), "/")
 	return gitprovider.Repository{Owner: owner, Name: name}, nil
 }
-func (gitStub) Verify(_ context.Context, host, token string) (gitprovider.Account, error) {
-	if host == "unreachable.example" {
+func (gitStub) Verify(_ context.Context, token string) (gitprovider.Account, error) {
+	if token == "unreachable-token" {
 		return gitprovider.Account{}, gitprovider.ErrUnavailable
 	}
 	if token != gitToken {
@@ -30,7 +30,7 @@ func (gitStub) Verify(_ context.Context, host, token string) (gitprovider.Accoun
 	}
 	return gitprovider.Account{Login: "octocat"}, nil
 }
-func (gitStub) Repository(context.Context, string, string, gitprovider.Repository) (gitprovider.RepositoryInfo, error) {
+func (gitStub) Repository(context.Context, string, gitprovider.Repository) (gitprovider.RepositoryInfo, error) {
 	return gitprovider.RepositoryInfo{}, nil
 }
 func (gitStub) AuthHeader(token string) string { return "Authorization: Bearer " + token }
@@ -57,6 +57,9 @@ func TestAdminGitProviders(t *testing.T) {
 	expect(t, fragment, 200, "Add Git provider")
 	expect(t, fragment, 200, `value="github" class="sr-only" checked`)
 	expect(t, fragment, 200, "Coming soon")
+	if strings.Contains(fragment.Body.String(), `name="host"`) {
+		t.Fatal("dialog still offers a host field")
+	}
 	if strings.Contains(fragment.Body.String(), "<html") {
 		t.Fatal("HTMX request received a full page")
 	}
@@ -70,10 +73,8 @@ func TestAdminGitProviders(t *testing.T) {
 	if strings.Contains(rejected.Body.String(), "wrong-token") {
 		t.Fatal("rejected token was echoed back")
 	}
-	hostError := f.request("POST", connect, f.first, url.Values{"provider": {"github"}, "token": {gitToken}, "host": {"https://github.com"}}, true)
-	expect(t, hostError, 200, "Enter a host name")
-	expect(t, hostError, 200, "<details class=\"group grid gap-2\" open>")
-	expect(t, f.request("POST", connect, f.first, url.Values{"provider": {"github"}, "token": {gitToken}, "host": {"unreachable.example"}}, true), 200, "could not verify the token")
+	expect(t, f.request("POST", connect, f.first, url.Values{"provider": {"github"}, "token": {"unreachable-token"}}, true), 200, "could not verify the token")
+	expect(t, f.request("POST", connect, f.first, url.Values{"provider": {"github"}, "token": {"has space"}}, true), 200, "Enter a valid access token.")
 
 	saved := f.request("POST", connect, f.first, url.Values{"provider": {"github"}, "token": {gitToken}}, true)
 	if saved.Code != 200 || saved.Header().Get("HX-Redirect") != settings+"?git=github#git-providers" {
