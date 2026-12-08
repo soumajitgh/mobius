@@ -22,6 +22,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/llm/filestore"
 	"github.com/soumajitgh/mobius/server/internal/llm/providers"
 	"github.com/soumajitgh/mobius/server/internal/llm/providers/chatgpt"
+	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/runner"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/system"
@@ -88,6 +89,9 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	}
 	if len(applied) > 0 {
 		logger.Infow("applied database migrations", "count", len(applied))
+	}
+	if _, err := project.New(ctx, db.Pool, cfg.DataDir.ProjectsPath()); err != nil {
+		return fmt.Errorf("initialize projects: %w", err)
 	}
 	identityStore := identitysqlite.New(db.DB)
 	syncKeys := syncEnvironmentKeysHook(identityStore, llmStore, cfg.LLMEnvironment)

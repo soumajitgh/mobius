@@ -42,6 +42,9 @@ func TestLoadDataDir(t *testing.T) {
 		if got, want := layout.LLMStorePath(), filepath.Join(root, "credentials", "providers.json"); got != want {
 			t.Errorf("LLM store path = %q, want %q", got, want)
 		}
+		if got, want := layout.ProjectsPath(), filepath.Join(root, "projects"); got != want {
+			t.Errorf("projects path = %q, want %q", got, want)
+		}
 	}
 	checkLayout(nil, filepath.Join(home, ".mobius"))
 	root := filepath.Join(t.TempDir(), ".mobius")
