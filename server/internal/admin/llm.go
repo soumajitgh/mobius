@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"net/http"
-	"time"
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
@@ -83,14 +82,10 @@ func (a llmAdmin) renderSettings(w http.ResponseWriter, r *http.Request, status 
 	}
 	owner := middleware.Principal(r).User.ID
 	if a.git != nil {
-		connections, err := a.git.Connections(r.Context(), owner)
-		if err != nil {
+		if err := a.fillGit(r, &view); err != nil {
 			Error(w, r, http.StatusServiceUnavailable)
 			return
 		}
-		view.GitAvailable = true
-		view.GitProviders = gitProviderRows(a.git.Providers(), connections, time.Now())
-		view.GitSaved = gitSaved(r)
 	}
 	if a.llm == nil {
 		a.render(w, r, status, pages.Settings(view))

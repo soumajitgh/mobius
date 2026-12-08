@@ -38,40 +38,70 @@ func (gitStub) AuthHeader(token string) string { return "Authorization: Bearer "
 func TestAdminGitProviders(t *testing.T) {
 	f := setup(t, nil)
 	const settings = "/admin/settings"
-	const connect, disconnect = settings + "/git/github/connect", settings + "/git/github/disconnect"
+	const add, connect = settings + "/git/new", settings + "/git/connect"
+	const replace, disconnect = settings + "/git/github/replace", settings + "/git/github/disconnect"
 
 	page := f.request("GET", settings, f.first, nil, false)
 	expect(t, page, 200, "Git providers")
-	expect(t, page, 200, "Not connected")
-	expect(t, page, 200, `href="/admin/settings/git/github/connect#git-providers"`)
-	expect(t, f.request("GET", settings+"/git/gitlab/connect", f.first, nil, false), 404, "")
+	expect(t, page, 200, "No Git providers connected")
+	expect(t, page, 200, `data-dialog-open="git-provider-dialog"`)
+	expect(t, page, 200, `<dialog id="git-provider-dialog" class="dialog"`)
+	expect(t, page, 200, `<script src="/admin/assets/dialog.js" defer></script>`)
+	if strings.Contains(page.Body.String(), `class="dialog" aria-labelledby="git-provider-dialog-title" data-dialog-return="/admin/settings#git-providers" open`) {
+		t.Fatal("dialog rendered open on the settings page")
+	}
+	expect(t, f.request("GET", "/admin/assets/dialog.js", f.first, nil, false), 200, "showModal")
 
-	form := f.request("GET", connect, f.first, nil, false)
-	expect(t, form, 200, "Connect GitHub")
-	expect(t, form, 200, `placeholder="github.com"`)
+	// HTMX loads only the form into the dialog; the fallback page renders it open.
+	fragment := f.request("GET", add, f.first, nil, true)
+	expect(t, fragment, 200, "Add Git provider")
+	expect(t, fragment, 200, `value="github" class="sr-only" checked`)
+	expect(t, fragment, 200, "Coming soon")
+	if strings.Contains(fragment.Body.String(), "<html") {
+		t.Fatal("HTMX request received a full page")
+	}
+	expect(t, f.request("GET", add, f.first, nil, false), 200, `data-dialog-return="/admin/settings#git-providers" open`)
+	expect(t, f.request("GET", replace, f.first, nil, false), 404, "")
 
-	rejected := f.request("POST", connect, f.first, url.Values{"token": {"wrong-token"}}, false)
+	expect(t, f.request("POST", connect, f.first, url.Values{"provider": {"gitlab"}, "token": {gitToken}}, true), 200, "Choose a supported provider.")
+	rejected := f.request("POST", connect, f.first, url.Values{"provider": {"github"}, "token": {"wrong-token"}}, false)
 	expect(t, rejected, 422, "GitHub rejected this token.")
+	expect(t, rejected, 422, `data-dialog-return="/admin/settings#git-providers" open`)
 	if strings.Contains(rejected.Body.String(), "wrong-token") {
 		t.Fatal("rejected token was echoed back")
 	}
-	expect(t, f.request("POST", connect, f.first, url.Values{"token": {gitToken}, "host": {"https://github.com"}}, true), 200, "Enter a host name")
-	expect(t, f.request("POST", connect, f.first, url.Values{"token": {gitToken}, "host": {"unreachable.example"}}, true), 200, "could not verify the token")
-	if w := f.request("POST", connect, f.first, url.Values{"token": {gitToken}}, false); w.Code != 303 || w.Header().Get("Location") != settings+"?git=github#git-providers" {
-		t.Fatalf("connect returned %d %q", w.Code, w.Header().Get("Location"))
+	hostError := f.request("POST", connect, f.first, url.Values{"provider": {"github"}, "token": {gitToken}, "host": {"https://github.com"}}, true)
+	expect(t, hostError, 200, "Enter a host name")
+	expect(t, hostError, 200, "<details class=\"group grid gap-2\" open>")
+	expect(t, f.request("POST", connect, f.first, url.Values{"provider": {"github"}, "token": {gitToken}, "host": {"unreachable.example"}}, true), 200, "could not verify the token")
+
+	saved := f.request("POST", connect, f.first, url.Values{"provider": {"github"}, "token": {gitToken}}, true)
+	if saved.Code != 200 || saved.Header().Get("HX-Redirect") != settings+"?git=github#git-providers" {
+		t.Fatalf("connect returned %d %q", saved.Code, saved.Header().Get("HX-Redirect"))
 	}
 
 	page = f.request("GET", settings+"?git=github", f.first, nil, false)
-	expect(t, page, 200, "Signed in as @octocat on github.com · token ending 7890")
-	expect(t, page, 200, "Token saved.")
+	expect(t, page, 200, "@octocat</span> <span class=\"text-muted-foreground\">· github.com")
+	expect(t, page, 200, "Token ending 7890 · No expiry reported")
+	expect(t, page, 200, "Token verified and saved.")
 	expect(t, page, 200, "Replace token")
 	if strings.Contains(page.Body.String(), gitToken) {
 		t.Fatal("settings page exposed the token")
 	}
-	expect(t, f.request("GET", connect, f.first, nil, false), 200, "Replace GitHub token")
-
-	if w := f.request("POST", disconnect, f.first, nil, false); w.Code != 303 {
-		t.Fatalf("disconnect returned %d", w.Code)
+	if strings.Contains(page.Body.String(), "Add provider") {
+		t.Fatal("offered to add a provider when every supported provider is connected")
 	}
-	expect(t, f.request("GET", settings, f.first, nil, false), 200, "Not connected")
+
+	replacing := f.request("GET", replace, f.first, nil, true)
+	expect(t, replacing, 200, "Replace GitHub token")
+	expect(t, replacing, 200, `name="replace" value="true"`)
+	if w := f.request("POST", connect, f.first, url.Values{"provider": {"github"}, "replace": {"true"}, "token": {gitToken}}, false); w.Code != 303 {
+		t.Fatalf("replace returned %d", w.Code)
+	}
+
+	if w := f.request("POST", disconnect, f.first, nil, false); w.Code != 303 || w.Header().Get("Location") != settings+"#git-providers" {
+		t.Fatalf("disconnect returned %d %q", w.Code, w.Header().Get("Location"))
+	}
+	expect(t, f.request("GET", settings, f.first, nil, false), 200, "No Git providers connected")
+	expect(t, f.request("POST", settings+"/git/gitlab/disconnect", f.first, nil, false), 404, "")
 }

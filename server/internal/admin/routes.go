@@ -37,6 +37,9 @@ func Security(next http.Handler) http.Handler {
 //go:embed assets/form.js
 var formJS []byte
 
+//go:embed assets/dialog.js
+var dialogJS []byte
+
 //go:embed assets/geist.woff2
 var geist []byte
 
@@ -48,6 +51,7 @@ var assets = map[string]struct {
 	body        []byte
 }{
 	"form.js":          {"application/javascript", formJS},
+	"dialog.js":        {"application/javascript", dialogJS},
 	"app.css":          {"text/css; charset=utf-8", css},
 	"htmx.min.js":      {"text/javascript; charset=utf-8", htmx},
 	"geist.woff2":      {"font/woff2", geist},
