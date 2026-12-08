@@ -3,8 +3,8 @@ set -euo pipefail
 
 scope=$1
 shift
-admin=server/internal/admin
-outputs=(server/internal/api/generated.go "$admin"/assets/{app.css,htmx.min.js,htmx.LICENSE,tailwind.LICENSE,basecoat.LICENSE,geist.woff2,geist-mono.woff2,geist.LICENSE,geist-mono.LICENSE})
+web=server/internal/web
+outputs=(server/internal/api/generated.go "$web"/assets/{app.css,htmx.min.js,htmx.LICENSE,tailwind.LICENSE,basecoat.LICENSE,geist.woff2,geist-mono.woff2,geist.LICENSE,geist-mono.LICENSE})
 while IFS= read -r -d '' file; do
   case "$file" in
     *.templ) outputs+=("${file%.templ}_templ.go") ;;
@@ -15,7 +15,7 @@ while IFS= read -r -d '' file; do
       fi
       ;;
   esac
-done < <(find "$admin" -path "$admin/node_modules" -prune -o -type f \( -name '*.templ' -o -name '*_templ.go' \) -print0)
+done < <(find "$web" -path "$web/node_modules" -prune -o -type f \( -name '*.templ' -o -name '*_templ.go' \) -print0)
 target=(-C server generate)
 if [[ "$scope" == all ]]; then
   outputs+=(mobile/src/core/api/generated.ts)

@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soumajitgh/mobius/server/internal/admin"
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/event"
 	"github.com/soumajitgh/mobius/server/internal/system"
+	"github.com/soumajitgh/mobius/server/internal/web"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -26,7 +26,7 @@ func TestRouterLogsReadableDevRequests(t *testing.T) {
 	if err := svc.Start(); err != nil {
 		t.Fatal(err)
 	}
-	router := Router(t.Context(), svc, journal, NewStream(journal, api.WriteProblem), nil, nil, nil, admin.Projects{}, config.Config{Production: false}, logger)
+	router := Router(t.Context(), svc, journal, NewStream(journal, api.WriteProblem), nil, nil, nil, web.Projects{}, config.Config{Production: false}, logger)
 
 	for _, path := range []string{"/healthz", "/does-not-exist"} {
 		req := httptest.NewRequest(http.MethodGet, "http://example.org"+path, nil)
@@ -55,7 +55,7 @@ func TestRouterLogsProductionFormat(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Config{Production: true, Proxy: netip.MustParsePrefix("127.0.0.1/32")}
-	router := Router(t.Context(), svc, journal, NewStream(journal, api.WriteProblem), nil, nil, nil, admin.Projects{}, cfg, logger)
+	router := Router(t.Context(), svc, journal, NewStream(journal, api.WriteProblem), nil, nil, nil, web.Projects{}, cfg, logger)
 
 	req := httptest.NewRequest(http.MethodGet, "http://example.org/healthz", nil)
 	req.RemoteAddr = "127.0.0.1:12345"

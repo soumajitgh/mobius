@@ -9,7 +9,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
-	"github.com/soumajitgh/mobius/server/internal/admin"
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/event"
@@ -18,10 +17,11 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/system"
+	"github.com/soumajitgh/mobius/server/internal/web"
 	"go.uber.org/zap"
 )
 
-func Router(ctx context.Context, service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects admin.Projects, cfg config.Config, logger *zap.SugaredLogger) http.Handler {
+func Router(ctx context.Context, service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects web.Projects, cfg config.Config, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -67,13 +67,13 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 	r.Group(func(ordinary chi.Router) {
 		ordinary.Use(middleware.Timeout(10 * time.Second))
 		redirect := func(w http.ResponseWriter, req *http.Request) {
-			http.Redirect(w, req, "/admin/", http.StatusTemporaryRedirect)
+			http.Redirect(w, req, "/web/", http.StatusTemporaryRedirect)
 		}
 		ordinary.Get("/", redirect)
 		ordinary.Get("/settings", func(w http.ResponseWriter, req *http.Request) {
-			http.Redirect(w, req, "/admin/settings", http.StatusTemporaryRedirect)
+			http.Redirect(w, req, "/web/settings", http.StatusTemporaryRedirect)
 		})
-		ordinary.Mount("/admin", admin.Routes(ctx, service, identityService, llmService, gitService, projects, limit, logger))
+		ordinary.Mount("/web", web.Routes(ctx, service, identityService, llmService, gitService, projects, limit, logger))
 		api.Identity(ordinary, identityService, limit)
 		if llmService != nil {
 			api.AgentCredentials(ordinary, llmService, identityService, limit)
@@ -91,9 +91,9 @@ func routeError(w http.ResponseWriter, req *http.Request, status int, code strin
 	switch {
 	case path == "/api" || strings.HasPrefix(path, "/api/") || path == "/readyz":
 		api.WriteProblem(w, status, code)
-	case path == "/admin" || strings.HasPrefix(path, "/admin/") || path == "/":
-		admin.Security(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			admin.Error(w, r, status)
+	case path == "/web" || strings.HasPrefix(path, "/web/") || path == "/":
+		web.Security(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			web.Error(w, r, status)
 		})).ServeHTTP(w, req)
 	default:
 		http.Error(w, http.StatusText(status), status)

@@ -6,7 +6,7 @@ pre_cmd = ["make generate"]
 cmd = "CGO_ENABLED=1 go build -mod=readonly -trimpath -o ./bin/air/mobius ./cmd/mobius"
 bin = "./bin/air/mobius"
 include_ext = ["go", "templ", "css", "sql"]
-exclude_dir = ["bin", "internal/admin/node_modules", "internal/admin/assets", "coverage", "tests"]
+exclude_dir = ["bin", "internal/web/node_modules", "internal/web/assets", "coverage", "tests"]
 exclude_regex = ['(^|/)(generated|.*_templ|.*_test)\.go$']
 delay = 250
 exclude_unchanged = true

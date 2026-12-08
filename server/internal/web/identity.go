@@ -1,0 +1,164 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
+	"github.com/soumajitgh/mobius/server/internal/identity"
+	"github.com/soumajitgh/mobius/server/internal/web/templates/pages"
+)
+
+func cookies(w http.ResponseWriter, r *http.Request, p identity.Pair) {
+	for name, value := range map[string]string{"mobius_access": p.Access, "mobius_refresh": p.Refresh} {
+		age := 30 * 86400
+		if name == "mobius_access" {
+			age = 900
+		}
+		if value == "" {
+			age = -1
+		}
+		http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/web", HttpOnly: true, Secure: middleware.Secure(r), SameSite: http.SameSiteStrictMode, MaxAge: age})
+	}
+}
+func browser(w http.ResponseWriter, r *http.Request, s *identity.Service) (identity.Principal, error) {
+	if c, e := r.Cookie("mobius_access"); e == nil {
+		if p, e := s.Authenticate(r.Context(), c.Value); e == nil {
+			return p, nil
+		} else if !errors.Is(e, identity.ErrDenied) {
+			return identity.Principal{}, e
+		}
+	}
+	if c, e := r.Cookie("mobius_refresh"); e == nil {
+		pair, e := s.Refresh(r.Context(), c.Value)
+		if e == nil {
+			cookies(w, r, pair)
+			return s.Authenticate(r.Context(), pair.Access)
+		}
+		if !errors.Is(e, identity.ErrDenied) {
+			return identity.Principal{}, e
+		}
+	}
+	if _, e := r.Cookie("mobius_access"); e == nil {
+		cookies(w, r, identity.Pair{})
+	} else if _, e = r.Cookie("mobius_refresh"); e == nil {
+		cookies(w, r, identity.Pair{})
+	}
+	return identity.Principal{}, identity.ErrDenied
+}
+func forms(r chi.Router, s *identity.Service, limit func(http.Handler) http.Handler, onLogout func(identity.Principal)) {
+	redirect := func(w http.ResponseWriter, r *http.Request, path string) { redirectAdmin(w, r, "/web/"+path) }
+	r.Use(middleware.CSRF, func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			path := r.URL.Path
+			asset, publicAssetPath := strings.CutPrefix(path, "/web/assets/")
+			if _, ok := assets[asset]; publicAssetPath && ok {
+				next.ServeHTTP(w, r)
+				return
+			}
+			ok, e := s.Initialized(r.Context())
+			if e != nil {
+				Error(w, r, 503)
+				return
+			}
+			if !ok && path != "/web/onboarding" {
+				redirect(w, r, "onboarding")
+				return
+			}
+			if path == "/web/onboarding" {
+				if ok {
+					Error(w, r, 404)
+					return
+				}
+				next.ServeHTTP(w, r)
+				return
+			}
+			p, e := browser(w, r, s)
+			if e != nil && !errors.Is(e, identity.ErrDenied) {
+				Error(w, r, 503)
+				return
+			}
+			if path == "/web/logout" {
+				if e == nil {
+					r = middleware.With(r, p)
+				}
+				next.ServeHTTP(w, r)
+				return
+			}
+			if p.User.Role != "admin" {
+				if path == "/web/signin" {
+					next.ServeHTTP(w, r)
+				} else {
+					redirect(w, r, "signin")
+				}
+				return
+			}
+			if path == "/web/signin" {
+				redirect(w, r, "")
+				return
+			}
+			next.ServeHTTP(w, middleware.With(r, p))
+		})
+	})
+	for _, page := range []string{"onboarding", "signin"} {
+		handler := func(w http.ResponseWriter, r *http.Request) {
+			fields := identity.Fields{}
+			msg := ""
+			on := page == "onboarding"
+			if r.Method == "POST" {
+				r.Body = http.MaxBytesReader(w, r.Body, 16384)
+				if r.ParseForm() != nil {
+					Error(w, r, 400)
+					return
+				}
+				v := r.PostForm
+				var e error
+				if on {
+					e = s.Bootstrap(r.Context(), identity.BootstrapInput{Email: v.Get("email"), Password: v.Get("password"), Confirmation: v.Get("password_confirmation")})
+					if e == nil {
+						redirect(w, r, "signin")
+						return
+					}
+				} else {
+					var pair identity.Pair
+					pair, e = s.Login(r.Context(), identity.LoginInput{Email: v.Get("email"), Password: v.Get("password")}, r.UserAgent(), middleware.IP(r), true)
+					if e == nil {
+						cookies(w, r, pair)
+						redirect(w, r, "")
+						return
+					}
+				}
+				status := 401
+				msg = "Credentials were not accepted."
+				if errors.As(e, &fields) {
+					msg = "Check the highlighted fields."
+					status = 400
+				} else if errors.Is(e, identity.ErrConflict) {
+					status = 409
+					msg = "Setup has already completed."
+				} else if !errors.Is(e, identity.ErrDenied) {
+					Error(w, r, 503)
+					return
+				}
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				w.WriteHeader(status)
+			}
+			_ = pages.IdentityForm(on, msg, fields).Render(r.Context(), w)
+		}
+		r.Get("/"+page, handler)
+		r.With(limit).Post("/"+page, handler)
+	}
+	r.Post("/logout", func(w http.ResponseWriter, r *http.Request) {
+		if p, ok := middleware.Optional(r); ok {
+			if e := s.Logout(r.Context(), p); e != nil {
+				Error(w, r, 503)
+				return
+			}
+			onLogout(p)
+		}
+		cookies(w, r, identity.Pair{})
+		redirect(w, r, "signin")
+	})
+}

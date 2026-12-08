@@ -1,0 +1,64 @@
+package components
+
+templ Layout(title string) {
+	@document(title) {
+		@siteHeader()
+		<main>
+			@pageHeader(title)
+			<div class="page-gutters page-content">
+				{ children... }
+			</div>
+		</main>
+	}
+}
+
+templ AdminLayout(title, section string) {
+	@adminShell(title, section, nil) {
+		{ children... }
+	}
+}
+
+// AdminAsideLayout adds a full-height rail on the right edge of wide screens.
+templ AdminAsideLayout(title, section string, aside templ.Component) {
+	@adminShell(title, section, aside) {
+		{ children... }
+	}
+}
+
+templ adminShell(title, section string, aside templ.Component) {
+	@document(title) {
+		<a href="#main-content" class="admin-skip-link">Skip to content</a>
+		<div class={ "admin-shell", templ.KV("admin-shell-aside", aside != nil) }>
+			@adminSidebar(section)
+			<main id="main-content" tabindex="-1" class="min-w-0">
+				@pageHeader(title)
+				<div class="page-gutters page-content">
+					{ children... }
+				</div>
+			</main>
+			if aside != nil {
+				<aside class="admin-aside">
+					@aside
+				</aside>
+			}
+		</div>
+	}
+}
+
+templ document(title string) {
+	<!DOCTYPE html>
+	<html lang="en" class="dark">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="color-scheme" content="dark"/>
+			<meta name="htmx-config" content={ `{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"historyCacheSize":0}` }/>
+			<title>Mobius · { title }</title>
+			<link rel="stylesheet" href="/web/assets/app.css"/>
+			<script src="/web/assets/htmx.min.js" defer></script>
+		</head>
+		<body class="min-h-screen bg-background text-foreground antialiased">
+			{ children... }
+		</body>
+	</html>
+}

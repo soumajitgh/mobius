@@ -1,6 +1,6 @@
 # Local Compose development
 
-Set `MOBIUS_SECRET_TOKEN` in the root `.env`, then run `make dev-compose`. Compose Watch rebuilds Mobius and the sandbox runner when their inputs change. To run in the background, use `docker compose up -d --build`. Open the [admin dashboard](http://127.0.0.1:8080/admin/) when the server is ready.
+Set `MOBIUS_SECRET_TOKEN` in the root `.env`, then run `make dev-compose`. Compose Watch rebuilds Mobius and the sandbox runner when their inputs change. To run in the background, use `docker compose up -d --build`. Open the [admin dashboard](http://127.0.0.1:8080/web/) when the server is ready.
 
 | Root `.env` setting | Purpose |
 | --- | --- |
