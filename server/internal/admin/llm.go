@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/admin/templates/pages"
+	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	"github.com/soumajitgh/mobius/server/internal/llm"
@@ -24,6 +26,7 @@ const (
 
 type llmAdmin struct {
 	llm      *llm.Service
+	git      *gitprovider.Service
 	identity *identity.Service
 	oauth    *oauthAttempts
 	logger   *zap.SugaredLogger
@@ -78,11 +81,21 @@ func (a llmAdmin) renderSettings(w http.ResponseWriter, r *http.Request, status 
 		a.render(w, r, http.StatusOK, fragment)
 		return
 	}
+	owner := middleware.Principal(r).User.ID
+	if a.git != nil {
+		connections, err := a.git.Connections(r.Context(), owner)
+		if err != nil {
+			Error(w, r, http.StatusServiceUnavailable)
+			return
+		}
+		view.GitAvailable = true
+		view.GitProviders = gitProviderRows(a.git.Providers(), connections, time.Now())
+		view.GitSaved = gitSaved(r)
+	}
 	if a.llm == nil {
 		a.render(w, r, status, pages.Settings(view))
 		return
 	}
-	owner := middleware.Principal(r).User.ID
 	connections, err := a.llm.ListConnections(r.Context(), owner)
 	if err != nil {
 		renderLookupError(w, r, err)

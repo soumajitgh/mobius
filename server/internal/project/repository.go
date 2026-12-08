@@ -2,7 +2,6 @@ package project
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,12 +12,14 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	"golang.org/x/sys/unix"
 )
 
 // PrepareRepository installs a complete checkout atomically and preserves user work on retry.
 // Git runs with fixed arguments, an empty configuration and disabled hooks.
-func (w Workspace) PrepareRepository(ctx context.Context, p Project, token string) (string, error) {
+// Auth, when present, adds an authorization header only for requests under its repository URL.
+func (w Workspace) PrepareRepository(ctx context.Context, p Project, auth *gitprovider.HTTPAuth) (string, error) {
 	if err := p.validate(); err != nil {
 		return "", err
 	}
@@ -32,9 +33,14 @@ func (w Workspace) PrepareRepository(ctx context.Context, p Project, token strin
 		if err != nil || u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 			return "", errors.New("provisioning requires a credential-free HTTPS Git URL")
 		}
-		if token != "" && strings.EqualFold(u.Host, "github.com") {
-			env = append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.https://github.com/.extraHeader", "GIT_CONFIG_VALUE_0=Authorization: Basic "+base64.StdEncoding.EncodeToString([]byte("x-access-token:"+token)))
+		if auth != nil {
+			if auth.URL != p.RepositoryURL || auth.Header == "" {
+				return "", errors.New("repository credentials do not match the project repository")
+			}
+			env = append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http."+auth.URL+".extraHeader", "GIT_CONFIG_VALUE_0="+auth.Header)
 		}
+	} else if auth != nil {
+		return "", errors.New("repository credentials require a repository URL")
 	}
 	git := func(dir string, args ...string) (string, error) {
 		args = append([]string{"-c", "safe.directory=" + dir, "-c", "core.hooksPath=/dev/null", "-c", "credential.helper=", "-c", "http.followRedirects=false"}, args...)

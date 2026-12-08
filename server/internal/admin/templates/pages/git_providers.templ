@@ -1,0 +1,126 @@
+package pages
+
+type GitProviderRow struct {
+	ID        string
+	Name      string
+	Status    string
+	Detail    string
+	Connected bool
+}
+
+type GitProviderSetup struct {
+	ID          string
+	Name        string
+	DefaultHost string
+	Host        string
+	Action      string
+	Replace     bool
+	Error       string
+	HostError   string
+	TokenError  string
+}
+
+templ GitProviders(view SettingsView) {
+	<section id="git-providers" class="settings-section" aria-labelledby="git-providers-title" tabindex="-1">
+		<header class="settings-section-header">
+			<div>
+				<h2 id="git-providers-title" class="text-base font-semibold tracking-tight">Git providers</h2>
+				<p class="mt-1 text-sm text-muted-foreground">Connect a personal access token to clone private repositories. Mobius picks the token by the repository host.</p>
+			</div>
+		</header>
+		if view.GitEditor != nil {
+			@view.GitEditor
+		}
+		<ul class="settings-list" aria-label="Git providers">
+			for _, p := range view.GitProviders {
+				<li class={ "settings-row", templ.KV("settings-row-saved", p.ID == view.GitSaved) }>
+					<div class="min-w-0">
+						<h3 class="text-sm font-medium">{ p.Name }</h3>
+						if p.Detail != "" {
+							<p class="mt-1 text-sm text-muted-foreground wrap-anywhere">{ p.Detail }</p>
+						}
+						if p.ID == view.GitSaved {
+							<p class="mt-1 text-xs text-muted-foreground" role="status">Token saved.</p>
+						}
+					</div>
+					<div class="flex flex-wrap items-center gap-2">
+						<span class="badge" data-variant="secondary">{ p.Status }</span>
+						{{ path := "/admin/settings/git/" + p.ID }}
+						if p.Connected {
+							<a class="btn" data-variant="outline" href={ templ.SafeURL(path + "/connect#git-providers") }>Replace token</a>
+							@removeAction(path+"/disconnect", "Disconnect", "Disconnect "+p.Name+" and delete its token?")
+						} else {
+							<a class="btn" data-variant="outline" href={ templ.SafeURL(path + "/connect#git-providers") }>Connect</a>
+						}
+					</div>
+				</li>
+			}
+		</ul>
+	</section>
+}
+
+templ GitProviderEditor(form GitProviderSetup) {
+	<div class="grid max-w-2xl gap-3">
+		<div class="flex flex-wrap items-center justify-between gap-3">
+			if form.Replace {
+				<h3 class="font-semibold">Replace { form.Name } token</h3>
+			} else {
+				<h3 class="font-semibold">Connect { form.Name }</h3>
+			}
+			@backLink("/admin/settings#git-providers", "Cancel")
+		</div>
+		@GitProviderForm(form)
+	</div>
+}
+
+templ GitProviderForm(form GitProviderSetup) {
+	<form
+		id="git-provider-form"
+		class="card grid gap-5 p-5"
+		method="post"
+		action={ templ.SafeURL(form.Action + "#git-providers") }
+		hx-post={ form.Action }
+		hx-target="this"
+		hx-swap="outerHTML"
+		hx-disabled-elt="find button"
+	>
+		@fieldError("git-provider-error", form.Error)
+		<label class="grid gap-2">
+			<span class="text-sm font-medium">Personal access token</span>
+			<input
+				class="input w-full"
+				type="password"
+				name="token"
+				required
+				maxlength="1024"
+				autocomplete="off"
+				spellcheck="false"
+				if form.TokenError!="" {
+					aria-invalid="true"
+					aria-describedby="git-provider-token-error"
+				}
+			/>
+			<span class="text-sm text-muted-foreground">Use a fine-grained token limited to the repositories Mobius should clone, with read-only Contents access.</span>
+			@fieldError("git-provider-token-error", form.TokenError)
+		</label>
+		<label class="grid gap-2">
+			<span class="text-sm font-medium">Host <span class="font-normal text-muted-foreground">(optional)</span></span>
+			<input
+				class="input w-full"
+				name="host"
+				value={ form.Host }
+				maxlength="253"
+				autocomplete="off"
+				spellcheck="false"
+				placeholder={ form.DefaultHost }
+				if form.HostError!="" {
+					aria-invalid="true"
+					aria-describedby="git-provider-host-error"
+				}
+			/>
+			<span class="text-sm text-muted-foreground">Leave blank for { form.DefaultHost }. Enter your server's host for a self-hosted installation.</span>
+			@fieldError("git-provider-host-error", form.HostError)
+		</label>
+		<button class="btn w-fit" type="submit">Save token</button>
+	</form>
+}

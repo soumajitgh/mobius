@@ -13,6 +13,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/event"
+	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	identitymw "github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	"github.com/soumajitgh/mobius/server/internal/llm"
@@ -20,7 +21,7 @@ import (
 	"go.uber.org/zap"
 )
 
-func Router(ctx context.Context, service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, llmService *llm.Service, cfg config.Config, logger *zap.SugaredLogger) http.Handler {
+func Router(ctx context.Context, service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, cfg config.Config, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -72,7 +73,7 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 		ordinary.Get("/settings", func(w http.ResponseWriter, req *http.Request) {
 			http.Redirect(w, req, "/admin/settings", http.StatusTemporaryRedirect)
 		})
-		ordinary.Mount("/admin", admin.Routes(ctx, service, identityService, llmService, limit, logger))
+		ordinary.Mount("/admin", admin.Routes(ctx, service, identityService, llmService, gitService, limit, logger))
 		api.Identity(ordinary, identityService, limit)
 		if llmService != nil {
 			api.AgentCredentials(ordinary, llmService, identityService, limit)

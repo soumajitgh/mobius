@@ -129,7 +129,7 @@ func TestProvisionWithOpenCode(t *testing.T) {
 	projects, life, ws := managers(t, db, filepath.Join(dir, "projects"), engine)
 	p, err := projects.Create(t.Context(), project.CreateRequest{Name: "OpenCode fixture", RepositoryURL: os.Getenv("MOBIUS_TEST_GIT_URL")})
 	check(t, err)
-	_, err = ws.PrepareRepository(t.Context(), *p, "")
+	_, err = ws.PrepareRepository(t.Context(), *p, nil)
 	check(t, err)
 	repo := ws.RepositoryPath(p.ID)
 	check(t, os.WriteFile(filepath.Join(repo, "helper.c"), []byte("#include <stdio.h>\nint main(void){puts(\"fixture 1.0\"); return 0;}\n"), 0600))

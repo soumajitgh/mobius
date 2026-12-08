@@ -13,6 +13,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/database"
 	"github.com/soumajitgh/mobius/server/internal/event"
+	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/httpserver"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	identitysqlite "github.com/soumajitgh/mobius/server/internal/identity/sqlite"
@@ -77,6 +78,10 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if _, err := project.New(ctx, db.Pool, cfg.DataDir.ProjectsPath()); err != nil {
 		return fmt.Errorf("initialize projects: %w", err)
 	}
+	gitService, err := gitprovider.New(db.Pool, cfg.Secret, nil)
+	if err != nil {
+		return fmt.Errorf("configure Git providers: %w", err)
+	}
 	identityStore := identitysqlite.New(db.DB)
 	syncKeys := syncEnvironmentKeysHook(identityStore, llmStore, cfg.LLMEnvironment)
 	identityService := identity.New(identityStore, cfg.Secret, logger, syncKeys)
@@ -121,14 +126,14 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 		return fmt.Errorf("listen on %s: %w", cfg.Address(), err)
 	}
 	defer listener.Close()
-	return runListener(ctx, listener, cfg, identityService, llmService, logger)
+	return runListener(ctx, listener, cfg, identityService, llmService, gitService, logger)
 }
 
-func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, llmService *llm.Service, logger *zap.SugaredLogger) error {
+func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, logger *zap.SugaredLogger) error {
 	journal := event.New(cfg.EventRetention)
 	service := system.New(journal, time.Now)
 	stream := httpserver.NewStream(journal, api.WriteProblem)
-	server := httpserver.New(httpserver.Router(ctx, service, journal, stream, identityService, llmService, cfg, logger), logger)
+	server := httpserver.New(httpserver.Router(ctx, service, journal, stream, identityService, llmService, gitService, cfg, logger), logger)
 
 	if err := service.Start(); err != nil {
 		return fmt.Errorf("initialize system: %w", err)

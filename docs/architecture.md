@@ -16,6 +16,7 @@ Mobius uses one Go module and one public-facing server listener. A parent Chi ro
 | `internal/identity` | Shared sign-in, sessions, onboarding, account management and validation |
 | `internal/identity/sqlite` | GORM-backed identity store and transactions |
 | `internal/project` | Project metadata, setup instructions and persistent workspace directories |
+| `internal/gitprovider` | Owner-scoped Git provider access tokens and repository credentials |
 | `internal/sandbox` | Project-owned sandbox records, lifecycle and recovery |
 | `internal/sandbox/docker` | Docker Engine image, container, execution and health operations |
 | `internal/system` | Process start, version, uptime, readiness and startup publication |

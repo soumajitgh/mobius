@@ -23,7 +23,7 @@ server/bin/mobius create-project -name example \
   -repository https://github.com/OWNER/REPO.git -branch main -profile PROFILE_ID
 ```
 
-Omit `-repository` to initialize an empty project. Omit `-branch` to use the remote default. Supply optional context with `-description` and `-setup`. For private GitHub repositories, provide a read-only `MOBIUS_GITHUB_TOKEN` through the native process environment. The clone receives a GitHub-scoped HTTPS authorization header.
+Omit `-repository` to initialize an empty project. Omit `-branch` to use the remote default. Supply optional context with `-description` and `-setup`. For a private GitHub repository, first connect GitHub under **Settings > Git providers** in the admin dashboard. Paste a personal access token, and enter a host only for GitHub Enterprise Server. Mobius verifies the token with GitHub before saving it. Use a fine-grained token limited to the project's repositories with read-only Contents access. During cloning, Mobius selects the saved token whose host matches the repository URL and checks that it can read the repository. Repositories on other hosts clone without credentials.
 
 The command prints the project ID before provisioning. Follow stages in `projects/<project-id>/logs/provisioning.log`. A successful run prints the image tag and immutable ID. Interrupt the foreground command with Ctrl-C. To retry the same checkout, run the following command.
 

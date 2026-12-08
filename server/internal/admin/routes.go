@@ -12,6 +12,7 @@ import (
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
 	"github.com/soumajitgh/mobius/server/internal/admin/templates/pages"
+	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/system"
@@ -53,10 +54,10 @@ var assets = map[string]struct {
 	"geist-mono.woff2": {"font/woff2", geistMono},
 }
 
-func Routes(ctx context.Context, service *system.Service, identityService *identity.Service, llmService *llm.Service, limit func(http.Handler) http.Handler, logger *zap.SugaredLogger) http.Handler {
+func Routes(ctx context.Context, service *system.Service, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, limit func(http.Handler) http.Handler, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(Security)
-	settings := llmAdmin{llm: llmService, identity: identityService, logger: logger}
+	settings := llmAdmin{llm: llmService, git: gitService, identity: identityService, logger: logger}
 	forms(r, identityService, limit, func(p identity.Principal) {
 		if settings.oauth != nil {
 			settings.oauth.cancelSession(p)
@@ -65,6 +66,9 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 	r.Get("/settings", func(w http.ResponseWriter, r *http.Request) {
 		settings.renderSettings(w, r, http.StatusOK, pages.SettingsView{}, nil)
 	})
+	if gitService != nil {
+		settings.gitRoutes(r, limit)
+	}
 	if llmService != nil {
 		settings.oauth = newOAuthAttempts(ctx)
 		settings.routes(r, limit)

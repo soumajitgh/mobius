@@ -8,6 +8,7 @@ Mobius prepares a project-specific Docker image from a Git commit and an owner-s
 | --- | --- |
 | `server/cmd/mobius/project.go` | Opens the native data directory, loads the onboarded owner and LLM profile service, and starts provisioning. `create-project` creates the project first and prints its ID before the build. `provision-project` retries an existing project. |
 | `server/internal/project/repository.go` | Initializes or clones the repository, resolves its current commit, and materializes snapshots from Git objects. |
+| `server/internal/gitprovider/` | Stores one encrypted access token per owner and Git provider, verifies tokens with the provider API, and supplies a repository-scoped authorization header. GitHub is the only supported provider. |
 | `server/internal/sandbox/provisioner.go` | Serializes builds, coordinates candidate creation and repair, publishes the image, and reconciles interrupted runs. |
 | `server/internal/sandbox/builder/` | Maps the profile to OpenCode configuration, embeds the prompts, and validates the builder's structured handoff. |
 | `server/internal/runner/builder.go` and `server/internal/opencode/` | Start the authenticated OpenCode server inside the builder and use its V2 session API. The normal runtime runner continues to use ACP. |
@@ -17,7 +18,7 @@ Mobius prepares a project-specific Docker image from a Git commit and an owner-s
 
 The native process uses Git to clone over HTTPS. A new checkout is staged on the same filesystem and moved into the persistent repository directory after Git succeeds. An existing checkout is reused on retry. Its configured origin and any explicitly requested branch must match the project. Reprovisioning uses the current checked-out commit. Updating the checkout to a newer revision is a separate Git operation.
 
-For private GitHub repositories, `MOBIUS_GITHUB_TOKEN` supplies a GitHub-scoped HTTPS authorization header during cloning. The stored remote URL is credential-free. The token stays outside the builder. Without a repository URL, Mobius initializes an empty Git repository with the requested branch or `main`.
+For private repositories, Mobius matches the remote host against the owner's saved Git provider tokens. The token is sealed in SQLite with a key derived from `MOBIUS_SECRET_TOKEN`, and `mobius rekey-agent-creds` reseals it with the LLM credentials. Before cloning, Mobius checks that the token can read the repository. Git receives the authorization header through environment configuration scoped to the repository URL. The token is absent from the command line, the stored remote URL and `.git/config`, and it stays outside the builder. Without a repository URL, Mobius initializes an empty Git repository with the requested branch or `main`.
 
 ```text
 projects/<project-id>/
@@ -72,4 +73,4 @@ The attempt ends with `ready`, `unhealthy`, `failed`, or `cancelled`. The latest
 
 This pipeline is designed for trusted repositories on a single-user installation. Use a restricted provider key. The builder runs as root inside its container and can access the temporary credentials. The filesystem audit checks for known values and filenames. It cannot establish that a credential was never copied in another form or sent over the network.
 
-`make test-sandbox` runs the Docker lifecycle and provisioning tests. The provisioning test uses the pinned OpenCode server with a local model fixture. It exercises an actual tool installation during repair after a fresh validator catches a missing executable. It also checks that failed and cancelled rebuilds preserve the prior image, temporary containers are removed, and the runtime can still launch. Live provider authentication and private GitHub cloning require separate verification.
+`make test-sandbox` runs the Docker lifecycle and provisioning tests. The provisioning test uses the pinned OpenCode server with a local model fixture. It exercises an actual tool installation during repair after a fresh validator catches a missing executable. It also checks that failed and cancelled rebuilds preserve the prior image, temporary containers are removed, and the runtime can still launch. Unit tests cover token storage, host matching and the GitHub API checks. Live provider authentication and private GitHub cloning require separate verification.
