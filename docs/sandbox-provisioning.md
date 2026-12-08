@@ -8,7 +8,7 @@ Mobius prepares a project-specific Docker image from a Git commit and an owner-s
 | --- | --- |
 | `server/cmd/mobius/project.go` | Opens the native data directory, loads the onboarded owner and LLM profile service, and starts provisioning. `create-project` creates the project first and prints its ID before the build. `provision-project` retries an existing project. |
 | `server/internal/project/repository.go` | Initializes or clones the repository, resolves its current commit, and materializes snapshots from Git objects. |
-| `server/internal/gitprovider/` | Stores one encrypted access token per owner and Git provider, verifies tokens with the provider API, and supplies a repository-scoped authorization header. GitHub on `github.com` is the only supported provider. |
+| `server/internal/gitprovider/` | Stores one encrypted access token per owner and Git provider, verifies the token type and required scopes with the provider API, and supplies a repository-scoped authorization header. GitHub on `github.com` is the only supported provider. |
 | `server/internal/sandbox/provisioner.go` | Serializes builds, coordinates candidate creation and repair, publishes the image, and reconciles interrupted runs. |
 | `server/internal/sandbox/builder/` | Maps the profile to OpenCode configuration, embeds the prompts, and validates the builder's structured handoff. |
 | `server/internal/runner/builder.go` and `server/internal/opencode/` | Start the authenticated OpenCode server inside the builder and use its V2 session API. The normal runtime runner continues to use ACP. |

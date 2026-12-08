@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
@@ -18,13 +19,31 @@ import (
 	"github.com/soumajitgh/mobius/server/migrations"
 )
 
-const token = "github_pat_example1234567890"
+const (
+	token       = "ghp_example1234567890"
+	readOnly    = "ghp_readonly1234567890"                   // classic, without the repo scope
+	noScopes    = "0123456789abcdef0123456789abcdef01234567" // answers like a fine-grained token
+	fineGrained = "github_pat_example1234567890"
+)
+
+// requests counts API calls so tests can show a token was refused locally.
+var requests atomic.Int32
 
 // fakeGitHub serves the two REST endpoints Mobius uses.
 func fakeGitHub(t *testing.T) *gitprovider.GitHubProvider {
 	t.Helper()
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+token {
+		requests.Add(1)
+		switch r.Header.Get("Authorization") {
+		case "Bearer " + token:
+		case "Bearer " + readOnly:
+			w.Header().Set("X-OAuth-Scopes", "read:org, public_repo")
+			_, _ = w.Write([]byte(`{"login":"octocat"}`))
+			return
+		case "Bearer " + noScopes:
+			_, _ = w.Write([]byte(`{"login":"octocat"}`))
+			return
+		default:
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
@@ -115,6 +134,22 @@ func TestGitHubVerify(t *testing.T) {
 	}
 	if _, err := gh.Verify(t.Context(), "wrong"); !errors.Is(err, gitprovider.ErrRejected) {
 		t.Fatalf("Verify(wrong) error = %v", err)
+	}
+	var missing *gitprovider.MissingScopesError
+	if _, err := gh.Verify(t.Context(), readOnly); !errors.Is(err, gitprovider.ErrMissingScopes) || !errors.As(err, &missing) || strings.Join(missing.Scopes, ",") != "repo" {
+		t.Fatalf("Verify(read-only classic) error = %v", err)
+	}
+	if _, err := gh.Verify(t.Context(), noScopes); !errors.Is(err, gitprovider.ErrTokenType) {
+		t.Fatalf("Verify(no scope header) error = %v", err)
+	}
+	before := requests.Load()
+	for _, other := range []string{fineGrained, "gho_oauth1234567890", "ghs_app1234567890"} {
+		if _, err := gh.Verify(t.Context(), other); !errors.Is(err, gitprovider.ErrTokenType) {
+			t.Fatalf("Verify(%q) error = %v", other, err)
+		}
+	}
+	if requests.Load() != before {
+		t.Fatal("a non-classic token was sent to GitHub")
 	}
 	header := gh.AuthHeader(token)
 	if header != "Authorization: Basic "+base64.StdEncoding.EncodeToString([]byte("x-access-token:"+token)) {

@@ -26,9 +26,10 @@ const (
 // server registry does not implement appear as coming soon.
 var gitProviderCatalog = []pages.GitProviderOption{
 	{
-		ID: string(gitprovider.GitHub), Name: "GitHub",
-		TokenURL:  "https://github.com/settings/personal-access-tokens/new",
-		TokenHelp: "Create a fine-grained token with read-only Contents access to the repositories Mobius should clone. Classic tokens with the repo scope also work.",
+		ID: string(gitprovider.GitHub), Name: "GitHub", TokenLabel: "Classic personal access token", TokenPlaceholder: "ghp_…",
+		// Opens GitHub's classic token form with the required scope selected.
+		TokenURL:  "https://github.com/settings/tokens/new?description=Mobius&scopes=" + strings.Join(gitprovider.GitHubRequiredScopes, ","),
+		TokenHelp: "Use a classic token with the repo scope, which lets Mobius clone now and push branches and open pull requests later. Add the workflow scope only if agents should edit GitHub Actions workflows. Fine-grained tokens are not supported.",
 	},
 	{ID: "gitlab", Name: "GitLab"},
 	{ID: "bitbucket", Name: "Bitbucket"},
@@ -106,6 +107,9 @@ func gitRows(options []pages.GitProviderOption, connections []gitprovider.Connec
 		details := []string{"Token saved"}
 		if c.TokenHint != "" {
 			details[0] = "Token ending " + c.TokenHint
+		}
+		if len(c.Scopes) > 0 {
+			details = append(details, "Scopes: "+strings.Join(c.Scopes, ", "))
 		}
 		if c.ExpiresAt == nil {
 			details = append(details, "No expiry reported")
@@ -211,12 +215,17 @@ func (a llmAdmin) connectGit(w http.ResponseWriter, r *http.Request) {
 	}
 	token := strings.TrimSpace(r.PostForm.Get("token"))
 	_, err := a.git.Connect(r.Context(), owner, gitprovider.Kind(option.ID), token)
+	var missing *gitprovider.MissingScopesError
 	switch {
 	case err == nil:
 		redirectAdmin(w, r, settingsPath+"?git="+option.ID+"#"+gitSection)
 		return
 	case errors.Is(err, gitprovider.ErrInvalidToken):
 		form.TokenError = "Enter a valid access token."
+	case errors.Is(err, gitprovider.ErrTokenType):
+		form.TokenError = "Use a classic personal access token. Fine-grained and app tokens are not supported."
+	case errors.As(err, &missing):
+		form.TokenError = "This token is missing the " + strings.Join(missing.Scopes, ", ") + " scope. Edit the token on " + option.Name + ", select it, and save again."
 	case errors.Is(err, gitprovider.ErrRejected):
 		form.TokenError = option.Name + " rejected this token. Check that it has not expired or been revoked."
 	case errors.Is(err, gitprovider.ErrUnavailable):

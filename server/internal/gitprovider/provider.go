@@ -23,12 +23,23 @@ const GitHub Kind = "github"
 var (
 	ErrUnsupported      = errors.New("unsupported Git provider")
 	ErrInvalidToken     = errors.New("invalid access token")
+	ErrTokenType        = errors.New("unsupported access token type")
+	ErrMissingScopes    = errors.New("the access token is missing required scopes")
 	ErrInvalidRemote    = errors.New("repository URL does not name a provider repository")
 	ErrRejected         = errors.New("the provider rejected the access token")
 	ErrUnavailable      = errors.New("the provider could not be reached")
 	ErrRepositoryAccess = errors.New("the access token cannot read this repository")
 	ErrNotConnected     = errors.New("Git provider is not connected")
 )
+
+// MissingScopesError names the scopes a token must add. It matches ErrMissingScopes.
+type MissingScopesError struct{ Scopes []string }
+
+func (e *MissingScopesError) Error() string {
+	return ErrMissingScopes.Error() + ": " + strings.Join(e.Scopes, ", ")
+}
+
+func (e *MissingScopesError) Is(target error) bool { return target == ErrMissingScopes }
 
 // Account describes the identity behind a verified token.
 type Account struct {

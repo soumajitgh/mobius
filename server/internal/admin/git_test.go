@@ -9,7 +9,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 )
 
-const gitToken = "github_pat_example1234567890"
+const gitToken = "ghp_example1234567890"
 
 // gitStub stands in for GitHub without network access.
 type gitStub struct{}
@@ -25,10 +25,15 @@ func (gitStub) Verify(_ context.Context, token string) (gitprovider.Account, err
 	if token == "unreachable-token" {
 		return gitprovider.Account{}, gitprovider.ErrUnavailable
 	}
-	if token != gitToken {
-		return gitprovider.Account{}, gitprovider.ErrRejected
+	switch token {
+	case gitToken:
+		return gitprovider.Account{Login: "octocat", Scopes: []string{"repo", "workflow"}}, nil
+	case "github_pat_example":
+		return gitprovider.Account{}, gitprovider.ErrTokenType
+	case "ghp_readonly":
+		return gitprovider.Account{}, &gitprovider.MissingScopesError{Scopes: []string{"repo"}}
 	}
-	return gitprovider.Account{Login: "octocat"}, nil
+	return gitprovider.Account{}, gitprovider.ErrRejected
 }
 func (gitStub) Repository(context.Context, string, gitprovider.Repository) (gitprovider.RepositoryInfo, error) {
 	return gitprovider.RepositoryInfo{}, nil
@@ -57,6 +62,8 @@ func TestAdminGitProviders(t *testing.T) {
 	expect(t, fragment, 200, "Add Git provider")
 	expect(t, fragment, 200, `value="github" class="sr-only" checked`)
 	expect(t, fragment, 200, "Coming soon")
+	expect(t, fragment, 200, "Classic personal access token")
+	expect(t, fragment, 200, `href="https://github.com/settings/tokens/new?description=Mobius&amp;scopes=repo"`)
 	if strings.Contains(fragment.Body.String(), `name="host"`) {
 		t.Fatal("dialog still offers a host field")
 	}
@@ -75,6 +82,8 @@ func TestAdminGitProviders(t *testing.T) {
 	}
 	expect(t, f.request("POST", connect, f.first, url.Values{"provider": {"github"}, "token": {"unreachable-token"}}, true), 200, "could not verify the token")
 	expect(t, f.request("POST", connect, f.first, url.Values{"provider": {"github"}, "token": {"has space"}}, true), 200, "Enter a valid access token.")
+	expect(t, f.request("POST", connect, f.first, url.Values{"provider": {"github"}, "token": {"github_pat_example"}}, true), 200, "Use a classic personal access token.")
+	expect(t, f.request("POST", connect, f.first, url.Values{"provider": {"github"}, "token": {"ghp_readonly"}}, true), 200, "This token is missing the repo scope.")
 
 	saved := f.request("POST", connect, f.first, url.Values{"provider": {"github"}, "token": {gitToken}}, true)
 	if saved.Code != 200 || saved.Header().Get("HX-Redirect") != settings+"?git=github#git-providers" {
@@ -83,7 +92,7 @@ func TestAdminGitProviders(t *testing.T) {
 
 	page = f.request("GET", settings+"?git=github", f.first, nil, false)
 	expect(t, page, 200, "@octocat</span> <span class=\"text-muted-foreground\">· github.com")
-	expect(t, page, 200, "Token ending 7890 · No expiry reported")
+	expect(t, page, 200, "Token ending 7890 · Scopes: repo, workflow · No expiry reported")
 	expect(t, page, 200, "Token verified and saved.")
 	expect(t, page, 200, "Replace token")
 	if strings.Contains(page.Body.String(), gitToken) {

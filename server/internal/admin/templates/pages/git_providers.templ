@@ -3,11 +3,13 @@ package pages
 // GitProviderOption describes a provider in the add dialog. Unavailable
 // providers are listed as coming soon.
 type GitProviderOption struct {
-	ID        string
-	Name      string
-	Available bool
-	TokenURL  string
-	TokenHelp string
+	ID               string
+	Name             string
+	Available        bool
+	TokenLabel       string
+	TokenPlaceholder string
+	TokenURL         string
+	TokenHelp        string
 }
 
 type GitProviderRow struct {
@@ -168,7 +170,7 @@ templ GitProviderForm(form GitProviderSetup) {
 				@gitProviderPicker(form)
 			}
 			<label class="grid gap-2">
-				<span class="text-sm font-medium">Personal access token</span>
+				<span class="text-sm font-medium">{ form.Provider.TokenLabel }</span>
 				<input
 					class="input w-full font-mono"
 					type="password"
@@ -177,7 +179,7 @@ templ GitProviderForm(form GitProviderSetup) {
 					maxlength="1024"
 					autocomplete="off"
 					spellcheck="false"
-					placeholder="github_pat_…"
+					placeholder={ form.Provider.TokenPlaceholder }
 					if form.TokenError!="" {
 						aria-invalid="true"
 						aria-describedby="git-provider-token-error git-provider-token-help"
