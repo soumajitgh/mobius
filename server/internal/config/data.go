@@ -10,6 +10,7 @@ import (
 type DataDir struct {
 	databasePath string
 	llmStorePath string
+	projectsPath string
 }
 
 // NewDataDir resolves the store paths under root without creating anything on disk.
@@ -20,6 +21,7 @@ func NewDataDir(root string) (DataDir, error) {
 	return DataDir{
 		databasePath: filepath.Join(root, "db", "mobius.db"),
 		llmStorePath: filepath.Join(root, "credentials", "providers.json"),
+		projectsPath: filepath.Join(root, "projects"),
 	}, nil
 }
 
@@ -40,3 +42,6 @@ func (d DataDir) DatabasePath() string { return d.databasePath }
 
 // LLMStorePath returns the path to the encrypted profiles and connections store.
 func (d DataDir) LLMStorePath() string { return d.llmStorePath }
+
+// ProjectsPath returns the directory for persistent project workspaces.
+func (d DataDir) ProjectsPath() string { return d.projectsPath }
