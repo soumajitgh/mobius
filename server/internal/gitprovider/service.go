@@ -18,6 +18,13 @@ import (
 
 const keyPurpose = "mobius/git/provider-tokens/v1"
 
+// Token verification states.
+const (
+	StatusVerified   = "verified"
+	StatusUnverified = "unverified" // the provider could not be reached
+	StatusInvalid    = "invalid"    // the provider refused the token; clones ignore it
+)
+
 // Connection is the stored metadata for one provider token. It never carries the token.
 type Connection struct {
 	Provider     Kind
@@ -28,6 +35,11 @@ type Connection struct {
 	TokenHint    string
 	ExpiresAt    *time.Time
 	UpdatedAt    time.Time
+	// Managed marks a token synced from EnvironmentVariable(Provider).
+	Managed bool
+	Status  string
+	// Problem explains a status other than verified.
+	Problem error
 }
 
 // Service stores provider tokens sealed with a key derived from the server secret.
@@ -82,33 +94,129 @@ func (s *Service) Connect(ctx context.Context, owner uuid.UUID, kind Kind, token
 	if !ValidToken(token) {
 		return Connection{}, ErrInvalidToken
 	}
+	var managed bool
+	err = s.db.QueryRowContext(ctx, "SELECT managed FROM git_provider_tokens WHERE owner_id=? AND provider=?", owner.String(), string(kind)).Scan(&managed)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return Connection{}, err
+	}
+	if managed {
+		return Connection{}, ErrManaged
+	}
 	account, err := provider.Verify(ctx, token)
 	if err != nil {
 		return Connection{}, err
 	}
+	return s.save(ctx, owner, provider, token, account, false, nil)
+}
+
+// save upserts a token. A non-nil problem records why it is not verified.
+func (s *Service) save(ctx context.Context, owner uuid.UUID, provider Provider, token string, account Account, managed bool, problem error) (Connection, error) {
 	now := s.now().UTC()
+	kind := provider.Kind()
 	c := Connection{
 		Provider: kind, ProviderName: provider.Name(), Host: provider.Host(), Login: account.Login,
 		Scopes: account.Scopes, TokenHint: hint(token), ExpiresAt: account.ExpiresAt, UpdatedAt: now,
+		Managed: managed, Status: status(problem), Problem: problem,
 	}
 	sealed := s.aead.Seal(nil, nil, []byte(token), tokenAAD(owner.String(), string(kind)))
 	var expires any
 	if c.ExpiresAt != nil {
 		expires = c.ExpiresAt.Format(time.RFC3339Nano)
 	}
-	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO git_provider_tokens (owner_id, provider, account_login, scopes, token_hint, sealed_token, expires_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO git_provider_tokens (owner_id, provider, account_login, scopes, token_hint, sealed_token, expires_at, managed, status, status_reason, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (owner_id, provider) DO UPDATE SET
 			account_login=excluded.account_login, scopes=excluded.scopes,
 			token_hint=excluded.token_hint, sealed_token=excluded.sealed_token,
-			expires_at=excluded.expires_at, updated_at=excluded.updated_at`,
+			expires_at=excluded.expires_at, managed=excluded.managed, status=excluded.status,
+			status_reason=excluded.status_reason, updated_at=excluded.updated_at`,
 		owner.String(), string(kind), c.Login, strings.Join(c.Scopes, ","), c.TokenHint, sealed, expires,
-		now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
+		managed, c.Status, reason(problem), now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
 	if err != nil {
 		return Connection{}, fmt.Errorf("save Git provider token: %w", err)
 	}
 	return c, nil
+}
+
+func status(problem error) string {
+	switch {
+	case problem == nil:
+		return StatusVerified
+	case errors.Is(problem, ErrRejected), errors.Is(problem, ErrTokenType), errors.Is(problem, ErrMissingScopes), errors.Is(problem, ErrInvalidToken):
+		return StatusInvalid
+	default:
+		return StatusUnverified
+	}
+}
+
+// reason stores a verification problem as a stable code that problemFrom reads back.
+func reason(problem error) string {
+	var missing *MissingScopesError
+	switch {
+	case problem == nil:
+		return ""
+	case errors.As(problem, &missing):
+		return "missing_scopes:" + strings.Join(missing.Scopes, ",")
+	case errors.Is(problem, ErrRejected):
+		return "rejected"
+	case errors.Is(problem, ErrTokenType):
+		return "token_type"
+	case errors.Is(problem, ErrInvalidToken):
+		return "invalid_token"
+	default:
+		return "unavailable"
+	}
+}
+
+func problemFrom(code string) error {
+	switch {
+	case code == "":
+		return nil
+	case strings.HasPrefix(code, "missing_scopes:"):
+		return &MissingScopesError{Scopes: strings.Split(strings.TrimPrefix(code, "missing_scopes:"), ",")}
+	case code == "rejected":
+		return ErrRejected
+	case code == "token_type":
+		return ErrTokenType
+	case code == "invalid_token":
+		return ErrInvalidToken
+	default:
+		return ErrUnavailable
+	}
+}
+
+// SyncEnvironment makes the server environment the source of each provider's
+// token. A set variable replaces the owner's token for that provider and locks
+// it in Settings; a cleared variable deletes the token it managed. A token the
+// provider refuses is stored as invalid so Settings can explain it, but clones
+// ignore it. Verification problems never fail the sync. Without an owner, only
+// deletions apply.
+func (s *Service) SyncEnvironment(ctx context.Context, owner uuid.UUID, tokens EnvironmentTokens) ([]Connection, error) {
+	var synced []Connection
+	for _, provider := range s.registry.Providers() {
+		kind := provider.Kind()
+		token := tokens[kind]
+		// Remove managed tokens the environment no longer sets, and any held by another account.
+		if _, err := s.db.ExecContext(ctx, "DELETE FROM git_provider_tokens WHERE provider=? AND managed=1 AND (?='' OR owner_id<>?)", string(kind), token, owner.String()); err != nil {
+			return nil, err
+		}
+		if token == "" || owner == uuid.Nil {
+			continue
+		}
+		check, cancel := context.WithTimeout(ctx, 10*time.Second)
+		account, problem := provider.Verify(check, token)
+		cancel()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		c, err := s.save(ctx, owner, provider, token, account, true, problem)
+		if err != nil {
+			return nil, err
+		}
+		synced = append(synced, c)
+	}
+	return synced, nil
 }
 
 func hint(token string) string {
@@ -121,7 +229,7 @@ func hint(token string) string {
 // Connections lists the owner's saved provider tokens for supported providers.
 func (s *Service) Connections(ctx context.Context, owner uuid.UUID) ([]Connection, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT provider, account_login, scopes, token_hint, expires_at, updated_at
+		SELECT provider, account_login, scopes, token_hint, expires_at, managed, status, status_reason, updated_at
 		FROM git_provider_tokens WHERE owner_id=? ORDER BY provider`, owner.String())
 	if err != nil {
 		return nil, err
@@ -130,11 +238,12 @@ func (s *Service) Connections(ctx context.Context, owner uuid.UUID) ([]Connectio
 	var out []Connection
 	for rows.Next() {
 		var c Connection
-		var kind, scopes, updated string
+		var kind, scopes, code, updated string
 		var expires sql.NullString
-		if err := rows.Scan(&kind, &c.Login, &scopes, &c.TokenHint, &expires, &updated); err != nil {
+		if err := rows.Scan(&kind, &c.Login, &scopes, &c.TokenHint, &expires, &c.Managed, &c.Status, &code, &updated); err != nil {
 			return nil, err
 		}
+		c.Problem = problemFrom(code)
 		provider, err := s.registry.Get(Kind(kind))
 		if err != nil {
 			continue
@@ -158,23 +267,29 @@ func (s *Service) Connections(ctx context.Context, owner uuid.UUID) ([]Connectio
 	return out, rows.Err()
 }
 
-// Disconnect deletes the owner's token for a provider.
+// Disconnect deletes the owner's token for a provider. A token managed by the
+// environment can only be removed by clearing its variable.
 func (s *Service) Disconnect(ctx context.Context, owner uuid.UUID, kind Kind) error {
 	if _, err := s.registry.Get(kind); err != nil {
 		return err
 	}
-	res, err := s.db.ExecContext(ctx, "DELETE FROM git_provider_tokens WHERE owner_id=? AND provider=?", owner.String(), string(kind))
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	var managed bool
+	err := s.db.QueryRowContext(ctx, "SELECT managed FROM git_provider_tokens WHERE owner_id=? AND provider=?", owner.String(), string(kind)).Scan(&managed)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
 		return ErrNotConnected
+	case err != nil:
+		return err
+	case managed:
+		return ErrManaged
 	}
-	return nil
+	_, err = s.db.ExecContext(ctx, "DELETE FROM git_provider_tokens WHERE owner_id=? AND provider=? AND managed=0", owner.String(), string(kind))
+	return err
 }
 
-// token returns the provider for a Git host and the owner's saved token for it.
-func (s *Service) token(ctx context.Context, owner uuid.UUID, host string) (Provider, string, error) {
+// token returns the provider for a Git host and the owner's usable token for it.
+// A token the provider refused counts as not connected.
+func (s *Service) token(ctx context.Context, owner uuid.UUID, host string) (Provider, string, bool, error) {
 	var provider Provider
 	for _, p := range s.registry.Providers() {
 		if p.Host() == host {
@@ -183,21 +298,22 @@ func (s *Service) token(ctx context.Context, owner uuid.UUID, host string) (Prov
 		}
 	}
 	if provider == nil {
-		return nil, "", ErrNotConnected
+		return nil, "", false, ErrNotConnected
 	}
 	var sealed []byte
-	err := s.db.QueryRowContext(ctx, "SELECT sealed_token FROM git_provider_tokens WHERE owner_id=? AND provider=?", owner.String(), string(provider.Kind())).Scan(&sealed)
+	var managed bool
+	err := s.db.QueryRowContext(ctx, "SELECT sealed_token, managed FROM git_provider_tokens WHERE owner_id=? AND provider=? AND status<>?", owner.String(), string(provider.Kind()), StatusInvalid).Scan(&sealed, &managed)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, "", ErrNotConnected
+		return nil, "", false, ErrNotConnected
 	}
 	if err != nil {
-		return nil, "", err
+		return nil, "", false, err
 	}
 	plain, err := s.aead.Open(nil, nil, sealed, tokenAAD(owner.String(), string(provider.Kind())))
 	if err != nil {
-		return nil, "", fmt.Errorf("decrypt %s token: check MOBIUS_SECRET_TOKEN", provider.Name())
+		return nil, "", false, fmt.Errorf("decrypt %s token: check MOBIUS_SECRET_TOKEN", provider.Name())
 	}
-	return provider, string(plain), nil
+	return provider, string(plain), managed, nil
 }
 
 // RepositoryAuth returns Git credentials for an HTTPS remote on a connected
@@ -209,7 +325,7 @@ func (s *Service) RepositoryAuth(ctx context.Context, owner uuid.UUID, remote st
 	if err != nil || u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return nil, nil
 	}
-	provider, token, err := s.token(ctx, owner, strings.ToLower(u.Host))
+	provider, token, managed, err := s.token(ctx, owner, strings.ToLower(u.Host))
 	if errors.Is(err, ErrNotConnected) {
 		return nil, nil
 	}
@@ -223,7 +339,11 @@ func (s *Service) RepositoryAuth(ctx context.Context, owner uuid.UUID, remote st
 	if _, err := provider.Repository(ctx, token, repo); err != nil {
 		switch {
 		case errors.Is(err, ErrRejected):
-			return nil, fmt.Errorf("%s rejected the saved token; replace it under Settings > Git providers: %w", provider.Name(), err)
+			fix := "replace it under Settings > Git providers"
+			if managed {
+				fix = "update " + EnvironmentVariable(provider.Kind()) + " and restart the server"
+			}
+			return nil, fmt.Errorf("%s rejected the saved token; %s: %w", provider.Name(), fix, err)
 		case errors.Is(err, ErrRepositoryAccess):
 			return nil, fmt.Errorf("the saved %s token cannot read %s: %w", provider.Name(), repo, err)
 		default:

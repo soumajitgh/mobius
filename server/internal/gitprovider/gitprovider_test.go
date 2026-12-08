@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -240,5 +241,91 @@ func TestServiceStoresSealedTokenAndResolvesByHost(t *testing.T) {
 	}
 	if list, _ := rekeyed.Connections(t.Context(), owner); len(list) != 0 {
 		t.Fatalf("Connections after disconnect = %+v", list)
+	}
+}
+
+func TestLoadEnvironmentTokens(t *testing.T) {
+	env := map[string]string{"MOBIUS_GITHUB_TOKEN": "  " + token + " "}
+	lookup := func(name string) (string, bool) { v, ok := env[name]; return v, ok }
+	tokens, err := gitprovider.LoadEnvironmentTokens(lookup)
+	if err != nil || tokens[gitprovider.GitHub] != token {
+		t.Fatalf("LoadEnvironmentTokens = %v, %v", tokens[gitprovider.GitHub], err)
+	}
+	if s := fmt.Sprintf("%v %#v %+v", tokens, tokens, struct{ T gitprovider.EnvironmentTokens }{tokens}); strings.Contains(s, token) {
+		t.Fatalf("formatted tokens leaked: %s", s)
+	}
+	env["MOBIUS_GITHUB_TOKEN"] = "has space"
+	if _, err := gitprovider.LoadEnvironmentTokens(lookup); err == nil || strings.Contains(err.Error(), "has space") {
+		t.Fatalf("invalid token error = %v", err)
+	}
+	env["MOBIUS_GITHUB_TOKEN"] = ""
+	if tokens, err := gitprovider.LoadEnvironmentTokens(lookup); err != nil || len(tokens) != 0 {
+		t.Fatalf("blank variable = %v, %v", tokens, err)
+	}
+}
+
+func TestSyncEnvironment(t *testing.T) {
+	db, owner := openDB(t)
+	svc, err := gitprovider.New(db, secret(1), gitprovider.NewRegistry(fakeGitHub(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const remote = "https://github.com/octocat/private.git"
+
+	// Without an account, nothing is stored.
+	if synced, err := svc.SyncEnvironment(t.Context(), uuid.Nil, gitprovider.EnvironmentTokens{gitprovider.GitHub: token}); err != nil || len(synced) != 0 {
+		t.Fatalf("sync without owner = %+v, %v", synced, err)
+	}
+
+	// The environment replaces a token saved in Settings and locks it.
+	if _, err := svc.Connect(t.Context(), owner, gitprovider.GitHub, readOnly); !errors.Is(err, gitprovider.ErrMissingScopes) {
+		t.Fatal(err)
+	}
+	if _, err := svc.Connect(t.Context(), owner, gitprovider.GitHub, token); err != nil {
+		t.Fatal(err)
+	}
+	synced, err := svc.SyncEnvironment(t.Context(), owner, gitprovider.EnvironmentTokens{gitprovider.GitHub: token})
+	if err != nil || len(synced) != 1 || !synced[0].Managed || synced[0].Status != gitprovider.StatusVerified || synced[0].Login != "octocat" {
+		t.Fatalf("sync = %+v, %v", synced, err)
+	}
+	if _, err := svc.Connect(t.Context(), owner, gitprovider.GitHub, token); !errors.Is(err, gitprovider.ErrManaged) {
+		t.Fatalf("Connect over a managed token = %v", err)
+	}
+	if err := svc.Disconnect(t.Context(), owner, gitprovider.GitHub); !errors.Is(err, gitprovider.ErrManaged) {
+		t.Fatalf("Disconnect of a managed token = %v", err)
+	}
+	if auth, err := svc.RepositoryAuth(t.Context(), owner, remote); err != nil || auth == nil {
+		t.Fatalf("RepositoryAuth with managed token = %+v, %v", auth, err)
+	}
+
+	// A refused token is kept for Settings, but clones fall back to anonymous.
+	for value, want := range map[string]error{"ghp_demo_replace_me": gitprovider.ErrRejected, fineGrained: gitprovider.ErrTokenType, readOnly: gitprovider.ErrMissingScopes} {
+		synced, err := svc.SyncEnvironment(t.Context(), owner, gitprovider.EnvironmentTokens{gitprovider.GitHub: value})
+		if err != nil || len(synced) != 1 || synced[0].Status != gitprovider.StatusInvalid || !errors.Is(synced[0].Problem, want) {
+			t.Fatalf("sync %q = %+v, %v", value, synced, err)
+		}
+		list, err := svc.Connections(t.Context(), owner)
+		if err != nil || len(list) != 1 || list[0].Status != gitprovider.StatusInvalid || !errors.Is(list[0].Problem, want) || !list[0].Managed {
+			t.Fatalf("Connections after %q = %+v, %v", value, list, err)
+		}
+		if auth, err := svc.RepositoryAuth(t.Context(), owner, remote); auth != nil || err != nil {
+			t.Fatalf("invalid token was used: %+v, %v", auth, err)
+		}
+	}
+	var missing *gitprovider.MissingScopesError
+	list, _ := svc.Connections(t.Context(), owner)
+	if !errors.As(list[0].Problem, &missing) || strings.Join(missing.Scopes, ",") != "repo" {
+		t.Fatalf("stored scope problem = %v", list[0].Problem)
+	}
+
+	// Clearing the variable removes the managed token and unlocks Settings.
+	if _, err := svc.SyncEnvironment(t.Context(), owner, nil); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := svc.Connections(t.Context(), owner); len(list) != 0 {
+		t.Fatalf("Connections after clearing = %+v", list)
+	}
+	if _, err := svc.Connect(t.Context(), owner, gitprovider.GitHub, token); err != nil {
+		t.Fatalf("Connect after clearing = %v", err)
 	}
 }

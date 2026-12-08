@@ -97,6 +97,24 @@ func (a llmAdmin) fillGit(r *http.Request, view *pages.SettingsView) error {
 	return nil
 }
 
+// tokenProblem explains why a provider refused or could not check a token.
+func tokenProblem(err error, provider string) string {
+	var missing *gitprovider.MissingScopesError
+	switch {
+	case errors.Is(err, gitprovider.ErrInvalidToken):
+		return "Enter a valid access token."
+	case errors.Is(err, gitprovider.ErrTokenType):
+		return "Use a classic personal access token. Fine-grained and app tokens are not supported."
+	case errors.As(err, &missing):
+		return "This token is missing the " + strings.Join(missing.Scopes, ", ") + " scope. Edit the token on " + provider + ", select it, and save again."
+	case errors.Is(err, gitprovider.ErrRejected):
+		return provider + " rejected this token. Check that it has not expired or been revoked."
+	case errors.Is(err, gitprovider.ErrUnavailable):
+		return provider + " could not verify the token. Try again."
+	}
+	return ""
+}
+
 func gitRows(options []pages.GitProviderOption, connections []gitprovider.Connection, now time.Time) []pages.GitProviderRow {
 	rows := make([]pages.GitProviderRow, 0, len(connections))
 	for _, c := range connections {
@@ -124,6 +142,23 @@ func gitRows(options []pages.GitProviderOption, connections []gitprovider.Connec
 			}
 		}
 		row.Details = strings.Join(details, " · ")
+		if c.Managed {
+			row.Managed, row.Variable = true, gitprovider.EnvironmentVariable(c.Provider)
+			if !row.Warning {
+				row.Status = "Managed by environment"
+			}
+		}
+		switch c.Status {
+		case gitprovider.StatusInvalid:
+			row.Status, row.Warning = "Token invalid", true
+			row.Problem = tokenProblem(c.Problem, row.Name)
+		case gitprovider.StatusUnverified:
+			row.Status, row.Warning = "Not verified", true
+			row.Problem = row.Name + " could not be reached at startup. Mobius still uses the token and checks it before each clone."
+		}
+		if row.Managed && row.Problem != "" {
+			row.Problem += " Update " + row.Variable + " and restart the server."
+		}
 		rows = append(rows, row)
 	}
 	return rows
@@ -183,7 +218,7 @@ func (a llmAdmin) replaceGitToken(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err != nil:
 		Error(w, r, http.StatusServiceUnavailable)
-	case !connected:
+	case !connected || c.Managed:
 		Error(w, r, http.StatusNotFound)
 	default:
 		a.renderGitDialog(w, r, http.StatusOK, replaceForm(option, c))
@@ -215,21 +250,16 @@ func (a llmAdmin) connectGit(w http.ResponseWriter, r *http.Request) {
 	}
 	token := strings.TrimSpace(r.PostForm.Get("token"))
 	_, err := a.git.Connect(r.Context(), owner, gitprovider.Kind(option.ID), token)
-	var missing *gitprovider.MissingScopesError
 	switch {
 	case err == nil:
 		redirectAdmin(w, r, settingsPath+"?git="+option.ID+"#"+gitSection)
 		return
-	case errors.Is(err, gitprovider.ErrInvalidToken):
-		form.TokenError = "Enter a valid access token."
-	case errors.Is(err, gitprovider.ErrTokenType):
-		form.TokenError = "Use a classic personal access token. Fine-grained and app tokens are not supported."
-	case errors.As(err, &missing):
-		form.TokenError = "This token is missing the " + strings.Join(missing.Scopes, ", ") + " scope. Edit the token on " + option.Name + ", select it, and save again."
-	case errors.Is(err, gitprovider.ErrRejected):
-		form.TokenError = option.Name + " rejected this token. Check that it has not expired or been revoked."
+	case errors.Is(err, gitprovider.ErrManaged):
+		form.Error = option.Name + " is managed by " + gitprovider.EnvironmentVariable(gitprovider.Kind(option.ID)) + ". Change it in the server environment and restart."
 	case errors.Is(err, gitprovider.ErrUnavailable):
-		form.Error = option.Name + " could not verify the token. Try again."
+		form.Error = tokenProblem(err, option.Name)
+	case tokenProblem(err, option.Name) != "":
+		form.TokenError = tokenProblem(err, option.Name)
 	default:
 		a.logger.Errorw("save Git provider token", "provider", option.ID, "error", err)
 		form.Error = "The token could not be saved."
@@ -254,6 +284,8 @@ func (a llmAdmin) disconnectGit(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil, errors.Is(err, gitprovider.ErrNotConnected):
 		redirectAdmin(w, r, settingsSection(gitSection))
+	case errors.Is(err, gitprovider.ErrManaged):
+		Error(w, r, http.StatusConflict)
 	default:
 		Error(w, r, http.StatusServiceUnavailable)
 	}

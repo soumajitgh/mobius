@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-playground/validator/v10"
 	"github.com/soumajitgh/mobius/server/internal/event"
+	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"go.uber.org/zap/zapcore"
@@ -38,6 +39,7 @@ type Config struct {
 	SandboxLimits  sandbox.Limits
 	DevRootUser    *DevRootUser
 	LLMEnvironment llm.EnvironmentKeys
+	GitEnvironment gitprovider.EnvironmentTokens
 }
 
 var hostname = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$`)
@@ -65,6 +67,10 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	}
 	cfg.EventRetention = count
 	cfg.LLMEnvironment, err = llm.LoadEnvironmentKeys(lookup)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.GitEnvironment, err = gitprovider.LoadEnvironmentTokens(lookup)
 	if err != nil {
 		return Config{}, err
 	}

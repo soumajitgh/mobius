@@ -30,6 +30,7 @@ var (
 	ErrUnavailable      = errors.New("the provider could not be reached")
 	ErrRepositoryAccess = errors.New("the access token cannot read this repository")
 	ErrNotConnected     = errors.New("Git provider is not connected")
+	ErrManaged          = errors.New("the token is managed by the server environment")
 )
 
 // MissingScopesError names the scopes a token must add. It matches ErrMissingScopes.

@@ -22,6 +22,9 @@ type GitProviderRow struct {
 	Details   string
 	Status    string
 	Warning   bool
+	Managed   bool
+	Variable  string
+	Problem   string
 }
 
 type GitProviderSetup struct {
@@ -91,18 +94,29 @@ templ gitProviderRow(c GitProviderRow, saved bool) {
 						<span class="badge" data-variant="secondary">{ c.Status }</span>
 					}
 				</div>
-				<p class="mt-1 text-sm wrap-anywhere"><span class="font-medium">{ "@" + c.Login }</span> <span class="text-muted-foreground">· { c.Host }</span></p>
+				if c.Login != "" {
+					<p class="mt-1 text-sm wrap-anywhere"><span class="font-medium">{ "@" + c.Login }</span> <span class="text-muted-foreground">· { c.Host }</span></p>
+				} else {
+					<p class="mt-1 text-sm text-muted-foreground">{ c.Host }</p>
+				}
 				<p class="mt-1 text-xs text-muted-foreground">{ c.Details }</p>
+				if c.Problem != "" {
+					<p class="mt-1 text-xs text-destructive">{ c.Problem }</p>
+				}
 				if saved {
 					<p class="mt-1 text-xs text-muted-foreground" role="status">Token verified and saved.</p>
 				}
 			</div>
 		</div>
 		<div class="flex flex-wrap items-center gap-2">
-			@gitDialogTrigger("/admin/settings/git/"+c.ID+"/replace", "btn", "outline") {
-				Replace token
+			if c.Managed {
+				<p class="text-sm text-muted-foreground">Set by <code class="font-mono">{ c.Variable }</code></p>
+			} else {
+				@gitDialogTrigger("/admin/settings/git/"+c.ID+"/replace", "btn", "outline") {
+					Replace token
+				}
+				@removeAction("/admin/settings/git/"+c.ID+"/disconnect", "Disconnect", "Disconnect "+c.Name+" and delete its token? Private repositories on "+c.Host+" will stop cloning.")
 			}
-			@removeAction("/admin/settings/git/"+c.ID+"/disconnect", "Disconnect", "Disconnect "+c.Name+" and delete its token? Private repositories on "+c.Host+" will stop cloning.")
 		</div>
 	</li>
 }

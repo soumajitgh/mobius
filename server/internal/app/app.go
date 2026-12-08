@@ -84,7 +84,8 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	}
 	identityStore := identitysqlite.New(db.DB)
 	syncKeys := syncEnvironmentKeysHook(identityStore, llmStore, cfg.LLMEnvironment)
-	identityService := identity.New(identityStore, cfg.Secret, logger, syncKeys)
+	syncGit := syncGitTokensHook(identityStore, gitService, cfg.GitEnvironment, logger)
+	identityService := identity.New(identityStore, cfg.Secret, logger, syncKeys, syncGit)
 
 	if cfg.SandboxEnabled {
 		ping, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -115,8 +116,9 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	}
 	cfg.DevRootUser = nil
 	hooks = append(hooks, extraHooks...)
-	hooks = append(hooks, syncKeys)
+	hooks = append(hooks, syncKeys, syncGit)
 	cfg.LLMEnvironment = llm.EnvironmentKeys{}
+	cfg.GitEnvironment = nil
 	if err := runStartupHooks(ctx, hooks); err != nil {
 		return err
 	}
@@ -214,6 +216,38 @@ func syncEnvironmentKeysHook(identityStore *identitysqlite.Store, llmStore *file
 		}
 		if err := llmStore.SyncEnvironmentKeys(ctx, credentialOwner, keys.Connections); err != nil {
 			return fmt.Errorf("sync environment provider credentials: %w", err)
+		}
+		return nil
+	}
+}
+
+// syncGitTokensHook stores Git provider tokens from server variables for the
+// sole account. It runs at startup and after onboarding. A token the provider
+// refuses or cannot verify is logged and shown in Settings without stopping
+// the server.
+func syncGitTokensHook(identityStore *identitysqlite.Store, git *gitprovider.Service, tokens gitprovider.EnvironmentTokens, logger *zap.SugaredLogger) StartupHook {
+	return func(ctx context.Context) error {
+		owner := uuid.Nil
+		if len(tokens) != 0 {
+			account, err := identityStore.Owner(ctx)
+			if err != nil && !errors.Is(err, identity.ErrMissing) {
+				return fmt.Errorf("look up environment Git token owner: %w", err)
+			}
+			if err == nil {
+				owner = account.ID
+			}
+		}
+		synced, err := git.SyncEnvironment(ctx, owner, tokens)
+		if err != nil {
+			return fmt.Errorf("sync environment Git provider tokens: %w", err)
+		}
+		for _, c := range synced {
+			variable := gitprovider.EnvironmentVariable(c.Provider)
+			if c.Problem == nil {
+				logger.Infow("synced Git provider token from the environment", "provider", c.Provider, "variable", variable, "login", c.Login)
+				continue
+			}
+			logger.Warnw("environment Git provider token is not verified", "provider", c.Provider, "variable", variable, "status", c.Status, "reason", c.Problem.Error())
 		}
 		return nil
 	}

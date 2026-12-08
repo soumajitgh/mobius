@@ -72,6 +72,7 @@ type fixture struct {
 	first  adminSession
 	second adminSession
 	ids    *identity.Service
+	git    *gitprovider.Service
 }
 
 func setup(t *testing.T, oauth llm.ChatGPTAuthenticator) fixture {
@@ -120,7 +121,7 @@ func setup(t *testing.T, oauth llm.ChatGPTAuthenticator) fixture {
 		t.Fatal(err)
 	}
 	router := httpserver.Router(ctx, system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), ids, sdk, git, config.Config{}, log)
-	return fixture{router: router, store: store, sdk: sdk, first: login(first), second: login(first), ids: ids}
+	return fixture{router: router, store: store, sdk: sdk, first: login(first), second: login(first), ids: ids, git: git}
 }
 
 func (f fixture) request(method, path string, user adminSession, values url.Values, htmx bool) *httptest.ResponseRecorder {

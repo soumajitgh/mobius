@@ -115,3 +115,33 @@ func TestAdminGitProviders(t *testing.T) {
 	expect(t, f.request("GET", settings, f.first, nil, false), 200, "No Git providers connected")
 	expect(t, f.request("POST", settings+"/git/gitlab/disconnect", f.first, nil, false), 404, "")
 }
+
+func TestAdminGitProvidersManagedByEnvironment(t *testing.T) {
+	f := setup(t, nil)
+	const settings = "/admin/settings"
+	sync := func(value string) {
+		t.Helper()
+		if _, err := f.git.SyncEnvironment(t.Context(), f.first.owner, gitprovider.EnvironmentTokens{gitprovider.GitHub: value}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	sync(gitToken)
+	page := f.request("GET", settings, f.first, nil, false)
+	expect(t, page, 200, "Managed by environment")
+	expect(t, page, 200, `Set by <code class="font-mono">MOBIUS_GITHUB_TOKEN</code>`)
+	if strings.Contains(page.Body.String(), "Replace token") || strings.Contains(page.Body.String(), "Add provider") {
+		t.Fatal("offered to edit a managed token")
+	}
+	expect(t, f.request("GET", settings+"/git/github/replace", f.first, nil, true), 404, "")
+	expect(t, f.request("POST", settings+"/git/github/disconnect", f.first, nil, false), 409, "")
+	expect(t, f.request("POST", settings+"/git/connect", f.first, url.Values{"provider": {"github"}, "token": {gitToken}}, true), 200, "GitHub is managed by MOBIUS_GITHUB_TOKEN.")
+
+	sync("github_pat_example")
+	page = f.request("GET", settings, f.first, nil, false)
+	expect(t, page, 200, "Token invalid")
+	expect(t, page, 200, "Use a classic personal access token. Fine-grained and app tokens are not supported. Update MOBIUS_GITHUB_TOKEN and restart the server.")
+	if strings.Contains(page.Body.String(), ">@<") {
+		t.Fatal("rendered an empty account login")
+	}
+}
