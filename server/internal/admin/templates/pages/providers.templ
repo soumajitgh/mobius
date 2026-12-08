@@ -44,6 +44,31 @@ type SettingsView struct {
 
 templ Settings(view SettingsView) {
 	@components.AdminLayout("Settings", "settings") {
+		<div class="settings-layout">
+			@settingsNavigation(view)
+			@settingsSections(view)
+		</div>
+	}
+}
+
+templ settingsNavigation(view SettingsView) {
+	<nav class="settings-navigation" aria-labelledby="settings-navigation-title">
+		<h2 id="settings-navigation-title" class="px-3 text-sm font-semibold">On this page</h2>
+		<ul class="flex flex-wrap gap-1 xl:flex-col">
+			if view.LLMAvailable {
+				<li><a href="#providers">Provider connections</a></li>
+				<li><a href="#llm-profiles">LLM profiles</a></li>
+			}
+			if view.GitAvailable {
+				<li><a href="#git-providers">Git providers</a></li>
+			}
+			<li><a href="#session">Session</a></li>
+		</ul>
+	</nav>
+}
+
+templ settingsSections(view SettingsView) {
+	<div class="settings-content">
 		if view.LLMAvailable {
 			<section id="providers" class="settings-section" aria-labelledby="providers-title" tabindex="-1">
 				<header class="settings-section-header">
@@ -84,7 +109,7 @@ templ Settings(view SettingsView) {
 		if view.GitAvailable {
 			@GitProviders(view.Git)
 		}
-		<section class="settings-section" aria-labelledby="session-title">
+		<section id="session" class="settings-section" aria-labelledby="session-title" tabindex="-1">
 			<header class="settings-section-header">
 				<h2 id="session-title" class="text-base font-semibold tracking-tight">Session</h2>
 				<form method="post" action="/admin/logout">
@@ -92,7 +117,7 @@ templ Settings(view SettingsView) {
 				</form>
 			</header>
 		</section>
-	}
+	</div>
 }
 
 templ ProviderConnections(connections []ProviderConnection, saved string, localOAuth bool) {
