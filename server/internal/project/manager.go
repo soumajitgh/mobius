@@ -72,6 +72,9 @@ func (m *manager) Create(ctx context.Context, req CreateRequest) (_ *Project, er
 	if err := populate(root, p.ID); err != nil {
 		return nil, fmt.Errorf("create workspace: %w", err)
 	}
+	if err := m.workspace.RuntimeOwnership(p.ID, m.workspace.WorkspacePath(p.ID)); err != nil {
+		return nil, err
+	}
 	if err := insertProject(ctx, tx, p); err != nil {
 		return nil, fmt.Errorf("insert project: %w", err)
 	}

@@ -67,6 +67,7 @@ func (b *Backend) Create(ctx context.Context, spec ContainerSpec) error {
 		Name: spec.Name,
 		Config: &container.Config{
 			Image: spec.ImageID, User: user, WorkingDir: workspaceTarget, Labels: spec.Labels,
+			Env: []string{"HOME=/workspace"},
 		},
 		HostConfig: &container.HostConfig{
 			NetworkMode:   "bridge",

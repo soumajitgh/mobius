@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-const columns = "id, project_id, base_image_id, image_id, image_tag, container_id, status, health, created_at, updated_at"
+const columns = "id, project_id, base_image_id, image_id, image_tag, container_id, status, health, created_at, updated_at, provision_stage, profile_id, repository_commit, last_error, validation_json, provisioned_at, repair_attempts"
 
 type queryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
@@ -18,7 +18,7 @@ func load(ctx context.Context, db queryer, projectID string) (*Sandbox, error) {
 	var s Sandbox
 	var base, image, tag, container sql.NullString
 	var created, updated string
-	if err := row.Scan(&s.ID, &s.ProjectID, &base, &image, &tag, &container, &s.Status, &s.Health, &created, &updated); err != nil {
+	if err := row.Scan(&s.ID, &s.ProjectID, &base, &image, &tag, &container, &s.Status, &s.Health, &created, &updated, &s.Stage, &s.ProfileID, &s.RepositoryCommit, &s.LastError, &s.ValidationJSON, &s.ProvisionedAt, &s.RepairAttempts); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}

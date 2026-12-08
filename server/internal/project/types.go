@@ -89,6 +89,14 @@ func validRemote(raw string) bool {
 	if err != nil || remote.Hostname() == "" || remote.Path == "" || remote.Path == "/" {
 		return false
 	}
+	if remote.RawQuery != "" || remote.Fragment != "" || (remote.User != nil && remote.Scheme != "ssh") {
+		return false
+	}
+	if remote.User != nil {
+		if _, ok := remote.User.Password(); ok {
+			return false
+		}
+	}
 	switch remote.Scheme {
 	case "http", "https", "ssh", "git":
 		return true

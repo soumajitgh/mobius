@@ -27,3 +27,4 @@
 **/*_test.go
 **/*_templ.go
 server/internal/api/generated.go
+!server/internal/sandbox/builder/prompts/*.md

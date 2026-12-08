@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -25,6 +26,9 @@ func run(ctx context.Context, args []string) error {
 		probe, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
 		return runner.CheckHealth(probe, runner.LocalURL)
+	}
+	if len(args) == 1 && strings.HasPrefix(args[0], "builder-") {
+		return runner.Builder(ctx, args[0])
 	}
 	if len(args) != 0 {
 		return fmt.Errorf("usage: mobius-runner [healthcheck]")

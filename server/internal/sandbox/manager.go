@@ -182,7 +182,15 @@ func (m *Lifecycle) Recover(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return errors.Join(result, ctx.Err())
 		}
-		err := m.mutate(ctx, id, true, func(ctx context.Context, tx *sql.Tx, s *Sandbox, c docker.Container, spec docker.ContainerSpec) error {
+		busy, err := m.recoverBuild(ctx, id)
+		if err != nil {
+			result = errors.Join(result, err)
+			continue
+		}
+		if busy {
+			continue
+		}
+		err = m.mutate(ctx, id, true, func(ctx context.Context, tx *sql.Tx, s *Sandbox, c docker.Container, spec docker.ContainerSpec) error {
 			if err := activeProject(ctx, tx, id); errors.Is(err, project.ErrNotFound) {
 				if c.ID != "" {
 					if err := m.engine.Stop(ctx, c.ID); err != nil {
@@ -246,6 +254,9 @@ func (m *Lifecycle) mutate(ctx context.Context, projectID string, missingOK bool
 	}
 	if err != nil {
 		return err
+	}
+	if activeStage(s.Stage) {
+		return errors.New("sandbox provisioning is active")
 	}
 	before := *s
 	spec := m.spec(s)
@@ -337,6 +348,9 @@ func setRuntime(s *Sandbox, c docker.Container) {
 		s.Status = Stopped
 	case s.ImageID != "":
 		s.Status = Ready
+		if s.ProvisionedAt != "" {
+			s.Health = Healthy
+		}
 	case previousID == "" && (previousStatus == Provisioning || previousStatus == Failed):
 		s.Status = previousStatus
 	default:

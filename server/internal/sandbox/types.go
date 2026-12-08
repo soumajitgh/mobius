@@ -7,16 +7,23 @@ import (
 )
 
 type Sandbox struct {
-	ID          string
-	ProjectID   string
-	BaseImageID string
-	ImageID     string
-	ImageTag    string
-	ContainerID string
-	Status      SandboxStatus
-	Health      SandboxHealth
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	Stage            string
+	ProfileID        string
+	RepositoryCommit string
+	LastError        string
+	ValidationJSON   string
+	ProvisionedAt    string
+	RepairAttempts   int
+	ID               string
+	ProjectID        string
+	BaseImageID      string
+	ImageID          string
+	ImageTag         string
+	ContainerID      string
+	Status           SandboxStatus
+	Health           SandboxHealth
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 type SandboxStatus string
