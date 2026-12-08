@@ -14,6 +14,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/database"
+	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/migrations"
 	"go.uber.org/zap"
@@ -36,6 +37,8 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.LLMEnvironment = keys
+	// A fine-grained token is refused before any request, so this needs no network.
+	cfg.GitEnvironment = gitprovider.EnvironmentTokens{gitprovider.GitHub: "github_pat_demo1234567890"}
 	client := &http.Client{Timeout: time.Second}
 	t.Cleanup(client.CloseIdleConnections)
 	base := "http://" + cfg.Address()
@@ -83,6 +86,14 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 	}
 	if pending, err := provider.HasPending(t.Context()); err != nil || pending {
 		t.Fatalf("pending migrations after restart: %v, %v", pending, err)
+	}
+	var owner, status, reason string
+	var managed bool
+	if err := db.Pool.QueryRowContext(t.Context(), "SELECT owner_id, managed, status, status_reason FROM git_provider_tokens WHERE provider='github'").Scan(&owner, &managed, &status, &reason); err != nil {
+		t.Fatalf("onboarding did not sync the environment Git token: %v", err)
+	}
+	if owner != original.Id.String() || !managed || status != "invalid" || reason != "token_type" {
+		t.Fatalf("environment Git token = %s %v %s %s", owner, managed, status, reason)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/database"
+	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	identitysqlite "github.com/soumajitgh/mobius/server/internal/identity/sqlite"
 	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/llm/filestore"
@@ -108,9 +109,13 @@ func provisionProject(ctx context.Context, create project.CreateRequest, id, pro
 		id = p.ID
 		fmt.Fprintln(os.Stdout, "Project", id)
 	}
+	git, err := gitprovider.New(db.Pool, cfg.Secret, nil)
+	if err != nil {
+		return err
+	}
 	// The filestore resolves the existing owner-scoped secret without initiating OAuth.
-	p := sandbox.Provisioner{Lifecycle: life, Projects: projects, Profiles: llm.NewService(profiles, nil, nil)}
-	s, err := p.Provision(ctx, sandbox.ProvisionRequest{ProjectID: id, ProfileID: profile, Owner: owner.ID, GitHubToken: os.Getenv("MOBIUS_GITHUB_TOKEN")})
+	p := sandbox.Provisioner{Lifecycle: life, Projects: projects, Profiles: llm.NewService(profiles, nil, nil), Git: git}
+	s, err := p.Provision(ctx, sandbox.ProvisionRequest{ProjectID: id, ProfileID: profile, Owner: owner.ID})
 	if err != nil {
 		return err
 	}

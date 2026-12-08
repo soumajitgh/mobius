@@ -38,6 +38,8 @@ type SettingsView struct {
 	ProviderMessage string
 	ProviderEditor  templ.Component
 	ProfileEditor   templ.Component
+	GitAvailable    bool
+	Git             GitSettings
 }
 
 templ Settings(view SettingsView) {
@@ -78,6 +80,9 @@ templ Settings(view SettingsView) {
 			</section>
 		} else {
 			<p class="card p-5 text-sm">LLM settings are unavailable on this server.</p>
+		}
+		if view.GitAvailable {
+			@GitProviders(view.Git)
 		}
 		<section class="settings-section" aria-labelledby="session-title">
 			<header class="settings-section-header">

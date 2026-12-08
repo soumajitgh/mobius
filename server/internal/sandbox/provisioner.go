@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/sandbox/builder"
@@ -24,12 +25,19 @@ import (
 type ProvisionRequest struct {
 	ProjectID, ProfileID string
 	Owner                uuid.UUID
-	GitHubToken          string
 }
+
+// RepositoryCredentials resolves the owner's Git provider token for a remote.
+// A nil result clones anonymously.
+type RepositoryCredentials interface {
+	RepositoryAuth(ctx context.Context, owner uuid.UUID, remote string) (*gitprovider.HTTPAuth, error)
+}
+
 type Provisioner struct {
 	*Lifecycle
 	Projects project.Manager
 	Profiles llm.ProfileResolver
+	Git      RepositoryCredentials
 }
 
 func activeStage(stage string) bool {
@@ -164,7 +172,13 @@ func (p *Provisioner) Provision(ctx context.Context, req ProvisionRequest) (_ *S
 	if err != nil {
 		return nil, err
 	}
-	commit, err := p.workspace.PrepareRepository(ctx, *pr, req.GitHubToken)
+	var auth *gitprovider.HTTPAuth
+	if p.Git != nil && pr.RepositoryURL != "" {
+		if auth, err = p.Git.RepositoryAuth(ctx, req.Owner, pr.RepositoryURL); err != nil {
+			return nil, err
+		}
+	}
+	commit, err := p.workspace.PrepareRepository(ctx, *pr, auth)
 	if err != nil {
 		return nil, err
 	}

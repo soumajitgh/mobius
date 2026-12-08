@@ -16,6 +16,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/database"
 	"github.com/soumajitgh/mobius/server/internal/event"
+	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/httpserver"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	identitysqlite "github.com/soumajitgh/mobius/server/internal/identity/sqlite"
@@ -71,6 +72,7 @@ type fixture struct {
 	first  adminSession
 	second adminSession
 	ids    *identity.Service
+	git    *gitprovider.Service
 }
 
 func setup(t *testing.T, oauth llm.ChatGPTAuthenticator) fixture {
@@ -114,8 +116,12 @@ func setup(t *testing.T, oauth llm.ChatGPTAuthenticator) fixture {
 	}
 	sdk := llm.NewService(store, validator{}, oauth)
 	journal := event.New(50)
-	router := httpserver.Router(ctx, system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), ids, sdk, config.Config{}, log)
-	return fixture{router: router, store: store, sdk: sdk, first: login(first), second: login(first), ids: ids}
+	git, err := gitprovider.New(db.Pool, secret, gitprovider.NewRegistry(gitStub{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := httpserver.Router(ctx, system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), ids, sdk, git, config.Config{}, log)
+	return fixture{router: router, store: store, sdk: sdk, first: login(first), second: login(first), ids: ids, git: git}
 }
 
 func (f fixture) request(method, path string, user adminSession, values url.Values, htmx bool) *httptest.ResponseRecorder {

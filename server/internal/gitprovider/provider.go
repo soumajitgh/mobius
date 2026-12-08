@@ -1,0 +1,114 @@
+// Package gitprovider connects an owner's Git hosting accounts with access tokens
+// and supplies scoped HTTP credentials for repository operations.
+//
+// Each owner can save one token per provider. Each provider serves one public
+// host, and Mobius picks the token for a repository by matching the remote's
+// host to a connected provider, so a project names only its repository URL.
+package gitprovider
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"strings"
+	"time"
+	"unicode"
+)
+
+// Kind identifies a Git hosting provider.
+type Kind string
+
+const GitHub Kind = "github"
+
+var (
+	ErrUnsupported      = errors.New("unsupported Git provider")
+	ErrInvalidToken     = errors.New("invalid access token")
+	ErrTokenType        = errors.New("unsupported access token type")
+	ErrMissingScopes    = errors.New("the access token is missing required scopes")
+	ErrInvalidRemote    = errors.New("repository URL does not name a provider repository")
+	ErrRejected         = errors.New("the provider rejected the access token")
+	ErrUnavailable      = errors.New("the provider could not be reached")
+	ErrRepositoryAccess = errors.New("the access token cannot read this repository")
+	ErrNotConnected     = errors.New("Git provider is not connected")
+	ErrManaged          = errors.New("the token is managed by the server environment")
+)
+
+// MissingScopesError names the scopes a token must add. It matches ErrMissingScopes.
+type MissingScopesError struct{ Scopes []string }
+
+func (e *MissingScopesError) Error() string {
+	return ErrMissingScopes.Error() + ": " + strings.Join(e.Scopes, ", ")
+}
+
+func (e *MissingScopesError) Is(target error) bool { return target == ErrMissingScopes }
+
+// Account describes the identity behind a verified token.
+type Account struct {
+	Login     string
+	Scopes    []string
+	ExpiresAt *time.Time
+}
+
+// Repository is a provider-relative repository path, such as owner/name on GitHub.
+type Repository struct{ Owner, Name string }
+
+func (r Repository) String() string { return r.Owner + "/" + r.Name }
+
+// RepositoryInfo reports what the token may do with a repository.
+type RepositoryInfo struct {
+	DefaultBranch string
+	Private       bool
+	CanPush       bool
+}
+
+// Provider adapts one Git hosting service. Implementations must send the token
+// only to their own host and API.
+type Provider interface {
+	Kind() Kind
+	Name() string
+	// Host is the Git host whose HTTPS remotes use this provider's token.
+	Host() string
+	// ParseRepository extracts the provider repository from an HTTPS remote.
+	ParseRepository(remote *url.URL) (Repository, error)
+	// Verify checks the token and returns the account it belongs to.
+	Verify(ctx context.Context, token string) (Account, error)
+	// Repository checks that the token can read the repository.
+	Repository(ctx context.Context, token string, repo Repository) (RepositoryInfo, error)
+	// AuthHeader returns the HTTP header Git sends with each request.
+	AuthHeader(token string) string
+}
+
+// Registry lists the providers this server supports, in display order.
+type Registry struct{ providers []Provider }
+
+func NewRegistry(providers ...Provider) *Registry {
+	return &Registry{providers: providers}
+}
+
+// DefaultRegistry contains every provider Mobius supports.
+func DefaultRegistry() *Registry { return NewRegistry(NewGitHub(nil)) }
+
+func (r *Registry) Providers() []Provider { return append([]Provider(nil), r.providers...) }
+
+func (r *Registry) Get(kind Kind) (Provider, error) {
+	for _, p := range r.providers {
+		if p.Kind() == kind {
+			return p, nil
+		}
+	}
+	return nil, ErrUnsupported
+}
+
+// HTTPAuth carries Git configuration that adds an authorization header to
+// requests for one repository URL prefix.
+type HTTPAuth struct {
+	URL    string
+	Header string
+}
+
+// ValidToken accepts a nonblank printable token without whitespace.
+func ValidToken(token string) bool {
+	return token != "" && len(token) <= 1024 && !strings.ContainsFunc(token, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r) || r > unicode.MaxASCII
+	})
+}
