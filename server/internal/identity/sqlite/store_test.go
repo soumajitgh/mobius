@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/soumajitgh/mobius/server/internal/admin"
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/database"
@@ -22,6 +21,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	identitysqlite "github.com/soumajitgh/mobius/server/internal/identity/sqlite"
 	"github.com/soumajitgh/mobius/server/internal/system"
+	"github.com/soumajitgh/mobius/server/internal/web"
 	"github.com/soumajitgh/mobius/server/migrations"
 	"go.uber.org/zap"
 )
@@ -43,10 +43,10 @@ func TestIdentityLifecycle(t *testing.T) {
 	repo := identitysqlite.New(db.DB)
 	s := identity.New(repo, make([]byte, 32), zap.NewNop().Sugar())
 	journal := event.New(100)
-	router := httpserver.Router(t.Context(), system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), s, nil, nil, admin.Projects{}, config.Config{}, zap.NewNop().Sugar())
+	router := httpserver.Router(t.Context(), system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), s, nil, nil, web.Projects{}, config.Config{}, zap.NewNop().Sugar())
 	request := func(method, path, body, token string, cookies []*http.Cookie) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "http://example.org"+path, strings.NewReader(body))
-		if strings.HasPrefix(path, "/admin") {
+		if strings.HasPrefix(path, "/web") {
 			r.Header.Set("Origin", "http://example.org")
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		} else {
@@ -63,18 +63,18 @@ func TestIdentityLifecycle(t *testing.T) {
 		return w
 	}
 	for _, asset := range []string{"app.css", "htmx.min.js", "form.js"} {
-		w := request("GET", "/admin/assets/"+asset, "", "", nil)
+		w := request("GET", "/web/assets/"+asset, "", "", nil)
 		if w.Code != http.StatusOK || w.Body.Len() == 0 || w.Header().Get("ETag") == "" {
 			t.Errorf("embedded dashboard asset %s returned status %d", asset, w.Code)
 		}
 	}
-	if w := request("GET", "/admin/", "", "", nil); w.Header().Get("Location") != "/admin/onboarding" {
+	if w := request("GET", "/web/", "", "", nil); w.Header().Get("Location") != "/web/onboarding" {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	if w := request("POST", "/api/v1/auth/signin", "{}", "", nil); w.Code != 409 {
 		t.Fatal(w.Code)
 	}
-	page := request("GET", "/admin/onboarding", "", "", nil)
+	page := request("GET", "/web/onboarding", "", "", nil)
 	if page.Code != http.StatusOK || strings.Contains(page.Body.String(), "setup_credential") || strings.Contains(page.Body.String(), `name="name"`) {
 		t.Fatal("unexpected onboarding fields")
 	}
@@ -93,34 +93,34 @@ func TestIdentityLifecycle(t *testing.T) {
 	if ok, e := s.Initialized(c); !ok || e != nil {
 		t.Fatal(ok, e)
 	}
-	if w := request("GET", "/admin/onboarding", "", "", nil); w.Code != 404 {
+	if w := request("GET", "/web/onboarding", "", "", nil); w.Code != 404 {
 		t.Fatal(w.Code)
 	}
 	form := url.Values{"email": {i.Email}, "password": {i.Password}}.Encode()
-	web := request("POST", "/admin/signin", form, "", nil)
-	if web.Code != 303 || web.Header().Get("Location") != "/admin/" {
-		t.Fatal(web.Code, web.Body.String())
+	browser := request("POST", "/web/signin", form, "", nil)
+	if browser.Code != 303 || browser.Header().Get("Location") != "/web/" {
+		t.Fatal(browser.Code, browser.Body.String())
 	}
-	cookies := web.Result().Cookies()
-	if w := request("GET", "/admin/", "", "", cookies); w.Code != 200 {
+	cookies := browser.Result().Cookies()
+	if w := request("GET", "/web/", "", "", cookies); w.Code != 200 {
 		t.Fatal(w.Code)
 	}
 	for _, cookie := range cookies {
 		if cookie.Name == "mobius_refresh" {
-			web = request("GET", "/admin/", "", "", []*http.Cookie{cookie})
-			if web.Code != 200 || len(web.Result().Cookies()) != 2 {
-				t.Fatal("browser refresh", web.Code)
+			browser = request("GET", "/web/", "", "", []*http.Cookie{cookie})
+			if browser.Code != 200 || len(browser.Result().Cookies()) != 2 {
+				t.Fatal("browser refresh", browser.Code)
 			}
-			cookies = web.Result().Cookies()
+			cookies = browser.Result().Cookies()
 			break
 		}
 	}
 	for range 2 {
-		if w := request("POST", "/admin/logout", "", "", cookies); w.Code != 303 {
+		if w := request("POST", "/web/logout", "", "", cookies); w.Code != 303 {
 			t.Fatal(w.Code)
 		}
 	}
-	if w := request("GET", "/admin/", "", "", cookies); w.Header().Get("Location") != "/admin/signin" {
+	if w := request("GET", "/web/", "", "", cookies); w.Header().Get("Location") != "/web/signin" {
 		t.Fatal(w.Code)
 	}
 	for _, body := range []string{`{"role":"admin"}`, `{broken`, `{} {}`} {

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/soumajitgh/mobius/server/internal/admin"
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/database"
@@ -27,6 +26,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/sandbox/docker"
 	"github.com/soumajitgh/mobius/server/internal/system"
+	"github.com/soumajitgh/mobius/server/internal/web"
 	"github.com/soumajitgh/mobius/server/migrations"
 	"go.uber.org/zap"
 )
@@ -80,7 +80,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if err != nil {
 		return fmt.Errorf("initialize projects: %w", err)
 	}
-	projectServices := admin.Projects{Manager: projects}
+	projectServices := web.Projects{Manager: projects}
 	gitService, err := gitprovider.New(db.Pool, cfg.Secret, nil)
 	if err != nil {
 		return fmt.Errorf("configure Git providers: %w", err)
@@ -140,7 +140,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	return runListener(ctx, listener, cfg, identityService, llmService, gitService, projectServices, logger)
 }
 
-func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects admin.Projects, logger *zap.SugaredLogger) error {
+func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects web.Projects, logger *zap.SugaredLogger) error {
 	journal := event.New(cfg.EventRetention)
 	service := system.New(journal, time.Now)
 	stream := httpserver.NewStream(journal, api.WriteProblem)

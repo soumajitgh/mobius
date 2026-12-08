@@ -1,6 +1,6 @@
 # Working in Mobius
 
-- Keep one Go module in `server/`, one Expo npm package in `mobile/`, and a separate npm package in `server/internal/admin/` for the dashboard assets. See [Architecture](docs/architecture.md).
+- Keep one Go module in `server/`, one Expo npm package in `mobile/`, and a separate npm package in `server/internal/web/` for the dashboard assets. See [Architecture](docs/architecture.md).
 - `app` wires dependencies. `httpserver` mounts HTTP adapters. `api` and `admin` read shared `system` status. `system` publishes to `event`, and `realtime` consumes it. Keep Chi, templ, REST DTOs and mobile types out of the core.
 - Use the root Makefile. Run `make setup` for locked dependencies and `make check` for verification. Document unavailable checks.
 - Keep the VitePress site and its locked npm package in `docs/`. Use `make docs` to preview changes as you edit.

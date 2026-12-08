@@ -10,7 +10,7 @@ import (
 
 func TestGuards(t *testing.T) {
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
-	r := httptest.NewRequest("POST", "https://example.test/admin/logout", nil)
+	r := httptest.NewRequest("POST", "https://example.test/web/logout", nil)
 	for _, origin := range []string{"", "https://foreign.test", "https://example.test"} {
 		r.Header.Set("Origin", origin)
 		w := httptest.NewRecorder()

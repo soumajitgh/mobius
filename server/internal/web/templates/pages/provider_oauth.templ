@@ -1,0 +1,43 @@
+package pages
+
+type OAuthStatus struct {
+	Path     string
+	Revision string
+	URL      string
+	Error    string
+}
+
+templ OAuthEditor(status OAuthStatus) {
+	<div class="grid max-w-2xl gap-3">
+		<h3 class="font-semibold">ChatGPT sign-in</h3>
+		@OAuthProgress(status)
+	</div>
+}
+
+templ OAuthProgress(status OAuthStatus) {
+	<div
+		id="oauth-progress"
+		class="card grid gap-4 p-5"
+		if status.Error=="" {
+			hx-get={ status.Path + "?revision=" + status.Revision }
+			hx-trigger="every 1s"
+			hx-swap="outerHTML"
+		}
+	>
+		if status.Error!="" {
+			@fieldError("oauth-error", status.Error)
+			<a class="btn w-fit" data-variant="outline" href="/web/settings#providers">Back to providers</a>
+		} else {
+			if status.URL=="" {
+				<p role="status">Preparing ChatGPT sign-in…</p>
+			} else {
+				<a class="btn w-fit" href={ templ.SafeURL(status.URL) } target="_blank" rel="noopener noreferrer">Continue with ChatGPT</a>
+				<p class="text-sm text-muted-foreground" role="status">Finish in the new tab, then return here.</p>
+			}
+			<form method="post" action={ templ.SafeURL(status.Path + "/cancel") }>
+				<button class="btn" data-variant="outline" type="submit">Cancel</button>
+			</form>
+			<noscript><a class="w-fit text-sm underline" href={ templ.SafeURL(status.Path) }>Refresh status</a></noscript>
+		}
+	</div>
+}

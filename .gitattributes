@@ -4,5 +4,5 @@ Makefile text eol=lf
 server/internal/api/generated.go text eol=lf linguist-generated=true
 mobile/src/core/api/generated.ts text eol=lf linguist-generated=true
 *_templ.go text eol=lf linguist-generated=true
-server/internal/admin/assets/app.css text eol=lf linguist-generated=true
-server/internal/admin/assets/htmx.min.js text eol=lf linguist-vendored=true
+server/internal/web/assets/app.css text eol=lf linguist-generated=true
+server/internal/web/assets/htmx.min.js text eol=lf linguist-vendored=true

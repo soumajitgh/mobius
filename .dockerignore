@@ -17,11 +17,11 @@
 !server/internal/**/
 !server/internal/**/*.go
 !server/internal/runner/licenses/*.LICENSE
-!server/internal/admin/assets/form.js
-!server/internal/admin/templates/**/*.templ
-!server/internal/admin/package.json
-!server/internal/admin/package-lock.json
-!server/internal/admin/styles/*.css
+!server/internal/web/assets/form.js
+!server/internal/web/templates/**/*.templ
+!server/internal/web/package.json
+!server/internal/web/package-lock.json
+!server/internal/web/styles/*.css
 **/node_modules
 **/node_modules/**
 **/*_test.go

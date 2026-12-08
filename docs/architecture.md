@@ -12,7 +12,7 @@ Mobius uses one Go module and one public-facing server listener. A parent Chi ro
 | `internal/httpserver` | Chi routing, request logging, HTTP deadlines and WebSocket delivery |
 | `internal/httpserver/middleware` | Request guards and shared HTTP helpers |
 | `internal/api` | OpenAPI-generated Chi registration, typed JSON and problem responses |
-| `internal/admin` | Dashboard routes, cookie authentication, templ views and embedded assets |
+| `internal/web` | Dashboard routes, cookie authentication, templ views and embedded assets |
 | `internal/identity` | Shared sign-in, sessions, onboarding, account management and validation |
 | `internal/identity/sqlite` | GORM-backed identity store and transactions |
 | `internal/project` | Project metadata, setup instructions and persistent workspace directories |

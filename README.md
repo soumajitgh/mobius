@@ -16,7 +16,7 @@ openssl rand -base64 48
 make dev-compose
 ```
 
-Open the [local admin dashboard](http://127.0.0.1:8080/admin/). Set `EXPO_PUBLIC_API_URL` in `mobile/.env` and run `make dev-mobile` in a second terminal. Run `make dev` to supervise Air and Expo together.
+Open the [local admin dashboard](http://127.0.0.1:8080/web/). Set `EXPO_PUBLIC_API_URL` in `mobile/.env` and run `make dev-mobile` in a second terminal. Run `make dev` to supervise Air and Expo together.
 
 Run `make dev-compose` to start the server and sandbox runner with automatic rebuilds. Compose reads the root `.env` and keeps the SQLite database in a named volume. [Compose development and storage](infra/README.md)
 
@@ -24,9 +24,9 @@ The public connectivity demo exposes process status and events. Administrator pa
 
 | Route | Purpose |
 | --- | --- |
-| `GET /`, `GET /admin` | Redirect to `/admin/` |
-| `GET /admin/`, `GET /admin/partials/system-status` | Dashboard and HTMX refresh fragment |
-| `GET or HEAD /admin/assets/{app.css,htmx.min.js}` | Embedded assets |
+| `GET /`, `GET /web` | Redirect to `/web/` |
+| `GET /web/`, `GET /web/partials/system-status` | Dashboard and HTMX refresh fragment |
+| `GET or HEAD /web/assets/{app.css,htmx.min.js}` | Embedded assets |
 | `GET /healthz` | Legacy liveness check |
 | `GET /readyz` | Readiness check |
 | `GET /api/v1/system/status` | Process readiness, version and uptime |
@@ -39,7 +39,7 @@ Use `make help` for targets, `make check` for full verification, `make build-bac
 
 ## Instance administration
 
-During initial setup, restrict access to the server until the first administrator is created. Open `/admin/onboarding`, enter your email and password, and confirm your password. The first account receives the admin role and the display name Administrator. Once setup completes, sign in at `/admin/signin`. API clients exchange credentials for an access token and an opaque refresh token at `/api/v1/auth/signin`. Serialize refresh requests per session and replace both tokens after each successful refresh. Reusing a previous refresh token revokes that session. The REST contract includes user management and pagination.
+During initial setup, restrict access to the server until the first administrator is created. Open `/web/onboarding`, enter your email and password, and confirm your password. The first account receives the admin role and the display name Administrator. Once setup completes, sign in at `/web/signin`. API clients exchange credentials for an access token and an opaque refresh token at `/api/v1/auth/signin`. Serialize refresh requests per session and replace both tokens after each successful refresh. Reusing a previous refresh token revokes that session. The REST contract includes user management and pagination.
 
 For host development, set `MOBIUS_SECRET_TOKEN` in `server/.env` or the root `.env` and run `make dev-backend` (or run the Go server directly from `server/`). Exported shell settings take precedence. Optionally set `MOBIUS_DEV_ROOT_EMAIL` and `MOBIUS_DEV_ROOT_PASSWORD` when `APP_ENV=development` to sync the root administrator into the database on startup. The Make target stores SQLite under `.mobius/` in the checkout unless you set `MOBIUS_DATA_DIR` to another absolute path. Use standard padded base64 encoding of at least 32 cryptographically random bytes for the signing secret. [Rotate the signing key](infra/README.md#rotate-the-signing-key)
 
