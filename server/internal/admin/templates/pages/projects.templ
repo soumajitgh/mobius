@@ -1,0 +1,800 @@
+package pages
+
+import (
+	"fmt"
+	"github.com/soumajitgh/mobius/server/internal/admin/templates/components"
+)
+
+// SourceURL is the repository source for any public HTTPS remote.
+const SourceURL = "url"
+
+// ProjectSource is a tab in the repository picker: a connected Git provider or a URL.
+type ProjectSource struct {
+	ID   string
+	Name string
+}
+
+type RepositoryOption struct {
+	FullName      string
+	CloneURL      string
+	Owner         string
+	Name          string
+	Description   string
+	DefaultBranch string
+	Updated       string
+	Private       bool
+	Archived      bool
+	Fork          bool
+}
+
+type ProfileOption struct {
+	ID    string
+	Label string
+}
+
+type NewProjectForm struct {
+	Sources       []ProjectSource
+	Source        ProjectSource
+	Query         string
+	Options       []RepositoryOption
+	OptionsError  string
+	Selected      *RepositoryOption
+	RepositoryURL string
+	Name          string
+	Branch        string
+	ProfileID     string
+	Profiles      []ProfileOption
+	Description   string
+	Setup         string
+
+	Error           string
+	RepositoryError string
+	NameError       string
+	BranchError     string
+	ProfileError    string
+}
+
+const newProjectPath = "/admin/projects/new"
+
+templ NewProject(form NewProjectForm) {
+	@components.AdminLayout("New project", "projects/new") {
+		<div class="project-page">
+			<header class="grid gap-1">
+				<h2 class="text-xl font-semibold tracking-tight">Create a project</h2>
+				<p class="text-sm text-muted-foreground">Pick a repository. Mobius clones it, asks an agent to install its toolchain, and validates a sandbox image you can run sessions in.</p>
+			</header>
+			@NewProjectFields(form)
+		</div>
+	}
+	<script src="/admin/assets/projects.js" defer></script>
+}
+
+// refreshButton re-renders the form with HTMX, or submits it as a GET without
+// JavaScript, so the server keeps the picker state either way.
+templ refreshButton(name, value, class string, attrs templ.Attributes) {
+	<button
+		type="submit"
+		class={ class }
+		formmethod="get"
+		formaction={ newProjectPath }
+		formnovalidate
+		name={ name }
+		value={ value }
+		hx-get={ newProjectPath }
+		hx-include="closest form"
+		hx-target="#project-form"
+		hx-swap="outerHTML"
+		{ attrs... }
+	>
+		{ children... }
+	</button>
+}
+
+templ NewProjectFields(form NewProjectForm) {
+	<form
+		id="project-form"
+		class="project-form"
+		method="post"
+		action="/admin/projects"
+		hx-post="/admin/projects"
+		hx-target="this"
+		hx-swap="outerHTML"
+		hx-disabled-elt="find button[data-create]"
+	>
+		// Enter in a text field refreshes the form instead of creating the project.
+		@refreshButton("refresh", "1", "sr-only", templ.Attributes{"tabindex": "-1", "aria-hidden": "true"})
+		<input type="hidden" name="source" value={ form.Source.ID }/>
+		@fieldError("project-error", form.Error)
+		<section class="project-card" aria-labelledby="project-repository-title">
+			<header class="project-card-header">
+				<span class="project-step-number" aria-hidden="true">1</span>
+				<div>
+					<h3 id="project-repository-title" class="text-sm font-semibold">Repository</h3>
+					<p class="text-sm text-muted-foreground">Choose where Mobius clones the code from.</p>
+				</div>
+			</header>
+			if len(form.Sources) > 1 {
+				<div class="source-tabs" role="group" aria-label="Repository source">
+					for _, source := range form.Sources {
+						@refreshButton("switch", source.ID, "source-tab", templ.Attributes{"aria-pressed": fmt.Sprint(source.ID == form.Source.ID)}) {
+							<span class="grid size-5 place-items-center" aria-hidden="true">
+								if source.ID == SourceURL {
+									@linkIcon()
+								} else {
+									@gitProviderIcon(source.ID)
+								}
+							</span>
+							<span>{ source.Name }</span>
+						}
+					}
+				</div>
+			}
+			<div class="grid gap-2">
+				switch  {
+					case form.Source.ID == SourceURL:
+						@repositoryURLField(form)
+					case form.Selected != nil:
+						@selectedRepository(form)
+					default:
+						@repositoryCombobox(form)
+				}
+				@fieldError("project-repository-error", form.RepositoryError)
+			</div>
+		</section>
+		<section class="project-card" aria-labelledby="project-details-title">
+			<header class="project-card-header">
+				<span class="project-step-number" aria-hidden="true">2</span>
+				<div>
+					<h3 id="project-details-title" class="text-sm font-semibold">Project details</h3>
+					<p class="text-sm text-muted-foreground">Name the project and choose the model that sets up its environment.</p>
+				</div>
+			</header>
+			<div class="grid gap-4 sm:grid-cols-2">
+				<label class="grid gap-2">
+					<span class="text-sm font-medium">Name</span>
+					<input
+						class="input w-full"
+						name="name"
+						value={ form.Name }
+						maxlength="120"
+						autocomplete="off"
+						placeholder="Defaults to the repository name"
+						if form.NameError != "" {
+							aria-invalid="true"
+							aria-describedby="project-name-error"
+						}
+					/>
+					@fieldError("project-name-error", form.NameError)
+				</label>
+				<label class="grid gap-2">
+					<span class="text-sm font-medium">Branch</span>
+					<input
+						class="input w-full font-mono"
+						name="branch"
+						value={ form.Branch }
+						maxlength="255"
+						autocomplete="off"
+						spellcheck="false"
+						placeholder={ branchPlaceholder(form) }
+						if form.BranchError != "" {
+							aria-invalid="true"
+							aria-describedby="project-branch-error"
+						}
+					/>
+					@fieldError("project-branch-error", form.BranchError)
+				</label>
+				<label class="grid gap-2 sm:col-span-2">
+					<span class="text-sm font-medium">LLM profile</span>
+					if len(form.Profiles) == 0 {
+						<p class="text-sm text-muted-foreground">
+							Save an LLM profile that uses an API key first. ChatGPT sign-in profiles cannot build sandboxes.
+							<a class="font-medium text-foreground underline underline-offset-4" href="/admin/settings#llm-profiles">Open LLM settings</a>
+						</p>
+					} else {
+						<select
+							class="select w-full"
+							name="profile"
+							required
+							if form.ProfileError != "" {
+								aria-invalid="true"
+								aria-describedby="project-profile-error"
+							}
+						>
+							for _, p := range form.Profiles {
+								<option value={ p.ID } selected?={ p.ID == form.ProfileID }>{ p.Label }</option>
+							}
+						</select>
+					}
+					@fieldError("project-profile-error", form.ProfileError)
+				</label>
+			</div>
+			<details class="project-advanced" open?={ form.Description != "" || form.Setup != "" }>
+				<summary>Advanced setup</summary>
+				<div class="grid gap-4 pt-3">
+					<label class="grid gap-2">
+						<span class="text-sm font-medium">Description</span>
+						<textarea class="textarea w-full" name="description" rows="2" maxlength="2000" placeholder="What the project does. The setup agent reads this.">{ form.Description }</textarea>
+					</label>
+					<label class="grid gap-2">
+						<span class="text-sm font-medium">Setup instructions</span>
+						<textarea class="textarea w-full font-mono text-xs" name="setup" rows="4" maxlength="8000" placeholder="For example: needs Go 1.25 and PostgreSQL client tools; run make test.">{ form.Setup }</textarea>
+					</label>
+				</div>
+			</details>
+		</section>
+		<footer class="flex flex-wrap items-center justify-end gap-2">
+			<a class="btn" data-variant="ghost" href="/admin/">Cancel</a>
+			<button class="btn" type="submit" data-create disabled?={ len(form.Profiles) == 0 }>
+				Create and build sandbox
+			</button>
+		</footer>
+	</form>
+}
+
+func branchPlaceholder(form NewProjectForm) string {
+	if form.Selected != nil && form.Selected.DefaultBranch != "" {
+		return form.Selected.DefaultBranch + " (default)"
+	}
+	return "Repository default"
+}
+
+templ repositoryURLField(form NewProjectForm) {
+	<label class="grid gap-2">
+		<span class="text-sm font-medium">Repository URL</span>
+		<input
+			class="input w-full font-mono"
+			type="url"
+			name="repository_url"
+			value={ form.RepositoryURL }
+			required
+			maxlength="2048"
+			autocomplete="off"
+			spellcheck="false"
+			placeholder="https://example.com/owner/repository.git"
+			aria-describedby="project-url-help"
+			if form.RepositoryError != "" {
+				aria-invalid="true"
+			}
+		/>
+		<span id="project-url-help" class="text-sm text-muted-foreground">
+			Any HTTPS Git remote.
+			if len(form.Sources) == 1 {
+				To browse and clone private repositories, <a class="font-medium text-foreground underline underline-offset-4" href="/admin/settings#git-providers">connect a Git provider</a>.
+			} else {
+				Private repositories need a connected provider for their host.
+			}
+		</span>
+	</label>
+}
+
+templ repositoryCombobox(form NewProjectForm) {
+	<div class="repo-combobox" data-combobox>
+		<label for="repository-query" class="text-sm font-medium">{ form.Source.Name } repository</label>
+		<div class="repo-search">
+			@searchIcon()
+			<input
+				id="repository-query"
+				class="input w-full"
+				type="search"
+				name="query"
+				value={ form.Query }
+				role="combobox"
+				aria-expanded="true"
+				aria-controls="repository-options"
+				aria-autocomplete="list"
+				autocomplete="off"
+				spellcheck="false"
+				placeholder="Search by name or owner"
+				hx-get="/admin/projects/new/repositories"
+				hx-trigger="input changed delay:250ms, search"
+				hx-include="closest form"
+				hx-target="#repository-options"
+				hx-swap="outerHTML"
+				hx-sync="this:replace"
+				hx-indicator="closest .repo-combobox"
+			/>
+			<span class="repo-search-spinner" aria-hidden="true"></span>
+		</div>
+		<noscript>
+			@refreshButton("refresh", "1", "btn w-fit", templ.Attributes{"data-variant": "outline"}) {
+				Search
+			}
+		</noscript>
+		@RepositoryOptions(form)
+	</div>
+}
+
+templ RepositoryOptions(form NewProjectForm) {
+	<ul id="repository-options" class="repo-options" role="listbox" aria-label="Repositories">
+		if form.OptionsError != "" {
+			<li class="repo-options-message text-destructive" role="none">{ form.OptionsError }</li>
+		} else if len(form.Options) == 0 {
+			<li class="repo-options-message" role="none">
+				if form.Query == "" {
+					No repositories found for this account.
+				} else {
+					No repositories match “{ form.Query }”.
+				}
+			</li>
+		} else {
+			<li class="repo-options-heading" role="none" aria-hidden="true">
+				if form.Query == "" {
+					Recently updated
+				} else if len(form.Options) == 1 {
+					1 match
+				} else {
+					{ fmt.Sprintf("%d matches", len(form.Options)) }
+				}
+			</li>
+		}
+		for i, option := range form.Options {
+			<li role="none">
+				@refreshButton("pick", option.FullName, "repo-option", templ.Attributes{"id": fmt.Sprintf("repository-option-%d", i), "role": "option", "aria-selected": "false"}) {
+					<span class="grid min-w-0 flex-1 gap-0.5 text-left">
+						<span class="flex min-w-0 items-center gap-2">
+							@repositoryName(option)
+							@repositoryTags(option)
+						</span>
+						if option.Description != "" {
+							<span class="truncate text-xs text-muted-foreground">{ option.Description }</span>
+						}
+					</span>
+					<span class="repo-option-meta">
+						if option.Updated != "" {
+							<span title={ "Updated " + option.Updated }>{ option.Updated }</span>
+						}
+						<svg class="repo-option-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>
+					</span>
+				}
+			</li>
+		}
+	</ul>
+}
+
+templ repositoryName(option RepositoryOption) {
+	<span class="truncate text-sm">
+		<span class="text-muted-foreground">{ option.Owner }/</span><span class="font-medium text-foreground">{ option.Name }</span>
+	</span>
+}
+
+templ repositoryTags(option RepositoryOption) {
+	if option.Private {
+		<span class="repo-tag">
+			<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>
+			Private
+		</span>
+	}
+	if option.Fork {
+		<span class="repo-tag">Fork</span>
+	}
+	if option.Archived {
+		<span class="repo-tag">Archived</span>
+	}
+}
+
+templ selectedRepository(form NewProjectForm) {
+	<input type="hidden" name="repository" value={ form.Selected.FullName }/>
+	<div class="repo-selected">
+		<svg class="repo-selected-check" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8.5 12.5 2.5 2.5 4.5-5"></path></svg>
+		<div class="grid min-w-0 flex-1 gap-1">
+			<div class="flex min-w-0 items-center gap-2">
+				@repositoryName(*form.Selected)
+				@repositoryTags(*form.Selected)
+			</div>
+			<p class="text-xs text-muted-foreground">
+				{ form.Source.Name }
+				if form.Selected.DefaultBranch != "" {
+					· default branch <code class="font-mono">{ form.Selected.DefaultBranch }</code>
+				}
+			</p>
+		</div>
+		@refreshButton("pick", "", "btn", templ.Attributes{"data-variant": "outline", "data-size": "sm"}) {
+			Change
+		}
+	</div>
+}
+
+templ linkIcon() {
+	<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"></path><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"></path></svg>
+}
+
+templ searchIcon() {
+	<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="repo-search-icon" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+}
+
+// ProjectRow is a project on the projects page.
+type ProjectRow struct {
+	ID          string
+	Name        string
+	Repository  string
+	Status      string
+	StatusLabel string
+}
+
+templ Projects(rows []ProjectRow) {
+	@components.AdminLayout("Projects", "projects") {
+		<section class="settings-section">
+			<header class="settings-section-header">
+				<div>
+					<h2 class="text-base font-semibold tracking-tight">Projects</h2>
+					<p class="mt-1 text-sm text-muted-foreground">Each project has its own workspace and sandbox image.</p>
+				</div>
+				<a class="btn w-fit" href={ templ.SafeURL(newProjectPath) }>
+					@plusIcon()
+					New project
+				</a>
+			</header>
+			if len(rows) == 0 {
+				<div class="settings-empty">
+					<h3 class="text-sm font-medium">No projects yet</h3>
+					<p class="text-sm text-muted-foreground">Create a project from a repository to build its sandbox.</p>
+				</div>
+			} else {
+				<ul class="settings-list">
+					for _, row := range rows {
+						<li>
+							<a class="settings-row hover:bg-muted/50" href={ templ.SafeURL("/admin/projects/" + row.ID) }>
+								<span class="grid min-w-0 gap-1">
+									<span class="truncate text-sm font-medium">{ row.Name }</span>
+									<span class="truncate font-mono text-xs text-muted-foreground">{ row.Repository }</span>
+								</span>
+								@statusBadge(row.Status, row.StatusLabel)
+							</a>
+						</li>
+					}
+				</ul>
+			}
+		</section>
+	}
+}
+
+templ statusBadge(status, label string) {
+	<span class="status-pill" data-status={ status }>
+		<span class="status-pill-dot" aria-hidden="true"></span>
+		{ label }
+	</span>
+}
+
+// Provision states shown on a project page.
+const (
+	ProvisionIdle      = "idle"
+	ProvisionQueued    = "queued"
+	ProvisionBuilding  = "building"
+	ProvisionReady     = "ready"
+	ProvisionFailed    = "failed"
+	ProvisionCancelled = "cancelled"
+)
+
+type StepView struct {
+	ID       string
+	Title    string
+	Detail   string
+	State    string
+	Duration string
+	Attempt  string
+}
+
+type LogLine struct {
+	Time  string
+	Stamp string
+	Step  string
+	Kind  string
+	Text  string
+}
+
+type CheckView struct {
+	Name     string
+	Dir      string
+	Expected string
+	Output   string
+	Exit     int
+	Passed   bool
+	Advisory bool
+}
+
+type Fact struct {
+	Label string
+	Value string
+	Mono  bool
+}
+
+type ProvisionView struct {
+	ProjectID    string
+	State        string
+	StateLabel   string
+	Headline     string
+	Summary      string
+	Activity     string
+	Elapsed      string
+	Error        string
+	ErrorDetail  string
+	Steps        []StepView
+	Polling      bool
+	Offset       int64
+	Lines        []LogLine
+	ResetLog     bool
+	Checks       []CheckView
+	ChecksPassed int
+	Facts        []Fact
+	CanCancel    bool
+	CanRetry     bool
+	Profiles     []ProfileOption
+	ProfileID    string
+	Notice       string
+}
+
+type ProjectPage struct {
+	ID         string
+	Name       string
+	Repository string
+	Branch     string
+	Progress   ProvisionView
+}
+
+templ ProjectDetail(page ProjectPage) {
+	@components.AdminLayout(page.Name, "project/"+page.ID) {
+		<div class="project-page">
+			<header class="flex flex-wrap items-start justify-between gap-3">
+				<div class="grid min-w-0 gap-1">
+					<h2 class="truncate text-xl font-semibold tracking-tight">{ page.Name }</h2>
+					<p class="flex min-w-0 flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+						<span class="truncate font-mono">{ page.Repository }</span>
+						if page.Branch != "" {
+							<span aria-hidden="true">·</span>
+							<code class="font-mono">{ page.Branch }</code>
+						}
+					</p>
+				</div>
+			</header>
+			if page.Progress.Notice != "" {
+				<p class="text-sm text-muted-foreground" role="status">{ page.Progress.Notice }</p>
+			}
+			@ProvisionStatus(page.Progress)
+			<details class="provision-details" open?={ page.Progress.State == ProvisionFailed }>
+				<summary>
+					<span>Build details</span>
+					<span class="text-xs font-normal text-muted-foreground">Live log, validation checks and image metadata</span>
+				</summary>
+				<div class="grid gap-5 pt-4">
+					<section class="grid gap-2" aria-labelledby="provision-log-title">
+						<h3 id="provision-log-title" class="text-sm font-semibold">Live log</h3>
+						<div id="provision-log" class="log-pane" role="log" tabindex="0" data-autoscroll>
+							@logLines(page.Progress.Lines)
+						</div>
+					</section>
+					@provisionChecks(page.Progress, false)
+					@provisionFacts(page.Progress.Facts, false)
+				</div>
+			</details>
+		</div>
+	}
+	<script src="/admin/assets/projects.js" defer></script>
+}
+
+// ProvisionUpdate answers a poll: the status card, new log lines, and the
+// latest checks and metadata.
+templ ProvisionUpdate(v ProvisionView) {
+	@ProvisionStatus(v)
+	if v.ResetLog {
+		<div id="provision-log" hx-swap-oob="innerHTML">
+			@logLines(v.Lines)
+		</div>
+	} else if len(v.Lines) > 0 {
+		<div id="provision-log" hx-swap-oob="beforeend">
+			@logLines(v.Lines)
+		</div>
+	}
+	@provisionChecks(v, true)
+	@provisionFacts(v.Facts, true)
+}
+
+templ ProvisionStatus(v ProvisionView) {
+	<section
+		id="provision-status"
+		class="provision-card"
+		data-state={ v.State }
+		aria-labelledby="provision-headline"
+		if v.Polling {
+			hx-get={ fmt.Sprintf("/admin/projects/%s/progress?after=%d", v.ProjectID, v.Offset) }
+			hx-trigger="every 1s"
+			hx-swap="outerHTML"
+		}
+	>
+		<header class="provision-header">
+			<div class="grid min-w-0 gap-1">
+				<div class="flex flex-wrap items-center gap-2">
+					@statusBadge(v.State, v.StateLabel)
+					if v.Elapsed != "" {
+						<span class="font-mono text-xs text-muted-foreground tabular-nums">{ v.Elapsed }</span>
+					}
+				</div>
+				<h3 id="provision-headline" class="text-lg font-semibold tracking-tight">{ v.Headline }</h3>
+				if v.Summary != "" {
+					<p class="text-sm text-muted-foreground">{ v.Summary }</p>
+				}
+			</div>
+			if v.CanCancel {
+				<form method="post" action={ templ.SafeURL("/admin/projects/" + v.ProjectID + "/cancel") }>
+					<button class="btn" data-variant="outline" type="submit">Cancel build</button>
+				</form>
+			}
+		</header>
+		if v.Activity != "" {
+			<p class="provision-activity" role="status" aria-live="polite">
+				if v.State == ProvisionBuilding {
+					<span class="provision-pulse" aria-hidden="true"></span>
+				}
+				<span class="min-w-0 truncate">{ v.Activity }</span>
+			</p>
+		}
+		<ol class="stepper" aria-label="Build steps">
+			for _, step := range v.Steps {
+				<li class="stepper-item" data-state={ step.State }>
+					<span class="stepper-marker" aria-hidden="true">
+						switch step.State {
+							case "done":
+								<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg>
+							case "failed", "cancelled":
+								<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17"></path></svg>
+						}
+					</span>
+					<div class="grid min-w-0 gap-0.5">
+						<div class="flex flex-wrap items-baseline gap-x-2">
+							<span class="text-sm font-medium">{ step.Title }</span>
+							if step.Attempt != "" {
+								<span class="text-xs text-muted-foreground">{ step.Attempt }</span>
+							}
+							if step.Duration != "" {
+								<span class="ml-auto font-mono text-xs text-muted-foreground tabular-nums">{ step.Duration }</span>
+							}
+						</div>
+						if step.Detail != "" {
+							<p class="stepper-detail">{ step.Detail }</p>
+						}
+					</div>
+					<span class="sr-only">{ stepStateLabel(step.State) }</span>
+				</li>
+			}
+		</ol>
+		if v.Error != "" {
+			<div class="alert" data-variant="destructive" role="alert">
+				<h4>{ errorTitle(v.State) }</h4>
+				<section>
+					<p>{ v.Error }</p>
+					if v.ErrorDetail != "" && v.ErrorDetail != v.Error {
+						<p class="mt-1 font-mono text-xs wrap-anywhere opacity-80">{ v.ErrorDetail }</p>
+					}
+				</section>
+			</div>
+		}
+		if v.CanRetry {
+			<form class="provision-retry" method="post" action={ templ.SafeURL("/admin/projects/" + v.ProjectID + "/provision") }>
+				if len(v.Profiles) == 0 {
+					<p class="text-sm text-muted-foreground">Save an LLM profile that uses an API key to build this sandbox.</p>
+				} else {
+					<label class="grid min-w-0 flex-1 gap-1.5">
+						<span class="text-xs font-medium text-muted-foreground">LLM profile</span>
+						<select class="select w-full" name="profile" required>
+							for _, p := range v.Profiles {
+								<option value={ p.ID } selected?={ p.ID == v.ProfileID }>{ p.Label }</option>
+							}
+						</select>
+					</label>
+					<button class="btn" type="submit">
+						if v.State == ProvisionIdle {
+							Build sandbox
+						} else if v.State == ProvisionReady {
+							Rebuild
+						} else {
+							Retry build
+						}
+					</button>
+				}
+			</form>
+		}
+		if v.Polling {
+			<noscript><a class="w-fit text-sm underline" href={ templ.SafeURL("/admin/projects/" + v.ProjectID) }>Refresh status</a></noscript>
+		}
+	</section>
+}
+
+func stepStateLabel(state string) string {
+	switch state {
+	case "done":
+		return "Complete"
+	case "active":
+		return "In progress"
+	case "failed":
+		return "Failed"
+	case "cancelled":
+		return "Cancelled"
+	}
+	return "Not started"
+}
+
+func errorTitle(state string) string {
+	if state == ProvisionCancelled {
+		return "Build cancelled"
+	}
+	return "Build failed"
+}
+
+templ logLines(lines []LogLine) {
+	for _, line := range lines {
+		<div class="log-line" data-kind={ line.Kind }>
+			<time class="log-time" datetime={ line.Stamp }>{ line.Time }</time>
+			<span class="log-step">{ line.Step }</span>
+			<span class="log-text">{ line.Text }</span>
+		</div>
+	}
+}
+
+templ provisionChecks(v ProvisionView, oob bool) {
+	<section
+		id="provision-checks"
+		class="grid gap-2"
+		aria-labelledby="provision-checks-title"
+		if oob {
+			hx-swap-oob="true"
+		}
+	>
+		<h3 id="provision-checks-title" class="flex items-baseline gap-2 text-sm font-semibold">
+			Validation checks
+			if len(v.Checks) > 0 {
+				<span class="text-xs font-normal text-muted-foreground">{ fmt.Sprintf("%d of %d passed", v.ChecksPassed, len(v.Checks)) }</span>
+			}
+		</h3>
+		if len(v.Checks) == 0 {
+			<p class="text-sm text-muted-foreground">Checks appear after the agent finishes and the candidate image starts.</p>
+		} else {
+			<ul class="check-list">
+				for _, check := range v.Checks {
+					<li class="check-item" data-passed={ fmt.Sprint(check.Passed) } data-advisory={ fmt.Sprint(check.Advisory) }>
+						<details>
+							<summary>
+								<span class="check-mark" aria-hidden="true"></span>
+								<span class="min-w-0 flex-1 truncate font-mono text-xs">{ check.Name }</span>
+								if check.Advisory {
+									<span class="badge" data-variant="outline">Advisory</span>
+								}
+								<span class="font-mono text-xs text-muted-foreground tabular-nums">{ fmt.Sprintf("exit %d", check.Exit) }</span>
+							</summary>
+							<div class="grid gap-1 px-3 pb-3 text-xs">
+								if check.Expected != "" {
+									<p class="text-muted-foreground">Expected: { check.Expected }</p>
+								}
+								if check.Dir != "" {
+									<p class="text-muted-foreground">Directory: <code class="font-mono">{ check.Dir }</code></p>
+								}
+								if check.Output != "" {
+									<pre class="log-pane max-h-60 whitespace-pre-wrap">{ check.Output }</pre>
+								}
+							</div>
+						</details>
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}
+
+templ provisionFacts(facts []Fact, oob bool) {
+	<section
+		id="provision-facts"
+		class="grid gap-2"
+		aria-labelledby="provision-facts-title"
+		if oob {
+			hx-swap-oob="true"
+		}
+	>
+		<h3 id="provision-facts-title" class="text-sm font-semibold">Technical details</h3>
+		<dl class="fact-list">
+			for _, fact := range facts {
+				<div>
+					<dt>{ fact.Label }</dt>
+					<dd class={ templ.KV("font-mono text-xs", fact.Mono) }>{ fact.Value }</dd>
+				</div>
+			}
+		</dl>
+	</section>
+}

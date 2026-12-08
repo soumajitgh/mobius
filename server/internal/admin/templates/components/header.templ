@@ -1,5 +1,7 @@
 package components
 
+import "strings"
+
 templ siteHeader() {
 	<header class="page-gutters site-header admin-top-row">
 		@brandLink()
@@ -43,6 +45,80 @@ templ adminSidebar(section string) {
 				<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"></rect><path d="M6.5 12h3l1.5-3.5 2 7 1.5-3.5h3"></path></svg>
 				Monitoring
 			</a>
+			<a
+				href="/admin/projects"
+				class="admin-nav-link md:hidden"
+				if strings.HasPrefix(section, "project") {
+					aria-current="page"
+				}
+			>
+				@folderIcon()
+				Projects
+			</a>
+			@sidebarProjectList(section, sidebarProjects(ctx))
 		</nav>
 	</aside>
+}
+
+// sidebarProjectList shows projects on wide screens. Each project can list
+// its sessions underneath. Narrow screens link to the projects page instead.
+templ sidebarProjectList(section string, projects []NavProject) {
+	<section class="admin-nav-group" aria-labelledby="admin-nav-projects-title">
+		<div class="admin-nav-heading">
+			<h2 id="admin-nav-projects-title">Projects</h2>
+			<a
+				href="/admin/projects/new"
+				class="admin-nav-action"
+				aria-label="New project"
+				title="New project"
+				if section == "projects/new" {
+					aria-current="page"
+				}
+			>
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>
+			</a>
+		</div>
+		if len(projects) == 0 {
+			<a class="admin-nav-empty" href="/admin/projects/new">Create your first project</a>
+		} else {
+			<ul class="admin-nav-projects">
+				for _, p := range projects {
+					<li>
+						<a
+							href={ templ.SafeURL(p.Href) }
+							class="admin-nav-link admin-nav-project"
+							if section == "project/"+p.ID {
+								aria-current="page"
+							}
+						>
+							@folderIcon()
+							<span class="min-w-0 flex-1 truncate">{ p.Name }</span>
+							<span class="admin-nav-status" data-status={ p.Status } title={ projectStatusLabel(p.Status) }>
+								<span class="sr-only">{ projectStatusLabel(p.Status) }</span>
+							</span>
+						</a>
+						if len(p.Sessions) > 0 {
+							<ul class="admin-nav-sessions" aria-label={ p.Name + " sessions" }>
+								for _, session := range p.Sessions {
+									<li>
+										<a
+											href={ templ.SafeURL(session.Href) }
+											class="admin-nav-session"
+											if section == "session/"+session.ID {
+												aria-current="page"
+											}
+										>{ session.Title }</a>
+									</li>
+								}
+							</ul>
+						}
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}
+
+templ folderIcon() {
+	<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h3.6l2 2.2H18a2.5 2.5 0 0 1 2.5 2.5v6.8A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5z"></path></svg>
 }

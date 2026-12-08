@@ -35,8 +35,11 @@ func (gitStub) Verify(_ context.Context, token string) (gitprovider.Account, err
 	}
 	return gitprovider.Account{}, gitprovider.ErrRejected
 }
-func (gitStub) Repository(context.Context, string, gitprovider.Repository) (gitprovider.RepositoryInfo, error) {
-	return gitprovider.RepositoryInfo{}, nil
+func (gitStub) Repository(_ context.Context, _ string, repo gitprovider.Repository) (gitprovider.RepositoryInfo, error) {
+	if repo.Name == "hidden" {
+		return gitprovider.RepositoryInfo{}, gitprovider.ErrRepositoryAccess
+	}
+	return gitprovider.RepositoryInfo{DefaultBranch: "main"}, nil
 }
 func (gitStub) AuthHeader(token string) string { return "Authorization: Bearer " + token }
 

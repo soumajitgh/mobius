@@ -61,9 +61,6 @@ func provisionProject(ctx context.Context, create project.CreateRequest, id, pro
 	if err != nil {
 		return err
 	}
-	if !cfg.SandboxEnabled {
-		return errors.New("set MOBIUS_SANDBOX_ENABLED=true to provision a project")
-	}
 	db, err := database.OpenSQLite(ctx, cfg.DataDir.DatabasePath())
 	if err != nil {
 		return err

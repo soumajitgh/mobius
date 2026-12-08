@@ -290,30 +290,87 @@ func (s *Service) Disconnect(ctx context.Context, owner uuid.UUID, kind Kind) er
 // token returns the provider for a Git host and the owner's usable token for it.
 // A token the provider refused counts as not connected.
 func (s *Service) token(ctx context.Context, owner uuid.UUID, host string) (Provider, string, bool, error) {
-	var provider Provider
 	for _, p := range s.registry.Providers() {
 		if p.Host() == host {
-			provider = p
-			break
+			token, managed, err := s.tokenFor(ctx, owner, p)
+			return p, token, managed, err
 		}
 	}
-	if provider == nil {
-		return nil, "", false, ErrNotConnected
-	}
+	return nil, "", false, ErrNotConnected
+}
+
+// tokenFor returns the owner's usable token for a provider.
+func (s *Service) tokenFor(ctx context.Context, owner uuid.UUID, provider Provider) (string, bool, error) {
 	var sealed []byte
 	var managed bool
 	err := s.db.QueryRowContext(ctx, "SELECT sealed_token, managed FROM git_provider_tokens WHERE owner_id=? AND provider=? AND status<>?", owner.String(), string(provider.Kind()), StatusInvalid).Scan(&sealed, &managed)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, "", false, ErrNotConnected
+		return "", false, ErrNotConnected
 	}
 	if err != nil {
-		return nil, "", false, err
+		return "", false, err
 	}
 	plain, err := s.aead.Open(nil, nil, sealed, tokenAAD(owner.String(), string(provider.Kind())))
 	if err != nil {
-		return nil, "", false, fmt.Errorf("decrypt %s token: check MOBIUS_SECRET_TOKEN", provider.Name())
+		return "", false, fmt.Errorf("decrypt %s token: check MOBIUS_SECRET_TOKEN", provider.Name())
 	}
-	return provider, string(plain), managed, nil
+	return string(plain), managed, nil
+}
+
+// Browsable reports whether a provider can list repositories for the picker.
+func (s *Service) Browsable(kind Kind) bool {
+	provider, err := s.registry.Get(kind)
+	if err != nil {
+		return false
+	}
+	_, ok := provider.(RepositoryBrowser)
+	return ok
+}
+
+// browser returns a browsable provider and the owner's usable token for it.
+func (s *Service) browser(ctx context.Context, owner uuid.UUID, kind Kind) (Provider, RepositoryBrowser, string, error) {
+	provider, err := s.registry.Get(kind)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	browser, ok := provider.(RepositoryBrowser)
+	if !ok {
+		return nil, nil, "", ErrUnsupported
+	}
+	token, _, err := s.tokenFor(ctx, owner, provider)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	return provider, browser, token, nil
+}
+
+// Repositories lists repositories the owner's token for a provider can read,
+// best match first. It returns ErrNotConnected without a usable token and
+// ErrUnsupported for a provider that cannot list repositories.
+func (s *Service) Repositories(ctx context.Context, owner uuid.UUID, kind Kind, query string, limit int) ([]RepositorySummary, error) {
+	_, browser, token, err := s.browser(ctx, owner, kind)
+	if err != nil {
+		return nil, err
+	}
+	return browser.Repositories(ctx, token, query, limit)
+}
+
+// LookupRepository resolves a provider path such as owner/name and checks
+// that the owner's token can read it.
+func (s *Service) LookupRepository(ctx context.Context, owner uuid.UUID, kind Kind, path string) (RepositorySummary, error) {
+	provider, browser, token, err := s.browser(ctx, owner, kind)
+	if err != nil {
+		return RepositorySummary{}, err
+	}
+	repo, err := provider.ParseRepository(&url.URL{Path: "/" + strings.Trim(path, "/")})
+	if err != nil {
+		return RepositorySummary{}, err
+	}
+	info, err := provider.Repository(ctx, token, repo)
+	if err != nil {
+		return RepositorySummary{}, err
+	}
+	return RepositorySummary{Repository: repo, CloneURL: browser.CloneURL(repo), DefaultBranch: info.DefaultBranch, Private: info.Private}, nil
 }
 
 // RepositoryAuth returns Git credentials for an HTTPS remote on a connected

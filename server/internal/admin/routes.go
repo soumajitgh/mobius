@@ -40,6 +40,9 @@ var formJS []byte
 //go:embed assets/dialog.js
 var dialogJS []byte
 
+//go:embed assets/projects.js
+var projectsJS []byte
+
 //go:embed assets/geist.woff2
 var geist []byte
 
@@ -52,15 +55,20 @@ var assets = map[string]struct {
 }{
 	"form.js":          {"application/javascript", formJS},
 	"dialog.js":        {"application/javascript", dialogJS},
+	"projects.js":      {"application/javascript", projectsJS},
 	"app.css":          {"text/css; charset=utf-8", css},
 	"htmx.min.js":      {"text/javascript; charset=utf-8", htmx},
 	"geist.woff2":      {"font/woff2", geist},
 	"geist-mono.woff2": {"font/woff2", geistMono},
 }
 
-func Routes(ctx context.Context, service *system.Service, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, limit func(http.Handler) http.Handler, logger *zap.SugaredLogger) http.Handler {
+func Routes(ctx context.Context, service *system.Service, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects Projects, limit func(http.Handler) http.Handler, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(Security)
+	projectPages := projectAdmin{Projects: projects, git: gitService, llm: llmService, logger: logger}
+	if projects.Manager != nil {
+		r.Use(projectPages.withNavigation)
+	}
 	settings := llmAdmin{llm: llmService, git: gitService, identity: identityService, logger: logger}
 	forms(r, identityService, limit, func(p identity.Principal) {
 		if settings.oauth != nil {
@@ -72,6 +80,9 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 	})
 	if gitService != nil {
 		settings.gitRoutes(r, limit)
+	}
+	if projects.Manager != nil {
+		projectPages.routes(r, limit)
 	}
 	if llmService != nil {
 		settings.oauth = newOAuthAttempts(ctx)

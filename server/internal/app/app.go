@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/server/internal/admin"
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/database"
@@ -75,9 +76,11 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if len(applied) > 0 {
 		logger.Infow("applied database migrations", "count", len(applied))
 	}
-	if _, err := project.New(ctx, db.Pool, cfg.DataDir.ProjectsPath()); err != nil {
+	projects, err := project.New(ctx, db.Pool, cfg.DataDir.ProjectsPath())
+	if err != nil {
 		return fmt.Errorf("initialize projects: %w", err)
 	}
+	projectServices := admin.Projects{Manager: projects}
 	gitService, err := gitprovider.New(db.Pool, cfg.Secret, nil)
 	if err != nil {
 		return fmt.Errorf("configure Git providers: %w", err)
@@ -87,29 +90,35 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	syncGit := syncGitTokensHook(identityStore, gitService, cfg.GitEnvironment, logger)
 	identityService := identity.New(identityStore, cfg.Secret, logger, syncKeys, syncGit)
 
-	if cfg.SandboxEnabled {
-		ping, cancel := context.WithTimeout(ctx, 5*time.Second)
-		engine, err := docker.New(ping)
-		cancel()
-		if err != nil {
-			return fmt.Errorf("initialize sandbox backend: %w", err)
-		}
-		defer engine.Close()
-		workspace, err := project.NewWorkspace(cfg.DataDir.ProjectsPath())
-		if err != nil {
-			return err
-		}
-		sandboxes, err := sandbox.New(db.Pool, workspace, engine, cfg.SandboxLimits)
-		if err != nil {
-			return err
-		}
-		recovery, cancel := context.WithTimeout(ctx, 30*time.Second)
-		err = sandboxes.Recover(recovery)
-		cancel()
-		if err != nil {
-			logger.Warnw("recover project sandboxes", "error", err)
-		}
+	// Docker is required: every project builds and runs in a sandbox container.
+	ping, cancel := context.WithTimeout(ctx, 5*time.Second)
+	engine, err := docker.New(ping)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("project sandboxes require Docker Engine on this host: %w", err)
 	}
+	defer engine.Close()
+	workspace, err := project.NewWorkspace(cfg.DataDir.ProjectsPath())
+	if err != nil {
+		return err
+	}
+	sandboxes, err := sandbox.New(db.Pool, workspace, engine, cfg.SandboxLimits)
+	if err != nil {
+		return err
+	}
+	recovery, cancel := context.WithTimeout(ctx, 30*time.Second)
+	err = sandboxes.Recover(recovery)
+	cancel()
+	if err != nil {
+		logger.Warnw("recover project sandboxes", "error", err)
+	}
+	provisioner := &sandbox.Provisioner{Lifecycle: sandboxes, Projects: projects, Profiles: llmService, Git: gitService}
+	jobs := sandbox.NewJobs(ctx, provisioner.Provision, func(req sandbox.ProvisionRequest, err error) {
+		logger.Warnw("project sandbox build failed", "project", req.ProjectID, "error", err)
+	})
+	// Stopping cancels a running build and waits for its cleanup.
+	defer jobs.Stop()
+	projectServices.Sandboxes, projectServices.Jobs = sandboxes, jobs
 	var hooks []StartupHook
 	if !cfg.Production && cfg.DevRootUser != nil {
 		hooks = append(hooks, syncDevRootUserHook(identityService, *cfg.DevRootUser))
@@ -128,14 +137,14 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 		return fmt.Errorf("listen on %s: %w", cfg.Address(), err)
 	}
 	defer listener.Close()
-	return runListener(ctx, listener, cfg, identityService, llmService, gitService, logger)
+	return runListener(ctx, listener, cfg, identityService, llmService, gitService, projectServices, logger)
 }
 
-func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, logger *zap.SugaredLogger) error {
+func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects admin.Projects, logger *zap.SugaredLogger) error {
 	journal := event.New(cfg.EventRetention)
 	service := system.New(journal, time.Now)
 	stream := httpserver.NewStream(journal, api.WriteProblem)
-	server := httpserver.New(httpserver.Router(ctx, service, journal, stream, identityService, llmService, gitService, cfg, logger), logger)
+	server := httpserver.New(httpserver.Router(ctx, service, journal, stream, identityService, llmService, gitService, projects, cfg, logger), logger)
 
 	if err := service.Start(); err != nil {
 		return fmt.Errorf("initialize system: %w", err)

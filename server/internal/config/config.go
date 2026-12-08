@@ -34,7 +34,6 @@ type Config struct {
 	LogLevel       zapcore.Level
 	EventRetention int
 	DataDir        DataDir
-	SandboxEnabled bool
 	RunnerURL      string
 	SandboxLimits  sandbox.Limits
 	DevRootUser    *DevRootUser
@@ -73,10 +72,6 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	cfg.GitEnvironment, err = gitprovider.LoadEnvironmentTokens(lookup)
 	if err != nil {
 		return Config{}, err
-	}
-	cfg.SandboxEnabled, err = strconv.ParseBool(value("MOBIUS_SANDBOX_ENABLED", "false"))
-	if err != nil {
-		return Config{}, errors.New("invalid MOBIUS_SANDBOX_ENABLED")
 	}
 	cfg.SandboxLimits = sandbox.DefaultLimits()
 	if limits := value("MOBIUS_SANDBOX_LIMITS", ""); limits != "" {

@@ -16,6 +16,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/database"
 	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/llm"
+	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/migrations"
 	"go.uber.org/zap"
 )
@@ -25,7 +26,7 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := config.Config{Host: "127.0.0.1", Port: freeTestPort(t),
+	cfg := config.Config{SandboxLimits: sandbox.DefaultLimits(), Host: "127.0.0.1", Port: freeTestPort(t),
 		DataDir: dataDir, Secret: make([]byte, 32), EventRetention: 256}
 	keys, err := llm.LoadEnvironmentKeys(func(name string) (string, bool) {
 		if name == "OPENAI_API_KEY" {
@@ -117,7 +118,7 @@ func TestFailedSQLiteMigrationPreventsStartup(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	cfg := config.Config{DataDir: dataDir, Host: "127.0.0.1", Secret: make([]byte, 32)}
+	cfg := config.Config{SandboxLimits: sandbox.DefaultLimits(), DataDir: dataDir, Host: "127.0.0.1", Secret: make([]byte, 32)}
 	err = Run(ctx, cfg, zap.NewNop().Sugar())
 	if err == nil || !strings.Contains(err.Error(), "apply SQLite migrations") || !strings.Contains(err.Error(), path) {
 		t.Fatalf("startup migration error: %v", err)
@@ -146,7 +147,7 @@ func TestDevelopmentRootUserSyncedOnStartup(t *testing.T) {
 		}
 		var initialTokens api.TokenPair
 		t.Run("initial boot creates root admin", func(t *testing.T) {
-			cfg := config.Config{
+			cfg := config.Config{SandboxLimits: sandbox.DefaultLimits(),
 				Host:           "127.0.0.1",
 				Port:           freeTestPort(t),
 				DataDir:        dataDir,
@@ -172,7 +173,7 @@ func TestDevelopmentRootUserSyncedOnStartup(t *testing.T) {
 		})
 
 		t.Run("restart with same credentials preserves session", func(t *testing.T) {
-			cfg := config.Config{
+			cfg := config.Config{SandboxLimits: sandbox.DefaultLimits(),
 				Host:           "127.0.0.1",
 				Port:           freeTestPort(t),
 				DataDir:        dataDir,
@@ -186,7 +187,7 @@ func TestDevelopmentRootUserSyncedOnStartup(t *testing.T) {
 		})
 
 		t.Run("restart with updated password rotates credentials and revokes sessions", func(t *testing.T) {
-			cfg := config.Config{
+			cfg := config.Config{SandboxLimits: sandbox.DefaultLimits(),
 				Host:           "127.0.0.1",
 				Port:           freeTestPort(t),
 				DataDir:        dataDir,
@@ -202,7 +203,7 @@ func TestDevelopmentRootUserSyncedOnStartup(t *testing.T) {
 		})
 
 		t.Run("restart with new email renames the sole account", func(t *testing.T) {
-			cfg := config.Config{
+			cfg := config.Config{SandboxLimits: sandbox.DefaultLimits(),
 				Host:           "127.0.0.1",
 				Port:           freeTestPort(t),
 				DataDir:        dataDir,
@@ -222,7 +223,7 @@ func TestDevelopmentRootUserSyncedOnStartup(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cfg := config.Config{
+		cfg := config.Config{SandboxLimits: sandbox.DefaultLimits(),
 			Host:           "127.0.0.1",
 			Port:           freeTestPort(t),
 			DataDir:        dataDir,
@@ -249,7 +250,7 @@ func TestStartupHookFailurePreventsListener(t *testing.T) {
 		t.Fatal(err)
 	}
 	hookErr := errors.New("boom")
-	cfg := config.Config{
+	cfg := config.Config{SandboxLimits: sandbox.DefaultLimits(),
 		Host:           "127.0.0.1",
 		Port:           freeTestPort(t),
 		DataDir:        dataDir,

@@ -111,6 +111,21 @@ func (p *Provisioner) Provision(ctx context.Context, req ProvisionRequest) (_ *S
 		return nil, err
 	}
 	defer lock.Close()
+	progress, err := p.startProgress(pr.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer progress.Close()
+	defer func() {
+		if err != nil {
+			state := StateFailed
+			if ctx.Err() != nil {
+				state = StateCancelled
+			}
+			progress.emit(ProgressEvent{State: state, Message: err.Error()})
+		}
+	}()
+	progress.start(StepPrepare, 0, "Preparing the project workspace")
 	ids, err := p.projectIDs(ctx)
 	if err != nil {
 		return nil, err
@@ -172,16 +187,36 @@ func (p *Provisioner) Provision(ctx context.Context, req ProvisionRequest) (_ *S
 	if err != nil {
 		return nil, err
 	}
+	progress.redact(profile.Connection.APIKey)
+	progress.info("Using LLM profile " + profile.Profile.Name + " (" + profile.Profile.Model + ")")
+	progress.done("Workspace ready")
+	if pr.RepositoryURL == "" {
+		progress.start(StepClone, 0, "Initializing an empty repository")
+	} else {
+		progress.start(StepClone, 0, "Preparing "+pr.RepositoryURL)
+	}
 	var auth *gitprovider.HTTPAuth
 	if p.Git != nil && pr.RepositoryURL != "" {
 		if auth, err = p.Git.RepositoryAuth(ctx, req.Owner, pr.RepositoryURL); err != nil {
 			return nil, err
 		}
 	}
+	switch {
+	case auth != nil:
+		progress.info("Authenticating with the saved Git provider token")
+	case pr.RepositoryURL != "":
+		progress.info("Cloning without credentials")
+	}
 	commit, err := p.workspace.PrepareRepository(ctx, *pr, auth)
 	if err != nil {
 		return nil, err
 	}
+	if commit == "" {
+		progress.done("Repository has no commits yet")
+	} else {
+		progress.done("Checked out " + shortID(commit))
+	}
+	progress.start(StepBuilder, 0, "Snapshotting the source for the builder")
 	scratch := filepath.Join(p.workspace.ProjectRoot(pr.ID), "data", "builder")
 	if err = os.MkdirAll(scratch, 0700); err != nil {
 		return nil, err
@@ -209,6 +244,7 @@ func (p *Provisioner) Provision(ctx context.Context, req ProvisionRequest) (_ *S
 	if err != nil {
 		return nil, err
 	}
+	progress.info(fmt.Sprintf("Detected %d project checks from manifests", len(checks)))
 	log, err := os.OpenFile(filepath.Join(p.workspace.LogsPath(pr.ID), "provisioning.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
 		return nil, err
@@ -224,6 +260,7 @@ func (p *Provisioner) Provision(ctx context.Context, req ProvisionRequest) (_ *S
 	var nonce [32]byte
 	rand.Read(nonce[:])
 	password := hex.EncodeToString(nonce[:])
+	progress.redact(password)
 	operator, _ := json.Marshal(map[string]string{"description": pr.Description, "instructions": pr.SetupInstructions, "commit": commit})
 	for name, data := range map[string]string{"password": password, "key": profile.Connection.APIKey, "provider": provider, "model": profile.Profile.Model, "opencode.json": string(config), "prompt": builder.Setup + "\n" + string(operator)} {
 		if err = os.WriteFile(filepath.Join(input, name), []byte(data), 0600); err != nil {
@@ -237,6 +274,7 @@ func (p *Provisioner) Provision(ctx context.Context, req ProvisionRequest) (_ *S
 	if base.Config == nil || !slices.Equal([]string(base.Config.Entrypoint), []string{"/mobius-runner"}) || base.Config.User != "mobius" || len(base.Config.Volumes) != 0 {
 		return nil, errors.New("unexpected Mobius base image configuration")
 	}
+	progress.info("Using base image " + BaseImageTag + " " + shortID(base.ID))
 	spec := p.spec(s)
 	spec.Name = "mobius-build-" + pr.ID
 	spec.Labels[resourceLabel] = "builder"
@@ -246,10 +284,12 @@ func (p *Provisioner) Provision(ctx context.Context, req ProvisionRequest) (_ *S
 		return nil, err
 	}
 	secrets := []string{profile.Connection.APIKey, password}
+	progress.info("Created builder container " + shortID(build))
 	checksum, err := p.engine.Audit(ctx, build, secrets)
 	if err != nil {
 		return nil, err
 	}
+	progress.done("Recorded runner checksum " + shortID(checksum))
 	lastFailure := ""
 	for round := 0; round < 4; round++ {
 		stage := "building"
@@ -258,6 +298,11 @@ func (p *Provisioner) Provision(ctx context.Context, req ProvisionRequest) (_ *S
 		}
 		if err = setStage(stage, round); err != nil {
 			return nil, err
+		}
+		if round == 0 {
+			progress.start(StepAgent, round, "OpenCode is installing the project's toolchain")
+		} else {
+			progress.start(StepAgent, round, fmt.Sprintf("OpenCode is repairing failed checks (repair %d of 3)", round))
 		}
 		if err = p.engine.Start(ctx, build); err != nil {
 			return nil, err
@@ -287,6 +332,14 @@ func (p *Provisioner) Provision(ctx context.Context, req ProvisionRequest) (_ *S
 		report, err := builder.ParseReport(r.Output)
 		if err != nil {
 			report = builder.Report{Status: "blocked", Summary: err.Error()}
+		}
+		if len(report.Tools) > 0 {
+			progress.info("Agent reported tools: " + strings.Join(report.Tools, ", "))
+		}
+		if report.Status == "blocked" {
+			progress.info("Agent is blocked: " + report.Summary)
+		} else {
+			progress.done(report.Summary)
 		}
 		if round == 0 {
 			for _, tool := range report.Tools {
@@ -320,6 +373,7 @@ func (p *Provisioner) Provision(ctx context.Context, req ProvisionRequest) (_ *S
 		if err = setStage("validating", round); err != nil {
 			return nil, err
 		}
+		progress.start(StepValidate, round, "Snapshotting the candidate image")
 		candidate := fmt.Sprintf("mobius/candidate/%s:attempt-%d", pr.ID, round)
 		image, err := p.engine.Snapshot(ctx, build, candidate)
 		if err != nil {
@@ -346,6 +400,7 @@ func (p *Provisioner) Provision(ctx context.Context, req ProvisionRequest) (_ *S
 		if err = p.workspace.RuntimeOwnership(pr.ID, work); err != nil {
 			return nil, err
 		}
+		progress.info(fmt.Sprintf("Running %d checks in a fresh container", len(checks)+2))
 		results, err := p.validate(ctx, s, image, work, checksum, checks)
 		if err != nil {
 			return nil, err
@@ -369,13 +424,23 @@ func (p *Provisioner) Provision(ctx context.Context, req ProvisionRequest) (_ *S
 				signature = append(signature, fmt.Sprintf("%s/%s=%d", r.Dir, r.Name, r.Exit))
 			}
 		}
+		for _, r := range results {
+			progress.check(r)
+		}
 		if len(failures) == 0 {
+			progress.done(fmt.Sprintf("All required checks passed (%d run)", len(results)))
+			progress.start(StepPublish, 0, "Publishing the project image")
 			if err := p.publish(ctx, s, req.ProfileID, commit, base.ID, image, results); err != nil {
 				return nil, err
 			}
-			return p.Get(ctx, pr.ID)
+			published, err := p.Get(ctx, pr.ID)
+			if err == nil {
+				progress.done("Published " + published.ImageTag)
+			}
+			return published, err
 		}
 		fingerprint := strings.Join(signature, ", ")
+		progress.info(fmt.Sprintf("%d checks failed: %s", len(failures), fingerprint))
 		if _, err := fmt.Fprintf(log, "validation failed: %s\n", fingerprint); err != nil {
 			return nil, err
 		}
@@ -463,4 +528,13 @@ func (p *Provisioner) publish(ctx context.Context, s *Sandbox, profile, commit, 
 		return err
 	}
 	return nil
+}
+
+// shortID abbreviates a commit, image or container ID for display.
+func shortID(id string) string {
+	id = strings.TrimPrefix(id, "sha256:")
+	if len(id) > 12 {
+		return id[:12]
+	}
+	return id
 }
