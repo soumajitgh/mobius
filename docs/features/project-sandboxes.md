@@ -1,16 +1,32 @@
 # Project sandboxes
 
-A project owns its persistent workspace and can have one sandbox record in SQLite. The sandbox owns the project image reference and the runtime container. The native CLI creates the project, prepares its repository, and publishes a validated image to the local Docker Engine. The runtime starts on demand.
+A project owns its persistent workspace and can have one sandbox record in SQLite. The sandbox owns the project image reference and the runtime container. The admin dashboard or the native CLI creates the project, prepares its repository, and publishes a validated image to the local Docker Engine. The runtime starts on demand.
 
-## Enable Docker integration
+## Prepare Docker
+
+Mobius requires Docker Engine. The server connects to it at startup and does not start without it.
 
 1. Start Docker and run `make sandbox-base` from the repository root to build `mobius/base:v1`.
-2. Set `MOBIUS_SANDBOX_ENABLED=true` for the native server. Run it on the same host as Docker so the daemon can mount the project workspace at its local path.
+2. Run the server natively on the same host as Docker so the daemon can mount each project workspace at its local path.
 3. Run `make dev-backend`. At startup Mobius reconciles sandbox records with containers identified by project labels. Containers start on demand through the sandbox manager.
 
 New runtime containers have a default limit of 2 CPUs, 2 GiB of memory and 512 process IDs. Override individual defaults with `MOBIUS_SANDBOX_LIMITS`. For example, `{"cpus":1,"memory_bytes":1073741824,"pids":256}` applies to newly created containers.
 
-## Create a project with a development image
+## Create a project from the dashboard
+
+Complete Mobius onboarding and save an LLM profile that uses an API key. To clone private repositories, connect a Git provider first (see the next section).
+
+1. In the admin dashboard sidebar, select **+** next to **Projects**. On a narrow screen, open **Projects** and select **New project**.
+2. Choose a repository source. The picker shows a tab for each Git provider you have connected, plus **Public URL**. A provider tab lists the repositories its token can read, most recently pushed first. Type to filter by name or owner, then pick one with the mouse or the arrow keys and Enter. To use any other HTTPS remote, choose **Public URL** and paste it. Without a connected provider, the page asks for a URL directly.
+3. Check the project name, which defaults to the repository name. Leave **Branch** empty to use the repository's default branch.
+4. Choose the LLM profile that sets up the environment. Profiles that use ChatGPT sign-in are not listed because they cannot build sandboxes. Under **Advanced setup**, you can describe the project and add setup instructions for the agent.
+5. Select **Create and build sandbox**.
+
+The project page shows the build as it runs: preparing the workspace, cloning, starting the builder, installing the toolchain, validating and publishing. It refreshes every second. Open **Build details** for the live log, the result and output of each validation check, and the commit, image and container IDs. You can leave the page and come back, because the build runs on the server. The sidebar marks each project as queued, building, ready or needing attention.
+
+The server builds one sandbox at a time, and later builds wait in a queue. **Cancel build** removes a queued build or stops a running one. When a build fails, the page explains the likely cause and offers **Retry build**. The queue lives in server memory, so a restart drops queued builds and stops the running one. The project page then offers to build again.
+
+## Create a project from the CLI
 
 Complete Mobius onboarding and save an LLM profile. Use the same native account, data directory and secret token as the server. The CLI needs Git and access to the local Docker Engine. Use trusted repositories and a restricted provider key. The builder has root privileges inside its container and can read its temporary credentials.
 
@@ -18,14 +34,13 @@ From the repository root, build the CLI with `make build-backend`. If you use th
 
 ```sh
 export MOBIUS_DATA_DIR="$PWD/.mobius"
-export MOBIUS_SANDBOX_ENABLED=true
 server/bin/mobius create-project -name example \
   -repository https://github.com/OWNER/REPO.git -branch main -profile PROFILE_ID
 ```
 
 Omit `-repository` to initialize an empty project. Omit `-branch` to use the remote default. Supply optional context with `-description` and `-setup`. For a private GitHub repository, first open **Settings > Git providers** in the admin dashboard and select **Add provider**. Choose GitHub and paste a classic personal access token with the `repo` scope. That scope lets Mobius clone now, and it covers pushing branches and opening pull requests when those features arrive. Add the `workflow` scope only if agents should edit GitHub Actions workflows. Mobius verifies the token with GitHub before saving it and refuses fine-grained tokens and tokens without the `repo` scope. Because the `repo` scope reaches every repository the account can access, create the token on an account limited to the repositories Mobius should use. To manage the token from the server instead, set `MOBIUS_GITHUB_TOKEN` and restart. The server verifies it at startup and after onboarding, replaces any token saved in Settings, and shows it as managed by the environment. If GitHub refuses it, the server logs a warning, Settings explains why, and repositories clone without a token. Clear the variable and restart to remove it. During cloning, Mobius uses the saved GitHub token for `https://github.com/` repository URLs and checks that it can read the repository. Repositories on other hosts clone without credentials. GitHub Enterprise Server is not supported.
 
-The command prints the project ID before provisioning. Follow stages in `projects/<project-id>/logs/provisioning.log`. A successful run prints the image tag and immutable ID. Interrupt the foreground command with Ctrl-C. To retry the same checkout, run the following command.
+The command prints the project ID before provisioning. Follow stages in `projects/<project-id>/logs/provisioning.log`, or open the project in the dashboard, which reads the detailed log in `projects/<project-id>/logs/provisioning.jsonl`. A successful run prints the image tag and immutable ID. Interrupt the foreground command with Ctrl-C. To retry the same checkout, run the following command.
 
 ```sh
 server/bin/mobius provision-project -project PROJECT_ID -profile PROFILE_ID

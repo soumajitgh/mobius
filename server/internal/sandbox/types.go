@@ -26,6 +26,10 @@ type Sandbox struct {
 	UpdatedAt        time.Time
 }
 
+// Building reports whether the record shows a build in progress, which may
+// belong to another process such as the CLI.
+func (s Sandbox) Building() bool { return activeStage(s.Stage) }
+
 type SandboxStatus string
 
 const (

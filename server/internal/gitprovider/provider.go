@@ -78,6 +78,30 @@ type Provider interface {
 	AuthHeader(token string) string
 }
 
+// RepositorySummary describes a repository a token can read.
+type RepositorySummary struct {
+	Repository
+	Description string
+	// CloneURL is a credential-free HTTPS remote.
+	CloneURL      string
+	DefaultBranch string
+	Private       bool
+	Archived      bool
+	Fork          bool
+	PushedAt      time.Time
+}
+
+// RepositoryBrowser is implemented by providers that can list the
+// repositories a token reaches, so the dashboard can offer a picker. Each
+// provider chooses its own search strategy.
+type RepositoryBrowser interface {
+	// Repositories returns repositories matching query, best match first. An
+	// empty query lists recently updated repositories.
+	Repositories(ctx context.Context, token, query string, limit int) ([]RepositorySummary, error)
+	// CloneURL returns the HTTPS remote for a repository on this provider.
+	CloneURL(repo Repository) string
+}
+
 // Registry lists the providers this server supports, in display order.
 type Registry struct{ providers []Provider }
 

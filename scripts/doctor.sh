@@ -37,15 +37,21 @@ if (( ${#compiler[@]} == 0 )) || ! printf 'int main(void) { return 0; }\n' | "${
 else
   printf '  C compiler: %s\n' "${compiler[*]}"
 fi
+if ! command -v docker >/dev/null 2>&1; then
+  printf '  docker: missing (project sandboxes require Docker Engine)\n' >&2
+  failed=1
+elif ! docker_version=$(docker info --format '{{.ServerVersion}}' 2>/dev/null); then
+  printf '  Docker daemon is unavailable. Start Docker; the server needs it at startup.\n' >&2
+  failed=1
+else
+  printf '  Docker Engine: %s\n' "$docker_version"
+fi
 check_version Node "v$(cat .nvmrc)" "$(node --version 2>/dev/null)"
 check_version npm "$(node -p "require('./mobile/package.json').engines.npm" 2>/dev/null)" "$(npm --version 2>/dev/null)"
 
 printf '\nOptional tools\n'
 if docker compose version >/dev/null 2>&1; then
   docker compose version
-  if ! docker info --format '{{.ServerVersion}}' 2>/dev/null; then
-    printf '  Docker daemon is unavailable\n'
-  fi
 else
   printf '  Docker Compose is unavailable\n'
 fi

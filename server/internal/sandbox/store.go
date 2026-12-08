@@ -13,8 +13,31 @@ type queryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
+type scanner interface{ Scan(...any) error }
+
 func load(ctx context.Context, db queryer, projectID string) (*Sandbox, error) {
-	row := db.QueryRowContext(ctx, "SELECT "+columns+" FROM sandboxes WHERE project_id=?", projectID)
+	return scan(db.QueryRowContext(ctx, "SELECT "+columns+" FROM sandboxes WHERE project_id=?", projectID))
+}
+
+// List returns the sandbox of every active project.
+func (m *Lifecycle) List(ctx context.Context) ([]Sandbox, error) {
+	rows, err := m.db.QueryContext(ctx, "SELECT "+columns+" FROM sandboxes WHERE project_id IN (SELECT id FROM projects WHERE deleted_at IS NULL)")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Sandbox
+	for rows.Next() {
+		s, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *s)
+	}
+	return out, rows.Err()
+}
+
+func scan(row scanner) (*Sandbox, error) {
 	var s Sandbox
 	var base, image, tag, container sql.NullString
 	var created, updated string

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	adminpages "github.com/soumajitgh/mobius/server/internal/admin"
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/database"
@@ -79,7 +80,7 @@ func TestOpenAIProviderConnection(t *testing.T) {
 		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader("example-upstream-detail"))}, nil
 	}))
 	journal := event.New(100)
-	router := httpserver.Router(ctx, system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), users, llm.NewService(store, validator, nil), nil, config.Config{}, log)
+	router := httpserver.Router(ctx, system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), users, llm.NewService(store, validator, nil), nil, adminpages.Projects{}, config.Config{}, log)
 
 	const route = "/api/v1/agent-credentials"
 	check := func(method, path, input, token string, status int, body string) {

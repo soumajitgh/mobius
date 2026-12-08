@@ -31,7 +31,8 @@ var githubOtherTokens = []string{"github_pat_", "gho_", "ghu_", "ghs_", "ghr_"}
 type GitHubProvider struct {
 	client *http.Client
 	// APIBase is the REST API root. Tests replace it.
-	APIBase string
+	APIBase  string
+	listings githubListings
 }
 
 func NewGitHub(client *http.Client) *GitHubProvider {

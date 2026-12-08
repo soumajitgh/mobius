@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/server/internal/admin"
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/database"
@@ -73,9 +74,23 @@ type fixture struct {
 	second adminSession
 	ids    *identity.Service
 	git    *gitprovider.Service
+	builds *projectServices
 }
 
 func setup(t *testing.T, oauth llm.ChatGPTAuthenticator) fixture {
+	t.Helper()
+	return newFixture(t, oauth, noProjects)
+}
+
+// Project modes for newFixture.
+const (
+	noProjects = iota
+	withSandboxes
+)
+
+// newFixture serves the admin dashboard. With projects, it uses a real
+// project registry and fakes for sandboxes and the build queue.
+func newFixture(t *testing.T, oauth llm.ChatGPTAuthenticator, projects int) fixture {
 	t.Helper()
 	ctx := t.Context()
 	dir := t.TempDir()
@@ -120,8 +135,14 @@ func setup(t *testing.T, oauth llm.ChatGPTAuthenticator) fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	router := httpserver.Router(ctx, system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), ids, sdk, git, config.Config{}, log)
-	return fixture{router: router, store: store, sdk: sdk, first: login(first), second: login(first), ids: ids, git: git}
+	var services admin.Projects
+	var builds *projectServices
+	if projects != noProjects {
+		builds = newProjectServices(t, db.Pool, filepath.Join(dir, "projects"))
+		services = builds.admin()
+	}
+	router := httpserver.Router(ctx, system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), ids, sdk, git, services, config.Config{}, log)
+	return fixture{router: router, store: store, sdk: sdk, first: login(first), second: login(first), ids: ids, git: git, builds: builds}
 }
 
 func (f fixture) request(method, path string, user adminSession, values url.Values, htmx bool) *httptest.ResponseRecorder {
