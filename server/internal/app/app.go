@@ -26,6 +26,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/runner"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/sandbox/docker"
+	"github.com/soumajitgh/mobius/server/internal/session"
 	"github.com/soumajitgh/mobius/server/internal/system"
 	"github.com/soumajitgh/mobius/server/internal/web"
 	"github.com/soumajitgh/mobius/server/migrations"
@@ -120,6 +121,13 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	// Stopping cancels a running build and waits for its cleanup.
 	defer jobs.Stop()
 	projectServices.Sandboxes, projectServices.Jobs = sandboxes, jobs
+	sessions, err := session.New(ctx, db.Pool, session.Options{Runtime: sandboxes, Profiles: llmService, Logger: logger})
+	if err != nil {
+		return err
+	}
+	// Closing cancels running turns and records them before the database closes.
+	defer sessions.Close()
+	projectServices.Sessions = sessions
 
 	// The collector only reads host counters and Docker stats; it never runs commands.
 	collector := metrics.New(metrics.Options{

@@ -13,6 +13,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
+	"github.com/soumajitgh/mobius/server/internal/session"
 	"github.com/soumajitgh/mobius/server/internal/web"
 )
 
@@ -37,6 +38,8 @@ type projectServices struct {
 	events  map[string][]sandbox.ProgressEvent
 	queued  []sandbox.ProvisionRequest
 	states  map[string]sandbox.JobState
+	// sessions is a real session manager whose runtime is scripted.
+	sessions *session.Manager
 }
 
 func newProjectServices(t *testing.T, db *sql.DB, dir string) *projectServices {
@@ -45,11 +48,16 @@ func newProjectServices(t *testing.T, db *sql.DB, dir string) *projectServices {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &projectServices{manager: manager, boxes: map[string]*sandbox.Sandbox{}, events: map[string][]sandbox.ProgressEvent{}, states: map[string]sandbox.JobState{}}
+	sessions, err := session.New(t.Context(), db, session.Options{Runtime: scriptedRunner{}, Profiles: fixedProfile{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(sessions.Close)
+	return &projectServices{manager: manager, boxes: map[string]*sandbox.Sandbox{}, events: map[string][]sandbox.ProgressEvent{}, states: map[string]sandbox.JobState{}, sessions: sessions}
 }
 
 func (p *projectServices) admin() web.Projects {
-	return web.Projects{Manager: p.manager, Sandboxes: fakeSandboxes{p}, Jobs: fakeQueue{p}}
+	return web.Projects{Manager: p.manager, Sandboxes: fakeSandboxes{p}, Jobs: fakeQueue{p}, Sessions: p.sessions}
 }
 
 type fakeSandboxes struct{ *projectServices }

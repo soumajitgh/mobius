@@ -25,6 +25,9 @@ type NavProject struct {
 	Href     string
 	Status   string
 	Sessions []NavSession
+	// NewSessionAction is the form action that starts a session in the
+	// project. It is empty when the project cannot start one.
+	NewSessionAction string
 }
 
 type navKey struct{}

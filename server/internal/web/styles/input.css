@@ -224,6 +224,36 @@
     @apply font-normal;
   }
 
+  /* A project row reveals its new-session button on hover or keyboard focus,
+     in place of the status dot. */
+  .admin-nav-project-row {
+    @apply relative;
+  }
+
+  .admin-nav-project-action {
+    @apply absolute top-1/2 right-1 -translate-y-1/2 opacity-0 transition-opacity;
+  }
+
+  .admin-nav-project-row:hover .admin-nav-project-action,
+  .admin-nav-project-row:focus-within .admin-nav-project-action {
+    @apply opacity-100;
+  }
+
+  .admin-nav-project-row:has(.admin-nav-project-action):hover .admin-nav-status,
+  .admin-nav-project-row:has(.admin-nav-project-action):focus-within .admin-nav-status {
+    @apply opacity-0;
+  }
+
+  @media (hover: none) {
+    .admin-nav-project-action {
+      @apply opacity-100;
+    }
+
+    .admin-nav-project-row:has(.admin-nav-project-action) .admin-nav-status {
+      @apply opacity-0;
+    }
+  }
+
   .admin-nav-status {
     @apply size-1.5 shrink-0 rounded-full bg-transparent;
   }
@@ -293,6 +323,56 @@
 
   .project-log .log-pane {
     @apply h-[28rem] max-h-none min-h-0 rounded-none border-0 bg-transparent px-4 py-3 sm:px-5 lg:h-auto lg:flex-1;
+  }
+
+  /* Project sessions */
+  .project-sessions {
+    @apply grid min-w-0 gap-2;
+  }
+
+  .project-sessions-header {
+    @apply flex min-w-0 flex-wrap items-center justify-between gap-3;
+  }
+
+  .project-session-form {
+    @apply flex min-w-0 flex-wrap items-center gap-2;
+  }
+
+  .project-session-list {
+    @apply flex min-w-0 flex-wrap gap-2;
+  }
+
+  .project-session-link {
+    @apply flex max-w-72 min-w-0 items-center gap-2 rounded-md border border-border px-2.5 py-1 text-sm hover:bg-accent;
+  }
+
+  /* Session landing page */
+  .page-content:has(> .session-page) {
+    @apply max-w-none;
+  }
+
+  .session-page {
+    @apply mx-auto grid w-full max-w-3xl min-w-0 gap-5;
+  }
+
+  .session-header {
+    @apply flex min-w-0 flex-wrap items-center justify-between gap-3;
+  }
+
+  .session-details {
+    @apply grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[10rem_minmax(0,1fr)];
+  }
+
+  .session-details dt {
+    @apply text-muted-foreground;
+  }
+
+  .session-details dd {
+    @apply min-w-0 font-mono text-xs leading-5 break-all sm:text-sm;
+  }
+
+  .session-actions {
+    @apply flex flex-wrap justify-end gap-2;
   }
 
   .project-form {

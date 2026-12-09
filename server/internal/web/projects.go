@@ -51,6 +51,8 @@ type Projects struct {
 	Manager   ProjectManager
 	Sandboxes SandboxReader
 	Jobs      BuildQueue
+	// Sessions is optional; without it the session pages are not mounted.
+	Sessions SessionManager
 }
 
 const (
@@ -75,6 +77,9 @@ func (a projectAdmin) routes(r chi.Router, limit func(http.Handler) http.Handler
 	r.Get("/projects/{id}/progress", a.progress)
 	r.With(limit).Post("/projects/{id}/provision", a.provision)
 	r.Post("/projects/{id}/cancel", a.cancel)
+	if a.Sessions != nil {
+		a.sessionRoutes(r, limit)
+	}
 }
 
 // withNavigation lets the sidebar list projects on pages that render it.
@@ -90,22 +95,28 @@ func (a projectAdmin) navigation(ctx context.Context) []components.NavProject {
 		a.logger.Warnw("list projects for navigation", "error", err)
 		return nil
 	}
-	statuses := a.statuses(ctx, projects)
+	statuses, startable := a.statuses(ctx, projects)
+	sessions := a.navSessions(ctx)
 	nav := make([]components.NavProject, len(projects))
 	for i, p := range projects {
-		nav[i] = components.NavProject{ID: p.ID, Name: p.Name, Href: projectsPath + "/" + p.ID, Status: statuses[p.ID]}
+		nav[i] = components.NavProject{ID: p.ID, Name: p.Name, Href: projectsPath + "/" + p.ID, Status: statuses[p.ID], Sessions: sessions[p.ID]}
+		if a.Sessions != nil && startable[p.ID] {
+			nav[i].NewSessionAction = projectsPath + "/" + p.ID + "/sessions"
+		}
 	}
 	return nav
 }
 
-// statuses maps project IDs to sidebar status markers.
-func (a projectAdmin) statuses(ctx context.Context, projects []project.Project) map[string]string {
-	out := map[string]string{}
+// statuses maps project IDs to sidebar status markers, and reports which
+// projects can start sessions.
+func (a projectAdmin) statuses(ctx context.Context, projects []project.Project) (map[string]string, map[string]bool) {
+	out, startable := map[string]string{}, map[string]bool{}
 	sandboxes, err := a.Sandboxes.List(ctx)
 	if err != nil {
 		a.logger.Warnw("list sandboxes for navigation", "error", err)
 	}
 	for _, s := range sandboxes {
+		startable[s.ProjectID] = sessionReady(&s, a.Jobs.State(s.ProjectID))
 		switch {
 		case s.Building():
 			out[s.ProjectID] = components.ProjectBuilding
@@ -125,7 +136,7 @@ func (a projectAdmin) statuses(ctx context.Context, projects []project.Project) 
 			out[p.ID] = components.ProjectFailed
 		}
 	}
-	return out
+	return out, startable
 }
 
 func (a projectAdmin) list(w http.ResponseWriter, r *http.Request) {
@@ -134,7 +145,7 @@ func (a projectAdmin) list(w http.ResponseWriter, r *http.Request) {
 		Error(w, r, http.StatusServiceUnavailable)
 		return
 	}
-	statuses := a.statuses(r.Context(), projects)
+	statuses, _ := a.statuses(r.Context(), projects)
 	rows := make([]pages.ProjectRow, len(projects))
 	for i, p := range projects {
 		repo := p.RepositoryURL
@@ -501,13 +512,28 @@ func (a projectAdmin) detail(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("queued") == "false" {
 		view.Notice = "The project was created, but its build could not be queued. Start it below."
 	}
+	if notice := sessionNotice(r.URL.Query().Get("notice")); notice != "" {
+		view.Notice = notice
+	}
 	repo := p.RepositoryURL
 	if repo == "" {
 		repo = "Empty repository"
 	}
-	llmAdmin{logger: a.logger}.render(w, r, http.StatusOK, pages.ProjectDetail(pages.ProjectPage{
-		ID: p.ID, Name: p.Name, Repository: repo, Branch: p.DefaultBranch, Progress: view,
-	}))
+	page := pages.ProjectPage{ID: p.ID, Name: p.Name, Repository: repo, Branch: p.DefaultBranch, Progress: view}
+	if a.Sessions != nil {
+		page.SessionsEnabled = true
+		page.CanStartSession = a.canStartSession(r.Context(), p.ID)
+		if page.Sessions, err = a.sessionRows(r.Context(), p.ID); err != nil {
+			a.logger.Errorw("list project sessions", "project", p.ID, "error", err)
+			Error(w, r, http.StatusServiceUnavailable)
+			return
+		}
+		if page.SessionProfiles, err = a.profiles(r.Context(), middleware.Principal(r).User.ID); err != nil {
+			Error(w, r, http.StatusServiceUnavailable)
+			return
+		}
+	}
+	llmAdmin{logger: a.logger}.render(w, r, http.StatusOK, pages.ProjectDetail(page))
 }
 
 func (a projectAdmin) progress(w http.ResponseWriter, r *http.Request) {

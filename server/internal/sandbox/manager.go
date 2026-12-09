@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"time"
 
@@ -146,6 +147,29 @@ func (m *Lifecycle) Remove(ctx context.Context, projectID string) error {
 		_, err := tx.ExecContext(ctx, "DELETE FROM sandboxes WHERE id=?", s.ID)
 		return err
 	})
+}
+
+// Exec starts the project runtime when needed and runs argv in it as the
+// runtime user, with stdin attached. Callers must close stdin when done.
+func (m *Lifecycle) Exec(ctx context.Context, projectID string, argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	if err := m.EnsureRunning(ctx, projectID); err != nil {
+		return 0, err
+	}
+	var id string
+	err := m.mutate(ctx, projectID, false, func(ctx context.Context, _ *sql.Tx, s *Sandbox, c docker.Container, spec docker.ContainerSpec) error {
+		if !c.Running {
+			return ErrNotRunning
+		}
+		if err := m.engine.Verify(ctx, c.ID, spec); err != nil {
+			return operationFailed(s, err)
+		}
+		id = c.ID
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return m.engine.ExecInput(ctx, id, argv, stdin, stdout, stderr)
 }
 
 func (m *Lifecycle) HealthCheck(ctx context.Context, projectID string) error {

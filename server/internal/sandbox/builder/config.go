@@ -19,8 +19,26 @@ var Setup string
 //go:embed prompts/repair.md
 var Repair string
 
+// Agent describes the primary OpenCode agent a configuration defines.
+type Agent struct {
+	Name, Description, System string
+	Steps                     int
+	// Allow lists the permitted tool actions; everything else is denied.
+	Allow []string
+}
+
 // Config is mounted read-only. The API key is passed only to the OpenCode child.
 func Config(r llm.ResolvedProfile) ([]byte, string, error) {
+	return AgentConfig(r, Agent{
+		Name: "mobius-builder", Description: "Prepare repository development tools", System: system, Steps: 40,
+		Allow: []string{"shell", "read", "glob", "grep", "edit", "external_directory"},
+	})
+}
+
+// AgentConfig returns an OpenCode configuration for the profile's provider
+// and model with one primary agent, and the provider ID OpenCode uses. The
+// key is read from MOBIUS_MODEL_KEY in the harness environment.
+func AgentConfig(r llm.ResolvedProfile, agent Agent) ([]byte, string, error) {
 	c, p := r.Connection, r.Profile
 	provider := c.Metadata.Provider
 	if c.Metadata.AuthType == llm.AuthOAuth {
@@ -93,10 +111,10 @@ func Config(r llm.ResolvedProfile) ([]byte, string, error) {
 	}
 	spec["models"] = map[string]any{p.Model: map[string]any{"name": p.Model, "body": body}}
 	permissions := []map[string]string{{"action": "*", "resource": "*", "effect": "deny"}}
-	for _, action := range []string{"shell", "read", "glob", "grep", "edit", "external_directory"} {
+	for _, action := range agent.Allow {
 		permissions = append(permissions, map[string]string{"action": action, "resource": "*", "effect": "allow"})
 	}
-	data, err := json.Marshal(map[string]any{"providers": map[string]any{provider: spec}, "agents": map[string]any{"mobius-builder": map[string]any{"description": "Prepare repository development tools", "mode": "primary", "system": system, "steps": 40, "permissions": permissions}}})
+	data, err := json.Marshal(map[string]any{"providers": map[string]any{provider: spec}, "agents": map[string]any{agent.Name: map[string]any{"description": agent.Description, "mode": "primary", "system": agent.System, "steps": agent.Steps, "permissions": permissions}}})
 	return data, provider, err
 }
 

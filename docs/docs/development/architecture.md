@@ -19,6 +19,9 @@ Mobius uses one Go module and one public-facing server listener. A parent Chi ro
 | `internal/gitprovider` | Owner-scoped Git provider access tokens and repository credentials |
 | `internal/sandbox` | Project-owned sandbox records, lifecycle and recovery |
 | `internal/sandbox/docker` | Docker Engine image, container, execution and health operations |
+| `internal/session` | Project sessions: records in SQLite, and worktree and harness startup in the project sandbox |
+| `internal/runner` | The in-sandbox runner: health API, builder commands, and session worktrees and harness startup over OpenCode ACP |
+| `internal/runner/protocol` | Messages the server and the runner exchange for sessions |
 | `internal/system` | Process start, version, uptime, readiness and startup publication |
 | `internal/event` | Bounded process-local journal and atomic replay/subscription |
 | `mobile/src/core` | API origin, typed status requests and reconnectable event client |
@@ -35,7 +38,7 @@ The Go module path is `github.com/soumajitgh/mobius/server`. The OpenAPI and JSO
 
 Reserve these responsibilities for later phases. Choose persistence schemas, the agent engine, provider interfaces and execution isolation when requirements are available.
 
-- `session` owns durable conversation state, message submission and execution lifecycle. A future run must outlive client disconnection.
+- `session` owns session records, worktrees and harness startup; see [Sessions](../features/sessions.md). Conversation state, message submission and the turn lifecycle come next. A future turn must outlive client disconnection.
 - `agent` owns orchestration and provider integration.
 - Future workspace services can add repository checkout and authorized file access to the project-owned workspace.
 - Future execution services can use the sandbox lifecycle to manage task execution and scoped credential delivery.
