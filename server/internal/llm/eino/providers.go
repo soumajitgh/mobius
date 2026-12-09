@@ -3,6 +3,7 @@ package eino
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/cloudwego/eino-ext/components/model/claude"
 	"github.com/cloudwego/eino-ext/components/model/gemini"
@@ -16,7 +17,7 @@ const openAIBaseURL = "https://api.openai.com/v1"
 
 func (f *Factory) newOpenAI(ctx context.Context, p llm.Profile, c llm.Connection) (*openai.ChatModel, error) {
 	cfg := &openai.ChatModelConfig{
-		BaseURL: openAIBaseURL, APIKey: c.APIKey, HTTPClient: f.client,
+		ReasoningEffort: openai.ReasoningEffortLevel(p.Thinking), BaseURL: openAIBaseURL, APIKey: c.APIKey, HTTPClient: f.client,
 		Model: p.Model, Temperature: temperature(p), MaxCompletionTokens: maxTokens(p),
 	}
 	if c.Metadata.Provider == llm.ProviderOpenAICompatible {
@@ -35,10 +36,14 @@ func (f *Factory) newClaude(ctx context.Context, p llm.Profile, key string) (*cl
 	if limit == 0 {
 		limit = 4096
 	}
-	return claude.NewChatModel(ctx, &claude.Config{
+	cfg := &claude.Config{
 		BaseURL: new("https://api.anthropic.com"), APIKey: key, HTTPClient: f.client,
 		Model: p.Model, Temperature: temperature(p), MaxTokens: limit,
-	})
+	}
+	if p.Thinking != "" {
+		cfg.AdditionalRequestFields = map[string]any{"thinking": map[string]string{"type": "adaptive"}, "output_config": map[string]string{"effort": p.Thinking}}
+	}
+	return claude.NewChatModel(ctx, cfg)
 }
 
 func (f *Factory) newGemini(ctx context.Context, p llm.Profile, key string) (*gemini.ChatModel, error) {
@@ -49,14 +54,24 @@ func (f *Factory) newGemini(ctx context.Context, p llm.Profile, key string) (*ge
 	if err != nil {
 		return nil, err
 	}
-	return gemini.NewChatModel(ctx, &gemini.Config{
+	cfg := &gemini.Config{
 		Client: client, Model: p.Model, Temperature: temperature(p), MaxTokens: maxTokens(p),
-	})
+	}
+	if budget, ok := p.GeminiThinkingBudget(); ok {
+		cfg.ThinkingConfig = &genai.ThinkingConfig{ThinkingBudget: &budget}
+	} else if p.Thinking != "" {
+		cfg.ThinkingConfig = &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevel(strings.ToUpper(p.Thinking))}
+	}
+	return gemini.NewChatModel(ctx, cfg)
 }
 
 func (f *Factory) newOpenRouter(ctx context.Context, p llm.Profile, key string) (*openrouter.ChatModel, error) {
-	return openrouter.NewChatModel(ctx, &openrouter.Config{
+	cfg := &openrouter.Config{
 		APIKey: key, HTTPClient: f.client, Model: p.Model,
 		Temperature: temperature(p), MaxCompletionTokens: maxTokens(p),
-	})
+	}
+	if p.Thinking != "" {
+		cfg.Reasoning = &openrouter.Reasoning{Effort: openrouter.Effort(p.Thinking)}
+	}
+	return openrouter.NewChatModel(ctx, cfg)
 }

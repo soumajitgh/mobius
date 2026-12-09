@@ -1,0 +1,13 @@
+package components
+
+templ SettingsDialog(id, label, destination string, open bool) {
+	<dialog id={ id } class="dialog" aria-label={ label } data-dialog-return={ destination } open?={ open }>
+		<div class="grid gap-4 p-5 sm:w-lg max-w-full">
+			<header class="flex items-center justify-between gap-4">
+				<h2 class="font-semibold">{ label }</h2>
+				<a href={ templ.SafeURL(destination) } class="btn" data-variant="ghost" data-dialog-close aria-label="Close dialog">Close</a>
+			</header>
+			{ children... }
+		</div>
+	</dialog>
+}

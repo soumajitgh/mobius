@@ -229,14 +229,13 @@ func TestAdminProviderAndLLMProfileForms(t *testing.T) {
 		t.Fatal("provider list exposed the key")
 	}
 	expect(t, f.request("GET", profiles+"/new", f.first, nil, false), 200, "Team account · Anthropic")
-	profile := url.Values{"name": {"Code review"}, "connection": {c}, "model": {"example-model"}, "temperature": {"5"}}
-	expect(t, f.request("POST", profiles+"/new", f.first, profile, true), 200, "Enter a number from 0 to 2.")
-	profile.Set("temperature", "0.4")
-	profile.Set("max_tokens", "1024")
+	profile := url.Values{"connection": {c}, "model": {"claude-sonnet-4-6"}, "thinking": {"xhigh"}}
+	expect(t, f.request("POST", profiles+"/new", f.first, profile, true), 200, "Choose a supported thinking level.")
+	profile.Set("thinking", "high")
 	result = f.request("POST", profiles+"/new", f.first, profile, false)
 	expect(t, result, 303, "")
 	profileSettings := f.request("GET", result.Header().Get("Location"), f.first, nil, false)
-	expect(t, profileSettings, 200, "Code review")
+	expect(t, profileSettings, 200, "claude-sonnet-4-6")
 	expect(t, profileSettings, 200, "Profile saved.")
 	expect(t, profileSettings, 200, "Team account")
 	expect(t, f.request("POST", providers+"/"+c+"/remove", f.first, nil, false), 409, "used by an LLM profile")
@@ -250,7 +249,15 @@ func TestAdminProviderAndLLMProfileForms(t *testing.T) {
 		t.Fatal("profile save did not redirect to its settings section", result.Header().Get("Location"))
 	}
 	profileID := location.Query().Get("saved")
-	expect(t, f.request("GET", profiles+"/"+profileID+"/edit", f.first, nil, false), 200, "1024")
+	catalog := f.request("GET", providers+"/"+c+"/models", f.first, nil, false)
+	expect(t, catalog, 200, `"claude-sonnet-4-6":["low","medium","high"]`)
+	expect(t, f.request("GET", providers+"/missing/models", f.first, nil, false), 404, "")
+	level := url.Values{"model": {"claude-sonnet-4-6"}, "level": {"4"}}
+	expect(t, f.request("POST", profiles+"/"+profileID+"/thinking", f.first, level, false), 422, "")
+	level.Set("level", "1")
+	expect(t, f.request("POST", profiles+"/"+profileID+"/thinking", f.first, level, false), 303, "")
+
+	expect(t, f.request("GET", profiles+"/"+profileID+"/edit", f.first, nil, false), 200, `name="thinking" value="low"`)
 	expect(t, f.request("POST", profiles+"/"+profileID+"/remove", f.first, nil, false), 303, "")
 	expect(t, f.request("POST", providers+"/"+c+"/remove", f.first, nil, false), 303, "")
 }

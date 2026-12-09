@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -15,16 +16,21 @@ import (
 )
 
 func profileRows(profiles []llm.Profile, connections []pages.ProviderConnection) []pages.ProfileRow {
-	labels := make(map[string]string, len(connections))
+	byID := make(map[string]pages.ProviderConnection, len(connections))
 	for _, connection := range connections {
-		labels[connection.ID] = connection.Name + " · " + connection.Provider
+		byID[connection.ID] = connection
 	}
 	slices.SortStableFunc(profiles, func(a, b llm.Profile) int {
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
 	rows := make([]pages.ProfileRow, 0, len(profiles))
 	for _, profile := range profiles {
-		rows = append(rows, pages.ProfileRow{ID: profile.ID, Name: profile.Name, Model: profile.Model, Connection: labels[profile.ConnectionID]})
+		connection := byID[profile.ConnectionID]
+		rows = append(rows, pages.ProfileRow{
+			ID: profile.ID, Name: profile.Name, Model: profile.Model,
+			Connection: connection.Name + " · " + connection.Provider,
+			Thinking:   profile.Thinking, Levels: append([]string{""}, llm.ThinkingLevels(connection.ProviderID, profile.Model)...),
+		})
 	}
 	return rows
 }
@@ -33,22 +39,16 @@ func (a llmAdmin) profileForm(w http.ResponseWriter, r *http.Request) {
 	owner := middleware.Principal(r).User.ID
 	id := chi.URLParam(r, "id")
 	form := pages.ProfileSetup{Action: profilesPath + "/new"}
-	if id != "" {
+	profileExists := id != ""
+	var profile llm.Profile
+	if profileExists {
 		p, err := a.llm.GetProfile(r.Context(), owner, id)
 		if err != nil {
 			renderLookupError(w, r, err)
 			return
 		}
-		form = pages.ProfileSetup{
-			Action: profilesPath + "/" + id + "/edit", Editing: true,
-			Name: p.Name, Connection: p.ConnectionID, Model: p.Model,
-		}
-		if p.Temperature != nil {
-			form.Temperature = strconv.FormatFloat(*p.Temperature, 'f', -1, 64)
-		}
-		if p.MaxOutputTokens != 0 {
-			form.MaxTokens = strconv.Itoa(p.MaxOutputTokens)
-		}
+		profile = p
+		form = pages.ProfileSetup{Action: profilesPath + "/" + id + "/edit", Connection: p.ConnectionID, Model: p.Model, Thinking: p.Thinking}
 	}
 	connections, err := a.llm.ListConnections(r.Context(), owner)
 	if err != nil {
@@ -66,13 +66,46 @@ func (a llmAdmin) profileForm(w http.ResponseWriter, r *http.Request) {
 	if id == "" {
 		id = uuid.NewString()
 	}
-	profile, valid := parseProfile(r, id, &form)
-	if !valid {
+	form.Connection = r.PostForm.Get("connection")
+	form.Model = strings.TrimSpace(r.PostForm.Get("model"))
+	form.Thinking = r.PostForm.Get("thinking")
+	form.Fields = map[string]string{}
+	var provider string
+	for _, c := range connections {
+		if c.ID == form.Connection && !c.Disabled {
+			provider = c.Provider
+			break
+		}
+	}
+	if provider == "" {
+		form.Fields["connection"] = "Choose an available connection."
+	}
+	if !llm.ValidModelID(form.Model) {
+		form.Fields["model"] = "Choose or enter a model ID."
+	}
+	if form.Thinking != "" && !slices.Contains(llm.ThinkingLevels(provider, form.Model), form.Thinking) {
+		form.Fields["thinking"] = "Choose a supported thinking level."
+	}
+	if len(form.Fields) > 0 {
 		a.renderProfileForm(w, r, http.StatusUnprocessableEntity, form)
 		return
 	}
+	if profile.Name == "" || profile.Name == profile.Model {
+		profile.Name = form.Model
+	}
+	profile.ID = id
+	if profile.ConnectionID != form.Connection || profile.Model != form.Model {
+		profile.Temperature = nil
+		profile.MaxOutputTokens = 0
+	}
+	if form.Thinking != "" {
+		profile.Temperature = nil
+	}
+	profile.ConnectionID = form.Connection
+	profile.Model = form.Model
+	profile.Thinking = form.Thinking
 	save := a.llm.SaveProfile
-	if form.Editing {
+	if profileExists {
 		save = a.llm.UpdateProfile
 	}
 	err = save(r.Context(), owner, profile)
@@ -88,42 +121,23 @@ func (a llmAdmin) profileForm(w http.ResponseWriter, r *http.Request) {
 	a.renderProfileForm(w, r, http.StatusUnprocessableEntity, form)
 }
 
-func parseProfile(r *http.Request, id string, form *pages.ProfileSetup) (llm.Profile, bool) {
-	form.Name = strings.TrimSpace(r.PostForm.Get("name"))
-	form.Connection = r.PostForm.Get("connection")
-	form.Model = strings.TrimSpace(r.PostForm.Get("model"))
-	form.Temperature = strings.TrimSpace(r.PostForm.Get("temperature"))
-	form.MaxTokens = strings.TrimSpace(r.PostForm.Get("max_tokens"))
-	form.Fields = make(map[string]string)
-	p := llm.Profile{ID: id, Name: form.Name, ConnectionID: form.Connection, Model: form.Model}
-	if !llm.ValidName(p.Name) {
-		form.Fields["name"] = "Enter a shorter profile name."
+func (a llmAdmin) profileModels(w http.ResponseWriter, r *http.Request) {
+	provider, models, err := a.llm.ConnectionModels(r.Context(), middleware.Principal(r).User.ID, chi.URLParam(r, "id"))
+	if provider == "" {
+		renderLookupError(w, r, err)
+		return
 	}
-	if !slices.ContainsFunc(form.Connections, func(c pages.ProviderConnection) bool { return c.ID == p.ConnectionID }) {
-		form.Fields["connection"] = "Choose a saved connection."
+	levels := map[string][]string{}
+	for _, model := range models {
+		levels[model] = llm.ThinkingLevels(provider, model)
 	}
-	if !llm.ValidModelID(p.Model) {
-		form.Fields["model"] = "Enter the model ID from your provider."
-	}
-	if form.Temperature != "" {
-		temp, err := strconv.ParseFloat(form.Temperature, 64)
-		if err != nil || !(temp >= 0 && temp <= 2) {
-			form.Fields["temperature"] = "Enter a number from 0 to 2."
-		} else {
-			p.Temperature = &temp
-		}
-	}
-	if form.MaxTokens != "" {
-		count, err := strconv.Atoi(form.MaxTokens)
-		if err != nil || count < 1 {
-			form.Fields["max_tokens"] = "Enter a positive whole number."
-		} else {
-			p.MaxOutputTokens = count
-		}
-	}
-	return p, len(form.Fields) == 0
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(struct {
+		Models  map[string][]string `json:"models"`
+		Partial bool                `json:"partial"`
+	}{levels, err != nil})
 }
-
 func (a llmAdmin) renderProfileForm(w http.ResponseWriter, r *http.Request, status int, form pages.ProfileSetup) {
 	var view pages.SettingsView
 	if len(form.Connections) > 0 {
@@ -139,4 +153,30 @@ func (a llmAdmin) removeProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirectAdmin(w, r, settingsSection("llm-profiles"))
+}
+
+func (a llmAdmin) updateThinking(w http.ResponseWriter, r *http.Request) {
+	if !parseForm(w, r) {
+		return
+	}
+	index, err := strconv.Atoi(r.PostForm.Get("level"))
+	if err != nil {
+		Error(w, r, http.StatusBadRequest)
+		return
+	}
+	id := chi.URLParam(r, "id")
+	err = a.llm.SetThinking(r.Context(), middleware.Principal(r).User.ID, id, r.PostForm.Get("model"), index)
+	if errors.Is(err, llm.ErrInvalidProfile) {
+		Error(w, r, http.StatusUnprocessableEntity)
+		return
+	}
+	if errors.Is(err, llm.ErrConnectionConflict) {
+		Error(w, r, http.StatusConflict)
+		return
+	}
+	if err != nil {
+		renderLookupError(w, r, err)
+		return
+	}
+	redirectAdmin(w, r, savedPath("llm-profiles", id))
 }

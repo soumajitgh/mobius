@@ -110,3 +110,22 @@ func (s *Store) withProfile(ctx context.Context, owner uuid.UUID, id string, act
 		return action(dir, all, profile)
 	})
 }
+
+// SetThinking applies a slider position to the current model under the catalog lock.
+func (s *Store) SetThinking(ctx context.Context, owner uuid.UUID, id, model string, index int) error {
+	return s.withProfile(ctx, owner, id, func(dir *os.Root, all catalog, p llm.Profile) error {
+		if p.Model != model {
+			return llm.ErrConnectionConflict
+		}
+		levels := append([]string{""}, llm.ThinkingLevels(all.Connections[owner][p.ConnectionID].Provider, p.Model)...)
+		if index < 0 || index >= len(levels) {
+			return llm.ErrInvalidProfile
+		}
+		p.Thinking = levels[index]
+		if p.Thinking != "" {
+			p.Temperature = nil
+		}
+		all.Profiles[owner][id] = p
+		return s.write(dir, all, s.aead)
+	})
+}

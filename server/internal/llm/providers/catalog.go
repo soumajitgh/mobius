@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"encoding/json"
+	"github.com/soumajitgh/mobius/server/internal/llm"
 	"io"
 	"net/http"
 	"slices"
@@ -67,4 +68,40 @@ func (v *Validator) catalog(ctx context.Context, provider string, req *http.Requ
 		}
 	}
 	return models
+}
+
+func (v *Validator) ListConnectionModels(ctx context.Context, c llm.Connection) ([]string, error) {
+	var endpoint string
+	switch c.Metadata.Provider {
+	case OpenRouter:
+		endpoint = "https://openrouter.ai/api/v1/models/user"
+	case llm.ProviderOpenAICompatible:
+		endpoint = strings.TrimRight(c.BaseURL, "/") + "/models"
+	case llm.ProviderOllama:
+		base := strings.TrimSuffix(strings.TrimRight(c.BaseURL, "/"), "/v1")
+		if base == "" {
+			base = "http://localhost:11434"
+		}
+		endpoint = base + "/v1/models"
+	case llm.ProviderChatGPT:
+		return nil, nil
+	default:
+		return v.ValidateAPIKey(ctx, c.Metadata.Provider, c.APIKey)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, llm.ErrProviderUnavailable
+	}
+	if c.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	}
+	res, err := v.client.Do(req)
+	if err != nil {
+		return nil, llm.ErrProviderUnavailable
+	}
+	defer res.Body.Close()
+	if err := keyStatus(res); err != nil {
+		return nil, err
+	}
+	return v.catalog(ctx, c.Metadata.Provider, req, res), nil
 }

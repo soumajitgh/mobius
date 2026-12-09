@@ -40,6 +40,13 @@ func (f *Factory) CreateChatGPT(ctx context.Context, profileID string) (model.Ag
 		if err := readRequestJSON(req, &body); err != nil {
 			return nil, err
 		}
+		if p.Thinking != "" {
+			reasoning, err := json.Marshal(map[string]string{"effort": p.Thinking})
+			if err != nil {
+				return nil, err
+			}
+			body["reasoning"] = reasoning
+		}
 		if err := applyChatGPTRequirements(body); err != nil {
 			return nil, err
 		}

@@ -93,3 +93,7 @@ func (s *Service) GetProfile(ctx context.Context, owner uuid.UUID, id string) (P
 func (s *Service) DeleteProfile(ctx context.Context, owner uuid.UUID, id string) error {
 	return s.store.DeleteProfile(ctx, owner, id)
 }
+
+func (s *Service) SetThinking(ctx context.Context, owner uuid.UUID, id, model string, index int) error {
+	return s.store.SetThinking(ctx, owner, id, model, index)
+}

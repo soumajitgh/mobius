@@ -28,11 +28,27 @@ func Config(r llm.ResolvedProfile) ([]byte, string, error) {
 	}
 	spec := map[string]any{"env": []string{"MOBIUS_MODEL_KEY"}}
 	body := map[string]any{}
+	if p.Thinking != "" {
+		switch provider {
+		case "openai", "openrouter":
+			body["reasoning"] = map[string]string{"effort": p.Thinking}
+		case "anthropic":
+			body["thinking"] = map[string]string{"type": "adaptive"}
+			body["output_config"] = map[string]string{"effort": p.Thinking}
+		case llm.ProviderOpenAICompatible:
+			body["reasoning_effort"] = p.Thinking
+		}
+	}
 	if p.Temperature != nil && provider != "gemini" {
 		body["temperature"] = *p.Temperature
 	}
 	if provider == "gemini" {
 		options := map[string]any{}
+		if budget, ok := p.GeminiThinkingBudget(); ok {
+			options["thinkingConfig"] = map[string]int32{"thinkingBudget": budget}
+		} else if p.Thinking != "" {
+			options["thinkingConfig"] = map[string]string{"thinkingLevel": strings.ToUpper(p.Thinking)}
+		}
 		if p.Temperature != nil {
 			options["temperature"] = *p.Temperature
 		}

@@ -52,7 +52,7 @@ func connectionRows(connections []llm.ConnectionMetadata) []pages.ProviderConnec
 			}
 		}
 		rows = append(rows, pages.ProviderConnection{
-			EnvironmentManaged: c.EnvironmentManaged, ID: c.ID, Name: connectionLabel(c), Provider: name, Status: status, ChatGPT: c.Provider == llm.ProviderChatGPT,
+			ProviderID: c.Provider, EnvironmentManaged: c.EnvironmentManaged, ID: c.ID, Name: connectionLabel(c), Provider: name, Status: status, ChatGPT: c.Provider == llm.ProviderChatGPT,
 		})
 	}
 	slices.SortStableFunc(rows, func(a, b pages.ProviderConnection) int {
