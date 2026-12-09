@@ -21,7 +21,7 @@
 ### Platform prerequisites
 
 - On macOS or Linux, put the exact Go and Node toolchains on your PATH. With nvm, run `nvm install` and `nvm use` from the root. If your Go version manager exports `GOROOT`, ensure it points to the selected installation.
-- Install and start Docker Engine on the host that runs the server. Mobius builds and runs every project in a Docker sandbox and does not start without Docker. Run `make sandbox-base` once to build the sandbox base image.
+- Install and start Docker Engine on the host that runs the server. Mobius builds and runs every project in a Docker sandbox and does not start without Docker. Run `make sandbox-base-pull` once to fetch the published sandbox base image, or `make sandbox-base` to build it locally. See [Sandbox base image](../features/project-sandboxes.md#sandbox-base-image).
 - Install a C compiler for native server builds and tests. SQLite compiles through cgo. The Docker builder installs its compiler separately.
 - On Windows, use WSL2 for the Make workflow. Keep the checkout in the Linux filesystem and use an Android emulator or device that can reach the services. Configure Windows/WSL networking and port forwarding as needed.
 - Android emulator development requires Android Studio/SDK, an AVD and `adb` on your PATH. Boot the emulator, then use `make dev-android` with the backend running.
