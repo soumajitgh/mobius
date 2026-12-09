@@ -261,8 +261,38 @@
   }
 
   /* New project */
+  /* The build page uses the whole content area instead of the centred column. */
+  .page-content:has(> .project-page) {
+    @apply max-w-none;
+  }
+
+  /* On large screens the page fits the window and only the log scrolls. */
   .project-page {
-    @apply mx-auto grid w-full max-w-3xl gap-5;
+    @apply flex min-w-0 flex-col gap-5 lg:h-[calc(100dvh-6.5rem)];
+  }
+
+  .project-layout {
+    @apply grid min-h-0 min-w-0 flex-1 gap-5 lg:grid-cols-[minmax(22rem,26rem)_minmax(0,1fr)];
+  }
+
+  .project-layout > .provision-card {
+    @apply lg:flex lg:min-h-0 lg:flex-col lg:overflow-y-auto;
+  }
+
+  .project-layout .provision-retry {
+    @apply lg:mt-auto;
+  }
+
+  .project-log {
+    @apply flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card;
+  }
+
+  .project-log-header {
+    @apply flex items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5;
+  }
+
+  .project-log .log-pane {
+    @apply h-[28rem] max-h-none min-h-0 rounded-none border-0 bg-transparent px-4 py-3 sm:px-5 lg:h-auto lg:flex-1;
   }
 
   .project-form {
@@ -504,14 +534,6 @@
     @apply flex flex-wrap items-end gap-2 border-t border-border pt-4;
   }
 
-  .provision-details {
-    @apply rounded-xl border border-border bg-card px-4 py-3 sm:px-5;
-  }
-
-  .provision-details > summary {
-    @apply flex cursor-pointer flex-wrap items-baseline gap-x-3 gap-y-1 text-sm font-medium select-none;
-  }
-
   .log-pane {
     @apply max-h-96 min-h-24 overflow-auto rounded-lg border border-border bg-background p-3 font-mono text-xs leading-5 focus-visible:outline-2 focus-visible:outline-ring;
   }
@@ -546,43 +568,6 @@
 
   .log-line[data-kind="advisory"] .log-text {
     color: var(--status-queued);
-  }
-
-  .check-list {
-    @apply divide-y divide-border rounded-lg border border-border;
-  }
-
-  .check-item summary {
-    @apply flex cursor-pointer items-center gap-2 px-3 py-2;
-  }
-
-  .check-mark {
-    @apply size-2 shrink-0 rounded-full;
-    background: var(--destructive);
-  }
-
-  .check-item[data-passed="true"] .check-mark {
-    background: var(--status-ready);
-  }
-
-  .check-item[data-passed="false"][data-advisory="true"] .check-mark {
-    background: var(--status-queued);
-  }
-
-  .fact-list {
-    @apply grid gap-x-6 gap-y-2 sm:grid-cols-2;
-  }
-
-  .fact-list > div {
-    @apply grid min-w-0 gap-0.5;
-  }
-
-  .fact-list dt {
-    @apply text-xs text-muted-foreground;
-  }
-
-  .fact-list dd {
-    @apply text-sm break-all;
   }
 
   /* Monitoring */

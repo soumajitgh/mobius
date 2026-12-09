@@ -294,7 +294,6 @@ func TestAdminProjectBuildProgress(t *testing.T) {
 
 	w = f.request("GET", path+"/progress?after=300", f.first, nil, true)
 	expect(t, w, 200, `id="provision-log" hx-swap-oob="beforeend"`)
-	expect(t, w, 200, `id="provision-checks" class="grid gap-2" aria-labelledby="provision-checks-title" hx-swap-oob="true"`)
 	body := w.Body.String()
 	if strings.Contains(body, "Workspace ready</span>") || !strings.Contains(body, "OpenCode is installing") {
 		t.Fatal("progress did not return only the new log lines")
@@ -315,8 +314,7 @@ func TestAdminProjectBuildProgress(t *testing.T) {
 	f.builds.mu.Unlock()
 	w = f.request("GET", path+"/progress?after=500", f.first, nil, true)
 	expect(t, w, 200, "The environment kept failing the same checks.")
-	expect(t, w, 200, "0 of 1 passed")
-	expect(t, w, 200, "FAIL demo")
+	expect(t, w, 200, "✗ go test ./... (exit 1)")
 	expect(t, w, 200, "Retry build")
 	if strings.Contains(w.Body.String(), `hx-trigger="every 1s"`) {
 		t.Fatal("a finished build kept polling")
