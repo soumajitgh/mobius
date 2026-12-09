@@ -482,22 +482,6 @@ type LogLine struct {
 	Text  string
 }
 
-type CheckView struct {
-	Name     string
-	Dir      string
-	Expected string
-	Output   string
-	Exit     int
-	Passed   bool
-	Advisory bool
-}
-
-type Fact struct {
-	Label string
-	Value string
-	Mono  bool
-}
-
 type ProvisionView struct {
 	ProjectID    string
 	State        string
@@ -513,9 +497,6 @@ type ProvisionView struct {
 	Offset       int64
 	Lines        []LogLine
 	ResetLog     bool
-	Checks       []CheckView
-	ChecksPassed int
-	Facts        []Fact
 	CanCancel    bool
 	CanRetry     bool
 	Profiles     []ProfileOption
@@ -534,45 +515,36 @@ type ProjectPage struct {
 templ ProjectDetail(page ProjectPage) {
 	@components.AdminLayout(page.Name, "project/"+page.ID) {
 		<div class="project-page">
-			<header class="flex flex-wrap items-start justify-between gap-3">
-				<div class="grid min-w-0 gap-1">
-					<h2 class="truncate text-xl font-semibold tracking-tight">{ page.Name }</h2>
-					<p class="flex min-w-0 flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-						<span class="truncate font-mono">{ page.Repository }</span>
-						if page.Branch != "" {
-							<span aria-hidden="true">·</span>
-							<code class="font-mono">{ page.Branch }</code>
-						}
-					</p>
-				</div>
+			<header class="grid min-w-0 gap-1">
+				<h2 class="truncate text-xl font-semibold tracking-tight">{ page.Name }</h2>
+				<p class="flex min-w-0 flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+					<span class="truncate font-mono">{ page.Repository }</span>
+					if page.Branch != "" {
+						<span aria-hidden="true">·</span>
+						<code class="font-mono">{ page.Branch }</code>
+					}
+				</p>
 			</header>
 			if page.Progress.Notice != "" {
 				<p class="text-sm text-muted-foreground" role="status">{ page.Progress.Notice }</p>
 			}
-			@ProvisionStatus(page.Progress)
-			<details class="provision-details" open?={ page.Progress.State == ProvisionFailed }>
-				<summary>
-					<span>Build details</span>
-					<span class="text-xs font-normal text-muted-foreground">Live log, validation checks and image metadata</span>
-				</summary>
-				<div class="grid gap-5 pt-4">
-					<section class="grid gap-2" aria-labelledby="provision-log-title">
-						<h3 id="provision-log-title" class="text-sm font-semibold">Live log</h3>
-						<div id="provision-log" class="log-pane" role="log" tabindex="0" data-autoscroll>
-							@logLines(page.Progress.Lines)
-						</div>
-					</section>
-					@provisionChecks(page.Progress, false)
-					@provisionFacts(page.Progress.Facts, false)
-				</div>
-			</details>
+			<div class="project-layout">
+				@ProvisionStatus(page.Progress)
+				<section class="project-log" aria-labelledby="provision-log-title">
+					<header class="project-log-header">
+						<h3 id="provision-log-title" class="text-sm font-semibold">Build log</h3>
+					</header>
+					<div id="provision-log" class="log-pane" role="log" tabindex="0" data-autoscroll>
+						@logLines(page.Progress.Lines)
+					</div>
+				</section>
+			</div>
 		</div>
 	}
 	<script src="/web/assets/projects.js" defer></script>
 }
 
-// ProvisionUpdate answers a poll: the status card, new log lines, and the
-// latest checks and metadata.
+// ProvisionUpdate answers a poll: the status card and new log lines.
 templ ProvisionUpdate(v ProvisionView) {
 	@ProvisionStatus(v)
 	if v.ResetLog {
@@ -584,8 +556,6 @@ templ ProvisionUpdate(v ProvisionView) {
 			@logLines(v.Lines)
 		</div>
 	}
-	@provisionChecks(v, true)
-	@provisionFacts(v.Facts, true)
 }
 
 templ ProvisionStatus(v ProvisionView) {
@@ -649,7 +619,7 @@ templ ProvisionStatus(v ProvisionView) {
 							}
 						</div>
 						if step.Detail != "" {
-							<p class="stepper-detail">{ step.Detail }</p>
+							<p class="stepper-detail" title={ step.Detail }>{ step.Detail }</p>
 						}
 					</div>
 					<span class="sr-only">{ stepStateLabel(step.State) }</span>
@@ -727,74 +697,4 @@ templ logLines(lines []LogLine) {
 			<span class="log-text">{ line.Text }</span>
 		</div>
 	}
-}
-
-templ provisionChecks(v ProvisionView, oob bool) {
-	<section
-		id="provision-checks"
-		class="grid gap-2"
-		aria-labelledby="provision-checks-title"
-		if oob {
-			hx-swap-oob="true"
-		}
-	>
-		<h3 id="provision-checks-title" class="flex items-baseline gap-2 text-sm font-semibold">
-			Validation checks
-			if len(v.Checks) > 0 {
-				<span class="text-xs font-normal text-muted-foreground">{ fmt.Sprintf("%d of %d passed", v.ChecksPassed, len(v.Checks)) }</span>
-			}
-		</h3>
-		if len(v.Checks) == 0 {
-			<p class="text-sm text-muted-foreground">Checks appear after the agent finishes and the candidate image starts.</p>
-		} else {
-			<ul class="check-list">
-				for _, check := range v.Checks {
-					<li class="check-item" data-passed={ fmt.Sprint(check.Passed) } data-advisory={ fmt.Sprint(check.Advisory) }>
-						<details>
-							<summary>
-								<span class="check-mark" aria-hidden="true"></span>
-								<span class="min-w-0 flex-1 truncate font-mono text-xs">{ check.Name }</span>
-								if check.Advisory {
-									<span class="badge" data-variant="outline">Advisory</span>
-								}
-								<span class="font-mono text-xs text-muted-foreground tabular-nums">{ fmt.Sprintf("exit %d", check.Exit) }</span>
-							</summary>
-							<div class="grid gap-1 px-3 pb-3 text-xs">
-								if check.Expected != "" {
-									<p class="text-muted-foreground">Expected: { check.Expected }</p>
-								}
-								if check.Dir != "" {
-									<p class="text-muted-foreground">Directory: <code class="font-mono">{ check.Dir }</code></p>
-								}
-								if check.Output != "" {
-									<pre class="log-pane max-h-60 whitespace-pre-wrap">{ check.Output }</pre>
-								}
-							</div>
-						</details>
-					</li>
-				}
-			</ul>
-		}
-	</section>
-}
-
-templ provisionFacts(facts []Fact, oob bool) {
-	<section
-		id="provision-facts"
-		class="grid gap-2"
-		aria-labelledby="provision-facts-title"
-		if oob {
-			hx-swap-oob="true"
-		}
-	>
-		<h3 id="provision-facts-title" class="text-sm font-semibold">Technical details</h3>
-		<dl class="fact-list">
-			for _, fact := range facts {
-				<div>
-					<dt>{ fact.Label }</dt>
-					<dd class={ templ.KV("font-mono text-xs", fact.Mono) }>{ fact.Value }</dd>
-				</div>
-			}
-		</dl>
-	</section>
 }

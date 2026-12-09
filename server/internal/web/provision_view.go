@@ -115,8 +115,6 @@ func (a projectAdmin) provisionView(r *http.Request, p *project.Project, after i
 			v.Lines = append(v.Lines, logLine(e))
 		}
 	}
-	v.Checks, v.ChecksPassed = checks(events)
-	v.Facts = facts(p, s, a.profileLabel(r, s))
 	return v, nil
 }
 
@@ -243,89 +241,6 @@ func logLine(e sandbox.ProgressEvent) pages.LogLine {
 		line.Text += fmt.Sprintf(" [attempt %d]", e.Attempt+1)
 	}
 	return line
-}
-
-// checks returns the results of the latest validation round.
-func checks(events []sandbox.ProgressEvent) ([]pages.CheckView, int) {
-	round := -1
-	for _, e := range events {
-		if e.Check != nil {
-			round = e.Attempt
-		}
-	}
-	var out []pages.CheckView
-	passed := 0
-	for _, e := range events {
-		c := e.Check
-		if c == nil || e.Attempt != round {
-			continue
-		}
-		view := pages.CheckView{Name: c.Name, Dir: c.Dir, Expected: c.Expected, Output: c.Output, Exit: c.Exit, Passed: c.Exit == 0, Advisory: c.Advisory}
-		if view.Passed {
-			passed++
-		}
-		out = append(out, view)
-	}
-	return out, passed
-}
-
-func (a projectAdmin) profileLabel(r *http.Request, s *sandbox.Sandbox) string {
-	if s == nil || s.ProfileID == "" || a.llm == nil {
-		return ""
-	}
-	profiles, err := a.llm.ListProfiles(r.Context(), middleware.Principal(r).User.ID)
-	if err == nil {
-		for _, p := range profiles {
-			if p.ID == s.ProfileID {
-				return p.Name + " · " + p.Model
-			}
-		}
-	}
-	return s.ProfileID
-}
-
-func facts(p *project.Project, s *sandbox.Sandbox, profile string) []pages.Fact {
-	branch := p.DefaultBranch
-	if branch == "" {
-		branch = "Repository default"
-	}
-	out := []pages.Fact{
-		{Label: "Project ID", Value: p.ID, Mono: true},
-		{Label: "Repository", Value: or(p.RepositoryURL, "Empty repository"), Mono: p.RepositoryURL != ""},
-		{Label: "Branch", Value: branch, Mono: p.DefaultBranch != ""},
-		{Label: "Created", Value: p.CreatedAt.UTC().Format("Jan 2, 2006 15:04 UTC")},
-	}
-	if s != nil {
-		out = append(out,
-			pages.Fact{Label: "Sandbox ID", Value: s.ID, Mono: true},
-			pages.Fact{Label: "Stage", Value: or(s.Stage, "not started"), Mono: true},
-			pages.Fact{Label: "Status", Value: string(s.Status) + " · " + string(s.Health), Mono: true},
-		)
-		for _, f := range []pages.Fact{
-			{Label: "LLM profile", Value: profile},
-			{Label: "Commit", Value: s.RepositoryCommit, Mono: true},
-			{Label: "Base image", Value: s.BaseImageID, Mono: true},
-			{Label: "Image tag", Value: s.ImageTag, Mono: true},
-			{Label: "Image ID", Value: s.ImageID, Mono: true},
-			{Label: "Container", Value: s.ContainerID, Mono: true},
-			{Label: "Published", Value: s.ProvisionedAt, Mono: true},
-		} {
-			if f.Value != "" {
-				out = append(out, f)
-			}
-		}
-		if s.RepairAttempts > 0 {
-			out = append(out, pages.Fact{Label: "Repair rounds", Value: fmt.Sprint(s.RepairAttempts), Mono: true})
-		}
-	}
-	return append(out, pages.Fact{Label: "Progress log", Value: "projects/" + p.ID + "/logs/provisioning.jsonl", Mono: true})
-}
-
-func or(value, fallback string) string {
-	if value == "" {
-		return fallback
-	}
-	return value
 }
 
 func elapsed(events []sandbox.ProgressEvent, running bool, now time.Time) string {
