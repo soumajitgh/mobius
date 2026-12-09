@@ -68,6 +68,9 @@ func TestFactoryUsesSavedProviderSettings(t *testing.T) {
 				ID: "profile", Name: "Test", ConnectionID: "connection", Model: "test-model",
 				Temperature: new(0.0), MaxOutputTokens: 128,
 			}
+			if tc.provider != llm.ProviderOllama {
+				profile.Thinking = "high"
+			}
 			service := llm.NewService(store, nil, nil)
 			if err := service.SaveProfile(ctx, owner, profile); err != nil {
 				t.Fatal(err)
@@ -87,6 +90,27 @@ func TestFactoryUsesSavedProviderSettings(t *testing.T) {
 					options, _ = body["generationConfig"].(map[string]any)
 				case llm.ProviderOllama:
 					options, _ = body["options"].(map[string]any)
+				}
+				switch tc.provider {
+				case providers.OpenAI, llm.ProviderOpenAICompatible:
+					if body["reasoning_effort"] != "high" {
+						t.Errorf("missing reasoning effort: %v", body)
+					}
+				case providers.Gemini:
+					thinking, _ := options["thinkingConfig"].(map[string]any)
+					if thinking["thinkingLevel"] != "HIGH" {
+						t.Errorf("missing Gemini thinking level: %v", options)
+					}
+				case providers.Anthropic:
+					output, _ := body["output_config"].(map[string]any)
+					if output["effort"] != "high" {
+						t.Errorf("missing Claude effort: %v", body)
+					}
+				case providers.OpenRouter:
+					reasoning, _ := body["reasoning"].(map[string]any)
+					if reasoning["effort"] != "high" {
+						t.Errorf("missing OpenRouter effort: %v", body)
+					}
 				}
 				if tc.provider != providers.Gemini && body["model"] != profile.Model {
 					t.Errorf("wrong model: %v", body["model"])

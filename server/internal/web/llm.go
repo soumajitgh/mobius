@@ -42,10 +42,12 @@ func (a llmAdmin) routes(r chi.Router, limit func(http.Handler) http.Handler) {
 	r.Get("/settings/providers/oauth/{attempt}", a.oauthStatus)
 	r.Post("/settings/providers/oauth/{attempt}/cancel", a.cancelOAuth)
 
+	r.With(limit).Get("/settings/providers/{id}/models", a.profileModels)
 	r.Get("/settings/llm-profiles/new", a.profileForm)
 	r.Post("/settings/llm-profiles/new", a.profileForm)
 	r.Get("/settings/llm-profiles/{id}/edit", a.profileForm)
 	r.Post("/settings/llm-profiles/{id}/edit", a.profileForm)
+	r.Post("/settings/llm-profiles/{id}/thinking", a.updateThinking)
 	r.Post("/settings/llm-profiles/{id}/remove", a.removeProfile)
 }
 
@@ -102,10 +104,15 @@ func (a llmAdmin) renderSettings(w http.ResponseWriter, r *http.Request, status 
 		return
 	}
 	view.LLMAvailable = true
+	view.ProviderOptions = providerOptions
 	view.Connections = connectionRows(connections)
 	view.Profiles = profileRows(profiles, view.Connections)
 	view.LocalOAuth = localOAuth(r)
 	view.Saved = highlightID(r)
+	switch count := r.URL.Query().Get("created"); count {
+	case "1", "2", "3":
+		view.Created = count
+	}
 	a.render(w, r, status, pages.Settings(view))
 }
 

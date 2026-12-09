@@ -77,6 +77,10 @@ type Store interface {
 	// cannot change provider or authentication type. ChatGPT sessions use UpdateChatGPT.
 	SaveConnection(ctx context.Context, ownerID uuid.UUID, connection Connection) error
 
+	// SaveConnectionWithProfiles also inserts starter profiles when the connection is new.
+	// The count reflects profiles committed with this connection.
+	SaveConnectionWithProfiles(ctx context.Context, ownerID uuid.UUID, connection Connection, starters []Profile) (int, error)
+
 	ReplaceConnection(ctx context.Context, ownerID uuid.UUID, connection Connection) error
 
 	// ListConnections returns the owner's connection metadata.

@@ -41,18 +41,25 @@ func (s *Store) Check(ctx context.Context) error {
 }
 
 func (s *Store) SaveConnection(ctx context.Context, owner uuid.UUID, c llm.Connection) error {
-	return s.saveConnection(ctx, owner, c, false)
+	_, err := s.saveConnection(ctx, owner, c, false, nil)
+	return err
 }
 
 func (s *Store) ReplaceConnection(ctx context.Context, owner uuid.UUID, c llm.Connection) error {
-	return s.saveConnection(ctx, owner, c, true)
+	_, err := s.saveConnection(ctx, owner, c, true, nil)
+	return err
 }
 
-func (s *Store) saveConnection(ctx context.Context, owner uuid.UUID, c llm.Connection, replace bool) error {
+func (s *Store) SaveConnectionWithProfiles(ctx context.Context, owner uuid.UUID, c llm.Connection, starters []llm.Profile) (int, error) {
+	return s.saveConnection(ctx, owner, c, false, starters)
+}
+
+func (s *Store) saveConnection(ctx context.Context, owner uuid.UUID, c llm.Connection, replace bool, starters []llm.Profile) (int, error) {
 	if owner == uuid.Nil || !llm.ValidID(c.Metadata.ID) || c.Metadata.Provider == llm.ProviderChatGPT || !llm.ValidConnection(c) {
-		return llm.ErrInvalidConnection
+		return 0, llm.ErrInvalidConnection
 	}
-	return s.locked(ctx, func(dir *os.Root) error {
+	created := 0
+	err := s.locked(ctx, func(dir *os.Root) error {
 		all, err := s.read(dir)
 		if err != nil {
 			return err
@@ -85,8 +92,30 @@ func (s *Store) saveConnection(ctx context.Context, owner uuid.UUID, c llm.Conne
 			Name: name, Provider: c.Metadata.Provider, AuthType: c.Metadata.AuthType,
 			BaseURL: c.BaseURL, APIKey: c.APIKey, OAuth: c.OAuth,
 		}
+		if !exists && len(starters) > 0 {
+			if all.Profiles == nil {
+				all.Profiles = make(profiles)
+			}
+			if all.Profiles[owner] == nil {
+				all.Profiles[owner] = make(map[string]llm.Profile)
+			}
+			for _, p := range starters {
+				if !p.Valid() || p.ConnectionID != c.Metadata.ID {
+					return llm.ErrInvalidProfile
+				}
+				if _, used := all.Profiles[owner][p.ID]; used {
+					return llm.ErrConnectionConflict
+				}
+				all.Profiles[owner][p.ID] = p
+				created++
+			}
+		}
 		return s.write(dir, all, s.aead)
 	})
+	if err != nil {
+		return 0, err
+	}
+	return created, nil
 }
 
 func (s *Store) ListConnections(ctx context.Context, owner uuid.UUID) ([]llm.ConnectionMetadata, error) {

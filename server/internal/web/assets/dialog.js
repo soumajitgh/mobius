@@ -47,7 +47,7 @@
   // Clear typed secrets on close, and drop a fallback URL such as /settings/git/new.
   document.addEventListener('close', event => {
     const dialog = event.target;
-    if (!(dialog instanceof HTMLDialogElement)) return;
+    if (!(dialog instanceof HTMLDialogElement) || dialog.open) return;
     for (const form of dialog.querySelectorAll('form')) form.reset();
     const destination = dialog.dataset.dialogReturn;
     if (destination && location.pathname + location.hash !== destination) {

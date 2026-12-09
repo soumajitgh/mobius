@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -51,7 +52,7 @@ func connectionRows(connections []llm.ConnectionMetadata) []pages.ProviderConnec
 			}
 		}
 		rows = append(rows, pages.ProviderConnection{
-			EnvironmentManaged: c.EnvironmentManaged, ID: c.ID, Name: connectionLabel(c), Provider: name, Status: status, ChatGPT: c.Provider == llm.ProviderChatGPT,
+			ProviderID: c.Provider, EnvironmentManaged: c.EnvironmentManaged, ID: c.ID, Name: connectionLabel(c), Provider: name, Status: status, ChatGPT: c.Provider == llm.ProviderChatGPT,
 		})
 	}
 	slices.SortStableFunc(rows, func(a, b pages.ProviderConnection) int {
@@ -136,12 +137,16 @@ func (a llmAdmin) saveAPIKey(w http.ResponseWriter, r *http.Request, form pages.
 		a.renderProviderSetup(w, r, http.StatusUnprocessableEntity, form)
 		return
 	}
-	_, err := a.llm.SaveAPIKey(r.Context(), middleware.Principal(r).User.ID, llm.APIKeyInput{
+	result, err := a.llm.SaveAPIKey(r.Context(), middleware.Principal(r).User.ID, llm.APIKeyInput{
 		ID: id, Name: name, Provider: form.Provider.ID, Key: key, Replace: form.Replace,
 	})
 	switch {
 	case err == nil:
-		redirectAdmin(w, r, savedPath("providers", id))
+		path := savedPath("providers", id)
+		if result.CreatedProfiles > 0 {
+			path = strings.Replace(path, "#", "&created="+strconv.Itoa(result.CreatedProfiles)+"#", 1)
+		}
+		redirectAdmin(w, r, path)
 		return
 	case errors.Is(err, llm.ErrProviderRejected):
 		form.KeyError = "The provider rejected this key."

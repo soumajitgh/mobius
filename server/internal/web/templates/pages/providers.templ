@@ -9,6 +9,7 @@ type ProviderOption struct {
 }
 
 type ProviderConnection struct {
+	ProviderID         string
 	EnvironmentManaged bool
 	ID                 string
 	Name               string
@@ -34,8 +35,10 @@ type SettingsView struct {
 	LocalOAuth      bool
 	Connections     []ProviderConnection
 	Profiles        []ProfileRow
+	Created         string
 	Saved           string
 	ProviderMessage string
+	ProviderOptions []ProviderOption
 	ProviderEditor  templ.Component
 	ProfileEditor   templ.Component
 	GitAvailable    bool
@@ -44,6 +47,8 @@ type SettingsView struct {
 
 templ Settings(view SettingsView) {
 	@components.AdminAsideLayout("Settings", "settings", settingsRail(view)) {
+		<script src="/web/assets/dialog.js" defer></script>
+		<script src="/web/assets/profiles.js" defer></script>
 		<nav class="settings-navigation" aria-labelledby="settings-navigation-title">
 			<h2 id="settings-navigation-title" class="px-3 text-sm font-semibold">On this page</h2>
 			<ul class="flex flex-wrap gap-1">
@@ -86,17 +91,25 @@ templ settingsSections(view SettingsView) {
 						<h2 id="providers-title" class="text-base font-semibold tracking-tight">Provider connections</h2>
 						<p class="mt-1 text-sm text-muted-foreground">Manage API keys and ChatGPT sign-in for your LLM providers.</p>
 					</div>
-					if view.ProviderEditor == nil {
-						<a class="btn w-fit" href="/web/settings/providers/connect#providers">Connect provider</a>
-					}
+					<a
+						class="btn w-fit"
+						if view.ProviderEditor==nil {
+							data-dialog-open="llm-provider-dialog"
+						}
+						href="/web/settings/providers/connect#providers"
+					>Connect provider</a>
 				</header>
-				if view.ProviderEditor != nil {
-					@view.ProviderEditor
+				@components.SettingsDialog("llm-provider-dialog", "Provider connection", "/web/settings#providers", view.ProviderEditor != nil) {
+					if view.ProviderEditor!=nil {
+						@view.ProviderEditor
+					} else {
+						@ProviderPicker(view.ProviderOptions)
+					}
 				}
 				if view.ProviderMessage != "" {
 					<p class="rounded-md border border-border px-4 py-3 text-sm" role="alert">{ view.ProviderMessage }</p>
 				}
-				@ProviderConnections(view.Connections, view.Saved, view.LocalOAuth)
+				@ProviderConnections(view.Connections, view.Saved, view.Created, view.LocalOAuth)
 			</section>
 			<section id="llm-profiles" class="settings-section" aria-labelledby="profiles-title" tabindex="-1">
 				<header class="settings-section-header">
@@ -104,12 +117,23 @@ templ settingsSections(view SettingsView) {
 						<h2 id="profiles-title" class="text-base font-semibold tracking-tight">LLM profiles</h2>
 						<p class="mt-1 text-sm text-muted-foreground">Choose a connection, model, and generation defaults for each profile.</p>
 					</div>
-					if len(view.Connections) > 0 && view.ProfileEditor == nil {
-						<a class="btn w-fit" data-variant="outline" href="/web/settings/llm-profiles/new#llm-profiles">Add LLM profile</a>
+					if len(view.Connections) > 0 {
+						<a
+							class="btn w-fit"
+							data-variant="outline"
+							if view.ProfileEditor==nil {
+								data-dialog-open="llm-profile-dialog"
+							}
+							href="/web/settings/llm-profiles/new#llm-profiles"
+						>Add LLM profile</a>
 					}
 				</header>
-				if view.ProfileEditor != nil {
-					@view.ProfileEditor
+				@components.SettingsDialog("llm-profile-dialog", "LLM profile", "/web/settings#llm-profiles", view.ProfileEditor != nil) {
+					if view.ProfileEditor!=nil {
+						@view.ProfileEditor
+					} else {
+						@ProfileSetupForm(ProfileSetup{Action: "/web/settings/llm-profiles/new", Connections: view.Connections})
+					}
 				}
 				@ProfileList(view.Profiles, view.Saved, len(view.Connections) > 0)
 			</section>
@@ -130,7 +154,7 @@ templ settingsSections(view SettingsView) {
 	</div>
 }
 
-templ ProviderConnections(connections []ProviderConnection, saved string, localOAuth bool) {
+templ ProviderConnections(connections []ProviderConnection, saved, created string, localOAuth bool) {
 	if len(connections) == 0 {
 		<div class="settings-empty">
 			<h3 class="text-sm font-medium">No connected providers</h3>
@@ -144,7 +168,12 @@ templ ProviderConnections(connections []ProviderConnection, saved string, localO
 						<h3 class="text-sm font-medium wrap-anywhere">{ c.Name }</h3>
 						<p class="mt-1 text-sm text-muted-foreground">{ c.Provider }</p>
 						if c.ID == saved {
-							<p class="mt-1 text-xs text-muted-foreground" role="status">Connection saved.</p>
+							<p class="mt-1 text-xs text-muted-foreground" role="status">
+								Connection saved.
+								if created != "" {
+									<a href="#llm-profiles">Starter profiles created: { created }</a>
+								}
+							</p>
 						}
 					</div>
 					<div class="flex flex-wrap items-center gap-2">

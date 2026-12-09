@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,9 +23,9 @@ func TestValidateProviderAPIKey(t *testing.T) {
 		want                           error
 	}{
 		{"OpenAI", OpenAI, "https://api.openai.com/v1/models", "", 200, nil},
-		{"Anthropic", Anthropic, "https://api.anthropic.com/v1/models?limit=1", "", 200, nil},
-		{"Gemini", Gemini, "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", "", 200, nil},
-		{"Gemini invalid key", Gemini, "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1",
+		{"Anthropic", Anthropic, "https://api.anthropic.com/v1/models?limit=100", "", 200, nil},
+		{"Gemini", Gemini, "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100", "", 200, nil},
+		{"Gemini invalid key", Gemini, "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100",
 			`{"error":{"details":[{"reason":"API_KEY_INVALID"}]}}`, 400, llm.ErrProviderRejected},
 		{"OpenRouter", OpenRouter, "https://openrouter.ai/api/v1/key", `{"data":{"is_management_key":false}}`, 200, nil},
 		{"OpenRouter management key", OpenRouter, "https://openrouter.ai/api/v1/key",
@@ -52,8 +53,39 @@ func TestValidateProviderAPIKey(t *testing.T) {
 					Body:       io.NopCloser(strings.NewReader(test.body)),
 				}, nil
 			}))
-			if err := p.ValidateAPIKey(t.Context(), test.provider, token); !errors.Is(err, test.want) {
+			if _, err := p.ValidateAPIKey(t.Context(), test.provider, token); !errors.Is(err, test.want) {
 				t.Fatalf("validation returned %v, want %v", err, test.want)
+			}
+		})
+	}
+}
+
+func TestModelDiscovery(t *testing.T) {
+	for _, tc := range []struct {
+		provider, first, second, cursor string
+		want                            []string
+	}{
+		{OpenAI, `{"data":[{"id":"gpt-5-mini"}]}`, "", "", []string{"gpt-5-mini"}},
+		{Anthropic, `{"data":[{"id":"one"}],"has_more":true,"last_id":"one"}`, `{"data":[{"id":"two"}]}`, "after_id=one", []string{"one", "two"}},
+		{Gemini, `{"models":[{"name":"models/embed","supportedGenerationMethods":["embedContent"]}],"nextPageToken":"next"}`, `{"models":[{"name":"models/gemini-2.5-flash","supportedGenerationMethods":["generateContent"]}]}`, "pageToken=next", []string{"gemini-2.5-flash"}},
+		{Anthropic, `{"data":[{"id":"one"}],"has_more":true,"last_id":"one"}`, "invalid", "after_id=one", []string{"one"}},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			calls := 0
+			validator := NewValidator(roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				calls++
+				body := tc.first
+				if calls > 1 {
+					if calls > 2 || tc.second == "" || !strings.Contains(req.URL.RawQuery, tc.cursor) {
+						t.Fatalf("unexpected pagination %v", req.URL)
+					}
+					body = tc.second
+				}
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+			}))
+			models, err := validator.ValidateAPIKey(t.Context(), tc.provider, "test-key")
+			if err != nil || !slices.Equal(models, tc.want) {
+				t.Fatalf("models %v, error %v", models, err)
 			}
 		})
 	}

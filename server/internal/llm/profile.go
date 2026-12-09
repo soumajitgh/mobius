@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"slices"
 
 	"github.com/google/uuid"
 )
@@ -21,13 +22,14 @@ type Profile struct {
 	Name            string   `json:"name"`
 	ConnectionID    string   `json:"connection_id"`
 	Model           string   `json:"model"`
+	Thinking        string   `json:"thinking,omitempty"`
 	Temperature     *float64 `json:"temperature,omitempty"`
 	MaxOutputTokens int      `json:"max_output_tokens,omitempty"`
 }
 
 func (p Profile) Valid() bool {
 	return ValidID(p.ID) && ValidID(p.ConnectionID) && ValidModelID(p.Model) &&
-		ValidName(p.Name) && p.MaxOutputTokens >= 0 &&
+		(ValidName(p.Name) || p.Name == p.Model) && (p.Thinking == "" || slices.Contains([]string{"low", "medium", "high", "xhigh"}, p.Thinking)) && p.MaxOutputTokens >= 0 &&
 		(p.Temperature == nil || *p.Temperature >= 0 && *p.Temperature <= 2)
 }
 
@@ -46,6 +48,7 @@ type ProfileResolver interface {
 
 type ProfileStore interface {
 	ProfileResolver
+	SetThinking(ctx context.Context, owner uuid.UUID, id, model string, index int) error
 	SaveProfile(ctx context.Context, ownerID uuid.UUID, profile Profile) error
 	UpdateProfile(ctx context.Context, ownerID uuid.UUID, profile Profile) error
 	ListProfiles(ctx context.Context, ownerID uuid.UUID) ([]Profile, error)

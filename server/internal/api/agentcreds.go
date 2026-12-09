@@ -41,7 +41,7 @@ func AgentCredentials(r chi.Router, llmService *llm.Service, identityService *id
 			failAgentCredential(w, err)
 			return
 		}
-		writeJSON(w, agentCredentialView(c))
+		writeJSON(w, agentCredentialView(c.ConnectionMetadata))
 	})
 	r.Delete("/api/v1/agent-credentials/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if err := llmService.DeleteConnection(r.Context(), middleware.Principal(r).User.ID, chi.URLParam(r, "id")); err != nil {

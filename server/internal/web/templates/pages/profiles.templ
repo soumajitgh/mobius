@@ -1,6 +1,14 @@
 package pages
 
+import (
+	"slices"
+	"strconv"
+	"strings"
+)
+
 type ProfileRow struct {
+	Thinking   string
+	Levels     []string
 	ID         string
 	Name       string
 	Model      string
@@ -8,13 +16,11 @@ type ProfileRow struct {
 }
 
 type ProfileSetup struct {
-	Action      string
-	Name        string
-	Connection  string
-	Model       string
-	Temperature string
-	MaxTokens   string
-	Editing     bool
+	Action     string
+	Thinking   string
+	Connection string
+	Model      string
+
 	Connections []ProviderConnection
 	Fields      map[string]string
 	Error       string
@@ -35,14 +41,26 @@ templ ProfileList(profiles []ProfileRow, saved string, hasConnections bool) {
 				<li class={ "settings-row", templ.KV("settings-row-saved", profile.ID == saved) }>
 					<div class="min-w-0">
 						<h3 class="text-sm font-medium wrap-anywhere">{ profile.Name }</h3>
-						<p class="mt-1 font-mono text-sm wrap-anywhere">{ profile.Model }</p>
+						if profile.Name!=profile.Model {
+							<p class="mt-1 font-mono text-sm wrap-anywhere">{ profile.Model }</p>
+						}
 						<p class="text-sm text-muted-foreground wrap-anywhere">{ profile.Connection }</p>
 						if profile.ID == saved {
 							<p class="mt-1 text-xs text-muted-foreground" role="status">Profile saved.</p>
 						}
 					</div>
+					<form method="post" action={ templ.SafeURL(path + "/thinking") } class="grid gap-1">
+						<input type="hidden" name="model" value={ profile.Model }/>
+						<label class="text-sm">
+							Thinking level · <output>{ thinkingLabel(profile.Thinking) }</output>
+							<input type="range" class="block w-full" name="level" min="0" max={ strconv.Itoa(max(1, len(profile.Levels)-1)) } value={ strconv.Itoa(max(0, slices.Index(profile.Levels, profile.Thinking))) } data-levels={ strings.Join(profile.Levels, ",") } aria-valuetext={ thinkingLabel(profile.Thinking) } disabled?={ len(profile.Levels)==1 }/>
+						</label>
+						if len(profile.Levels)>1 {
+							<button class="btn w-fit" data-variant="outline" type="submit">Save level</button>
+						}
+					</form>
 					<div class="flex flex-wrap items-center gap-2">
-						<a class="btn" data-variant="outline" href={ templ.SafeURL(path + "/edit#llm-profiles") }>Edit</a>
+						<a class="btn" data-variant="outline" href={ templ.SafeURL(path + "/edit#llm-profiles") }>Edit profile</a>
 						@removeAction(path+"/remove", "Remove profile", "Remove “"+profile.Name+"”?")
 					</div>
 				</li>
@@ -59,19 +77,7 @@ templ profilesNeedConnection() {
 }
 
 templ ProfileSetupEditor(form ProfileSetup) {
-	<div class="grid max-w-2xl gap-3">
-		<div class="flex flex-wrap items-center justify-between gap-3">
-			<h3 class="font-semibold">
-				if form.Editing {
-					Edit LLM profile
-				} else {
-					Add LLM profile
-				}
-			</h3>
-			@backLink("/web/settings#llm-profiles", "Cancel")
-		</div>
-		@ProfileSetupForm(form)
-	</div>
+	@ProfileSetupForm(form)
 }
 
 templ ProfileSetupForm(form ProfileSetup) {
@@ -82,7 +88,7 @@ templ ProfileSetupForm(form ProfileSetup) {
 	} else {
 		<form
 			id="profile-form"
-			class="card grid gap-5 p-5"
+			class="grid min-w-0 gap-5"
 			method="post"
 			action={ templ.SafeURL(form.Action + "#llm-profiles") }
 			hx-post={ form.Action }
@@ -91,22 +97,6 @@ templ ProfileSetupForm(form ProfileSetup) {
 			hx-disabled-elt="find button"
 		>
 			@fieldError("profile-error", form.Error)
-			<label class="grid gap-2">
-				<span class="text-sm font-medium">Profile name</span>
-				<input
-					class="input w-full"
-					name="name"
-					value={ form.Name }
-					required
-					maxlength="128"
-					placeholder="e.g. Code review"
-					if form.Fields["name"]!="" {
-						aria-invalid="true"
-						aria-describedby="profile-name-error"
-					}
-				/>
-				@fieldError("profile-name-error", form.Fields["name"])
-			</label>
 			<label class="grid gap-2">
 				<span class="text-sm font-medium">Provider connection</span>
 				<select
@@ -125,64 +115,52 @@ templ ProfileSetupForm(form ProfileSetup) {
 				</select>
 				@fieldError("profile-connection-error", form.Fields["connection"])
 			</label>
-			<label class="grid gap-2">
-				<span class="text-sm font-medium">Model ID</span>
-				<input
-					class="input w-full"
-					name="model"
-					value={ form.Model }
-					required
-					maxlength="256"
-					autocapitalize="none"
-					spellcheck="false"
-					if form.Fields["model"]!="" {
-						aria-invalid="true"
-						aria-describedby="profile-model-error"
-					}
-				/>
-				@fieldError("profile-model-error", form.Fields["model"])
-			</label>
-			<details class="rounded-md border border-border p-3" open?={ form.Fields["temperature"]!="" || form.Fields["max_tokens"]!="" }>
-				<summary class="cursor-pointer text-sm font-medium">Advanced</summary>
-				<div class="mt-4 grid gap-4 sm:grid-cols-2">
-					<label class="grid gap-2">
-						<span class="text-sm font-medium">Temperature</span>
+			<div class="grid min-w-0 gap-2" data-model-picker>
+				<label for="profile-model" class="text-sm font-medium">Model</label>
+				<div class="model-picker-box">
+					<div class="repo-search">
+						<svg class="repo-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="10" cy="10" r="6.5"></circle><path d="m15 15 5 5"></path></svg>
 						<input
+							id="profile-model"
 							class="input w-full"
-							type="number"
-							name="temperature"
-							min="0"
-							max="2"
-							step="any"
-							value={ form.Temperature }
-							placeholder="Provider default"
-							if form.Fields["temperature"]!="" {
+							role="combobox"
+							aria-controls="connection-model-list"
+							aria-expanded="false"
+							aria-autocomplete="list"
+							autocomplete="off"
+							placeholder="Search models or enter an ID"
+							name="model"
+							value={ form.Model }
+							required
+							maxlength="256"
+							autocapitalize="none"
+							spellcheck="false"
+							if form.Fields["model"]!="" {
 								aria-invalid="true"
-								aria-describedby="profile-temperature-error"
+								aria-describedby="profile-model-error"
 							}
 						/>
-						@fieldError("profile-temperature-error", form.Fields["temperature"])
-					</label>
-					<label class="grid gap-2">
-						<span class="text-sm font-medium">Max output tokens</span>
-						<input
-							class="input w-full"
-							type="number"
-							name="max_tokens"
-							min="1"
-							step="1"
-							value={ form.MaxTokens }
-							placeholder="Provider default"
-							if form.Fields["max_tokens"]!="" {
-								aria-invalid="true"
-								aria-describedby="profile-max-tokens-error"
-							}
-						/>
-						@fieldError("profile-max-tokens-error", form.Fields["max_tokens"])
-					</label>
+					</div>
+					<ul class="model-results" id="connection-model-list" role="listbox" aria-label="Models" hidden></ul>
 				</div>
-			</details>
-			<button class="btn w-fit" type="submit">Save profile</button>
+				<p class="text-xs text-muted-foreground empty:hidden" data-catalog-status role="status"></p>
+				@fieldError("profile-model-error", form.Fields["model"])
+			</div>
+			<div class="thinking-setting" data-thinking-control hidden?={ form.Model=="" }>
+				<label for="profile-thinking" class="text-sm font-medium">Thinking level</label>
+				<output for="profile-thinking" data-thinking-label>{ thinkingLabel(form.Thinking) }</output>
+				<input id="profile-thinking" aria-label="Thinking level" type="range" min="0" max="1" step="1" value="0" disabled data-thinking-slider/>
+			</div>
+			<input type="hidden" name="thinking" value={ form.Thinking }/>
+			@fieldError("profile-thinking-error", form.Fields["thinking"])
+			<footer class="flex justify-end border-t border-border pt-4"><button class="btn" type="submit">Save profile</button></footer>
 		</form>
 	}
+}
+
+func thinkingLabel(level string) string {
+	if level == "" {
+		return "Provider default"
+	}
+	return level
 }
