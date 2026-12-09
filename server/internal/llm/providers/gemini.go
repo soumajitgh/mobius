@@ -13,7 +13,7 @@ const Gemini = "gemini"
 
 func geminiKeyCheck(key string) keyCheck {
 	return keyCheck{
-		url:     "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1",
+		url:     "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100",
 		headers: http.Header{"X-Goog-Api-Key": {key}},
 		result:  geminiKeyResult,
 	}

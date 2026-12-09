@@ -14,7 +14,7 @@ var (
 )
 
 type APIKeyValidator interface {
-	ValidateAPIKey(ctx context.Context, provider, key string) error
+	ValidateAPIKey(ctx context.Context, provider, key string) ([]string, error)
 }
 
 // APIKeyInput identifies the connection and supplies its new secret.
@@ -41,25 +41,29 @@ func NewService(store Store, validator APIKeyValidator, chatGPT ChatGPTAuthentic
 }
 
 // SaveAPIKey validates a key before changing the saved connection.
-func (s *Service) SaveAPIKey(ctx context.Context, owner uuid.UUID, input APIKeyInput) (ConnectionMetadata, error) {
+func (s *Service) SaveAPIKey(ctx context.Context, owner uuid.UUID, input APIKeyInput) (ConnectionSaveResult, error) {
 	if owner == uuid.Nil || !ValidID(input.ID) || !ValidToken(input.Key) || (input.Name != "" && !ValidName(input.Name)) {
-		return ConnectionMetadata{}, ErrInvalidConnection
+		return ConnectionSaveResult{}, ErrInvalidConnection
 	}
 	if s.validator == nil {
-		return ConnectionMetadata{}, ErrProviderUnavailable
+		return ConnectionSaveResult{}, ErrProviderUnavailable
 	}
-	if err := s.validator.ValidateAPIKey(ctx, input.Provider, input.Key); err != nil {
-		return ConnectionMetadata{}, err
+	models, err := s.validator.ValidateAPIKey(ctx, input.Provider, input.Key)
+	if err != nil {
+		return ConnectionSaveResult{}, err
 	}
 	metadata := ConnectionMetadata{ID: input.ID, Name: input.Name, Provider: input.Provider, AuthType: AuthAPIKey}
-	save := s.store.SaveConnection
+	connection := Connection{Metadata: metadata, APIKey: input.Key}
+	result := ConnectionSaveResult{ConnectionMetadata: metadata}
 	if input.Replace {
-		save = s.store.ReplaceConnection
+		err = s.store.ReplaceConnection(ctx, owner, connection)
+	} else {
+		result.CreatedProfiles, err = s.store.SaveConnectionWithProfiles(ctx, owner, connection, starterProfiles(metadata, models))
 	}
-	if err := save(ctx, owner, Connection{Metadata: metadata, APIKey: input.Key}); err != nil {
-		return ConnectionMetadata{}, err
+	if err != nil {
+		return ConnectionSaveResult{}, err
 	}
-	return metadata, nil
+	return result, nil
 }
 
 func (s *Service) ListConnections(ctx context.Context, owner uuid.UUID) ([]ConnectionMetadata, error) {

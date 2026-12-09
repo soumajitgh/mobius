@@ -15,7 +15,9 @@ import (
 
 type testValidator struct{}
 
-func (testValidator) ValidateAPIKey(context.Context, string, string) error { return nil }
+func (testValidator) ValidateAPIKey(context.Context, string, string) ([]string, error) {
+	return nil, nil
+}
 
 func TestProfilesResolveCurrentConnection(t *testing.T) {
 	ctx := t.Context()
@@ -160,5 +162,66 @@ func TestConcurrentProfileSaveAndConnectionDelete(t *testing.T) {
 		}
 	default:
 		t.Fatalf("unexpected concurrent results: save %v, delete %v", saveErr, deleteErr)
+	}
+}
+
+type catalogValidator []string
+
+func (v catalogValidator) ValidateAPIKey(context.Context, string, string) ([]string, error) {
+	return v, nil
+}
+
+func TestStarterProfilesCreatedOnce(t *testing.T) {
+	ctx := t.Context()
+	owner := uuid.New()
+	service := llm.NewService(testStore(t, filepath.Join(t.TempDir(), "credentials", "providers.json"), bytes.Repeat([]byte{42}, 32)), catalogValidator{"gpt-5-mini", "gpt-5.4-mini", "gpt-5-nano", "unrelated-model"}, nil)
+	input := llm.APIKeyInput{ID: "team", Provider: "openai", Key: "test-key"}
+	results := make(chan int, 2)
+	for range 2 {
+		go func() {
+			result, err := service.SaveAPIKey(ctx, owner, input)
+			if err != nil {
+				t.Error(err)
+			}
+			results <- result.CreatedProfiles
+		}()
+	}
+	if total := <-results + <-results; total != 2 {
+		t.Fatalf("created %d profiles", total)
+	}
+	list, err := service.ListProfiles(ctx, owner)
+	if err != nil || len(list) != 2 {
+		t.Fatal(list, err)
+	}
+	for _, p := range list {
+		switch p.Name {
+		case "Balanced":
+			if p.Model != "gpt-5.4-mini" {
+				t.Fatal(p)
+			}
+			p.Name = "My model"
+			if err := service.UpdateProfile(ctx, owner, p); err != nil {
+				t.Fatal(err)
+			}
+		case "Fast":
+			if p.Model != "gpt-5-nano" {
+				t.Fatal(p)
+			}
+			if err := service.DeleteProfile(ctx, owner, p.ID); err != nil {
+				t.Fatal(err)
+			}
+		default:
+			t.Fatal(p)
+		}
+	}
+	input.Replace = true
+	input.Key = "rotated-key"
+	result, err := service.SaveAPIKey(ctx, owner, input)
+	if err != nil || result.CreatedProfiles != 0 {
+		t.Fatal(result, err)
+	}
+	list, err = service.ListProfiles(ctx, owner)
+	if err != nil || len(list) != 1 || list[0].Name != "My model" {
+		t.Fatal(list, err)
 	}
 }

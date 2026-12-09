@@ -106,6 +106,10 @@ func (a llmAdmin) renderSettings(w http.ResponseWriter, r *http.Request, status 
 	view.Profiles = profileRows(profiles, view.Connections)
 	view.LocalOAuth = localOAuth(r)
 	view.Saved = highlightID(r)
+	switch count := r.URL.Query().Get("created"); count {
+	case "1", "2", "3":
+		view.Created = count
+	}
 	a.render(w, r, status, pages.Settings(view))
 }
 

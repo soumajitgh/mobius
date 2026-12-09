@@ -20,29 +20,34 @@ var providerChecks = map[string]func(string) keyCheck{
 	OpenRouter: openRouterKeyCheck,
 }
 
-func (v *Validator) ValidateAPIKey(ctx context.Context, provider, key string) error {
+func (v *Validator) ValidateAPIKey(ctx context.Context, provider, key string) ([]string, error) {
 	providerCheck, ok := providerChecks[provider]
 	if !ok {
-		return llm.ErrUnsupportedProvider
+		return nil, llm.ErrUnsupportedProvider
 	}
 	check := providerCheck(key)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, check.url, nil)
 	if err != nil {
-		return llm.ErrProviderUnavailable
+		return nil, llm.ErrProviderUnavailable
 	}
 	req.Header = check.headers
 	res, err := v.client.Do(req)
 	if err != nil {
-		return llm.ErrProviderUnavailable
+		return nil, llm.ErrProviderUnavailable
 	}
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
-		return llm.ErrProviderRejected
+		return nil, llm.ErrProviderRejected
 	}
 	if check.result != nil {
-		return check.result(res)
+		if err := check.result(res); err != nil || provider == OpenRouter {
+			return nil, err
+		}
 	}
-	return keyStatus(res)
+	if err := keyStatus(res); err != nil {
+		return nil, err
+	}
+	return v.catalog(ctx, provider, req, res), nil
 }
 
 func keyStatus(res *http.Response) error {

@@ -34,6 +34,7 @@ type SettingsView struct {
 	LocalOAuth      bool
 	Connections     []ProviderConnection
 	Profiles        []ProfileRow
+	Created         string
 	Saved           string
 	ProviderMessage string
 	ProviderEditor  templ.Component
@@ -96,7 +97,7 @@ templ settingsSections(view SettingsView) {
 				if view.ProviderMessage != "" {
 					<p class="rounded-md border border-border px-4 py-3 text-sm" role="alert">{ view.ProviderMessage }</p>
 				}
-				@ProviderConnections(view.Connections, view.Saved, view.LocalOAuth)
+				@ProviderConnections(view.Connections, view.Saved, view.Created, view.LocalOAuth)
 			</section>
 			<section id="llm-profiles" class="settings-section" aria-labelledby="profiles-title" tabindex="-1">
 				<header class="settings-section-header">
@@ -130,7 +131,7 @@ templ settingsSections(view SettingsView) {
 	</div>
 }
 
-templ ProviderConnections(connections []ProviderConnection, saved string, localOAuth bool) {
+templ ProviderConnections(connections []ProviderConnection, saved, created string, localOAuth bool) {
 	if len(connections) == 0 {
 		<div class="settings-empty">
 			<h3 class="text-sm font-medium">No connected providers</h3>
@@ -144,7 +145,12 @@ templ ProviderConnections(connections []ProviderConnection, saved string, localO
 						<h3 class="text-sm font-medium wrap-anywhere">{ c.Name }</h3>
 						<p class="mt-1 text-sm text-muted-foreground">{ c.Provider }</p>
 						if c.ID == saved {
-							<p class="mt-1 text-xs text-muted-foreground" role="status">Connection saved.</p>
+							<p class="mt-1 text-xs text-muted-foreground" role="status">
+								Connection saved.
+								if created != "" {
+									<a href="#llm-profiles">Starter profiles created: { created }</a>
+								}
+							</p>
 						}
 					</div>
 					<div class="flex flex-wrap items-center gap-2">

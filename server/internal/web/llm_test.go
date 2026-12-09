@@ -30,11 +30,14 @@ import (
 
 type validator struct{}
 
-func (validator) ValidateAPIKey(_ context.Context, _, key string) error {
+func (validator) ValidateAPIKey(_ context.Context, provider, key string) ([]string, error) {
 	if key == "example-invalid-key" {
-		return llm.ErrProviderRejected
+		return nil, llm.ErrProviderRejected
 	}
-	return nil
+	if provider == "anthropic" {
+		return []string{"claude-sonnet-4-6"}, nil
+	}
+	return nil, nil
 }
 
 type chatGPT struct{ allow <-chan struct{} }
@@ -216,6 +219,12 @@ func TestAdminProviderAndLLMProfileForms(t *testing.T) {
 	list := f.request("GET", result.Header().Get("HX-Redirect"), f.first, nil, false)
 	expect(t, list, 200, "Team account")
 	expect(t, list, 200, "Connection saved.")
+	expect(t, list, 200, "Starter profiles created: 1")
+	starters, err := f.sdk.ListProfiles(t.Context(), f.first.owner)
+	if err != nil || len(starters) != 1 || starters[0].ConnectionID != c {
+		t.Fatal(starters, err)
+	}
+	expect(t, f.request("POST", profiles+"/"+starters[0].ID+"/remove", f.first, nil, false), 303, "")
 	if strings.Contains(list.Body.String(), "example-valid-key") {
 		t.Fatal("provider list exposed the key")
 	}
