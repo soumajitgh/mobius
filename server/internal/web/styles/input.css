@@ -1,5 +1,6 @@
 @import "tailwindcss" source(none);
 @import "basecoat-css/vega.css";
+@import "uplot/dist/uPlot.min.css" layer(components);
 @source "../templates/**/*.templ";
 
 @font-face {
@@ -583,12 +584,348 @@
   .fact-list dd {
     @apply text-sm break-all;
   }
+
+  /* Monitoring */
+  .monitor {
+    @apply grid min-w-0 gap-5 sm:gap-6;
+  }
+
+  .monitor-toolbar {
+    @apply flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between;
+  }
+
+  .monitor-controls {
+    @apply flex flex-wrap items-center gap-2;
+  }
+
+  .range-tabs {
+    @apply inline-flex h-8 items-center gap-0.5 rounded-lg bg-muted p-0.5;
+  }
+
+  .range-tabs a {
+    @apply inline-flex h-7 min-w-10 items-center justify-center rounded-md px-2.5 font-mono text-xs font-medium text-muted-foreground transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring;
+  }
+
+  .range-tabs a:hover {
+    @apply text-foreground;
+  }
+
+  .range-tabs a[aria-current="page"] {
+    @apply bg-background text-foreground shadow-xs;
+  }
+
+  .pause-icon {
+    @apply size-3.5 fill-none stroke-current;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+  }
+
+  [data-pause][aria-pressed="true"] .pause-icon path:last-child {
+    @apply hidden;
+  }
+
+  .live-indicator {
+    @apply inline-flex h-8 items-center gap-2 px-1 text-xs font-medium text-muted-foreground;
+  }
+
+  .live-dot {
+    @apply relative size-2 rounded-full bg-muted-foreground;
+  }
+
+  .live-indicator[data-state="live"] .live-dot {
+    background: var(--status-ready);
+  }
+
+  .live-indicator[data-state="live"] .live-dot::after {
+    @apply absolute inset-0 rounded-full content-[''];
+    background: var(--status-ready);
+    animation: status-ping 2s cubic-bezier(0, 0, 0.2, 1) infinite;
+  }
+
+  .live-indicator[data-state="offline"] .live-dot {
+    background: var(--status-queued);
+    animation: status-pulse 1.2s ease-in-out infinite;
+  }
+
+  .monitor-meta {
+    @apply flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground;
+  }
+
+  .monitor-meta > div {
+    @apply flex items-center gap-1.5;
+  }
+
+  .monitor-meta dd {
+    @apply text-foreground;
+  }
+
+  .kpi-grid {
+    @apply grid gap-3 sm:grid-cols-2 xl:grid-cols-4;
+  }
+
+  .kpi {
+    @apply grid min-w-0 content-start gap-2.5 rounded-xl border border-border bg-card p-4;
+  }
+
+  .kpi-head {
+    @apply flex min-h-5 items-center justify-between gap-2;
+  }
+
+  .kpi-label {
+    @apply text-sm font-medium text-muted-foreground;
+  }
+
+  .kpi-value {
+    @apply flex items-baseline gap-1 text-3xl leading-none font-semibold tracking-tight tabular-nums;
+  }
+
+  .kpi-unit {
+    @apply text-sm font-medium tracking-normal text-muted-foreground;
+  }
+
+  .kpi-detail {
+    @apply truncate text-xs text-muted-foreground tabular-nums;
+  }
+
+  .kpi-detail-alert {
+    @apply flex items-center gap-1.5;
+    color: var(--level-warning);
+  }
+
+  .kpi-detail-alert svg,
+  .level-flag svg,
+  .monitor-alert svg {
+    @apply size-3.5 shrink-0 fill-none stroke-current;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .level-flag {
+    @apply inline-flex h-5 items-center gap-1 rounded-full border px-1.5 text-[0.6875rem] font-medium;
+  }
+
+  .level-flag[data-level="warning"] {
+    color: var(--level-warning);
+    border-color: color-mix(in oklch, var(--level-warning) 40%, transparent);
+  }
+
+  .level-flag[data-level="critical"] {
+    color: var(--level-critical);
+    border-color: color-mix(in oklch, var(--level-critical) 45%, transparent);
+  }
+
+  .meter {
+    @apply block overflow-visible;
+  }
+
+  .meter-track,
+  .core-track {
+    fill: var(--muted);
+  }
+
+  .meter-fill,
+  .core-fill {
+    fill: var(--series-1);
+  }
+
+  .meter[data-level="warning"] .meter-fill,
+  .core-fill[data-level="warning"] {
+    fill: var(--level-warning);
+  }
+
+  .meter[data-level="critical"] .meter-fill,
+  .core-fill[data-level="critical"] {
+    fill: var(--level-critical);
+  }
+
+  .core-strip {
+    @apply mt-0.5 block;
+  }
+
+  .monitor-grid {
+    @apply grid gap-3 lg:grid-cols-2;
+  }
+
+  .chart-card {
+    @apply grid min-w-0 content-start gap-3 rounded-xl border border-border bg-card p-4;
+  }
+
+  .chart-card-header {
+    @apply flex items-start justify-between gap-3;
+  }
+
+  .chart-readout {
+    @apply shrink-0 text-right text-lg leading-tight font-semibold tabular-nums;
+  }
+
+  .chart-readout small {
+    @apply block text-xs font-normal text-muted-foreground;
+  }
+
+  .chart-key {
+    @apply flex min-h-4 flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground;
+  }
+
+  .chart-key li {
+    @apply inline-flex max-w-48 items-center gap-1.5 truncate;
+  }
+
+  .series-swatch {
+    @apply inline-block size-2 shrink-0 rounded-[2px];
+    background: var(--series-0);
+  }
+
+  .series-swatch[data-shape="line"] {
+    @apply h-0.5 w-3 rounded-full;
+  }
+
+  .series-swatch[data-shape="dash"] {
+    @apply h-0 w-3 rounded-none border-t-2 border-dashed bg-transparent;
+    border-color: var(--chart-ink-2);
+  }
+
+  .series-swatch[data-shape="event"] {
+    @apply h-3 w-px rounded-none;
+    background: var(--chart-axis);
+  }
+
+  .series-swatch[data-slot="1"] { background: var(--series-1); }
+  .series-swatch[data-slot="2"] { background: var(--series-2); }
+  .series-swatch[data-slot="3"] { background: var(--series-3); }
+  .series-swatch[data-slot="4"] { background: var(--series-4); }
+  .series-swatch[data-slot="5"] { background: var(--series-5); }
+  .series-swatch[data-slot="6"] { background: var(--series-6); }
+  .series-swatch[data-slot="7"] { background: var(--series-7); }
+  .series-swatch[data-slot="8"] { background: var(--series-8); }
+
+  .chart-plot {
+    @apply relative h-56 min-w-0;
+  }
+
+  .chart-message {
+    @apply absolute inset-0 grid place-items-center rounded-lg border border-dashed border-border px-6 text-center text-xs text-muted-foreground;
+  }
+
+  .chart-message:empty {
+    @apply hidden;
+  }
+
+  /* uPlot draws on canvas; these style its overlay and the tooltip. */
+  .chart-plot .uplot {
+    @apply font-sans;
+  }
+
+  .chart-plot .u-cursor-x {
+    border-right: 1px solid var(--chart-axis);
+  }
+
+  .chart-plot .u-cursor-y {
+    @apply hidden;
+  }
+
+  .chart-plot .u-select {
+    @apply hidden;
+  }
+
+  .chart-plot .chart-tooltip {
+    @apply pointer-events-none absolute top-0 left-0 z-10 grid min-w-40 tabular-nums;
+  }
+
+  .chart-plot .chart-tooltip[hidden] {
+    @apply hidden;
+  }
+
+  .chart-tooltip-row {
+    @apply flex items-center gap-2;
+  }
+
+  .chart-tooltip-row > span:nth-child(2) {
+    @apply min-w-0 flex-1 truncate text-muted-foreground;
+  }
+
+  .chart-tooltip-row > span:last-child {
+    @apply font-mono font-medium;
+  }
+
+  .sandbox-table {
+    @apply grid gap-3;
+  }
+
+  .sandbox-table .table-container {
+    @apply rounded-xl border border-border bg-card;
+  }
+
+  .sandbox-table th,
+  .sandbox-table td {
+    @apply px-3 py-2.5;
+  }
+
+  .sandbox-table thead th {
+    @apply h-9 text-xs font-medium text-muted-foreground;
+  }
+
+  .sandbox-table tbody tr:not([data-running]) {
+    @apply text-muted-foreground;
+  }
+
+  .sandbox-name {
+    @apply inline-flex max-w-56 items-center gap-2 font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring;
+  }
+
+  .cell-meter {
+    @apply grid gap-1;
+  }
+
+  .cell-meter-value {
+    @apply flex items-center gap-2 font-mono text-xs font-medium tabular-nums;
+  }
+
+  .cell-meter-detail {
+    @apply text-xs text-muted-foreground tabular-nums;
+  }
+
+  .io-pair {
+    @apply flex items-baseline justify-end gap-1.5;
+  }
+
+  .io-dir {
+    @apply font-sans text-[0.6875rem] text-muted-foreground;
+  }
+
+  .monitor-alert {
+    @apply flex items-start gap-2 rounded-lg border px-3 py-2.5 text-sm;
+    color: var(--level-warning);
+    border-color: color-mix(in oklch, var(--level-warning) 35%, transparent);
+    background: color-mix(in oklch, var(--level-warning) 8%, transparent);
+  }
+
+  .monitor-alert svg {
+    @apply mt-0.5;
+  }
 }
 
 .dark {
   --status-ready: oklch(0.72 0.16 152);
   --status-building: oklch(0.72 0.14 245);
   --status-queued: oklch(0.8 0.14 80);
+
+  /* Chart series, validated for color-vision deficiency on the card surface.
+     Slots are assigned in this order; slot 0 is the neutral "other". */
+  --series-0: #737373;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
+  --series-7: #9887ef;
+  --series-8: #eb6263;
+  --chart-grid: #262626;
+  --chart-axis: #474747;
+  --chart-ink-2: #9c9c9c;
+  --level-warning: var(--status-queued);
+  --level-critical: var(--destructive);
 }
 
 @keyframes status-pulse {
@@ -611,7 +948,9 @@
   .provision-pulse::after,
   .stepper-marker,
   .repo-search-spinner,
-  .repo-option-chevron {
+  .repo-option-chevron,
+  .live-dot,
+  .live-dot::after {
     animation: none !important;
   }
 }

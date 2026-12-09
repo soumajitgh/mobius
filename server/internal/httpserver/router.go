@@ -21,7 +21,7 @@ import (
 	"go.uber.org/zap"
 )
 
-func Router(ctx context.Context, service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects web.Projects, cfg config.Config, logger *zap.SugaredLogger) http.Handler {
+func Router(ctx context.Context, service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects web.Projects, monitor web.Monitor, cfg config.Config, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -73,7 +73,7 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 		ordinary.Get("/settings", func(w http.ResponseWriter, req *http.Request) {
 			http.Redirect(w, req, "/web/settings", http.StatusTemporaryRedirect)
 		})
-		ordinary.Mount("/web", web.Routes(ctx, service, identityService, llmService, gitService, projects, limit, logger))
+		ordinary.Mount("/web", web.Routes(ctx, service, identityService, llmService, gitService, projects, monitor, limit, logger))
 		api.Identity(ordinary, identityService, limit)
 		if llmService != nil {
 			api.AgentCredentials(ordinary, llmService, identityService, limit)
