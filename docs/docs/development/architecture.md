@@ -27,7 +27,7 @@ The REST API and dashboard are sibling packages that call the same system and id
 
 The WebSocket adapter has a bounded number of active connections. The journal stores an event before fan-out and disconnects subscribers when their queues fill. During shutdown readiness clears, subscriptions close, and HTTP and WebSocket connections drain within a deadline. Client connection lifetimes belong to the transport.
 
-The application opens SQLite and applies [embedded Goose migrations](../server/migrations/README.md) before starting its HTTP listener. The identity package defines the repository interface and `identity/sqlite` implements it. SQLite uses WAL journaling, foreign-key enforcement, and a single pooled connection. Each data directory belongs to one Mobius server. Status and event data live in memory.
+The application opens SQLite and applies [embedded Goose migrations](https://github.com/soumajitgh/mobius/blob/main/server/migrations/README.md) before starting its HTTP listener. The identity package defines the repository interface and `identity/sqlite` implements it. SQLite uses WAL journaling, foreign-key enforcement, and a single pooled connection. Each data directory belongs to one Mobius server. Status and event data live in memory.
 
 The Go module path is `github.com/soumajitgh/mobius/server`. The OpenAPI and JSON Schema contracts live in `api/`. Root Make targets keep generation and verification coordinated.
 

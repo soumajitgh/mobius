@@ -72,7 +72,7 @@ Keep generated `mobile/android/` and `mobile/ios/` ignored while native projects
 
 ## Docker and troubleshooting
 
-Use `make dev-compose` to build and run the server and sandbox runner with Compose Watch. Compose binds the server port to host loopback and stores SQLite in the `mobius_data` volume. [Compose development and storage](../infra/README.md)
+Use `make dev-compose` to build and run the server and sandbox runner with Compose Watch. Compose binds the server port to host loopback and stores SQLite in the `mobius_data` volume. [Compose development and storage](https://github.com/soumajitgh/mobius/blob/main/infra/README.md)
 
 Use `make backend-image` to build `mobius-backend:local`. The image contains a statically linked server and runs as UID/GID `65532:65532`. Export `MOBIUS_SECRET_TOKEN` and mount a named volume to run the image locally.
 

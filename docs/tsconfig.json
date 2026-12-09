@@ -1,0 +1,8 @@
+{
+  // This file is for editor support and `npm run typecheck`; Docusaurus does not read it at build time.
+  "extends": "@docusaurus/tsconfig",
+  "compilerOptions": {
+    "baseUrl": "."
+  },
+  "exclude": [".docusaurus", "build"]
+}

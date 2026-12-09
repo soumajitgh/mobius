@@ -48,7 +48,7 @@ server/bin/mobius provision-project -project PROJECT_ID -profile PROFILE_ID
 
 ## How a project image qualifies for publication
 
-See the [sandbox provisioning implementation](../sandbox-provisioning.md) for component boundaries, validation rules, and recovery details.
+See the [sandbox provisioning implementation](./sandbox-provisioning.md) for component boundaries, validation rules, and recovery details.
 
 Mobius checks out the current repository commit into a private read-only source mount and configures OpenCode 2.4.5 from the selected profile. The runner starts the authenticated OpenCode HTTP server on container loopback. The builder's system, setup and repair prompts live under `server/internal/sandbox/builder/prompts/`. Its home and session database live in a temporary volume. The persistent project checkout stays outside the builder.
 

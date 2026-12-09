@@ -1,6 +1,6 @@
 # Sandbox provisioning implementation
 
-Mobius prepares a project-specific Docker image from a Git commit and an owner-scoped LLM profile. The native CLI runs provisioning in the foreground. OpenCode inspects the project and installs tools. Go controls the Docker lifecycle, the validation suite, the retry budget, and the image pin. See [Project sandboxes](./features/project-sandboxes.md) for the operator commands.
+Mobius prepares a project-specific Docker image from a Git commit and an owner-scoped LLM profile. The native CLI runs provisioning in the foreground. OpenCode inspects the project and installs tools. Go controls the Docker lifecycle, the validation suite, the retry budget, and the image pin. See [Project sandboxes](./project-sandboxes.md) for the operator commands.
 
 ## Component boundaries
 

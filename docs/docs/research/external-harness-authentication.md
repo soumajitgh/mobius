@@ -27,5 +27,5 @@ For imported Codex logins backed by a credential binding, the SDK places `auth.j
 ## Implications for Mobius
 
 - Use native Codex and Claude Code sign-in on a user-owned runner for subscription billing. The CLI owns its login and refresh lifecycle. Evaluate OpenAI’s app-specific consent flow if Mobius needs a **Use my ChatGPT plan** button.
-- Start hosted runs with user-supplied API keys. The control plane should pass an owner-scoped credential reference. The isolated runner should resolve it for the selected harness and limit the child environment to the selected credential and required runtime settings. [Mobius architecture](https://github.com/soumajitgh/mobius/blob/main/docs/architecture.md#future-boundaries)
+- Start hosted runs with user-supplied API keys. The control plane should pass an owner-scoped credential reference. The isolated runner should resolve it for the selected harness and limit the child environment to the selected credential and required runtime settings. [Mobius architecture](https://github.com/soumajitgh/mobius/blob/main/docs/docs/development/architecture.md#future-boundaries)
 - Treat billing mode as an explicit choice for each run. Report quota exhaustion, an expired login, or a revoked credential to the user. Require an explicit switch before starting a run billed to an API account.
