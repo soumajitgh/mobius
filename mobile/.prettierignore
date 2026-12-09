@@ -2,5 +2,8 @@
 coverage/
 dist/
 expo-env.d.ts
+nativewind-env.d.ts
+react-native-css-env.d.ts
 package-lock.json
 src/core/api/generated.ts
+src/components/ui/
