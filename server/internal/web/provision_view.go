@@ -360,7 +360,7 @@ func explainBuildError(message string) string {
 	case strings.Contains(lower, "deadline exceeded"):
 		return "The build exceeded its 30-minute limit."
 	case strings.Contains(lower, sandbox.BaseImageTag), strings.Contains(lower, "no such image"):
-		return "The Mobius base image is missing. Run make sandbox-base on the server host, then retry."
+		return "The Mobius base image is missing. Run make sandbox-base-pull (or make sandbox-base) on the server host, then retry."
 	case strings.Contains(lower, "repository git operation"):
 		return "Git could not clone the repository. Check the URL and branch, and connect a Git provider for private repositories."
 	case strings.Contains(lower, "opencode builder turn failed"):

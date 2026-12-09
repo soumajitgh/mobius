@@ -6,9 +6,18 @@ A project owns its persistent workspace and can have one sandbox record in SQLit
 
 Mobius requires Docker Engine. The server connects to it at startup and does not start without it.
 
-1. Start Docker and run `make sandbox-base` from the repository root to build `mobius/base:v1`.
+1. Start Docker and run `make sandbox-base-pull` from the repository root to fetch `mobius/base:v1`. Run `make sandbox-base` instead to build it from source.
 2. Run the server natively on the same host as Docker so the daemon can mount each project workspace at its local path.
 3. Run `make dev-backend`. At startup Mobius reconciles sandbox records with containers identified by project labels. Containers start on demand through the sandbox manager.
+
+### Sandbox base image
+
+[`docker/base/Dockerfile`](https://github.com/soumajitgh/mobius/blob/main/docker/base/Dockerfile) is the source of truth for the image. The `Publish sandbox base image` workflow builds it for `linux/amd64` and `linux/arm64` on native runners and publishes `ghcr.io/soumajitgh/mobius-base` with two tags:
+
+- `v1` moves to the latest build of that version.
+- `v1-<commit>` never changes. Use it to pin or roll back.
+
+To change the image, edit the Dockerfile or the runner code it compiles and open a pull request. The workflow builds both platforms on the pull request and publishes after the merge to `main`. Then run `make sandbox-base-pull` on each server host. Bump `SANDBOX_BASE_VERSION` in the `Makefile` and `BaseImageTag` in `server/internal/sandbox/config.go` together only when the server can no longer run against the previous image.
 
 New runtime containers have a default limit of 2 CPUs, 2 GiB of memory and 512 process IDs. Override individual defaults with `MOBIUS_SANDBOX_LIMITS`. For example, `{"cpus":1,"memory_bytes":1073741824,"pids":256}` applies to newly created containers.
 

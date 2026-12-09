@@ -5,7 +5,7 @@ SHELL := /bin/sh
 
 .PHONY: help doctor setup clean \
 	dev dev-backend dev-compose dev-mobile dev-android dev-ios web-watch \
-	build build-backend build-mobile backend-image sandbox-base \
+	build build-backend build-mobile backend-image sandbox-base sandbox-base-pull sandbox-base-version \
 	docs-setup docs docs-build docs-preview \
 	fmt fmt-check lint typecheck generate generate-check check server-check \
 	migrate-up migrate-status migrate-down
@@ -61,8 +61,21 @@ build-mobile: ## Export Android and iOS JavaScript and assets
 backend-image: ## Build the local server container image
 	+$(MAKE) -C server image
 
+# Bump SANDBOX_BASE_VERSION only for changes the server cannot run against;
+# keep it equal to sandbox.BaseImageTag in server/internal/sandbox/config.go.
+SANDBOX_BASE_VERSION ?= v1
+SANDBOX_BASE_IMAGE ?= mobius/base:$(SANDBOX_BASE_VERSION)
+SANDBOX_BASE_REGISTRY ?= ghcr.io/soumajitgh/mobius-base
+
 sandbox-base: ## Build the official Mobius sandbox base image
-	docker build -f docker/base/Dockerfile -t mobius/base:v1 .
+	docker build -f docker/base/Dockerfile -t $(SANDBOX_BASE_IMAGE) .
+
+sandbox-base-pull: ## Pull the published sandbox base image and tag it for the server
+	docker pull $(SANDBOX_BASE_REGISTRY):$(SANDBOX_BASE_VERSION)
+	docker tag $(SANDBOX_BASE_REGISTRY):$(SANDBOX_BASE_VERSION) $(SANDBOX_BASE_IMAGE)
+
+sandbox-base-version: ## Print the sandbox base image version
+	@echo $(SANDBOX_BASE_VERSION)
 
 docs-setup: ## Install locked documentation dependencies
 	npm --prefix docs ci
