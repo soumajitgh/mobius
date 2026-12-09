@@ -4,6 +4,8 @@
     "slug": "mobius",
     "scheme": "mobius",
     "version": "1.0.0",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0a0a0a",
     "platforms": ["android", "ios"],
     "plugins": ["expo-router"],
     "experiments": {

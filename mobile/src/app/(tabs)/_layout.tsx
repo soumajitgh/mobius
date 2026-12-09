@@ -1,0 +1,62 @@
+import { Tabs } from "expo-router";
+import { Folder, Home, Settings } from "lucide-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { fontFamilies, themeColors } from "@/core/theme/tokens";
+
+export default function TabsLayout() {
+  const insets = useSafeAreaInsets();
+  const bottomPadding = Math.max(insets.bottom, 8);
+
+  return (
+    <Tabs
+      screenOptions={{
+        headerShown: false,
+        sceneStyle: { backgroundColor: themeColors.background },
+        tabBarActiveTintColor: themeColors.sidebarAccentForeground,
+        tabBarInactiveTintColor: themeColors.mutedForeground,
+        tabBarStyle: {
+          backgroundColor: themeColors.sidebar,
+          borderTopColor: themeColors.sidebarBorder,
+          borderTopWidth: 1,
+          height: 56 + bottomPadding,
+          paddingTop: 6,
+          paddingBottom: bottomPadding,
+        },
+        tabBarLabelStyle: {
+          fontFamily: fontFamilies.sansMedium,
+          fontSize: 11,
+          marginTop: 2,
+        },
+      }}
+    >
+      <Tabs.Screen
+        name="index"
+        options={{
+          title: "Home",
+          tabBarIcon: ({ color, size }) => (
+            <Home color={color} size={size - 4} strokeWidth={1.75} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="projects"
+        options={{
+          title: "Projects",
+          tabBarIcon: ({ color, size }) => (
+            <Folder color={color} size={size - 4} strokeWidth={1.75} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="settings"
+        options={{
+          title: "Settings",
+          tabBarIcon: ({ color, size }) => (
+            <Settings color={color} size={size - 4} strokeWidth={1.75} />
+          ),
+        }}
+      />
+    </Tabs>
+  );
+}
