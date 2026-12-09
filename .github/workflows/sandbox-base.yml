@@ -3,7 +3,7 @@ name: Publish sandbox base image
 # Edit docker/base/Dockerfile (or the runner code it compiles) and merge to main:
 # this workflow rebuilds and republishes ghcr.io/<owner>/mobius-base.
 # Pull requests build both platforms without pushing.
-# Each platform builds on a native runner: OpenCode (a Bun binary) crashes under emulation.
+# Each platform builds on a native runner, which is faster than emulating the other one.
 on:
   push:
     branches: [main]
