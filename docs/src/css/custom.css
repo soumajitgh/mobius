@@ -1,7 +1,270 @@
+/*
+ * Mobius docs theme. Mirrors the web dashboard (server/internal/web): Geist
+ * type, the shadcn neutral palette from Basecoat, and the lowercase wordmark.
+ */
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/geist-mono';
+
+:root {
+  /* Basecoat neutral palette (light). */
+  --mb-background: #ffffff;
+  --mb-foreground: #0a0a0a;
+  --mb-card: #ffffff;
+  --mb-primary: #171717;
+  --mb-primary-foreground: #fafafa;
+  --mb-muted: #f5f5f5;
+  --mb-muted-foreground: #737373;
+  --mb-accent: #f5f5f5;
+  --mb-border: #e5e5e5;
+  --mb-ring: #a3a3a3;
+  --mb-sidebar: #fafafa;
+  --mb-radius: 0.625rem;
+
+  --ifm-font-family-base: 'Geist Variable', Geist, ui-sans-serif, system-ui, sans-serif;
+  --ifm-heading-font-family: var(--ifm-font-family-base);
+  --ifm-font-family-monospace: 'Geist Mono Variable', 'Geist Mono', ui-monospace, monospace;
+  --ifm-font-size-base: 15px;
+  --ifm-line-height-base: 1.7;
+  --ifm-heading-font-weight: 600;
+  --ifm-code-font-size: 90%;
+
+  --ifm-color-primary: #171717;
+  --ifm-color-primary-dark: #0a0a0a;
+  --ifm-color-primary-darker: #0a0a0a;
+  --ifm-color-primary-darkest: #000000;
+  --ifm-color-primary-light: #262626;
+  --ifm-color-primary-lighter: #404040;
+  --ifm-color-primary-lightest: #525252;
+
+  --docusaurus-highlighted-code-line-bg: rgb(0 0 0 / 0.06);
+}
+
+html[data-theme='dark'] {
+  /* Basecoat neutral palette (dark), matching the dashboard. */
+  --mb-background: #0a0a0a;
+  --mb-foreground: #fafafa;
+  --mb-card: #171717;
+  --mb-primary: #e5e5e5;
+  --mb-primary-foreground: #171717;
+  --mb-muted: #262626;
+  --mb-muted-foreground: #a3a3a3;
+  --mb-accent: #262626;
+  --mb-border: rgb(255 255 255 / 0.1);
+  --mb-ring: #737373;
+  --mb-sidebar: #171717;
+
+  --ifm-color-primary: #e5e5e5;
+  --ifm-color-primary-dark: #d4d4d4;
+  --ifm-color-primary-darker: #c4c4c4;
+  --ifm-color-primary-darkest: #a3a3a3;
+  --ifm-color-primary-light: #f5f5f5;
+  --ifm-color-primary-lighter: #fafafa;
+  --ifm-color-primary-lightest: #ffffff;
+
+  --ifm-dropdown-background-color: var(--mb-card);
+
+  --docusaurus-highlighted-code-line-bg: rgb(255 255 255 / 0.08);
+}
+
+/* Map the palette onto Infima after both themes so it wins over Infima's dark block. */
+html[data-theme] {
+  --ifm-background-color: var(--mb-background);
+  --ifm-background-surface-color: var(--mb-sidebar);
+  --ifm-font-color-base: var(--mb-foreground);
+  --ifm-color-emphasis-300: var(--mb-border);
+  --ifm-toc-border-color: var(--mb-border);
+  --ifm-hr-background-color: var(--mb-border);
+  --ifm-table-border-color: var(--mb-border);
+  --ifm-table-stripe-background: transparent;
+  --ifm-code-background: var(--mb-muted);
+  --ifm-code-border-radius: 0.375rem;
+  --ifm-global-radius: var(--mb-radius);
+  --ifm-card-background-color: var(--mb-card);
+
+  --ifm-navbar-height: 3rem;
+  --ifm-navbar-background-color: var(--mb-sidebar);
+  --ifm-navbar-shadow: none;
+  --ifm-navbar-link-color: var(--mb-muted-foreground);
+  --ifm-navbar-link-hover-color: var(--mb-foreground);
+
+  --ifm-menu-color: var(--mb-muted-foreground);
+  --ifm-menu-color-active: var(--mb-foreground);
+  --ifm-menu-color-background-active: var(--mb-accent);
+  --ifm-menu-color-background-hover: var(--mb-accent);
+
+  --ifm-link-color: var(--mb-foreground);
+  --ifm-link-hover-color: var(--mb-foreground);
+  --ifm-footer-background-color: var(--mb-sidebar);
+  --ifm-color-content: var(--mb-foreground);
+  --ifm-color-content-secondary: var(--mb-muted-foreground);
+  --ifm-color-emphasis-200: var(--mb-border);
+  --ifm-hover-overlay: var(--mb-accent);
+}
+
+html {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--mb-foreground);
+  color: var(--mb-background);
+}
+
+/* Wordmark: same treatment as `.admin-brand` in the dashboard. */
+.navbar__brand {
+  margin-right: 1.5rem;
+}
+
+.navbar__title {
+  font-size: 1.375rem;
+  font-weight: 700;
+  letter-spacing: -0.065em;
+  line-height: 1;
+  color: var(--mb-foreground);
+}
+
+.navbar {
+  border-bottom: 1px solid var(--mb-border);
+}
+
+.navbar__link {
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.navbar__link--active {
+  color: var(--mb-foreground);
+}
+
+/* Sidebar mirrors `.admin-nav-link`. */
+.theme-doc-sidebar-container {
+  background: var(--mb-sidebar);
+  border-right-color: var(--mb-border) !important;
+}
+
+.menu__link,
+.menu__caret {
+  border-radius: 0.375rem;
+}
+
+.menu__link {
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.menu__link--active:not(.menu__link--sublist) {
+  font-weight: 500;
+}
+
+.menu__list-item-collapsible--active,
+.menu__list-item-collapsible:hover {
+  background: transparent;
+}
+
+/* Content. */
+.markdown h1,
+.markdown h2,
+.markdown h3 {
+  letter-spacing: -0.025em;
+}
+
+.markdown h1:first-child {
+  --ifm-h1-font-size: 2.25rem;
+  letter-spacing: -0.04em;
+}
+
+.markdown a {
+  text-decoration: underline;
+  text-decoration-color: var(--mb-ring);
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+
+.markdown a:hover {
+  text-decoration-color: var(--mb-foreground);
+}
+
+code {
+  border: 1px solid var(--mb-border);
+  vertical-align: baseline;
+}
+
+pre code,
+.theme-code-block code {
+  border: 0;
+}
+
+.theme-code-block {
+  border: 1px solid var(--mb-border);
+  box-shadow: none !important;
+}
+
+.markdown table {
+  display: table;
+  width: 100%;
+  font-size: 0.875rem;
+}
+
+.markdown th {
+  background: var(--mb-muted);
+  font-weight: 500;
+  text-align: left;
+}
+
+.table-of-contents__link {
+  font-size: 0.8125rem;
+  color: var(--mb-muted-foreground);
+}
+
+.table-of-contents__link:hover,
+.table-of-contents__link--active {
+  color: var(--mb-foreground);
+}
+
+.pagination-nav__link {
+  border-color: var(--mb-border);
+}
+
+.pagination-nav__link:hover {
+  border-color: var(--mb-ring);
+}
+
+.theme-admonition {
+  border: 1px solid var(--mb-border);
+  border-left-width: 3px;
+  box-shadow: none;
+}
+
+.button--primary {
+  --ifm-button-color: var(--mb-primary-foreground);
+}
+
+.button {
+  font-weight: 500;
+  border-radius: 0.5rem;
+}
+
+.footer {
+  border-top: 1px solid var(--mb-border);
+  font-size: 0.875rem;
+}
+
+.footer__copyright {
+  color: var(--mb-muted-foreground);
+}
+
+:focus-visible {
+  outline: 2px solid var(--mb-ring);
+  outline-offset: 2px;
+}
+
+/* GitHub icon in the navbar. */
 .header-github-link::before {
   content: '';
-  width: 24px;
-  height: 24px;
+  width: 20px;
+  height: 20px;
   display: flex;
   background-color: var(--ifm-navbar-link-color);
   mask: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 1.98 0 1.44-.015 2.586-.015 3.21 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12'/%3E%3C/svg%3E") no-repeat center / contain;
