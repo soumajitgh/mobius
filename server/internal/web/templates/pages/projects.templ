@@ -483,25 +483,25 @@ type LogLine struct {
 }
 
 type ProvisionView struct {
-	ProjectID    string
-	State        string
-	StateLabel   string
-	Headline     string
-	Summary      string
-	Activity     string
-	Elapsed      string
-	Error        string
-	ErrorDetail  string
-	Steps        []StepView
-	Polling      bool
-	Offset       int64
-	Lines        []LogLine
-	ResetLog     bool
-	CanCancel    bool
-	CanRetry     bool
-	Profiles     []ProfileOption
-	ProfileID    string
-	Notice       string
+	ProjectID   string
+	State       string
+	StateLabel  string
+	Headline    string
+	Summary     string
+	Activity    string
+	Elapsed     string
+	Error       string
+	ErrorDetail string
+	Steps       []StepView
+	Polling     bool
+	Offset      int64
+	Lines       []LogLine
+	ResetLog    bool
+	CanCancel   bool
+	CanRetry    bool
+	Profiles    []ProfileOption
+	ProfileID   string
+	Notice      string
 }
 
 type ProjectPage struct {
@@ -510,6 +510,18 @@ type ProjectPage struct {
 	Repository string
 	Branch     string
 	Progress   ProvisionView
+	// SessionsEnabled shows the sessions section.
+	SessionsEnabled bool
+	CanStartSession bool
+	Sessions        []SessionRow
+	SessionProfiles []ProfileOption
+}
+
+type SessionRow struct {
+	ID          string
+	Title       string
+	Status      string
+	StatusLabel string
 }
 
 templ ProjectDetail(page ProjectPage) {
@@ -528,6 +540,9 @@ templ ProjectDetail(page ProjectPage) {
 			if page.Progress.Notice != "" {
 				<p class="text-sm text-muted-foreground" role="status">{ page.Progress.Notice }</p>
 			}
+			if page.SessionsEnabled {
+				@projectSessions(page)
+			}
 			<div class="project-layout">
 				@ProvisionStatus(page.Progress)
 				<section class="project-log" aria-labelledby="provision-log-title">
@@ -542,6 +557,42 @@ templ ProjectDetail(page ProjectPage) {
 		</div>
 	}
 	<script src="/web/assets/projects.js" defer></script>
+}
+
+// projectSessions lists the project's sessions and starts new ones.
+templ projectSessions(page ProjectPage) {
+	<section class="project-sessions" aria-labelledby="project-sessions-title">
+		<div class="project-sessions-header">
+			<h3 id="project-sessions-title" class="text-sm font-semibold">Sessions</h3>
+			if !page.CanStartSession {
+				<p class="text-xs text-muted-foreground">Sessions start once the sandbox is built.</p>
+			} else if len(page.SessionProfiles) == 0 {
+				<p class="text-xs text-muted-foreground">Save an LLM profile that uses an API key to start a session.</p>
+			} else {
+				<form class="project-session-form" method="post" action={ templ.SafeURL("/web/projects/" + page.ID + "/sessions") }>
+					<label class="sr-only" for="session-profile">LLM profile</label>
+					<select id="session-profile" class="select" name="profile" required>
+						for _, p := range page.SessionProfiles {
+							<option value={ p.ID }>{ p.Label }</option>
+						}
+					</select>
+					<button class="btn" type="submit">New session</button>
+				</form>
+			}
+		</div>
+		if len(page.Sessions) > 0 {
+			<ul class="project-session-list">
+				for _, s := range page.Sessions {
+					<li>
+						<a class="project-session-link" href={ templ.SafeURL("/web/sessions/" + s.ID) }>
+							<span class="min-w-0 truncate">{ s.Title }</span>
+							@sessionBadge(s.Status, s.StatusLabel)
+						</a>
+					</li>
+				}
+			</ul>
+		}
+	</section>
 }
 
 // ProvisionUpdate answers a poll: the status card and new log lines.

@@ -1,0 +1,152 @@
+package pages
+
+import "github.com/soumajitgh/mobius/server/internal/web/templates/components"
+
+// Session states, matching session.Status.
+const (
+	SessionStarting = "starting"
+	SessionReady    = "ready"
+	SessionFailed   = "failed"
+)
+
+type SessionPage struct {
+	ID             string
+	ProjectID      string
+	ProjectName    string
+	Title          string
+	Status         string
+	StatusLabel    string
+	Error          string
+	Branch         string
+	Worktree       string
+	Harness        string
+	HarnessSession string
+	Profile        string
+	Created        string
+	Started        string
+}
+
+func sessionPath(id, suffix string) templ.SafeURL {
+	return templ.SafeURL("/web/sessions/" + id + suffix)
+}
+
+templ SessionDetail(p SessionPage) {
+	@components.AdminLayout(p.Title, "session/"+p.ID) {
+		<div class="session-page">
+			<header class="session-header">
+				<p class="flex min-w-0 flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+					<a class="truncate underline-offset-4 hover:underline" href={ templ.SafeURL("/web/projects/" + p.ProjectID) }>{ p.ProjectName }</a>
+					<span aria-hidden="true">·</span>
+					<code class="font-mono" title="This session's Git branch">{ p.Branch }</code>
+				</p>
+				<form method="post" action={ sessionPath(p.ID, "/delete") }>
+					<button class="btn" data-variant="outline" type="submit">Delete session</button>
+				</form>
+			</header>
+			@SessionStatus(p)
+		</div>
+	}
+}
+
+// SessionStatus is the session's state card. While the session starts it
+// polls for updates and replaces itself.
+templ SessionStatus(p SessionPage) {
+	<section
+		id="session-status"
+		class="provision-card"
+		data-state={ p.Status }
+		aria-labelledby="session-headline"
+		if p.Status == SessionStarting {
+			hx-get={ string(sessionPath(p.ID, "/status")) }
+			hx-trigger="every 1s"
+			hx-swap="outerHTML"
+		}
+	>
+		<header class="grid min-w-0 gap-1">
+			<div class="flex flex-wrap items-center gap-2">
+				@sessionBadge(p.Status, p.StatusLabel)
+			</div>
+			<h3 id="session-headline" class="text-lg font-semibold tracking-tight">
+				switch p.Status {
+					case SessionStarting:
+						Starting the session
+					case SessionReady:
+						Session ready
+					default:
+						The session could not start
+				}
+			</h3>
+			<p class="text-sm text-muted-foreground">
+				switch p.Status {
+					case SessionStarting:
+						Creating the worktree and starting the harness in the project's sandbox.
+					case SessionReady:
+						The harness started in this session's worktree. Conversations come in a later update.
+					default:
+						Fix the problem below, then start the session again.
+				}
+			</p>
+		</header>
+		if p.Status == SessionStarting {
+			<p class="provision-activity" role="status" aria-live="polite">
+				<span class="provision-pulse" aria-hidden="true"></span>
+				<span class="min-w-0 truncate">Preparing { p.Branch }</span>
+			</p>
+		}
+		if p.Error != "" && p.Status == SessionFailed {
+			<div class="alert" data-variant="destructive" role="alert">
+				<h4>Start failed</h4>
+				<section><p>{ p.Error }</p></section>
+			</div>
+		}
+		<dl class="session-details">
+			<dt>Branch</dt>
+			<dd>{ p.Branch }</dd>
+			<dt>Worktree</dt>
+			<dd>{ p.Worktree }</dd>
+			<dt>Harness</dt>
+			<dd>
+				if p.Harness != "" {
+					{ p.Harness }
+				} else {
+					Not started
+				}
+			</dd>
+			if p.HarnessSession != "" {
+				<dt>Harness session</dt>
+				<dd>{ p.HarnessSession }</dd>
+			}
+			<dt>LLM profile</dt>
+			<dd>{ p.Profile }</dd>
+			<dt>Created</dt>
+			<dd>{ p.Created }</dd>
+			if p.Started != "" {
+				<dt>Last started</dt>
+				<dd>{ p.Started }</dd>
+			}
+		</dl>
+		if p.Status != SessionStarting {
+			<form class="session-actions" method="post" action={ sessionPath(p.ID, "/start") }>
+				if p.Status == SessionFailed {
+					<button class="btn" type="submit">Start again</button>
+				} else {
+					<button class="btn" data-variant="outline" type="submit">Restart harness</button>
+				}
+			</form>
+		} else {
+			<noscript><a class="w-fit text-sm underline" href={ sessionPath(p.ID, "") }>Refresh status</a></noscript>
+		}
+	</section>
+}
+
+// sessionBadge maps session states onto the shared status pill colors.
+templ sessionBadge(status, label string) {
+	switch status {
+		case SessionStarting:
+			@statusBadge(ProvisionBuilding, label)
+		case SessionReady:
+			@statusBadge(ProvisionReady, label)
+		default:
+			@statusBadge(ProvisionFailed, label)
+	}
+}

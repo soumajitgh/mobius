@@ -94,6 +94,21 @@ func TestDockerLifecycle(t *testing.T) {
 	if exit != 0 || strings.TrimSpace(uid.String()) == "0" || uid.Len() == 0 {
 		t.Fatalf("runtime did not run as non-root: uid=%q exit=%d", uid.String(), exit)
 	}
+	// Exec attaches stdin, and closing it reaches the process as EOF. Session
+	// turns read their request this way, and EOF cancels them.
+	input, feed := io.Pipe()
+	go func() {
+		_, _ = io.WriteString(feed, "hello\n")
+		time.Sleep(200 * time.Millisecond)
+		_ = feed.Close()
+	}()
+	var echoed bytes.Buffer
+	exit, err = first.Exec(ctx, p.ID, []string{"sh", "-c", "read line; echo got:$line; cat; echo eof"}, input, &echoed, io.Discard)
+	_ = input.Close()
+	check(t, err)
+	if exit != 0 || echoed.String() != "got:hello\neof\n" {
+		t.Fatalf("exec with stdin = %q, exit %d", echoed.String(), exit)
+	}
 	marker := filepath.Join(workspace.RepositoryPath(p.ID), "marker")
 	check(t, os.WriteFile(marker, []byte("persistent"), 0o600))
 	exit, err = engine.Exec(ctx, runtime.ContainerID, []string{"cp", "/workspace/repository/marker", "/workspace/worktrees/copied"}, io.Discard, io.Discard)

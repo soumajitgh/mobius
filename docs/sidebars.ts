@@ -10,6 +10,7 @@ const sidebars: SidebarsConfig = {
       items: [
         { type: 'doc', id: 'features/project-sandboxes', label: 'Project sandboxes' },
         { type: 'doc', id: 'features/sandbox-provisioning', label: 'Sandbox provisioning implementation' },
+        { type: 'doc', id: 'features/sessions', label: 'Sessions' },
         { type: 'doc', id: 'features/monitoring', label: 'Monitoring' },
       ],
     },

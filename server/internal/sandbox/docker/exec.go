@@ -12,11 +12,17 @@ import (
 
 // Exec runs an argv inside a managed container and streams its output.
 func (b *Backend) Exec(ctx context.Context, id string, argv []string, stdout, stderr io.Writer) (int, error) {
+	return b.ExecInput(ctx, id, argv, nil, stdout, stderr)
+}
+
+// ExecInput is Exec with stdin attached. The process sees EOF when stdin
+// returns EOF or when the context ends and the connection closes.
+func (b *Backend) ExecInput(ctx context.Context, id string, argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	if _, err := b.inspect(ctx, id); err != nil {
 		return 0, err
 	}
 	proc, err := b.client.ExecCreate(ctx, id, client.ExecCreateOptions{
-		Cmd: argv, AttachStdout: true, AttachStderr: true,
+		Cmd: argv, AttachStdin: stdin != nil, AttachStdout: true, AttachStderr: true,
 	})
 	if err != nil {
 		return 0, err
@@ -28,6 +34,12 @@ func (b *Backend) Exec(ctx context.Context, id string, argv []string, stdout, st
 	defer attach.Close()
 	stop := context.AfterFunc(ctx, func() { _ = attach.Conn.SetReadDeadline(time.Now()) })
 	defer stop()
+	if stdin != nil {
+		go func() {
+			_, _ = io.Copy(attach.Conn, stdin)
+			_ = attach.CloseWrite()
+		}()
+	}
 	if _, err := stdcopy.StdCopy(stdout, stderr, attach.Reader); err != nil {
 		if ctx.Err() != nil {
 			return 0, ctx.Err()

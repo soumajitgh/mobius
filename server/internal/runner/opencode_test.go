@@ -31,7 +31,7 @@ func TestInitializeACP(t *testing.T) {
 			agentResult := make(chan error, 1)
 			go func() { agentResult <- replyToInitialize(agent, test.version) }()
 
-			connection, err := initializeACP(ctx, client, client)
+			connection, _, err := initializeACP(ctx, client, client, nil)
 			if err := <-agentResult; err != nil {
 				t.Fatal(err)
 			}
