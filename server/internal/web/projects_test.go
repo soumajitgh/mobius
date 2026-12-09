@@ -40,6 +40,7 @@ type projectServices struct {
 	states  map[string]sandbox.JobState
 	// sessions is a real session manager whose runtime is scripted.
 	sessions *session.Manager
+	chat     *fakeConversation
 }
 
 func newProjectServices(t *testing.T, db *sql.DB, dir string) *projectServices {
@@ -53,11 +54,11 @@ func newProjectServices(t *testing.T, db *sql.DB, dir string) *projectServices {
 		t.Fatal(err)
 	}
 	t.Cleanup(sessions.Close)
-	return &projectServices{manager: manager, boxes: map[string]*sandbox.Sandbox{}, events: map[string][]sandbox.ProgressEvent{}, states: map[string]sandbox.JobState{}, sessions: sessions}
+	return &projectServices{manager: manager, boxes: map[string]*sandbox.Sandbox{}, events: map[string][]sandbox.ProgressEvent{}, states: map[string]sandbox.JobState{}, sessions: sessions, chat: newFakeConversation()}
 }
 
 func (p *projectServices) admin() web.Projects {
-	return web.Projects{Manager: p.manager, Sandboxes: fakeSandboxes{p}, Jobs: fakeQueue{p}, Sessions: p.sessions}
+	return web.Projects{Manager: p.manager, Sandboxes: fakeSandboxes{p}, Jobs: fakeQueue{p}, Sessions: p.sessions, Conversations: p.chat}
 }
 
 type fakeSandboxes struct{ *projectServices }

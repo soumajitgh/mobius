@@ -73,7 +73,6 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 		ordinary.Get("/settings", func(w http.ResponseWriter, req *http.Request) {
 			http.Redirect(w, req, "/web/settings", http.StatusTemporaryRedirect)
 		})
-		ordinary.Mount("/web", web.Routes(ctx, service, identityService, llmService, gitService, projects, monitor, limit, logger))
 		api.Identity(ordinary, identityService, limit)
 		if llmService != nil {
 			api.AgentCredentials(ordinary, llmService, identityService, limit)
@@ -82,6 +81,8 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 			BaseRouter: ordinary, ErrorHandlerFunc: api.InvalidParams,
 		})
 	})
+	// The dashboard bounds its own requests: session event streams stay open.
+	r.Mount("/web", web.Routes(ctx, service, identityService, llmService, gitService, projects, monitor, limit, logger))
 	r.Get("/api/v1/system/stream", stream.ServeHTTP)
 	return r
 }

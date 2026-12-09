@@ -26,14 +26,39 @@ type SessionManager interface {
 	Delete(context.Context, string) error
 }
 
-const sessionsPath = "/web/sessions"
+// SessionConversation is the transcript side of sessions: what the user sent
+// to a session's harness and what the harness reported back.
+type SessionConversation interface {
+	// Transcript returns the session's stored events and whether a turn runs.
+	Transcript(ctx context.Context, id string) (session.Transcript, error)
+	// Subscribe sends the stored events after the given sequence number, then
+	// new events as they happen, including streaming deltas. The channel
+	// closes when ctx ends.
+	Subscribe(ctx context.Context, id string, after int64) (<-chan session.Event, error)
+	// Send starts a turn with the user's message. It returns session.ErrBusy
+	// while a turn runs.
+	Send(ctx context.Context, id, text string) error
+	// Cancel stops the running turn, if there is one.
+	Cancel(ctx context.Context, id string) error
+}
+
+// sessionURL is a session's page; other session routes extend it.
+func sessionURL(projectID, id string) string {
+	return projectsPath + "/" + projectID + "/sessions/" + id
+}
 
 func (a projectAdmin) sessionRoutes(r chi.Router, limit func(http.Handler) http.Handler) {
+	const base = "/projects/{id}/sessions/{session}"
 	r.With(limit).Post("/projects/{id}/sessions", a.createSession)
-	r.Get("/sessions/{id}", a.sessionPage)
-	r.Get("/sessions/{id}/status", a.sessionStatus)
-	r.With(limit).Post("/sessions/{id}/start", a.startSession)
-	r.Post("/sessions/{id}/delete", a.deleteSession)
+	r.Get(base, a.sessionPage)
+	r.Get(base+"/status", a.sessionStatus)
+	r.Get(base+"/stream", a.sessionStream)
+	r.With(limit).Post(base+"/messages", a.sendMessage)
+	r.Post(base+"/cancel", a.cancelTurn)
+	r.With(limit).Post(base+"/start", a.startSession)
+	r.Post(base+"/delete", a.deleteSession)
+	// Session pages used to live outside their project.
+	r.Get("/sessions/{session}", a.movedSession)
 }
 
 // navSessions groups sessions by project for the sidebar.
@@ -48,7 +73,7 @@ func (a projectAdmin) navSessions(ctx context.Context) map[string][]components.N
 	}
 	out := map[string][]components.NavSession{}
 	for _, s := range sessions {
-		out[s.ProjectID] = append(out[s.ProjectID], components.NavSession{ID: s.ID, Title: s.Title, Href: sessionsPath + "/" + s.ID})
+		out[s.ProjectID] = append(out[s.ProjectID], components.NavSession{ID: s.ID, Title: s.Title, Href: sessionURL(s.ProjectID, s.ID)})
 	}
 	return out
 }
@@ -131,7 +156,7 @@ func (a projectAdmin) createSession(w http.ResponseWriter, r *http.Request) {
 		Error(w, r, http.StatusServiceUnavailable)
 		return
 	}
-	redirectAdmin(w, r, sessionsPath+"/"+s.ID)
+	redirectAdmin(w, r, sessionURL(s.ProjectID, s.ID))
 }
 
 // sessionNotice explains why the project page refused a new session.
@@ -145,15 +170,16 @@ func sessionNotice(code string) string {
 	return ""
 }
 
-// loadSession returns the requested session when it belongs to the caller.
+// loadSession returns the requested session when it belongs to the caller
+// and to the project in the path.
 func (a projectAdmin) loadSession(w http.ResponseWriter, r *http.Request) (*session.Session, bool) {
-	s, err := a.Sessions.Get(r.Context(), chi.URLParam(r, "id"))
+	s, err := a.Sessions.Get(r.Context(), chi.URLParam(r, "session"))
 	switch {
 	case errors.Is(err, session.ErrNotFound):
 		Error(w, r, http.StatusNotFound)
 	case err != nil:
 		Error(w, r, http.StatusServiceUnavailable)
-	case s.OwnerID != middleware.Principal(r).User.ID:
+	case s.OwnerID != middleware.Principal(r).User.ID, s.ProjectID != chi.URLParam(r, "id"):
 		Error(w, r, http.StatusNotFound)
 	default:
 		return s, true
@@ -173,7 +199,7 @@ func sessionStatusLabel(s session.Status) string {
 
 func (a projectAdmin) sessionView(r *http.Request, s *session.Session) (pages.SessionPage, error) {
 	view := pages.SessionPage{
-		ID: s.ID, ProjectID: s.ProjectID, Title: s.Title,
+		ID: s.ID, ProjectID: s.ProjectID, Title: s.Title, URL: sessionURL(s.ProjectID, s.ID),
 		Status: string(s.Status), StatusLabel: sessionStatusLabel(s.Status), Error: s.LastError,
 		Branch: protocol.Branch(s.ID), Worktree: protocol.Worktree(s.ID),
 		Harness: s.Harness, HarnessSession: s.HarnessSessionID, Profile: s.ProfileID,
@@ -199,21 +225,41 @@ func (a projectAdmin) sessionView(r *http.Request, s *session.Session) (pages.Se
 	return view, nil
 }
 
+// movedSession redirects a session's old address to its page.
+func (a projectAdmin) movedSession(w http.ResponseWriter, r *http.Request) {
+	s, err := a.Sessions.Get(r.Context(), chi.URLParam(r, "session"))
+	switch {
+	case errors.Is(err, session.ErrNotFound):
+		Error(w, r, http.StatusNotFound)
+	case err != nil:
+		Error(w, r, http.StatusServiceUnavailable)
+	case s.OwnerID != middleware.Principal(r).User.ID:
+		Error(w, r, http.StatusNotFound)
+	default:
+		http.Redirect(w, r, sessionURL(s.ProjectID, s.ID), http.StatusMovedPermanently)
+	}
+}
+
 func (a projectAdmin) sessionPage(w http.ResponseWriter, r *http.Request) {
 	s, ok := a.loadSession(w, r)
 	if !ok {
 		return
 	}
 	view, err := a.sessionView(r, s)
+	if err == nil && s.Status == session.Ready {
+		view.Chat, err = a.chatView(r, s)
+	}
 	if err != nil {
 		a.logger.Errorw("load session", "session", s.ID, "error", err)
 		Error(w, r, http.StatusServiceUnavailable)
 		return
 	}
+	view.Chat.Notice = chatNotice(r.URL.Query().Get("notice"))
 	llmAdmin{logger: a.logger}.render(w, r, http.StatusOK, pages.SessionDetail(view))
 }
 
-// sessionStatus answers the landing page's poll while the session starts.
+// sessionStatus answers the page's poll while the session starts. Once the
+// start ends, the page reloads to show the conversation or the problem.
 func (a projectAdmin) sessionStatus(w http.ResponseWriter, r *http.Request) {
 	s, ok := a.loadSession(w, r)
 	if !ok {
@@ -223,6 +269,9 @@ func (a projectAdmin) sessionStatus(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		Error(w, r, http.StatusServiceUnavailable)
 		return
+	}
+	if isHTMX(r) && s.Status != session.Starting {
+		w.Header().Set("HX-Refresh", "true")
 	}
 	llmAdmin{logger: a.logger}.render(w, r, http.StatusOK, pages.SessionStatus(view))
 }
@@ -237,7 +286,7 @@ func (a projectAdmin) startSession(w http.ResponseWriter, r *http.Request) {
 		Error(w, r, http.StatusServiceUnavailable)
 		return
 	}
-	redirectAdmin(w, r, sessionsPath+"/"+s.ID)
+	redirectAdmin(w, r, sessionURL(s.ProjectID, s.ID))
 }
 
 func (a projectAdmin) deleteSession(w http.ResponseWriter, r *http.Request) {

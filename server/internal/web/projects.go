@@ -53,6 +53,9 @@ type Projects struct {
 	Jobs      BuildQueue
 	// Sessions is optional; without it the session pages are not mounted.
 	Sessions SessionManager
+	// Conversations is optional; without it session pages show no transcript
+	// and cannot send messages.
+	Conversations SessionConversation
 }
 
 const (

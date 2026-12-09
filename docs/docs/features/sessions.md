@@ -2,7 +2,7 @@
 
 A session is a place for a coding agent to work inside a project's sandbox. Each session has its own Git worktree on its own branch, so sessions in the same project don't edit each other's files, and its own harness conversation, which runs in that worktree.
 
-Sessions currently prepare the worktree and start the harness. Conversations come in a later update.
+Sessions currently prepare the worktree and start the harness. A session's page already has its conversation view, but the server can't run conversations yet, so the message box stays disabled.
 
 ## Start a session
 
@@ -11,7 +11,21 @@ Build the project's sandbox first. Sessions start from its validated image.
 - In the sidebar, hover over a project and select **+** (**New session**). The session uses the LLM profile that built the sandbox, or your first profile that uses an API key when that one is gone.
 - On the project page, choose an LLM profile under **Sessions** and select **New session**.
 
-Mobius opens the session's page and starts it. The page shows the branch, the worktree path, the harness and its session ID once the harness is ready. If the start fails, the page explains why and offers **Start again**. **Restart harness** starts a ready session's harness again, which resumes the same harness conversation.
+Mobius opens the session's page at `/web/projects/<project-id>/sessions/<session-id>` and starts the session. While it starts, the page shows its progress. If the start fails, the page explains why and offers **Start again**.
+
+Once the session is ready, the page shows its conversation. The branch, the worktree path, the harness and its session ID, the LLM profile and the **Restart harness** and **Delete session** buttons sit in the right-hand rail on wide screens and under **Details** otherwise. **Restart harness** starts the harness again, which resumes the same harness conversation.
+
+## The conversation view
+
+The conversation lists what you sent and what the harness reported, in order:
+
+- your messages and the agent's replies, which appear as the agent writes them
+- the agent's reasoning, under a collapsed **Thinking**
+- each tool call as one row with its kind (**Read**, **Edit**, **Run**, **Search** and so on), its target and its state; open the row to see the files it touched, its output, and for edits a diff of the changed lines
+- the agent's plan, with finished steps struck through
+- a note when a turn ends early, such as **Stopped.**
+
+Press Enter to send a message and Shift+Enter for a new line. While the agent works, **Stop** replaces **Send**. The page follows new output while you're at the bottom; scroll up to read and **Jump to latest** brings you back. If the connection drops, the page reconnects and catches up without repeating entries.
 
 The sidebar lists each project's sessions under it, named **Session 1**, **Session 2** and so on. **Delete session** removes the session's worktree and harness state. Its branch stays in the project repository, so committed work is kept.
 
