@@ -88,7 +88,7 @@ templ ProfileSetupForm(form ProfileSetup) {
 	} else {
 		<form
 			id="profile-form"
-			class="card grid gap-5 p-5"
+			class="grid min-w-0 gap-5"
 			method="post"
 			action={ templ.SafeURL(form.Action + "#llm-profiles") }
 			hx-post={ form.Action }
@@ -115,35 +115,45 @@ templ ProfileSetupForm(form ProfileSetup) {
 				</select>
 				@fieldError("profile-connection-error", form.Fields["connection"])
 			</label>
-			<label class="grid gap-2">
-				<span class="text-sm font-medium">Model</span>
-				<input
-					class="input w-full"
-					list="connection-model-list"
-					autocomplete="off"
-					placeholder="Search or enter a model ID"
-					name="model"
-					value={ form.Model }
-					required
-					maxlength="256"
-					autocapitalize="none"
-					spellcheck="false"
-					if form.Fields["model"]!="" {
-						aria-invalid="true"
-						aria-describedby="profile-model-error"
-					}
-				/>
+			<div class="grid min-w-0 gap-2" data-model-picker>
+				<label for="profile-model" class="text-sm font-medium">Model</label>
+				<div class="model-picker-box">
+					<div class="repo-search">
+						<svg class="repo-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="10" cy="10" r="6.5"></circle><path d="m15 15 5 5"></path></svg>
+						<input
+							id="profile-model"
+							class="input w-full"
+							role="combobox"
+							aria-controls="connection-model-list"
+							aria-expanded="false"
+							aria-autocomplete="list"
+							autocomplete="off"
+							placeholder="Search models or enter an ID"
+							name="model"
+							value={ form.Model }
+							required
+							maxlength="256"
+							autocapitalize="none"
+							spellcheck="false"
+							if form.Fields["model"]!="" {
+								aria-invalid="true"
+								aria-describedby="profile-model-error"
+							}
+						/>
+					</div>
+					<ul class="model-results" id="connection-model-list" role="listbox" aria-label="Models" hidden></ul>
+				</div>
+				<p class="text-xs text-muted-foreground empty:hidden" data-catalog-status role="status"></p>
 				@fieldError("profile-model-error", form.Fields["model"])
-			</label>
-			<datalist id="connection-model-list"></datalist>
-			<p class="text-xs text-muted-foreground" data-catalog-status role="status"></p>
-			<label class="grid gap-2">
-				<span>Thinking level · <output data-thinking-label>{ thinkingLabel(form.Thinking) }</output></span>
-				<input aria-label="Thinking level" type="range" min="0" max="1" step="1" value="0" disabled data-thinking-slider/>
-			</label>
+			</div>
+			<div class="thinking-setting" data-thinking-control hidden?={ form.Model=="" }>
+				<label for="profile-thinking" class="text-sm font-medium">Thinking level</label>
+				<output for="profile-thinking" data-thinking-label>{ thinkingLabel(form.Thinking) }</output>
+				<input id="profile-thinking" aria-label="Thinking level" type="range" min="0" max="1" step="1" value="0" disabled data-thinking-slider/>
+			</div>
 			<input type="hidden" name="thinking" value={ form.Thinking }/>
 			@fieldError("profile-thinking-error", form.Fields["thinking"])
-			<button class="btn w-fit" type="submit">Save profile</button>
+			<footer class="flex justify-end border-t border-border pt-4"><button class="btn" type="submit">Save profile</button></footer>
 		</form>
 	}
 }

@@ -615,3 +615,45 @@
     animation: none !important;
   }
 }
+
+/* Keep the form and its search results inside one scrollable modal surface. */
+.settings-dialog.dialog > .settings-dialog-panel {
+  @apply grid min-w-0 gap-5 p-5 sm:p-6;
+  width: min(32rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+
+.settings-dialog.dialog > .settings-dialog-panel > .settings-dialog-header {
+  @apply flex flex-row items-center justify-between gap-4 text-left;
+}
+
+.settings-dialog-header h2 {
+  @apply text-lg font-semibold tracking-tight;
+}
+
+.model-results:not([hidden]) {
+  @apply mt-1 overflow-y-auto overscroll-contain rounded-md border border-border bg-background p-1;
+  max-height: min(14rem, 32dvh);
+}
+
+.model-results [role="option"] {
+  @apply cursor-pointer rounded-sm px-2.5 py-2 text-sm wrap-anywhere;
+}
+
+.model-results [role="option"]:hover,
+.model-results [data-active] {
+  @apply bg-muted text-foreground;
+}
+
+.thinking-setting:not([hidden]) {
+  @apply grid grid-cols-2 items-center gap-y-3;
+}
+
+.thinking-setting output {
+  @apply text-right text-xs text-muted-foreground;
+}
+
+.thinking-setting input {
+  @apply col-span-2 w-full accent-primary;
+}

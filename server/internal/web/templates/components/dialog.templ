@@ -1,11 +1,11 @@
 package components
 
 templ SettingsDialog(id, label, destination string, open bool) {
-	<dialog id={ id } class="dialog" aria-label={ label } data-dialog-return={ destination } open?={ open }>
-		<div class="grid gap-4 p-5 sm:w-lg max-w-full">
-			<header class="flex items-center justify-between gap-4">
-				<h2 class="font-semibold">{ label }</h2>
-				<a href={ templ.SafeURL(destination) } class="btn" data-variant="ghost" data-dialog-close aria-label="Close dialog">Close</a>
+	<dialog id={ id } class="dialog settings-dialog" aria-labelledby={ id + "-title" } data-dialog-return={ destination } open?={ open }>
+		<div class="settings-dialog-panel">
+			<header class="settings-dialog-header">
+				<h2 id={ id + "-title" }>{ label }</h2>
+				<a href={ templ.SafeURL(destination) } class="btn" data-variant="ghost" data-size="icon" data-dialog-close aria-label="Close dialog"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 6 12 12M18 6 6 18"></path></svg></a>
 			</header>
 			{ children... }
 		</div>
