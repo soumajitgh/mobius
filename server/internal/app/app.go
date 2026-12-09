@@ -21,6 +21,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/llm/filestore"
 	"github.com/soumajitgh/mobius/server/internal/llm/providers"
 	"github.com/soumajitgh/mobius/server/internal/llm/providers/chatgpt"
+	"github.com/soumajitgh/mobius/server/internal/metrics"
 	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/runner"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
@@ -119,6 +120,29 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	// Stopping cancels a running build and waits for its cleanup.
 	defer jobs.Stop()
 	projectServices.Sandboxes, projectServices.Jobs = sandboxes, jobs
+
+	// The collector only reads host counters and Docker stats; it never runs commands.
+	collector := metrics.New(metrics.Options{
+		DataDir: cfg.DataDir.ProjectsPath(), Containers: sandboxes.Metrics(), CPULimit: cfg.SandboxLimits.CPUs,
+		Store: metrics.NewStore(db.Pool), Logger: logger,
+	})
+	restore, cancel := context.WithTimeout(ctx, 5*time.Second)
+	err = collector.Restore(restore)
+	cancel()
+	if err != nil {
+		logger.Warnw("restore metric history", "error", err)
+	}
+	collecting, stopCollecting := context.WithCancel(ctx)
+	collected := make(chan struct{})
+	go func() {
+		defer close(collected)
+		collector.Run(collecting)
+	}()
+	// Stop before the database closes so the last minute is saved.
+	defer func() {
+		stopCollecting()
+		<-collected
+	}()
 	var hooks []StartupHook
 	if !cfg.Production && cfg.DevRootUser != nil {
 		hooks = append(hooks, syncDevRootUserHook(identityService, *cfg.DevRootUser))
@@ -137,14 +161,14 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 		return fmt.Errorf("listen on %s: %w", cfg.Address(), err)
 	}
 	defer listener.Close()
-	return runListener(ctx, listener, cfg, identityService, llmService, gitService, projectServices, logger)
+	return runListener(ctx, listener, cfg, identityService, llmService, gitService, projectServices, collector, logger)
 }
 
-func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects web.Projects, logger *zap.SugaredLogger) error {
+func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects web.Projects, monitor web.Monitor, logger *zap.SugaredLogger) error {
 	journal := event.New(cfg.EventRetention)
 	service := system.New(journal, time.Now)
 	stream := httpserver.NewStream(journal, api.WriteProblem)
-	server := httpserver.New(httpserver.Router(ctx, service, journal, stream, identityService, llmService, gitService, projects, cfg, logger), logger)
+	server := httpserver.New(httpserver.Router(ctx, service, journal, stream, identityService, llmService, gitService, projects, monitor, cfg, logger), logger)
 
 	if err := service.Start(); err != nil {
 		return fmt.Errorf("initialize system: %w", err)

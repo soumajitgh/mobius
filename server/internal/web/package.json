@@ -4,7 +4,7 @@
   "scripts": {
     "build": "tailwindcss -i styles/input.css -o assets/app.css --minify && npm run vendor",
     "watch": "npm run vendor && tailwindcss -i styles/input.css -o assets/app.css --minify --watch",
-    "vendor": "cp node_modules/htmx.org/dist/htmx.min.js assets/htmx.min.js && cp node_modules/htmx.org/LICENSE assets/htmx.LICENSE && cp node_modules/tailwindcss/LICENSE assets/tailwind.LICENSE && cp node_modules/basecoat-css/LICENSE.md assets/basecoat.LICENSE && npm run vendor:fonts",
+    "vendor": "cp node_modules/htmx.org/dist/htmx.min.js assets/htmx.min.js && cp node_modules/htmx.org/LICENSE assets/htmx.LICENSE && cp node_modules/tailwindcss/LICENSE assets/tailwind.LICENSE && cp node_modules/basecoat-css/LICENSE.md assets/basecoat.LICENSE && cp node_modules/uplot/dist/uPlot.iife.min.js assets/uplot.min.js && cp node_modules/uplot/LICENSE assets/uplot.LICENSE && npm run vendor:fonts",
     "vendor:fonts": "cp node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2 assets/geist.woff2 && cp node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2 assets/geist-mono.woff2 && cp node_modules/@fontsource-variable/geist/LICENSE assets/geist.LICENSE && cp node_modules/@fontsource-variable/geist-mono/LICENSE assets/geist-mono.LICENSE"
   },
   "devDependencies": {
@@ -13,6 +13,7 @@
     "@tailwindcss/cli": "4.3.5",
     "basecoat-css": "1.3.0",
     "htmx.org": "2.0.8",
-    "tailwindcss": "4.3.5"
+    "tailwindcss": "4.3.5",
+    "uplot": "1.6.32"
   }
 }

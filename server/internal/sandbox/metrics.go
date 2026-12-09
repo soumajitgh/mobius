@@ -1,0 +1,39 @@
+package sandbox
+
+import (
+	"context"
+
+	"github.com/soumajitgh/mobius/server/internal/metrics"
+	"github.com/soumajitgh/mobius/server/internal/sandbox/docker"
+)
+
+// Metrics reads resource usage of running project sandboxes for the
+// monitoring collector. It only lists and reads; it never changes containers.
+func (m *Lifecycle) Metrics() metrics.Containers { return runtimeMetrics{m.engine} }
+
+type runtimeMetrics struct{ engine *docker.Backend }
+
+func (r runtimeMetrics) Running(ctx context.Context) ([]metrics.Runtime, error) {
+	found, err := r.engine.ListRunning(ctx, map[string]string{docker.ManagedLabel: "true", resourceLabel: "runtime"})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]metrics.Runtime, 0, len(found))
+	for _, c := range found {
+		if id := c.Labels[projectLabel]; id != "" {
+			out = append(out, metrics.Runtime{ProjectID: id, ContainerID: c.ID, Status: c.Status})
+		}
+	}
+	return out, nil
+}
+
+func (r runtimeMetrics) Stats(ctx context.Context, id string) (metrics.Counters, error) {
+	u, err := r.engine.Stats(ctx, id)
+	if err != nil {
+		return metrics.Counters{}, err
+	}
+	return metrics.Counters{
+		Read: u.Read, CPUNanos: u.CPUNanos, OnlineCPUs: u.OnlineCPUs, MemUsed: u.MemUsed, MemLimit: u.MemLimit,
+		PIDs: u.PIDs, PIDLimit: u.PIDLimit, NetRx: u.NetRx, NetTx: u.NetTx, DiskRead: u.DiskRead, DiskWrite: u.DiskWrite,
+	}, nil
+}

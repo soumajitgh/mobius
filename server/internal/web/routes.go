@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
 	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/identity"
@@ -43,6 +42,12 @@ var dialogJS []byte
 //go:embed assets/projects.js
 var projectsJS []byte
 
+//go:embed assets/monitoring.js
+var monitoringJS []byte
+
+//go:embed assets/uplot.min.js
+var uplotJS []byte
+
 //go:embed assets/geist.woff2
 var geist []byte
 
@@ -56,13 +61,15 @@ var assets = map[string]struct {
 	"form.js":          {"application/javascript", formJS},
 	"dialog.js":        {"application/javascript", dialogJS},
 	"projects.js":      {"application/javascript", projectsJS},
+	"monitoring.js":    {"application/javascript", monitoringJS},
+	"uplot.min.js":     {"application/javascript", uplotJS},
 	"app.css":          {"text/css; charset=utf-8", css},
 	"htmx.min.js":      {"text/javascript; charset=utf-8", htmx},
 	"geist.woff2":      {"font/woff2", geist},
 	"geist-mono.woff2": {"font/woff2", geistMono},
 }
 
-func Routes(ctx context.Context, service *system.Service, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects Projects, limit func(http.Handler) http.Handler, logger *zap.SugaredLogger) http.Handler {
+func Routes(ctx context.Context, service *system.Service, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects Projects, monitor Monitor, limit func(http.Handler) http.Handler, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(Security)
 	projectPages := projectAdmin{Projects: projects, git: gitService, llm: llmService, logger: logger}
@@ -88,15 +95,15 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 		settings.oauth = newOAuthAttempts(ctx)
 		settings.routes(r, limit)
 	}
-	dashboardPage := renderStatus(service, logger, pages.Dashboard)
+	dashboard := monitoring{service: service, monitor: monitor, projects: projects, logger: logger}
+	dashboard.routes(r)
 	r.Get("/", func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/web" {
 			http.Redirect(w, req, "/web/", http.StatusTemporaryRedirect)
 			return
 		}
-		dashboardPage(w, req)
+		dashboard.page(w, req)
 	})
-	r.Get("/partials/system-status", renderStatus(service, logger, pages.StatusFragment))
 	for name, asset := range assets {
 		etag := fmt.Sprintf(`"%x"`, sha256.Sum256(asset.body))
 		h := func(w http.ResponseWriter, r *http.Request) {
@@ -116,23 +123,4 @@ func Error(w http.ResponseWriter, r *http.Request, status int) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = pages.ErrorPage(http.StatusText(status)).Render(r.Context(), w)
-}
-
-func renderStatus(service *system.Service, logger *zap.SugaredLogger, view func(pages.Status) templ.Component) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		status := service.Status()
-		var body bytes.Buffer
-		if err := view(pages.Status{
-			Ready:         status.Ready,
-			Version:       status.Version,
-			UptimeSeconds: status.UptimeSeconds,
-		}).Render(r.Context(), &body); err != nil {
-			logger.Error("render system status")
-			Error(w, r, http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		_, _ = body.WriteTo(w)
-	}
 }
