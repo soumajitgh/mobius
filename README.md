@@ -20,7 +20,7 @@ Open the [local admin dashboard](http://127.0.0.1:8080/web/). Set `EXPO_PUBLIC_A
 
 Run `make dev-compose` to start the server and sandbox runner with automatic rebuilds. Compose reads the root `.env` and keeps the SQLite database in a named volume. [Compose development and storage](infra/README.md)
 
-The public connectivity demo exposes process status and events. Administrator pages require a current administrator session. Bind to a private LAN address or explicitly use `HOST=0.0.0.0` for device development on a trusted network. Keep it off the public internet. [Development and device networking](docs/development.md)
+The public connectivity demo exposes process status and events. Administrator pages require a current administrator session. Bind to a private LAN address or explicitly use `HOST=0.0.0.0` for device development on a trusted network. Keep it off the public internet. [Development and device networking](docs/docs/development/setup.md)
 
 | Route | Purpose |
 | --- | --- |
@@ -35,7 +35,7 @@ The public connectivity demo exposes process status and events. Administrator pa
 
 Use `make help` for targets, `make check` for full verification, `make build-backend` for `server/bin/mobius`, and `make backend-image` for the local container build. The binary serves its embedded assets and applies SQLite migrations before listening.
 
-[Development](docs/development.md) · [Architecture](docs/architecture.md) · [REST contract](api/openapi.yaml) · [WebSocket protocol](docs/realtime.md)
+[Development](docs/docs/development/setup.md) · [Architecture](docs/docs/development/architecture.md) · [REST contract](api/openapi.yaml) · [WebSocket protocol](docs/docs/development/realtime.md)
 
 ## Instance administration
 

@@ -67,10 +67,11 @@ sandbox-base: ## Build the official Mobius sandbox base image
 docs-setup: ## Install locked documentation dependencies
 	npm --prefix docs ci
 
-docs: ## Start the VitePress documentation server
+docs: ## Start the Docusaurus documentation server
 	npm --prefix docs run dev
 
-docs-build: ## Build the static documentation site and check its links
+docs-build: ## Typecheck and build the static documentation site, failing on broken links
+	npm --prefix docs run typecheck
 	npm --prefix docs run build
 
 docs-preview: ## Serve the built documentation site locally
@@ -117,7 +118,7 @@ migrate-up migrate-status migrate-down:
 clean: ## Remove binaries, bundle exports, coverage and documentation output
 	+$(MAKE) -C server clean
 	+$(MAKE) -C mobile clean
-	rm -rf docs/.vitepress/cache docs/.vitepress/dist
+	rm -rf docs/build docs/.docusaurus
 
 .PHONY: test test-integration test-sandbox vuln
 test: ## Run Go tests with the race detector

@@ -1,6 +1,6 @@
 # System event transport
 
-The system stream is a local development demo. Each process generates a new UUID epoch and publishes one real `system.started` event when startup completes. Each event has a unique ID, an epoch in `stream_id`, a strictly increasing positive safe-integer sequence, a type, a schema version, a UTC RFC 3339 timestamp and a payload. [Event schema](../api/events/event.schema.json) · [Startup example](../api/events/examples/system-started.json)
+The system stream is a local development demo. Each process generates a new UUID epoch and publishes one real `system.started` event when startup completes. Each event has a unique ID, an epoch in `stream_id`, a strictly increasing positive safe-integer sequence, a type, a schema version, a UTC RFC 3339 timestamp and a payload. [Event schema](https://github.com/soumajitgh/mobius/blob/main/api/events/event.schema.json) · [Startup example](https://github.com/soumajitgh/mobius/blob/main/api/events/examples/system-started.json)
 
 ## REST replay
 
