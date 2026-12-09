@@ -43,7 +43,7 @@ func TestIdentityLifecycle(t *testing.T) {
 	repo := identitysqlite.New(db.DB)
 	s := identity.New(repo, make([]byte, 32), zap.NewNop().Sugar())
 	journal := event.New(100)
-	router := httpserver.Router(t.Context(), system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), s, nil, nil, web.Projects{}, config.Config{}, zap.NewNop().Sugar())
+	router := httpserver.Router(t.Context(), system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), s, nil, nil, web.Projects{}, nil, config.Config{}, zap.NewNop().Sugar())
 	request := func(method, path, body, token string, cookies []*http.Cookie) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "http://example.org"+path, strings.NewReader(body))
 		if strings.HasPrefix(path, "/web") {

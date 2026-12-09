@@ -5,39 +5,448 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/web/templates/components"
 )
 
+// Status is the server's own state.
 type Status struct {
-	Ready         bool
-	Version       string
-	UptimeSeconds int64
+	Ready   bool
+	Version string
+	Uptime  string
 }
 
-templ Dashboard(status Status) {
+// Usage levels for meters and flags.
+const (
+	LevelOK       = "ok"
+	LevelWarning  = "warning"
+	LevelCritical = "critical"
+)
+
+// Meter is a 0–100 share with a usage level.
+type Meter struct {
+	Percent float64
+	Level   string
+}
+
+// RangeOption is a time-range tab.
+type RangeOption struct {
+	Label   string
+	Href    string
+	Current bool
+}
+
+// Monitoring is the monitoring page.
+type Monitoring struct {
+	Ranges    []RangeOption
+	SeriesURL string
+	// Poll is how often, in milliseconds, the page asks for new points.
+	Poll    int64
+	Live    bool
+	Summary MonitorSummary
+}
+
+// MonitorSummary is the part of the page that refreshes as HTML.
+type MonitorSummary struct {
+	Status Status
+	// Available is false when this server does not collect metrics.
+	Available bool
+	// Sampled is false until the host has been read twice.
+	Sampled bool
+	Source  string
+	Updated string
+
+	CPU       string
+	CPUMeter  Meter
+	CPUDetail string
+	Cores     []Meter
+
+	Memory       string
+	MemoryUnit   string
+	MemoryMeter  Meter
+	MemoryDetail string
+
+	Disk       string
+	DiskMeter  Meter
+	DiskDetail string
+
+	Running       int
+	Total         int
+	SandboxDetail string
+	DockerErr     bool
+
+	Sandboxes []SandboxRow
+}
+
+// SandboxRow is a sandbox in the monitoring table.
+type SandboxRow struct {
+	ProjectID   string
+	Name        string
+	Href        string
+	Slot        int
+	Status      string
+	StatusLabel string
+	Uptime      string
+	Running     bool
+	CPU         string
+	CPUMeter    Meter
+	Cores       string
+	Memory      string
+	MemoryMeter Meter
+	MemoryLimit string
+	NearLimit   bool
+	PIDs        string
+	NetIn       string
+	NetOut      string
+	DiskRead    string
+	DiskWrite   string
+}
+
+// ChartSeries is a legend entry rendered on the server.
+type ChartSeries struct {
+	Label string
+	Slot  int
+}
+
+templ Dashboard(view Monitoring) {
 	@components.AdminLayout("Monitoring", "monitoring") {
-		@StatusFragment(status)
+		<div
+			class="monitor"
+			data-monitor
+			data-series-url={ view.SeriesURL }
+			data-poll={ fmt.Sprint(view.Poll) }
+			if view.Live {
+				data-live
+			}
+		>
+			<div class="monitor-toolbar">
+				<div class="min-w-0">
+					<h2 class="text-base font-semibold tracking-tight">Resource usage</h2>
+					<p class="mt-0.5 text-sm text-muted-foreground">CPU and memory of this host and its project sandboxes.</p>
+				</div>
+				<div class="monitor-controls">
+					<span class="live-indicator" data-live-indicator data-state="connecting" hidden>
+						<span class="live-dot" aria-hidden="true"></span>
+						<span data-live-label>Connecting</span>
+					</span>
+					<button class="btn" type="button" data-variant="outline" data-size="sm" data-pause hidden aria-pressed="false">
+						<svg class="pause-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6v12"></path><path d="M15 6v12"></path></svg>
+						<span data-pause-label>Pause</span>
+					</button>
+					<nav class="range-tabs" aria-label="Time range">
+						for _, option := range view.Ranges {
+							<a
+								href={ templ.SafeURL(option.Href) }
+								if option.Current {
+									aria-current="page"
+								}
+							>{ option.Label }</a>
+						}
+					</nav>
+				</div>
+			</div>
+			@MonitorSummaryRegion(view.Summary)
+			if view.Summary.Available {
+				<section class="monitor-grid" aria-label="Host charts">
+					@chartCard("host-cpu", "Host CPU", "Share of all cores in use", []ChartSeries{{"User", 1}, {"System", 2}, {"IRQ & steal", 3}})
+					@chartCard("host-mem", "Host memory", "In use and reclaimable cache", []ChartSeries{{"In use", 1}, {"Cache", 2}})
+				</section>
+				<section class="grid gap-3" aria-labelledby="sandboxes-title">
+					<header class="flex flex-wrap items-end justify-between gap-2">
+						<div>
+							<h2 id="sandboxes-title" class="text-base font-semibold tracking-tight">Sandboxes</h2>
+							<p class="mt-0.5 text-sm text-muted-foreground">Each project's container, measured against its own limits.</p>
+						</div>
+					</header>
+					<div class="monitor-grid">
+						@chartCard("sandbox-cpu", "Sandbox CPU", "Share of each sandbox's CPU limit", nil)
+						@chartCard("sandbox-mem", "Sandbox memory", "Memory in use, excluding page cache", nil)
+					</div>
+					@SandboxTable(view.Summary, false)
+				</section>
+			}
+		</div>
+		<script src="/web/assets/uplot.min.js" defer></script>
+		<script src="/web/assets/monitoring.js" defer></script>
 	}
 }
 
-templ StatusFragment(status Status) {
-	<section id="system-status" aria-label="Server status" aria-live="polite">
-		<dl class="grid gap-4 sm:grid-cols-3">
-			<div class="card gap-2 p-5">
-				<dt class="text-sm font-medium text-muted-foreground">Readiness</dt>
-				<dd class="text-xl">
-					if status.Ready {
-						<span class="badge" data-variant="secondary">Ready</span>
+templ chartCard(id, title, subtitle string, legend []ChartSeries) {
+	<figure class="chart-card" data-chart={ id } aria-labelledby={ id + "-title" }>
+		<figcaption class="chart-card-header">
+			<div class="min-w-0">
+				<h3 id={ id + "-title" } class="text-sm font-medium">{ title }</h3>
+				<p class="text-xs text-muted-foreground">{ subtitle }</p>
+			</div>
+			<p class="chart-readout" data-chart-readout aria-live="off"></p>
+		</figcaption>
+		<ul class="chart-key" data-chart-key>
+			for _, s := range legend {
+				<li><span class="series-swatch" data-slot={ fmt.Sprint(s.Slot) } aria-hidden="true"></span>{ s.Label }</li>
+			}
+		</ul>
+		<div class="chart-plot" data-chart-plot>
+			<p class="chart-message" data-chart-message>
+				<noscript>Charts need JavaScript. The figures above refresh when you reload the page.</noscript>
+			</p>
+		</div>
+	</figure>
+}
+
+// MonitorSummaryRegion is the server status line and figure tiles. It is
+// swapped in place as the page refreshes.
+templ MonitorSummaryRegion(s MonitorSummary) {
+	<div
+		id="monitor-summary"
+		class="grid gap-4"
+		hx-get="/web/partials/monitoring"
+		hx-trigger="monitor-refresh from:body"
+		hx-swap="outerHTML"
+	>
+		<dl class="monitor-meta" aria-label="Server">
+			<div>
+				<dt class="sr-only">Readiness</dt>
+				<dd>
+					if s.Status.Ready {
+						@statusBadge("ready", "Ready")
 					} else {
-						<span class="badge" data-variant="destructive">Unavailable</span>
+						@statusBadge("failed", "Unavailable")
 					}
 				</dd>
 			</div>
-			<div class="card gap-2 p-5">
-				<dt class="text-sm font-medium text-muted-foreground">Uptime</dt>
-				<dd class="font-mono text-xl font-semibold tabular-nums">{ fmt.Sprintf("%d seconds", status.UptimeSeconds) }</dd>
+			<div>
+				<dt>Uptime</dt>
+				<dd class="font-mono tabular-nums">{ s.Status.Uptime }</dd>
 			</div>
-			<div class="card gap-2 p-5">
-				<dt class="text-sm font-medium text-muted-foreground">Version</dt>
-				<dd class="font-mono text-xl font-semibold wrap-anywhere">{ status.Version }</dd>
+			<div>
+				<dt>Version</dt>
+				<dd class="font-mono wrap-anywhere">{ s.Status.Version }</dd>
 			</div>
+			if s.Source != "" {
+				<div>
+					<dt>Source</dt>
+					<dd>{ s.Source }</dd>
+				</div>
+			}
+			if s.Updated != "" {
+				<div class="sm:ml-auto">
+					<dt>Sampled</dt>
+					<dd class="font-mono tabular-nums">{ s.Updated }</dd>
+				</div>
+			}
 		</dl>
-	</section>
+		if !s.Available {
+			<div class="settings-empty">
+				<h3 class="text-sm font-medium">Metrics are not collected</h3>
+				<p class="text-sm text-muted-foreground">This server was started without the resource collector.</p>
+			</div>
+		} else if !s.Sampled {
+			<div class="kpi-grid" aria-busy="true">
+				for _, label := range []string{"CPU", "Memory", "Sandboxes", "Storage"} {
+					<article class="kpi">
+						<h3 class="kpi-label">{ label }</h3>
+						<p class="kpi-value text-muted-foreground">—</p>
+						<p class="kpi-detail">Collecting the first sample</p>
+					</article>
+				}
+			</div>
+		} else {
+			<div class="kpi-grid">
+				<article class="kpi">
+					@kpiHead("CPU", s.CPUMeter.Level)
+					<p class="kpi-value">{ s.CPU }<span class="kpi-unit">%</span></p>
+					@meter(s.CPUMeter, "Host CPU")
+					<p class="kpi-detail">{ s.CPUDetail }</p>
+					@coreStrip(s.Cores)
+				</article>
+				<article class="kpi">
+					@kpiHead("Memory", s.MemoryMeter.Level)
+					<p class="kpi-value">{ s.Memory }<span class="kpi-unit">{ s.MemoryUnit }</span></p>
+					@meter(s.MemoryMeter, "Host memory")
+					<p class="kpi-detail">{ s.MemoryDetail }</p>
+				</article>
+				<article class="kpi">
+					@kpiHead("Sandboxes", "")
+					<p class="kpi-value">
+						{ fmt.Sprint(s.Running) }
+						<span class="kpi-unit">of { fmt.Sprint(s.Total) } running</span>
+					</p>
+					if s.DockerErr {
+						<p class="kpi-detail kpi-detail-alert">
+							@warningIcon()
+							Docker is not responding
+						</p>
+					} else {
+						<p class="kpi-detail">{ s.SandboxDetail }</p>
+					}
+				</article>
+				<article class="kpi">
+					@kpiHead("Storage", s.DiskMeter.Level)
+					if s.Disk == "" {
+						<p class="kpi-value text-muted-foreground">—</p>
+						<p class="kpi-detail">Data directory size is unavailable</p>
+					} else {
+						<p class="kpi-value">{ s.Disk }<span class="kpi-unit">%</span></p>
+						@meter(s.DiskMeter, "Data directory disk")
+						<p class="kpi-detail">{ s.DiskDetail }</p>
+					}
+				</article>
+			</div>
+		}
+	</div>
+}
+
+templ kpiHead(label, level string) {
+	<div class="kpi-head">
+		<h3 class="kpi-label">{ label }</h3>
+		@levelFlag(level)
+	</div>
+}
+
+templ levelFlag(level string) {
+	switch level {
+		case LevelWarning:
+			<span class="level-flag" data-level="warning">
+				@warningIcon()
+				High
+			</span>
+		case LevelCritical:
+			<span class="level-flag" data-level="critical">
+				@warningIcon()
+				Critical
+			</span>
+	}
+}
+
+templ warningIcon() {
+	<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2.8 19.5h18.4z"></path><path d="M12 10v4"></path><path d="M12 17h.01"></path></svg>
+}
+
+templ meter(m Meter, label string) {
+	<svg class="meter" data-level={ m.Level } width="100%" height="6" role="img" aria-label={ fmt.Sprintf("%s %.0f%%", label, m.Percent) }>
+		<rect class="meter-track" width="100%" height="6" rx="3"></rect>
+		if m.Percent > 0 {
+			<rect class="meter-fill" width={ fmt.Sprintf("%.2f%%", max(m.Percent, 1.5)) } height="6" rx="3"></rect>
+		}
+	</svg>
+}
+
+// coreStrip draws one bar per core, 4 units wide with a 2 unit gap.
+templ coreStrip(cores []Meter) {
+	if len(cores) > 1 {
+		<svg class="core-strip" width="100%" height="24" role="img" aria-label={ fmt.Sprintf("Usage of each of %d cores", len(cores)) }>
+			for i, core := range cores {
+				<rect
+					class="core-track"
+					x={ fmt.Sprintf("%.3f%%", float64(i)*100/float64(len(cores))) }
+					width={ fmt.Sprintf("%.3f%%", 100/float64(len(cores))*0.7) }
+					height="100%"
+					rx="1.5"
+				></rect>
+				if core.Percent > 0 {
+					<rect
+						class="core-fill"
+						data-level={ core.Level }
+						x={ fmt.Sprintf("%.3f%%", float64(i)*100/float64(len(cores))) }
+						y={ fmt.Sprintf("%.2f%%", 100-max(core.Percent, 4)) }
+						width={ fmt.Sprintf("%.3f%%", 100/float64(len(cores))*0.7) }
+						height={ fmt.Sprintf("%.2f%%", max(core.Percent, 4)) }
+						rx="1.5"
+					>
+						<title>{ fmt.Sprintf("Core %d: %.0f%%", i, core.Percent) }</title>
+					</rect>
+				}
+			}
+		</svg>
+	}
+}
+
+// SandboxTable lists every project sandbox. With oob set it replaces the
+// table during a summary refresh.
+templ SandboxTable(s MonitorSummary, oob bool) {
+	<div
+		id="monitor-sandboxes"
+		class="sandbox-table"
+		if oob {
+			hx-swap-oob="true"
+		}
+	>
+		if s.DockerErr {
+			<div class="monitor-alert" role="status">
+				@warningIcon()
+				<p>Docker is not responding, so sandbox figures are paused. They resume once the engine answers again.</p>
+			</div>
+		}
+		if len(s.Sandboxes) == 0 {
+			<div class="settings-empty">
+				<h3 class="text-sm font-medium">No sandboxes yet</h3>
+				<p class="text-sm text-muted-foreground">Build a project to start its sandbox. Its usage appears here while it runs.</p>
+			</div>
+		} else {
+			<div class="table-container">
+				<table class="table">
+					<caption class="sr-only">Sandbox resource usage</caption>
+					<thead>
+						<tr>
+							<th scope="col">Project</th>
+							<th scope="col">Status</th>
+							<th scope="col" class="w-44">CPU</th>
+							<th scope="col" class="w-44">Memory</th>
+							<th scope="col" class="text-end">Processes</th>
+							<th scope="col" class="text-end">Network</th>
+							<th scope="col" class="text-end">Disk I/O</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, row := range s.Sandboxes {
+							<tr data-running?={ row.Running }>
+								<th scope="row" class="font-normal">
+									<a class="sandbox-name" href={ templ.SafeURL(row.Href) }>
+										<span class="series-swatch" data-slot={ fmt.Sprint(row.Slot) } aria-hidden="true"></span>
+										<span class="truncate">{ row.Name }</span>
+									</a>
+								</th>
+								<td>
+									<div class="grid gap-1">
+										@statusBadge(row.Status, row.StatusLabel)
+										if row.Uptime != "" {
+											<span class="text-xs text-muted-foreground">{ row.Uptime }</span>
+										}
+									</div>
+								</td>
+								if row.Running {
+									<td>
+										<div class="cell-meter">
+											<span class="cell-meter-value">{ row.CPU }%</span>
+											@meter(row.CPUMeter, row.Name+" CPU")
+											<span class="cell-meter-detail">{ row.Cores }</span>
+										</div>
+									</td>
+									<td>
+										<div class="cell-meter">
+											<span class="cell-meter-value">
+												{ row.Memory }
+												if row.NearLimit {
+													@levelFlag(row.MemoryMeter.Level)
+												}
+											</span>
+											@meter(row.MemoryMeter, row.Name+" memory")
+											<span class="cell-meter-detail">of { row.MemoryLimit }</span>
+										</div>
+									</td>
+									<td class="text-end font-mono text-xs tabular-nums">{ row.PIDs }</td>
+									<td class="text-end font-mono text-xs tabular-nums">
+										<span class="io-pair"><span class="io-dir">in</span>{ row.NetIn }</span>
+										<span class="io-pair"><span class="io-dir">out</span>{ row.NetOut }</span>
+									</td>
+									<td class="text-end font-mono text-xs tabular-nums">
+										<span class="io-pair"><span class="io-dir">read</span>{ row.DiskRead }</span>
+										<span class="io-pair"><span class="io-dir">write</span>{ row.DiskWrite }</span>
+									</td>
+								} else {
+									<td colspan="5" class="text-sm text-muted-foreground">Not running</td>
+								}
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	</div>
 }
