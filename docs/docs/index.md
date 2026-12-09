@@ -1,8 +1,8 @@
 # Introduction
 
-Mobius is a Go and Expo foundation for a local connectivity demo. The Go server exposes process status over REST and publishes system events over WebSocket. The browser dashboard displays that status, and the Expo app connects to the same server.
+Mobius is a self-hosted control plane for project sandboxes, with a Go server, a web dashboard and an Expo mobile app. Each project gets a persistent workspace and a Docker runtime that starts on demand. The Go server exposes a versioned REST API and publishes system events over WebSocket. The web dashboard and the Expo app connect to the same server.
 
-Use the demo to verify that the server is ready and that your phone, emulator, or simulator can reach it. The dashboard is available at `/web/` after you sign in, and `GET /api/v1/system/status` reports readiness, version, and uptime.
+The dashboard is available at `/web/` after you sign in. `GET /api/v1/system/status` reports readiness, version and uptime, so you can check that the server is ready and that your phone, emulator or simulator can reach it.
 
 For setup instructions and source code, see the [Mobius repository](https://github.com/soumajitgh/mobius#quick-start).
 
