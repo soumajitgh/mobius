@@ -3,6 +3,8 @@ package llm
 import (
 	"context"
 	"errors"
+	"sync"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -61,7 +63,7 @@ func (s *Service) SaveAPIKey(ctx context.Context, owner uuid.UUID, input APIKeyI
 	if input.Replace {
 		err = s.store.ReplaceConnection(ctx, owner, connection)
 	} else {
-		result.CreatedProfiles, err = s.store.SaveConnectionWithProfiles(ctx, owner, connection, starterProfiles(metadata, models))
+		result.CreatedProfiles, err = s.store.SaveConnectionWithProfiles(ctx, owner, connection, StarterProfiles(metadata, models))
 	}
 	if err != nil {
 		return ConnectionSaveResult{}, err
@@ -107,4 +109,71 @@ func (s *Service) DefaultProfile(ctx context.Context, owner uuid.UUID) (string, 
 
 func (s *Service) SetDefaultProfile(ctx context.Context, owner uuid.UUID, id string) error {
 	return s.store.SetDefaultProfile(ctx, owner, id)
+}
+
+// SyncEnvironmentKeys reconciles server-managed connections and auto-seeds starter
+// profiles for each newly added environment connection that passes provider validation.
+func (s *Service) SyncEnvironmentKeys(ctx context.Context, owner uuid.UUID, desired []Connection) error {
+	var starters map[string][]Profile
+	if owner != uuid.Nil && len(desired) > 0 && s.validator != nil {
+		existing, err := s.store.ListConnections(ctx, owner)
+		if err != nil {
+			return err
+		}
+		known := make(map[string]bool, len(existing))
+		for _, c := range existing {
+			known[c.ID] = true
+		}
+		var pending []Connection
+		for _, c := range desired {
+			if !known[c.Metadata.ID] {
+				pending = append(pending, c)
+			}
+		}
+		if len(pending) > 0 {
+			starters = s.discoverEnvironmentStarters(ctx, pending)
+		}
+	}
+	return s.store.SyncEnvironmentKeysWithProfiles(ctx, owner, desired, starters)
+}
+
+func (s *Service) discoverEnvironmentStarters(ctx context.Context, pending []Connection) map[string][]Profile {
+	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var (
+		mu       sync.Mutex
+		wg       sync.WaitGroup
+		starters = make(map[string][]Profile, len(pending))
+	)
+	for _, c := range pending {
+		wg.Add(1)
+		go func(c Connection) {
+			defer wg.Done()
+			models, err := s.validateConnection(probeCtx, c)
+			if err != nil {
+				return
+			}
+			profiles := StarterProfiles(c.Metadata, models)
+			if len(profiles) == 0 {
+				return
+			}
+			mu.Lock()
+			starters[c.Metadata.ID] = profiles
+			mu.Unlock()
+		}(c)
+	}
+	wg.Wait()
+	return starters
+}
+
+func (s *Service) validateConnection(ctx context.Context, c Connection) ([]string, error) {
+	if c.Metadata.Provider == ProviderOllama || c.Metadata.Provider == ProviderOpenAICompatible {
+		if catalog, ok := s.validator.(interface {
+			ListConnectionModels(context.Context, Connection) ([]string, error)
+		}); ok {
+			return catalog.ListConnectionModels(ctx, c)
+		}
+		return nil, ErrUnsupportedProvider
+	}
+	return s.validator.ValidateAPIKey(ctx, c.Metadata.Provider, c.APIKey)
 }

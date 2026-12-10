@@ -89,7 +89,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 		return fmt.Errorf("configure Git providers: %w", err)
 	}
 	identityStore := identitysqlite.New(db.DB)
-	syncKeys := syncEnvironmentKeysHook(identityStore, llmStore, cfg.LLMEnvironment)
+	syncKeys := syncEnvironmentKeysHook(identityStore, llmService, cfg.LLMEnvironment)
 	syncGit := syncGitTokensHook(identityStore, gitService, cfg.GitEnvironment, logger)
 	identityService := identity.New(identityStore, cfg.Secret, logger, syncKeys, syncGit)
 
@@ -249,19 +249,19 @@ func syncDevRootUserHook(identityService *identity.Service, root config.DevRootU
 	}
 }
 
-func syncEnvironmentKeysHook(identityStore *identitysqlite.Store, llmStore *filestore.Store, keys llm.EnvironmentKeys) StartupHook {
+func syncEnvironmentKeysHook(identityStore *identitysqlite.Store, llmService *llm.Service, keys llm.EnvironmentKeys) StartupHook {
 	return func(ctx context.Context) error {
 		var credentialOwner uuid.UUID
 		if len(keys.Connections) != 0 {
 			account, err := identityStore.Owner(ctx)
 			if errors.Is(err, identity.ErrMissing) {
-				return llmStore.SyncEnvironmentKeys(ctx, uuid.Nil, nil)
+				return llmService.SyncEnvironmentKeys(ctx, uuid.Nil, nil)
 			} else if err != nil {
 				return fmt.Errorf("look up environment credential owner: %w", err)
 			}
 			credentialOwner = account.ID
 		}
-		if err := llmStore.SyncEnvironmentKeys(ctx, credentialOwner, keys.Connections); err != nil {
+		if err := llmService.SyncEnvironmentKeys(ctx, credentialOwner, keys.Connections); err != nil {
 			return fmt.Errorf("sync environment provider credentials: %w", err)
 		}
 		return nil

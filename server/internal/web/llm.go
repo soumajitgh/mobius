@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net/http"
+	"strconv"
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
@@ -115,9 +116,8 @@ func (a llmAdmin) renderSettings(w http.ResponseWriter, r *http.Request, status 
 	view.Profiles = profileRows(profiles, view.Connections, defaultProfile)
 	view.LocalOAuth = localOAuth(r)
 	view.Saved = highlightID(r)
-	switch count := r.URL.Query().Get("created"); count {
-	case "1", "2", "3":
-		view.Created = count
+	if n, err := strconv.Atoi(r.URL.Query().Get("created")); err == nil && n > 0 && n <= 20 {
+		view.Created = strconv.Itoa(n)
 	}
 	a.render(w, r, status, pages.Settings(view))
 }
@@ -149,6 +149,13 @@ func settingsSection(section string) string {
 
 func savedPath(section, id string) string {
 	return settingsPath + "?saved=" + id + "#" + section
+}
+
+func savedProviderPath(id string, created int) string {
+	if created > 0 {
+		return settingsPath + "?saved=" + id + "&created=" + strconv.Itoa(created) + "#providers"
+	}
+	return savedPath("providers", id)
 }
 
 func connectionLabel(connection llm.ConnectionMetadata) string {

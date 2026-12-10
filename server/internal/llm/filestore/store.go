@@ -93,33 +93,45 @@ func (s *Store) saveConnection(ctx context.Context, owner uuid.UUID, c llm.Conne
 			BaseURL: c.BaseURL, APIKey: c.APIKey, OAuth: c.OAuth,
 		}
 		if !exists && len(starters) > 0 {
-			if all.Profiles == nil {
-				all.Profiles = make(profiles)
-			}
-			if all.Profiles[owner] == nil {
-				all.Profiles[owner] = make(map[string]llm.Profile)
-			}
-			for _, p := range starters {
-				if !p.Valid() || p.ConnectionID != c.Metadata.ID {
-					return llm.ErrInvalidProfile
-				}
-				if _, used := all.Profiles[owner][p.ID]; used {
-					return llm.ErrConnectionConflict
-				}
-				all.Profiles[owner][p.ID] = p
-				if all.DefaultProfiles[owner] == "" {
-					if all.DefaultProfiles == nil {
-						all.DefaultProfiles = make(defaultProfiles)
-					}
-					all.DefaultProfiles[owner] = p.ID
-				}
-				created++
+			created, err = insertStarterProfiles(&all, owner, c.Metadata.ID, starters)
+			if err != nil {
+				return err
 			}
 		}
 		return s.write(dir, all, s.aead)
 	})
 	if err != nil {
 		return 0, err
+	}
+	return created, nil
+}
+
+func insertStarterProfiles(all *catalog, owner uuid.UUID, connectionID string, starters []llm.Profile) (int, error) {
+	if len(starters) == 0 {
+		return 0, nil
+	}
+	if all.Profiles == nil {
+		all.Profiles = make(profiles)
+	}
+	if all.Profiles[owner] == nil {
+		all.Profiles[owner] = make(map[string]llm.Profile)
+	}
+	created := 0
+	for _, p := range starters {
+		if !p.Valid() || p.ConnectionID != connectionID {
+			return 0, llm.ErrInvalidProfile
+		}
+		if _, used := all.Profiles[owner][p.ID]; used {
+			return 0, llm.ErrConnectionConflict
+		}
+		all.Profiles[owner][p.ID] = p
+		if all.DefaultProfiles[owner] == "" {
+			if all.DefaultProfiles == nil {
+				all.DefaultProfiles = make(defaultProfiles)
+			}
+			all.DefaultProfiles[owner] = p.ID
+		}
+		created++
 	}
 	return created, nil
 }

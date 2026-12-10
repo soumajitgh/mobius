@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -142,11 +141,7 @@ func (a llmAdmin) saveAPIKey(w http.ResponseWriter, r *http.Request, form pages.
 	})
 	switch {
 	case err == nil:
-		path := savedPath("providers", id)
-		if result.CreatedProfiles > 0 {
-			path = strings.Replace(path, "#", "&created="+strconv.Itoa(result.CreatedProfiles)+"#", 1)
-		}
-		redirectAdmin(w, r, path)
+		redirectAdmin(w, r, savedProviderPath(id, result.CreatedProfiles))
 		return
 	case errors.Is(err, llm.ErrProviderRejected):
 		form.KeyError = "The provider rejected this key."

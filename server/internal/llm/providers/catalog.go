@@ -70,11 +70,13 @@ func (v *Validator) catalog(ctx context.Context, provider string, req *http.Requ
 	return models
 }
 
+const openRouterModelsURL = "https://openrouter.ai/api/v1/models/user"
+
 func (v *Validator) ListConnectionModels(ctx context.Context, c llm.Connection) ([]string, error) {
 	var endpoint string
 	switch c.Metadata.Provider {
 	case OpenRouter:
-		endpoint = "https://openrouter.ai/api/v1/models/user"
+		endpoint = openRouterModelsURL
 	case llm.ProviderOpenAICompatible:
 		endpoint = strings.TrimRight(c.BaseURL, "/") + "/models"
 	case llm.ProviderOllama:
@@ -88,12 +90,16 @@ func (v *Validator) ListConnectionModels(ctx context.Context, c llm.Connection) 
 	default:
 		return v.ValidateAPIKey(ctx, c.Metadata.Provider, c.APIKey)
 	}
+	return v.listModels(ctx, c.Metadata.Provider, endpoint, c.APIKey)
+}
+
+func (v *Validator) listModels(ctx context.Context, provider, endpoint, apiKey string) ([]string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, llm.ErrProviderUnavailable
 	}
-	if c.APIKey != "" {
-		req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	if apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
 	res, err := v.client.Do(req)
 	if err != nil {
@@ -103,5 +109,5 @@ func (v *Validator) ListConnectionModels(ctx context.Context, c llm.Connection) 
 	if err := keyStatus(res); err != nil {
 		return nil, err
 	}
-	return v.catalog(ctx, c.Metadata.Provider, req, res), nil
+	return v.catalog(ctx, provider, req, res), nil
 }
