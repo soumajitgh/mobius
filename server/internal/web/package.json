@@ -4,7 +4,8 @@
   "scripts": {
     "build": "tailwindcss -i styles/input.css -o assets/app.css --minify && npm run vendor",
     "watch": "npm run vendor && tailwindcss -i styles/input.css -o assets/app.css --minify --watch",
-    "vendor": "cp node_modules/htmx.org/dist/htmx.min.js assets/htmx.min.js && cp node_modules/@alpinejs/csp/dist/cdn.min.js assets/alpine.min.js && cp node_modules/htmx.org/LICENSE assets/htmx.LICENSE && cp node_modules/tailwindcss/LICENSE assets/tailwind.LICENSE && cp node_modules/basecoat-css/LICENSE.md assets/basecoat.LICENSE && cp node_modules/uplot/dist/uPlot.iife.min.js assets/uplot.min.js && cp node_modules/uplot/LICENSE assets/uplot.LICENSE && npm run vendor:fonts",
+    "vendor": "cp node_modules/htmx.org/dist/htmx.min.js assets/htmx.min.js && cp node_modules/@alpinejs/csp/dist/cdn.min.js assets/alpine.min.js && cp node_modules/htmx.org/LICENSE assets/htmx.LICENSE && cp node_modules/tailwindcss/LICENSE assets/tailwind.LICENSE && cp node_modules/basecoat-css/LICENSE.md assets/basecoat.LICENSE && cp node_modules/uplot/dist/uPlot.iife.min.js assets/uplot.min.js && cp node_modules/uplot/LICENSE assets/uplot.LICENSE && npm run vendor:xterm && npm run vendor:fonts",
+    "vendor:xterm": "cp node_modules/@xterm/xterm/lib/xterm.js assets/xterm.js && cp node_modules/@xterm/xterm/css/xterm.css assets/xterm.css && cp node_modules/@xterm/addon-fit/lib/addon-fit.js assets/xterm-addon-fit.js && cp node_modules/@xterm/addon-webgl/lib/addon-webgl.js assets/xterm-addon-webgl.js && cp node_modules/@xterm/xterm/LICENSE assets/xterm.LICENSE",
     "vendor:fonts": "cp node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2 assets/geist.woff2 && cp node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2 assets/geist-mono.woff2 && cp node_modules/@fontsource-variable/geist/LICENSE assets/geist.LICENSE && cp node_modules/@fontsource-variable/geist-mono/LICENSE assets/geist-mono.LICENSE"
   },
   "devDependencies": {
@@ -12,6 +13,9 @@
     "@fontsource-variable/geist": "5.3.1",
     "@fontsource-variable/geist-mono": "5.3.1",
     "@tailwindcss/cli": "4.3.5",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/addon-webgl": "0.19.0",
+    "@xterm/xterm": "6.0.0",
     "basecoat-css": "1.3.0",
     "htmx.org": "2.0.8",
     "tailwindcss": "4.3.5",

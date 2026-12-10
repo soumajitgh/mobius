@@ -36,6 +36,7 @@ RUN set -- /opt/mobius/opencode/ld-musl-*.so.1 \
     && echo /opt/mobius/opencode > "/etc/${loader%.so.1}.path" \
     && ln -s /opt/mobius/opencode/opencode /usr/local/bin/opencode
 COPY --from=build /src/server/internal/runner/licenses/ /usr/share/licenses/mobius/
+COPY docker/base/mobius-prompt.sh /etc/profile.d/mobius-prompt.sh
 EXPOSE 8081
 USER mobius
 WORKDIR /workspace

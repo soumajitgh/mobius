@@ -62,6 +62,21 @@ var sessionMetricsJS []byte
 //go:embed assets/changes.js
 var changesJS []byte
 
+//go:embed assets/terminal.js
+var terminalJS []byte
+
+//go:embed assets/xterm.js
+var xtermJS []byte
+
+//go:embed assets/xterm-addon-fit.js
+var xtermFitJS []byte
+
+//go:embed assets/xterm-addon-webgl.js
+var xtermWebglJS []byte
+
+//go:embed assets/xterm.css
+var xtermCSS []byte
+
 //go:embed assets/alpine.min.js
 var alpineJS []byte
 
@@ -78,21 +93,26 @@ var assets = map[string]struct {
 	contentType string
 	body        []byte
 }{
-	"form.js":            {"application/javascript", formJS},
-	"dialog.js":          {"application/javascript", dialogJS},
-	"nav.js":             {"application/javascript", navJS},
-	"profiles.js":        {"application/javascript", profilesJS},
-	"projects.js":        {"application/javascript", projectsJS},
-	"monitoring.js":      {"application/javascript", monitoringJS},
-	"session.js":         {"application/javascript", sessionJS},
-	"session-metrics.js": {"application/javascript", sessionMetricsJS},
-	"changes.js":         {"application/javascript", changesJS},
-	"alpine.min.js":      {"application/javascript", alpineJS},
-	"uplot.min.js":       {"application/javascript", uplotJS},
-	"app.css":            {"text/css; charset=utf-8", css},
-	"htmx.min.js":        {"text/javascript; charset=utf-8", htmx},
-	"geist.woff2":        {"font/woff2", geist},
-	"geist-mono.woff2":   {"font/woff2", geistMono},
+	"form.js":              {"application/javascript", formJS},
+	"dialog.js":            {"application/javascript", dialogJS},
+	"nav.js":               {"application/javascript", navJS},
+	"profiles.js":          {"application/javascript", profilesJS},
+	"projects.js":          {"application/javascript", projectsJS},
+	"monitoring.js":        {"application/javascript", monitoringJS},
+	"session.js":           {"application/javascript", sessionJS},
+	"session-metrics.js":   {"application/javascript", sessionMetricsJS},
+	"changes.js":           {"application/javascript", changesJS},
+	"terminal.js":          {"application/javascript", terminalJS},
+	"xterm.js":             {"application/javascript", xtermJS},
+	"xterm-addon-fit.js":   {"application/javascript", xtermFitJS},
+	"xterm-addon-webgl.js": {"application/javascript", xtermWebglJS},
+	"xterm.css":            {"text/css; charset=utf-8", xtermCSS},
+	"alpine.min.js":        {"application/javascript", alpineJS},
+	"uplot.min.js":         {"application/javascript", uplotJS},
+	"app.css":              {"text/css; charset=utf-8", css},
+	"htmx.min.js":          {"text/javascript; charset=utf-8", htmx},
+	"geist.woff2":          {"font/woff2", geist},
+	"geist-mono.woff2":     {"font/woff2", geistMono},
 }
 
 func Routes(ctx context.Context, service *system.Service, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects Projects, monitor Monitor, limit func(http.Handler) http.Handler, logger *zap.SugaredLogger) http.Handler {
@@ -149,7 +169,9 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 func requestTimeout(next http.Handler) http.Handler {
 	timed := middleware.Timeout(10 * time.Second)(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, projectsPath+"/") && strings.HasSuffix(r.URL.Path, "/stream") {
+		// Event streams and terminal sockets stay open.
+		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, projectsPath+"/") &&
+			(strings.HasSuffix(r.URL.Path, "/stream") || strings.HasSuffix(r.URL.Path, "/socket")) {
 			next.ServeHTTP(w, r)
 			return
 		}

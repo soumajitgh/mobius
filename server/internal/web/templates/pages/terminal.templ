@@ -1,0 +1,61 @@
+package pages
+
+import (
+	"strconv"
+
+	"github.com/soumajitgh/mobius/server/internal/web/templates/components"
+)
+
+// SessionTerminal is the session's Terminal tab: shells in the session's
+// sandbox, opened in its workspace. Each shell has a tab named after the
+// program it runs; shells show side by side in panes that tabs and pane
+// headers drag between. shells is the session's open shells as JSON;
+// terminal.js draws them with xterm.js and keeps a socket to each. A shell
+// keeps running for a while after the page closes, so switching tabs or
+// reloading comes back to it.
+templ SessionTerminal(p SessionPage, shells string, maxShells int) {
+	@components.AdminHeaderLayout(p.Title, "session/"+p.ID, sessionTabs(p), sessionHeaderActions(p)) {
+		<div class="session-page" data-state={ p.Status }>
+			if p.Status == SessionReady {
+				<link rel="stylesheet" href="/web/assets/xterm.css"/>
+				<div
+					class="terminal"
+					data-terminal
+					data-terminal-url={ p.URL + "/terminals" }
+					data-terminal-shells={ shells }
+					data-terminal-max={ strconv.Itoa(maxShells) }
+				>
+					<div class="terminal-bar">
+						<div class="terminal-tabs" role="tablist" aria-label="Shells" data-terminal-tabs></div>
+						<button type="button" class="terminal-new" data-terminal-new aria-label="New shell" title="New shell">
+							<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>
+						</button>
+						<button type="button" class="terminal-new" data-terminal-split aria-label="Split: new shell beside this one" title="Split: new shell beside this one">
+							<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"></rect><path d="M12 4.5v15"></path></svg>
+						</button>
+						<span class="terminal-cwd" title="Shells start in the session's workspace">
+							<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h3.6l2 2.2H18a2.5 2.5 0 0 1 2.5 2.5v6.8A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5z"></path></svg>
+							/workspace
+						</span>
+						<span class="terminal-status" data-terminal-status aria-live="polite"></span>
+					</div>
+					<div class="terminal-panes" data-terminal-panes></div>
+					<div data-terminal-parking hidden></div>
+					<div class="terminal-empty" data-terminal-empty hidden>
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 8 4 4-4 4"></path><path d="M12 17h7"></path></svg>
+						<p class="font-medium">No shells open</p>
+						<p class="text-muted-foreground">A shell runs in this session's sandbox, in its workspace, alongside the agent.</p>
+						<button type="button" class="btn" data-terminal-new>New shell</button>
+					</div>
+					<p class="terminal-error" data-terminal-error role="alert" hidden></p>
+				</div>
+				<script src="/web/assets/xterm.js" defer></script>
+				<script src="/web/assets/xterm-addon-fit.js" defer></script>
+				<script src="/web/assets/xterm-addon-webgl.js" defer></script>
+				<script src="/web/assets/terminal.js" defer></script>
+			} else {
+				@SessionStatus(p)
+			}
+		</div>
+	}
+}

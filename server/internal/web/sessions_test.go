@@ -34,6 +34,23 @@ const scriptedChanges = "main\n" +
 	"diff --git a/src/app.go b/src/app.go\nnew file mode 100644\n--- /dev/null\n+++ b/src/app.go\n@@ -0,0 +1,2 @@\n+package src\n+\n"
 
 func (scriptedRunner) ExecSession(_ context.Context, _, _ string, argv []string, stdin io.Reader, stdout, _ io.Writer) (int, error) {
+	if len(argv) == 2 && argv[1] == protocol.TerminalCommand {
+		// An echo shell: it prints what it is sent until its input closes.
+		if err := protocol.WriteTerminalFrame(stdout, protocol.TerminalTitle, []byte("bash")); err != nil {
+			return 0, err
+		}
+		for {
+			kind, payload, err := protocol.ReadTerminalFrame(stdin)
+			if err != nil {
+				return 0, nil
+			}
+			if kind == protocol.TerminalInput {
+				if err := protocol.WriteTerminalFrame(stdout, protocol.TerminalOutput, append([]byte("echo:"), payload...)); err != nil {
+					return 0, err
+				}
+			}
+		}
+	}
 	if len(argv) == 3 && argv[0] == "bash" && strings.Contains(argv[2], "git diff --cached") {
 		_, err := io.WriteString(stdout, scriptedChanges)
 		return 0, err

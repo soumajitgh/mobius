@@ -30,8 +30,17 @@ func run(ctx context.Context, args []string) error {
 	if len(args) == 1 && args[0] == protocol.HostCommand {
 		return runner.SessionHost(ctx, os.Stdin, os.Stdout)
 	}
+	if len(args) == 1 && args[0] == protocol.TerminalCommand {
+		code, err := runner.Terminal(ctx, os.Stdin, os.Stdout, runner.TerminalOptions{
+			Dir: protocol.WorkspaceRoot, Shell: []string{"bash", "-l"},
+		})
+		if err != nil {
+			return err
+		}
+		os.Exit(code)
+	}
 	if len(args) != 0 {
-		return fmt.Errorf("usage: mobius-runner [healthcheck | %s]", protocol.HostCommand)
+		return fmt.Errorf("usage: mobius-runner [healthcheck | %s | %s]", protocol.HostCommand, protocol.TerminalCommand)
 	}
 	return runner.Run(ctx)
 }

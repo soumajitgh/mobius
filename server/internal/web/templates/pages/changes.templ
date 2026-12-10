@@ -8,8 +8,9 @@ import (
 
 // Session views, the tabs at the top of a session's page.
 const (
-	SessionViewChat    = "chat"
-	SessionViewChanges = "changes"
+	SessionViewChat     = "chat"
+	SessionViewChanges  = "changes"
+	SessionViewTerminal = "terminal"
 )
 
 // ChangesView is a session's changes against the branch it started from.
@@ -89,28 +90,42 @@ templ sessionTabs(p SessionPage) {
 	if p.RenameAction != "" {
 		@components.RenameSessionButton(p.RenameAction, p.Title, "session-rename-button")
 	}
-	if p.ChangesURL != "" {
+	if p.ChangesURL != "" || p.TerminalURL != "" {
 		<nav class="session-tabs" aria-label="Session views">
 			<a
 				href={ templ.SafeURL(p.URL) }
 				class="session-tab"
-				if p.View != SessionViewChanges {
+				if p.View == "" || p.View == SessionViewChat {
 					aria-current="page"
 				}
 			>
 				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l.9-4.4A8 8 0 1 1 20 12z"></path></svg>
 				Chat
 			</a>
-			<a
-				href={ templ.SafeURL(p.ChangesURL) }
-				class="session-tab"
-				if p.View == SessionViewChanges {
-					aria-current="page"
-				}
-			>
-				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v8M8 8h8"></path><path d="M8 18h8"></path><rect x="3.5" y="2.5" width="17" height="19" rx="3"></rect></svg>
-				Changes
-			</a>
+			if p.ChangesURL != "" {
+				<a
+					href={ templ.SafeURL(p.ChangesURL) }
+					class="session-tab"
+					if p.View == SessionViewChanges {
+						aria-current="page"
+					}
+				>
+					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v8M8 8h8"></path><path d="M8 18h8"></path><rect x="3.5" y="2.5" width="17" height="19" rx="3"></rect></svg>
+					Changes
+				</a>
+			}
+			if p.TerminalURL != "" {
+				<a
+					href={ templ.SafeURL(p.TerminalURL) }
+					class="session-tab"
+					if p.View == SessionViewTerminal {
+						aria-current="page"
+					}
+				>
+					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 8 4 4-4 4"></path><path d="M12 17h7"></path></svg>
+					Terminal
+				</a>
+			}
 		</nav>
 	}
 }
