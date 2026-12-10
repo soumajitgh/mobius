@@ -27,7 +27,17 @@ func (scriptedRunner) EnsureSessionRunning(_ context.Context, _, _ string) error
 func (scriptedRunner) StopSession(_ context.Context, _, _ string) error          { return nil }
 func (scriptedRunner) RemoveSession(_ context.Context, _, _ string) error        { return nil }
 
+// scriptedChanges is what every session's workspace reports as changed.
+const scriptedChanges = "main\n" +
+	"diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1,2 +1,2 @@ Demo\n # Demo\n-old </script>\n+new </script>\n" +
+	"diff --git a/go.sum b/go.sum\n--- a/go.sum\n+++ b/go.sum\n@@ -1 +1,2 @@\n a v1\n+b v1\n" +
+	"diff --git a/src/app.go b/src/app.go\nnew file mode 100644\n--- /dev/null\n+++ b/src/app.go\n@@ -0,0 +1,2 @@\n+package src\n+\n"
+
 func (scriptedRunner) ExecSession(_ context.Context, _, _ string, argv []string, stdin io.Reader, stdout, _ io.Writer) (int, error) {
+	if len(argv) == 3 && argv[0] == "bash" && strings.Contains(argv[2], "git diff --cached") {
+		_, err := io.WriteString(stdout, scriptedChanges)
+		return 0, err
+	}
 	if len(argv) < 2 || argv[1] != protocol.HostCommand {
 		return 0, nil
 	}
@@ -256,4 +266,60 @@ func TestSessionHeaderMetrics(t *testing.T) {
 	expect(t, f.request("GET", location+"/metrics", f.first, nil, false), 200, `"t":[]`)
 	expect(t, f.request("GET", location+"/metrics?after=x", f.first, nil, false), 400, "")
 	expect(t, f.request("GET", "/web/projects/"+p.ID+"/sessions/missing123/metrics", f.first, nil, false), 404, "")
+}
+
+func TestSessionChanges(t *testing.T) {
+	f := newFixture(t, nil, withProjects)
+	saveProfile(t, f)
+	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	location := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false).Header().Get("Location")
+	f.waitFor(t, location+"/status", "Session ready")
+	changes := location + "/changes"
+
+	// The header switches between the conversation and the changes.
+	chat := f.request("GET", location, f.first, nil, false)
+	expect(t, chat, 200, `<div class="admin-header-title"><h1`)
+	expect(t, chat, 200, `<a href="`+location+`" class="session-tab" aria-current="page">`)
+	expect(t, chat, 200, `<a href="`+changes+`" class="session-tab">`)
+
+	// The Changes tab keeps the header and loads the diff after the page.
+	page := f.request("GET", changes, f.first, nil, false)
+	expect(t, page, 200, `<a href="`+changes+`" class="session-tab" aria-current="page">`)
+	expect(t, page, 200, `hx-get="`+changes+`/diff" hx-trigger="load"`)
+	expect(t, page, 200, `popovertarget="session-menu"`)
+	expect(t, page, 200, `<script src="/web/assets/changes.js" defer>`)
+	if strings.Contains(page.Body.String(), `x-data="sessionChat"`) {
+		t.Error("the Changes tab renders the conversation")
+	}
+
+	diff := f.request("GET", changes+"/diff", f.first, nil, true)
+	expect(t, diff, 200, `<strong>3 files</strong> changed`)
+	expect(t, diff, 200, `<span class="changes-base">against <code>main</code></span>`)
+	body := diff.Body.String()
+	// Directories come first in the list, and the diffs follow its order.
+	if src, readme := strings.Index(body, `id="file-1" class="changes-file" data-changes-file data-path="src/app.go"`), strings.Index(body, `data-path="README.md"`); src < 0 || readme < 0 {
+		t.Fatalf("diff is missing files:\n%s", body)
+	}
+	for _, want := range []string{
+		`<span class="changes-dir-name" title="src">`,
+		`<span class="changes-status" data-status="added" aria-label="added">A</span>`,
+		`<td class="changes-ln" data-ln="2"></td><td class="changes-ln" data-ln=""></td>`,
+		`old &lt;/script&gt;`,
+		// Lockfiles wait for a click.
+		`data-path="go.sum" data-fingerprint=`,
+		`Generated files are not shown by default.`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("changes are missing %q", want)
+		}
+	}
+	if !strings.Contains(body[strings.Index(body, `data-path="go.sum" data-fingerprint=`):], `data-hidden`) {
+		t.Error("the lockfile's diff is not hidden")
+	}
+
+	expect(t, f.request("GET", "/web/projects/"+p.ID+"/sessions/missing123/changes", f.first, nil, false), 404, "")
+	expect(t, f.request("GET", "/web/projects/"+p.ID+"/sessions/missing123/changes/diff", f.first, nil, true), 404, "")
 }

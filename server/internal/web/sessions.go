@@ -60,6 +60,8 @@ func (a projectAdmin) sessionRoutes(r chi.Router, limit func(http.Handler) http.
 	r.With(limit).Post("/projects/{id}/sessions", a.createSession)
 	r.Get(base, a.sessionPage)
 	r.Get(base+"/status", a.sessionStatus)
+	r.Get(base+"/changes", a.sessionChangesPage)
+	r.Get(base+"/changes/diff", a.sessionChangesDiff)
 	if a.monitor != nil {
 		r.Get(base+"/metrics", a.sessionMetrics)
 	}
@@ -193,6 +195,9 @@ func (a projectAdmin) sessionView(r *http.Request, s *session.Session) pages.Ses
 	}
 	if a.monitor != nil {
 		view.MetricsURL = sessionURL(s.ProjectID, s.ID) + "/metrics"
+	}
+	if a.changes() != nil {
+		view.ChangesURL = sessionURL(s.ProjectID, s.ID) + "/changes"
 	}
 	view.ProfileID = s.ProfileID
 	view.Approval = string(s.Approval)

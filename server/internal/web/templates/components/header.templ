@@ -17,16 +17,24 @@ templ pageHeader(title string) {
 	</header>
 }
 
-// adminHeader is pageHeader with optional actions at its right end.
-templ adminHeader(title string, actions templ.Component) {
-	if actions == nil {
+// adminHeader is pageHeader with optional tabs after its title and actions at
+// its right end.
+templ adminHeader(title string, tabs, actions templ.Component) {
+	if tabs == nil && actions == nil {
 		@pageHeader(title)
 	} else {
 		<header class="page-gutters admin-top-row admin-page-header">
-			<h1 class="min-w-0 truncate text-base font-semibold tracking-tight">{ title }</h1>
-			<div class="admin-header-actions">
-				@actions
+			<div class="admin-header-title">
+				<h1 class="min-w-0 truncate text-base font-semibold tracking-tight">{ title }</h1>
+				if tabs != nil {
+					@tabs
+				}
 			</div>
+			if actions != nil {
+				<div class="admin-header-actions">
+					@actions
+				</div>
+			}
 		</header>
 	}
 }

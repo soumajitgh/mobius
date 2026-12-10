@@ -59,6 +59,9 @@ var sessionJS []byte
 //go:embed assets/session-metrics.js
 var sessionMetricsJS []byte
 
+//go:embed assets/changes.js
+var changesJS []byte
+
 //go:embed assets/alpine.min.js
 var alpineJS []byte
 
@@ -83,6 +86,7 @@ var assets = map[string]struct {
 	"monitoring.js":      {"application/javascript", monitoringJS},
 	"session.js":         {"application/javascript", sessionJS},
 	"session-metrics.js": {"application/javascript", sessionMetricsJS},
+	"changes.js":         {"application/javascript", changesJS},
 	"alpine.min.js":      {"application/javascript", alpineJS},
 	"uplot.min.js":       {"application/javascript", uplotJS},
 	"app.css":            {"text/css; charset=utf-8", css},

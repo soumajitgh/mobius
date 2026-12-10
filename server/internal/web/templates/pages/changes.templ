@@ -1,0 +1,367 @@
+package pages
+
+import (
+	"strconv"
+
+	"github.com/soumajitgh/mobius/server/internal/web/templates/components"
+)
+
+// Session views, the tabs at the top of a session's page.
+const (
+	SessionViewChat    = "chat"
+	SessionViewChanges = "changes"
+)
+
+// ChangesView is a session's changes against the branch it started from.
+type ChangesView struct {
+	// URL reloads the view.
+	URL string
+	// SessionID scopes the files the reader marked as viewed.
+	SessionID string
+	// Base is the branch compared against; empty when there is none.
+	Base string
+	// Problem replaces the changes when they could not be read.
+	Problem              string
+	Dirs                 []ChangeDir
+	Files                int
+	Additions, Deletions int
+	// Truncated reports files left out of a very large diff.
+	Truncated bool
+}
+
+// ChangeDir groups the changed files of one directory; Path is empty for the
+// repository's root. Diffs show in the same order as the list.
+type ChangeDir struct {
+	Path  string
+	Files []ChangeFile
+}
+
+type ChangeFile struct {
+	// ID anchors the file's diff.
+	ID string
+	// Path is the file's path, and OldPath its previous one when it moved.
+	Path    string
+	OldPath string
+	// Name is the file's name without its directory.
+	Name string
+	// Status is added, deleted, modified, renamed or copied.
+	Status     string
+	Binary     bool
+	ModeChange string
+	Additions  int
+	Deletions  int
+	Hunks      []ChangeHunk
+	// Truncated reports lines left out of a very long diff.
+	Truncated bool
+	// Hidden says why a large or generated file's lines wait for a click
+	// before they show; empty shows them.
+	Hidden string
+	// Fingerprint changes when the file's diff does, so a file marked as
+	// viewed comes back once it changes again.
+	Fingerprint string
+}
+
+type ChangeHunk struct {
+	Header  string
+	Section string
+	Lines   []ChangeLine
+}
+
+// ChangeLine is a diff line; Old and New are its line numbers, empty on the
+// side it does not exist.
+type ChangeLine struct {
+	Op        string
+	Old, New  string
+	Text      string
+	NoNewline bool
+}
+
+func statusLetter(status string) string {
+	switch status {
+	case "added":
+		return "A"
+	case "deleted":
+		return "D"
+	case "renamed":
+		return "R"
+	case "copied":
+		return "C"
+	}
+	return "M"
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + many
+}
+
+// sessionTabs switch between a session's views. They show once the session
+// has more than its conversation to show.
+templ sessionTabs(p SessionPage) {
+	if p.ChangesURL != "" {
+		<nav class="session-tabs" aria-label="Session views">
+			<a
+				href={ templ.SafeURL(p.URL) }
+				class="session-tab"
+				if p.View != SessionViewChanges {
+					aria-current="page"
+				}
+			>
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l.9-4.4A8 8 0 1 1 20 12z"></path></svg>
+				Chat
+			</a>
+			<a
+				href={ templ.SafeURL(p.ChangesURL) }
+				class="session-tab"
+				if p.View == SessionViewChanges {
+					aria-current="page"
+				}
+			>
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v8M8 8h8"></path><path d="M8 18h8"></path><rect x="3.5" y="2.5" width="17" height="19" rx="3"></rect></svg>
+				Changes
+			</a>
+		</nav>
+	}
+}
+
+// SessionChanges is the session's Changes tab. The diff loads after the page,
+// since reading it runs Git in the session's sandbox.
+templ SessionChanges(p SessionPage) {
+	@components.AdminHeaderLayout(p.Title, "session/"+p.ID, sessionTabs(p), sessionHeaderActions(p)) {
+		<div class="session-page" data-state={ p.Status }>
+			if p.Status == SessionReady {
+				<div
+					id="changes"
+					class="changes"
+					aria-busy="true"
+					hx-get={ p.ChangesURL + "/diff" }
+					hx-trigger="load"
+					hx-swap="outerHTML"
+				>
+					<p class="changes-loading">
+						<span class="changes-spinner" aria-hidden="true"></span>
+						Reading the session's changes…
+					</p>
+				</div>
+				<script src="/web/assets/changes.js" defer></script>
+			} else {
+				@SessionStatus(p)
+			}
+		</div>
+	}
+}
+
+// ChangesPanel lists the changed files beside their diffs. changes.js links
+// the two, filters them, folds files and remembers the ones marked viewed.
+templ ChangesPanel(v ChangesView) {
+	<div id="changes" class="changes" data-changes={ v.SessionID }>
+		<div class="changes-toolbar">
+			<p class="changes-summary">
+				if v.Problem != "" {
+					Changes
+				} else if v.Files == 0 {
+					No changes yet
+				} else {
+					<strong>{ plural(v.Files, "file", "files") }</strong> changed
+					<span class="changes-count" data-op="add">+{ strconv.Itoa(v.Additions) }</span>
+					<span class="changes-count" data-op="remove">−{ strconv.Itoa(v.Deletions) }</span>
+				}
+				if v.Base != "" && v.Problem == "" {
+					<span class="changes-base">against <code>{ v.Base }</code></span>
+				}
+			</p>
+			<div class="changes-tools">
+				if v.Files > 0 {
+					<span class="changes-progress" data-changes-progress aria-live="polite"></span>
+					<button type="button" class="changes-tool" data-changes-fold>Collapse all</button>
+				}
+				<button
+					type="button"
+					class="changes-tool"
+					hx-get={ v.URL }
+					hx-target="#changes"
+					hx-swap="outerHTML"
+					hx-disabled-elt="this"
+					title="Read the changes again"
+				>
+					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"></path><path d="M21 3v5h-5"></path></svg>
+					Refresh
+				</button>
+			</div>
+		</div>
+		if v.Problem != "" {
+			<div class="changes-empty" role="alert">
+				<p class="font-medium">The changes could not be read</p>
+				<p class="text-muted-foreground">{ v.Problem }</p>
+			</div>
+		} else if v.Files == 0 {
+			<div class="changes-empty">
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v8M8 8h8"></path><path d="M8 18h8"></path><rect x="3.5" y="2.5" width="17" height="19" rx="3"></rect></svg>
+				<p class="font-medium">Nothing has changed yet</p>
+				<p class="text-muted-foreground">Files the agent adds, edits or deletes in this session's workspace show here.</p>
+				if v.Base != "" {
+					<p class="text-muted-foreground">They are compared with where the session branched from <code>{ v.Base }</code>.</p>
+				}
+			</div>
+		} else {
+			<div class="changes-body">
+				@changesFileList(v)
+				<div class="changes-diffs" data-changes-diffs tabindex="-1">
+					if v.Truncated {
+						<p class="changes-note" role="status">The diff is very large, so some files are left out.</p>
+					}
+					for _, d := range v.Dirs {
+						for _, f := range d.Files {
+							@changeFile(f)
+						}
+					}
+					<p class="changes-filter-empty" data-changes-none hidden>No changed file matches the filter.</p>
+				</div>
+			</div>
+		}
+	</div>
+}
+
+templ changesFileList(v ChangesView) {
+	<nav class="changes-files" aria-label="Changed files">
+		<div class="changes-filter">
+			<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path></svg>
+			<input type="search" class="changes-filter-input" placeholder="Filter files" aria-label="Filter changed files" autocomplete="off" spellcheck="false" data-changes-filter/>
+		</div>
+		<ul class="changes-tree">
+			for _, d := range v.Dirs {
+				<li class="changes-dir" data-changes-dir>
+					if d.Path != "" {
+						<span class="changes-dir-name" title={ d.Path }>
+							<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h3.6l2 2.2H18a2.5 2.5 0 0 1 2.5 2.5v6.8A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5z"></path></svg>
+							<span class="truncate">{ d.Path }</span>
+						</span>
+					}
+					<ul>
+						for _, f := range d.Files {
+							<li data-changes-item={ f.ID } data-path={ f.Path }>
+								<a class="changes-file-link" href={ templ.SafeURL("#" + f.ID) } data-changes-link={ f.ID } title={ f.Path }>
+									<span class="changes-status" data-status={ f.Status } aria-label={ f.Status }>{ statusLetter(f.Status) }</span>
+									<span class="changes-file-name">{ f.Name }</span>
+									<span class="changes-file-counts">
+										if f.Additions > 0 {
+											<span data-op="add">+{ strconv.Itoa(f.Additions) }</span>
+										}
+										if f.Deletions > 0 {
+											<span data-op="remove">−{ strconv.Itoa(f.Deletions) }</span>
+										}
+									</span>
+								</a>
+							</li>
+						}
+					</ul>
+				</li>
+			}
+		</ul>
+		<p class="changes-keys"><kbd>j</kbd> <kbd>k</kbd> next and previous file · <kbd>v</kbd> viewed · <kbd>/</kbd> filter</p>
+	</nav>
+}
+
+templ changeFile(f ChangeFile) {
+	<section
+		id={ f.ID }
+		class="changes-file"
+		data-changes-file
+		data-path={ f.Path }
+		data-fingerprint={ f.Fingerprint }
+		if f.Hidden != "" {
+			data-hidden
+		}
+		aria-label={ f.Path }
+	>
+		<header class="changes-file-header">
+			<button type="button" class="changes-file-toggle" aria-expanded="true" aria-controls={ f.ID + "-diff" } data-changes-toggle>
+				<svg class="changes-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+				<span class="changes-status" data-status={ f.Status } aria-hidden="true">{ statusLetter(f.Status) }</span>
+				<span class="changes-file-path">
+					if f.OldPath != "" && f.OldPath != f.Path {
+						<span class="text-muted-foreground">{ f.OldPath } →</span>
+					}
+					{ f.Path }
+				</span>
+			</button>
+			<span class="changes-file-counts">
+				if f.Additions > 0 {
+					<span data-op="add">+{ strconv.Itoa(f.Additions) }</span>
+				}
+				if f.Deletions > 0 {
+					<span data-op="remove">−{ strconv.Itoa(f.Deletions) }</span>
+				}
+			</span>
+			<label class="changes-viewed">
+				<input type="checkbox" data-changes-viewed/>
+				Viewed
+			</label>
+		</header>
+		<div id={ f.ID + "-diff" } class="changes-file-body">
+			if f.Hidden != "" {
+				<p class="changes-file-note changes-hidden-note">
+					{ f.Hidden }
+					<button type="button" class="changes-link-button" data-changes-show>Show diff</button>
+				</p>
+			}
+			if f.ModeChange != "" {
+				<p class="changes-file-note">File mode changed: <code>{ f.ModeChange }</code></p>
+			}
+			if f.Binary {
+				<p class="changes-file-note">Binary file not shown.</p>
+			} else if len(f.Hunks) == 0 && f.ModeChange == "" {
+				<p class="changes-file-note">
+					switch f.Status {
+						case "renamed":
+							File renamed without changes.
+						case "copied":
+							File copied without changes.
+						default:
+							Empty file.
+					}
+				</p>
+			}
+			if len(f.Hunks) > 0 {
+				<div class="changes-diff-scroll">
+					<table class="changes-diff">
+						for _, h := range f.Hunks {
+							<tbody>
+								<tr class="changes-hunk">
+									<td colspan="3"><span>{ h.Header }</span> { h.Section }</td>
+								</tr>
+								for _, l := range h.Lines {
+									<tr class="changes-line" data-op={ l.Op }>
+										<td class="changes-ln" data-ln={ l.Old }></td>
+										<td class="changes-ln" data-ln={ l.New }></td>
+										<td class="changes-code">
+											<span class="changes-marker" aria-hidden="true">
+												switch l.Op {
+													case "add":
+														+
+													case "remove":
+														−
+													default:
+														{ " " }
+												}
+											</span>
+											{ l.Text }
+											if l.NoNewline {
+												<span class="changes-eof" title="No newline at end of file" aria-label="No newline at end of file">⊘</span>
+											}
+										</td>
+									</tr>
+								}
+							</tbody>
+						}
+					</table>
+				</div>
+			}
+			if f.Truncated {
+				<p class="changes-file-note">This diff is long, so its last lines are left out.</p>
+			}
+		</div>
+	</section>
+}

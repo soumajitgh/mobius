@@ -32,7 +32,12 @@ type SessionPage struct {
 	// MetricsURL serves the sandbox's recent CPU and memory; empty without a
 	// metrics collector.
 	MetricsURL string
-	Chat       ChatView
+	// ChangesURL is the session's Changes tab; empty when sessions cannot
+	// show their changes.
+	ChangesURL string
+	// View is the tab the page shows: SessionViewChat or SessionViewChanges.
+	View string
+	Chat ChatView
 }
 
 func sessionPath(p SessionPage, suffix string) templ.SafeURL {
@@ -40,7 +45,7 @@ func sessionPath(p SessionPage, suffix string) templ.SafeURL {
 }
 
 templ SessionDetail(p SessionPage) {
-	@components.AdminHeaderLayout(p.Title, "session/"+p.ID, sessionHeaderActions(p)) {
+	@components.AdminHeaderLayout(p.Title, "session/"+p.ID, sessionTabs(p), sessionHeaderActions(p)) {
 		<div class="session-page" data-state={ p.Status }>
 			if p.Status == SessionReady {
 				@sessionChat(p)

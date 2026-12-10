@@ -399,6 +399,30 @@
     @apply flex shrink-0 items-center gap-3;
   }
 
+  .admin-header-title {
+    @apply flex min-w-0 items-center gap-4;
+  }
+
+  /* A session's views, as a small segmented control beside its title. */
+  .session-tabs {
+    @apply flex shrink-0 items-center gap-0.5 rounded-lg bg-muted/60 p-0.5;
+  }
+
+  .session-tab {
+    @apply flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring;
+  }
+
+  .session-tab[aria-current="page"] {
+    @apply bg-background text-foreground shadow-sm;
+  }
+
+  .session-tab svg {
+    @apply size-3.5 fill-none stroke-current;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
   /* Session page: the conversation fills the main column; details open from
      the page header. */
   [x-cloak] {
@@ -495,6 +519,328 @@
 
   /* The conversation sits on the page itself: no card around it, only the
      transcript and a floating pill composer below. */
+  /* Session changes: the changed files beside their diffs. On large screens
+     the panel fits the window and the list and the diffs scroll apart. */
+  .session-page:has(> .changes) {
+    @apply max-w-none;
+  }
+
+  .changes {
+    @apply flex min-h-0 flex-1 flex-col gap-4;
+  }
+
+  .changes-loading {
+    @apply flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground;
+  }
+
+  .changes-spinner {
+    @apply size-4 animate-spin rounded-full border-2 border-muted-foreground/25 border-t-muted-foreground;
+  }
+
+  .changes-toolbar {
+    @apply flex flex-wrap items-center justify-between gap-3;
+  }
+
+  .changes-summary {
+    @apply flex flex-wrap items-center gap-x-2 gap-y-1 text-sm;
+  }
+
+  .changes-base {
+    @apply text-muted-foreground;
+  }
+
+  .changes-base code,
+  .changes-empty code,
+  .changes-file-note code {
+    @apply rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground;
+  }
+
+  .changes-count,
+  .changes-file-counts {
+    @apply font-mono text-xs tabular-nums;
+  }
+
+  .changes-count[data-op="add"],
+  .changes-file-counts [data-op="add"] {
+    color: var(--status-ready);
+  }
+
+  .changes-count[data-op="remove"],
+  .changes-file-counts [data-op="remove"] {
+    color: var(--destructive);
+  }
+
+  .changes-tools {
+    @apply flex items-center gap-2;
+  }
+
+  .changes-progress {
+    @apply text-xs text-muted-foreground tabular-nums;
+  }
+
+  .changes-tool {
+    @apply inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:opacity-50;
+  }
+
+  .changes-tool svg,
+  .changes-filter svg,
+  .changes-dir-name svg,
+  .changes-empty svg,
+  .changes-chevron {
+    @apply fill-none stroke-current;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .changes-tool svg {
+    @apply size-3.5;
+  }
+
+  .changes-tool.htmx-request svg {
+    @apply animate-spin;
+  }
+
+  .changes-empty {
+    @apply grid justify-items-center gap-1 rounded-xl border border-dashed border-border px-6 py-16 text-center text-sm;
+  }
+
+  .changes-empty svg {
+    @apply mb-2 size-6 text-muted-foreground;
+  }
+
+  .changes-note {
+    @apply rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground;
+  }
+
+  .changes-body {
+    @apply grid min-h-0 flex-1 gap-4 lg:grid-cols-[17rem_minmax(0,1fr)];
+  }
+
+  /* File list */
+  .changes-files {
+    @apply flex min-h-0 flex-col gap-2;
+  }
+
+  .changes-filter {
+    @apply relative;
+  }
+
+  .changes-filter svg {
+    @apply pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground;
+  }
+
+  .changes-filter-input {
+    @apply h-8 w-full rounded-md border border-input bg-transparent ps-8 pe-2 text-sm placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none;
+  }
+
+  .changes-tree {
+    @apply grid max-h-64 min-h-0 content-start gap-1.5 overflow-y-auto pe-1 lg:max-h-none lg:flex-1;
+    scrollbar-width: thin;
+  }
+
+  .changes-dir-name {
+    @apply flex min-w-0 items-center gap-1.5 px-2 pt-1 pb-0.5 font-mono text-xs text-muted-foreground;
+  }
+
+  .changes-dir-name svg {
+    @apply size-3.5 shrink-0;
+  }
+
+  .changes-dir-name + ul .changes-file-link {
+    @apply ps-5;
+  }
+
+  .changes-file-link {
+    @apply flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-sm text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring;
+  }
+
+  .changes-file-link[aria-current] {
+    @apply bg-accent text-accent-foreground;
+  }
+
+  .changes-file-name {
+    @apply min-w-0 flex-1 truncate;
+  }
+
+  [data-changes-item][data-viewed] .changes-file-link {
+    @apply opacity-50;
+  }
+
+  .changes-file-counts {
+    @apply flex shrink-0 gap-1.5 text-[11px];
+  }
+
+  .changes-keys {
+    @apply hidden px-2 text-[11px] text-muted-foreground lg:block;
+  }
+
+  .changes-keys kbd {
+    @apply rounded border border-border px-1 font-mono text-[10px];
+  }
+
+  /* A file's status as a letter: added, deleted, modified, renamed. */
+  .changes-status {
+    @apply grid size-4 shrink-0 place-items-center rounded font-mono text-[10px] leading-none font-semibold;
+    --change-color: var(--status-queued);
+    color: var(--change-color);
+    background: color-mix(in oklch, var(--change-color) 16%, transparent);
+  }
+
+  .changes-status[data-status="added"] {
+    --change-color: var(--status-ready);
+  }
+
+  .changes-status[data-status="deleted"] {
+    --change-color: var(--destructive);
+  }
+
+  .changes-status[data-status="renamed"],
+  .changes-status[data-status="copied"] {
+    --change-color: var(--status-building);
+  }
+
+  /* Diffs */
+  .changes-diffs {
+    @apply flex min-w-0 flex-col gap-3 outline-none lg:min-h-0 lg:overflow-y-auto lg:pb-6;
+    scrollbar-width: thin;
+  }
+
+  .changes-filter-empty {
+    @apply py-10 text-center text-sm text-muted-foreground;
+  }
+
+  .changes-file {
+    @apply min-w-0 rounded-lg border border-border bg-card;
+  }
+
+  .changes-file-header {
+    @apply sticky top-0 z-10 flex min-h-10 items-center gap-3 rounded-t-lg border-b border-border bg-card px-2;
+  }
+
+  .changes-file[data-folded] .changes-file-header {
+    @apply rounded-b-lg border-b-0;
+  }
+
+  .changes-file[data-folded] .changes-file-body {
+    display: none;
+  }
+
+  .changes-file-toggle {
+    @apply flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1.5 text-start focus-visible:outline-2 focus-visible:outline-ring;
+  }
+
+  .changes-chevron {
+    @apply size-4 shrink-0 text-muted-foreground transition-transform;
+  }
+
+  .changes-file[data-folded] .changes-chevron {
+    @apply -rotate-90;
+  }
+
+  .changes-file-path {
+    @apply min-w-0 truncate font-mono text-xs;
+  }
+
+  .changes-file[data-viewed] .changes-file-path {
+    @apply text-muted-foreground;
+  }
+
+  .changes-viewed {
+    @apply flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-border px-2 text-xs text-muted-foreground transition-colors select-none hover:text-foreground;
+  }
+
+  .changes-viewed input {
+    @apply size-3.5 cursor-pointer;
+    accent-color: var(--status-building);
+  }
+
+  .changes-file[data-viewed] .changes-viewed {
+    @apply text-foreground;
+    border-color: color-mix(in oklch, var(--status-building) 45%, transparent);
+    background: color-mix(in oklch, var(--status-building) 12%, transparent);
+  }
+
+  .changes-file-note {
+    @apply px-4 py-3 text-xs text-muted-foreground;
+  }
+
+  .changes-file:not([data-hidden]) .changes-hidden-note,
+  .changes-file[data-hidden] .changes-diff-scroll {
+    display: none;
+  }
+
+  .changes-link-button {
+    @apply ms-1 font-medium text-foreground underline underline-offset-2 hover:no-underline;
+  }
+
+  .changes-diff-scroll {
+    @apply overflow-x-auto rounded-b-lg;
+    scrollbar-width: thin;
+  }
+
+  .changes-diff {
+    @apply w-full border-collapse font-mono text-xs leading-5;
+  }
+
+  .changes-hunk td {
+    @apply px-3 py-1 text-muted-foreground;
+    background: color-mix(in oklch, var(--status-building) 8%, transparent);
+  }
+
+  .changes-hunk span {
+    color: var(--status-building);
+  }
+
+  .changes-diff tbody + tbody .changes-hunk td {
+    @apply border-t border-border;
+  }
+
+  /* Line numbers come from an attribute, so copying a diff copies code. */
+  .changes-ln {
+    @apply w-px min-w-10 px-2 text-end align-top whitespace-nowrap text-muted-foreground/70 select-none;
+  }
+
+  .changes-ln::before {
+    content: attr(data-ln);
+  }
+
+  .changes-code {
+    @apply w-full pe-4 align-top whitespace-pre;
+  }
+
+  .changes-marker {
+    @apply inline-block w-4 text-muted-foreground select-none;
+  }
+
+  .changes-eof {
+    @apply ms-1 text-muted-foreground select-none;
+  }
+
+  .changes-line[data-op="add"] {
+    background: color-mix(in oklch, var(--status-ready) 11%, transparent);
+  }
+
+  .changes-line[data-op="add"] .changes-ln {
+    background: color-mix(in oklch, var(--status-ready) 16%, transparent);
+  }
+
+  .changes-line[data-op="add"] .changes-marker {
+    color: var(--status-ready);
+  }
+
+  .changes-line[data-op="remove"] {
+    background: color-mix(in oklch, var(--destructive) 11%, transparent);
+  }
+
+  .changes-line[data-op="remove"] .changes-ln {
+    background: color-mix(in oklch, var(--destructive) 16%, transparent);
+  }
+
+  .changes-line[data-op="remove"] .changes-marker {
+    color: var(--destructive);
+  }
+
   .chat {
     @apply relative flex min-h-[32rem] min-w-0 flex-1 flex-col;
   }
