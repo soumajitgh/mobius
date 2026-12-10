@@ -305,7 +305,9 @@ func TestSessionChanges(t *testing.T) {
 	}
 	for _, want := range []string{
 		`<span class="changes-dir-name" title="src">`,
-		`<span class="changes-status" data-status="added" aria-label="added">A</span>`,
+		// A file's status colours its name, and screen readers hear it.
+		`data-changes-link="file-1" data-status="added"`,
+		`<span class="sr-only">, added</span>`,
 		`<td class="changes-ln" data-ln="2"></td><td class="changes-ln" data-ln=""></td>`,
 		`old &lt;/script&gt;`,
 		// Lockfiles wait for a click.

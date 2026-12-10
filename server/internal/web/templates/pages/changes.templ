@@ -76,20 +76,6 @@ type ChangeLine struct {
 	NoNewline bool
 }
 
-func statusLetter(status string) string {
-	switch status {
-	case "added":
-		return "A"
-	case "deleted":
-		return "D"
-	case "renamed":
-		return "R"
-	case "copied":
-		return "C"
-	}
-	return "M"
-}
-
 func plural(n int, one, many string) string {
 	if n == 1 {
 		return "1 " + one
@@ -250,9 +236,9 @@ templ changesFileList(v ChangesView) {
 					<ul>
 						for _, f := range d.Files {
 							<li data-changes-item={ f.ID } data-path={ f.Path }>
-								<a class="changes-file-link" href={ templ.SafeURL("#" + f.ID) } data-changes-link={ f.ID } title={ f.Path }>
-									<span class="changes-status" data-status={ f.Status } aria-label={ f.Status }>{ statusLetter(f.Status) }</span>
+								<a class="changes-file-link" href={ templ.SafeURL("#" + f.ID) } data-changes-link={ f.ID } data-status={ f.Status } title={ f.Path + " (" + f.Status + ")" }>
 									<span class="changes-file-name">{ f.Name }</span>
+									<span class="sr-only">{ ", " + f.Status }</span>
 									<span class="changes-file-counts">
 										if f.Additions > 0 {
 											<span data-op="add">+{ strconv.Itoa(f.Additions) }</span>
@@ -291,12 +277,12 @@ templ changeFile(f ChangeFile) {
 		<header class="changes-file-header">
 			<button type="button" class="changes-file-toggle" aria-expanded="true" aria-controls={ f.ID + "-diff" } data-changes-toggle>
 				<svg class="changes-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
-				<span class="changes-status" data-status={ f.Status } aria-hidden="true">{ statusLetter(f.Status) }</span>
-				<span class="changes-file-path">
+				<span class="changes-file-path" data-status={ f.Status } title={ f.Status }>
 					if f.OldPath != "" && f.OldPath != f.Path {
 						<span class="text-muted-foreground">{ f.OldPath } →</span>
 					}
-					{ f.Path }
+					<span class="changes-file-current">{ f.Path }</span>
+					<span class="sr-only">{ ", " + f.Status }</span>
 				</span>
 			</button>
 			<span class="changes-file-counts">

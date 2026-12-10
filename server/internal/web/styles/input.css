@@ -720,25 +720,33 @@
     @apply grid h-4 min-w-4 place-items-center rounded border border-border bg-background px-1 font-mono text-[10px] text-foreground;
   }
 
-  /* A file's status as a letter: added, deleted, modified, renamed. */
-  .changes-status {
-    @apply grid size-4 shrink-0 place-items-center rounded font-mono text-[10px] leading-none font-semibold;
+  /* A file's status colours its name, as editors do: added green, modified
+     amber, deleted red and struck through, renamed or copied blue. */
+  .changes [data-status] {
     --change-color: var(--status-queued);
-    color: var(--change-color);
-    background: color-mix(in oklch, var(--change-color) 16%, transparent);
   }
 
-  .changes-status[data-status="added"] {
+  .changes [data-status="added"] {
     --change-color: var(--status-ready);
   }
 
-  .changes-status[data-status="deleted"] {
+  .changes [data-status="deleted"] {
     --change-color: var(--destructive);
   }
 
-  .changes-status[data-status="renamed"],
-  .changes-status[data-status="copied"] {
+  .changes [data-status="renamed"],
+  .changes [data-status="copied"] {
     --change-color: var(--status-building);
+  }
+
+  .changes-file-link[data-status] .changes-file-name,
+  .changes-file-path[data-status] .changes-file-current {
+    color: var(--change-color);
+  }
+
+  .changes-file-link[data-status="deleted"] .changes-file-name,
+  .changes-file-path[data-status="deleted"] .changes-file-current {
+    @apply line-through decoration-1;
   }
 
   /* Diffs */
