@@ -24,6 +24,9 @@ type NavSession struct {
 	Status string
 	// DeleteAction is the form action that deletes the session.
 	DeleteAction string
+	// RenameAction is the form action that renames the session; empty when
+	// sessions cannot be renamed.
+	RenameAction string
 }
 
 // NavProject is a project listed in the sidebar.

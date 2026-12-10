@@ -35,6 +35,9 @@ type SessionPage struct {
 	// ChangesURL is the session's Changes tab; empty when sessions cannot
 	// show their changes.
 	ChangesURL string
+	// RenameAction renames the session; empty when sessions cannot be
+	// renamed.
+	RenameAction string
 	// View is the tab the page shows: SessionViewChat or SessionViewChanges.
 	View string
 	Chat ChatView

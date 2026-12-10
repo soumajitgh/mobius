@@ -325,3 +325,45 @@ func TestSessionChanges(t *testing.T) {
 	expect(t, f.request("GET", "/web/projects/"+p.ID+"/sessions/missing123/changes", f.first, nil, false), 404, "")
 	expect(t, f.request("GET", "/web/projects/"+p.ID+"/sessions/missing123/changes/diff", f.first, nil, true), 404, "")
 }
+
+func TestRenameSession(t *testing.T) {
+	f := newFixture(t, nil, withProjects)
+	saveProfile(t, f)
+	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	location := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false).Header().Get("Location")
+	f.waitFor(t, location+"/status", "Session ready")
+	rename := location + "/rename"
+
+	// The header and the sidebar each offer a button that opens the page's
+	// one rename dialog.
+	page := f.request("GET", location, f.first, nil, false)
+	body := page.Body.String()
+	for _, want := range []string{
+		`<button type="button" class="session-rename-button" data-rename-action="` + rename + `" data-rename-title="Session 1"`,
+		`<button type="button" class="admin-nav-action" data-rename-action="` + rename + `" data-rename-title="Session 1"`,
+		`<dialog id="rename-session-dialog"`,
+		`<input type="hidden" name="return" value="` + location + `">`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("session page is missing %q", want)
+		}
+	}
+	if n := strings.Count(body, `id="rename-session-dialog"`); n != 1 {
+		t.Errorf("page has %d rename dialogs", n)
+	}
+
+	// Renaming returns to the page the dialog opened on.
+	changes := location + "/changes"
+	w := f.request("POST", rename, f.first, url.Values{"title": {"  Fix the login  "}, "return": {changes}}, false)
+	if w.Code != 303 || w.Header().Get("Location") != changes {
+		t.Fatalf("rename returned %d %q", w.Code, w.Header().Get("Location"))
+	}
+	expect(t, f.request("GET", location, f.first, nil, false), 200, `>Fix the login</h1>`)
+	expect(t, f.request("GET", location, f.first, nil, false), 200, `<span class="min-w-0 flex-1 truncate">Fix the login</span>`)
+
+	expect(t, f.request("POST", rename, f.first, url.Values{"title": {"   "}}, false), 400, "")
+	expect(t, f.request("POST", "/web/projects/"+p.ID+"/sessions/missing123/rename", f.first, url.Values{"title": {"x"}}, false), 404, "")
+}

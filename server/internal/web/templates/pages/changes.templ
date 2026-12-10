@@ -83,9 +83,12 @@ func plural(n int, one, many string) string {
 	return strconv.Itoa(n) + " " + many
 }
 
-// sessionTabs switch between a session's views. They show once the session
-// has more than its conversation to show.
+// sessionTabs sit after the session's title: a button that renames it, shown
+// on hover, then tabs that switch between the session's views.
 templ sessionTabs(p SessionPage) {
+	if p.RenameAction != "" {
+		@components.RenameSessionButton(p.RenameAction, p.Title, "session-rename-button")
+	}
 	if p.ChangesURL != "" {
 		<nav class="session-tabs" aria-label="Session views">
 			<a

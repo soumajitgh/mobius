@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/gitprovider"
@@ -339,3 +341,34 @@ func (t *tail) Write(p []byte) (int, error) {
 }
 
 func (t *tail) String() string { return strings.TrimSpace(strings.ToValidUTF8(string(t.b), "")) }
+
+// MaxTitleLength bounds a session's title, in characters.
+const MaxTitleLength = 80
+
+// Rename changes the session's title. Surrounding space is dropped and runs
+// of whitespace become one space; an empty title, one longer than
+// MaxTitleLength or one with control characters is ErrInvalid.
+func (m *Manager) Rename(ctx context.Context, id, title string) error {
+	title = strings.Join(strings.Fields(title), " ")
+	if title == "" || utf8.RuneCountInString(title) > MaxTitleLength || !utf8.ValidString(title) ||
+		strings.IndexFunc(title, unicode.IsControl) >= 0 {
+		return ErrInvalid
+	}
+	if !validID(id) {
+		return ErrNotFound
+	}
+	// Starts read and write the whole row under m.mu; holding it keeps them
+	// from writing back the old title.
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	res, err := m.db.ExecContext(ctx, "UPDATE project_sessions SET title=?, updated_at=? WHERE id=?", title, formatTime(time.Now().UTC()), id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

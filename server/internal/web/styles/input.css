@@ -403,6 +403,28 @@
     @apply flex min-w-0 items-center gap-4;
   }
 
+  /* Renames the session; it shows while the title is hovered. */
+  .session-rename-button {
+    @apply -ms-2 grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-accent-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring;
+  }
+
+  .admin-header-title:has(h1:hover, .session-rename-button:hover) .session-rename-button {
+    @apply opacity-100;
+  }
+
+  @media (hover: none) {
+    .session-rename-button {
+      @apply opacity-100;
+    }
+  }
+
+  .session-rename-button svg {
+    @apply size-3.5 fill-none stroke-current;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
   /* A session's views, as a small segmented control beside its title. */
   .session-tabs {
     @apply flex shrink-0 items-center gap-0.5 rounded-lg bg-muted/60 p-0.5;

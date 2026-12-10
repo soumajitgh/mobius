@@ -161,6 +161,9 @@ templ sidebarProjectList(section string, projects []NavProject) {
 											<span class="sr-only">{ ", " + sessionStatusLabel(session.Status) }</span>
 										</a>
 										<span class="admin-nav-row-actions">
+											if session.RenameAction != "" {
+												@RenameSessionButton(session.RenameAction, session.Title, "admin-nav-action")
+											}
 											@navMenu("session-menu-"+session.ID, "Actions for "+session.Title) {
 												@navDelete(session.DeleteAction, "Delete session", "Delete “"+session.Title+"”? Its sandbox and workspace are removed.")
 											}
@@ -202,4 +205,36 @@ templ navDelete(action, label, confirm string) {
 
 templ folderIcon() {
 	<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h3.6l2 2.2H18a2.5 2.5 0 0 1 2.5 2.5v6.8A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5z"></path></svg>
+}
+
+// RenameSessionButton opens the shared rename dialog for one session. nav.js
+// fills the dialog's form from the button's data attributes.
+templ RenameSessionButton(action, title, class string) {
+	<button type="button" class={ class } data-rename-action={ action } data-rename-title={ title } aria-label={ "Rename " + title } title="Rename">
+		<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-4-4L4 16z"></path><path d="m13.5 6.5 4 4"></path></svg>
+	</button>
+}
+
+// renameSessionDialog is the one dialog every rename button opens. The
+// server returns to the page it was opened on.
+templ renameSessionDialog() {
+	<dialog id="rename-session-dialog" class="dialog settings-dialog" aria-labelledby="rename-session-title">
+		<div class="settings-dialog-panel">
+			<header class="settings-dialog-header">
+				<h2 id="rename-session-title">Rename session</h2>
+				<button type="button" class="btn" data-variant="ghost" data-size="icon" data-rename-cancel aria-label="Close dialog"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 6 12 12M18 6 6 18"></path></svg></button>
+			</header>
+			<form method="post" class="grid gap-5" data-rename-form>
+				<input type="hidden" name="return" value={ returnPath(ctx) }/>
+				<label class="grid gap-2">
+					<span class="text-sm font-medium">Name</span>
+					<input class="input w-full" type="text" name="title" required maxlength="80" autocomplete="off" spellcheck="false" data-rename-input/>
+				</label>
+				<footer class="flex justify-end gap-2">
+					<button type="button" class="btn" data-variant="ghost" data-rename-cancel>Cancel</button>
+					<button type="submit" class="btn">Save</button>
+				</footer>
+			</form>
+		</div>
+	</dialog>
 }
