@@ -40,8 +40,12 @@ func (v *Validator) ValidateAPIKey(ctx context.Context, provider, key string) ([
 		return nil, llm.ErrProviderRejected
 	}
 	if check.result != nil {
-		if err := check.result(res); err != nil || provider == OpenRouter {
+		if err := check.result(res); err != nil {
 			return nil, err
+		}
+		if provider == OpenRouter {
+			models, _ := v.listModels(ctx, OpenRouter, openRouterModelsURL, key)
+			return models, nil
 		}
 	}
 	if err := keyStatus(res); err != nil {

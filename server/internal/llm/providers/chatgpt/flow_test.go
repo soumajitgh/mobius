@@ -167,8 +167,17 @@ func TestChatGPTSignInRefreshAndReconnect(t *testing.T) {
 	}
 	ctx := t.Context()
 	metadata, err := service.ConnectChatGPT(ctx, owner, "personal", open(dynamicClient))
-	if err != nil || metadata.Provider != llm.ProviderChatGPT || metadata.AuthType != llm.AuthOAuth {
-		t.Fatal("ChatGPT connection was not saved", err)
+	if err != nil || metadata.Provider != llm.ProviderChatGPT || metadata.AuthType != llm.AuthOAuth || metadata.CreatedProfiles != 2 {
+		t.Fatal("ChatGPT connection was not saved with starter profiles", metadata, err)
+	}
+	starters, err := service.ListProfiles(ctx, owner)
+	if err != nil || len(starters) != 2 {
+		t.Fatal("expected 2 ChatGPT starter profiles", starters, err)
+	}
+	for _, p := range starters {
+		if p.Name != p.Model || p.ConnectionID != "personal" {
+			t.Fatalf("unexpected ChatGPT starter profile: %+v", p)
+		}
 	}
 	if _, err := second.ChatGPTConnection(ctx, other, "personal"); !errors.Is(err, llm.ErrChatGPTSignInRequired) {
 		t.Fatal("ChatGPT OAuth connection crossed the Mobius account boundary", err)
@@ -211,8 +220,9 @@ func TestChatGPTSignInRefreshAndReconnect(t *testing.T) {
 		t.Fatal("a different ChatGPT identity replaced the saved registration", err)
 	}
 	subject = "chatgpt-test-subject"
-	if _, err := second.ConnectChatGPT(ctx, owner, "personal", open(clientID)); err != nil {
-		t.Fatal("could not reconnect the saved account", err)
+	reconnected, err := second.ConnectChatGPT(ctx, owner, "personal", open(clientID))
+	if err != nil || reconnected.CreatedProfiles != 0 {
+		t.Fatal("could not reconnect the saved account without duplicating starters", reconnected, err)
 	}
 	refreshStatus.Store(503)
 	stillValid, err := second.ResolveProfile(ctx, owner, profile.ID)

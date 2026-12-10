@@ -227,7 +227,7 @@ func TestAdminProviderAndLLMProfileForms(t *testing.T) {
 	expect(t, list, 200, "Connection saved.")
 	expect(t, list, 200, "Starter profiles created: 1")
 	starters, err := f.sdk.ListProfiles(t.Context(), f.first.owner)
-	if err != nil || len(starters) != 1 || starters[0].ConnectionID != c {
+	if err != nil || len(starters) != 1 || starters[0].ConnectionID != c || starters[0].Name != "claude-sonnet-4-6" {
 		t.Fatal(starters, err)
 	}
 	expect(t, f.request("POST", profiles+"/"+starters[0].ID+"/remove", f.first, nil, false), 303, "")
@@ -294,9 +294,18 @@ func TestAdminChatGPTOAuth(t *testing.T) {
 	path = start()
 	allow <- struct{}{}
 	saved := f.waitFor(t, path, settings+"?saved=")
-	c := strings.TrimSuffix(strings.TrimPrefix(saved.Header().Get("HX-Redirect"), settings+"?saved="), "#providers")
-	list := f.request("GET", settings, f.first, nil, false)
+	redirect, err := url.Parse(saved.Header().Get("HX-Redirect"))
+	if err != nil || redirect.Query().Get("created") != "2" {
+		t.Fatal("OAuth redirect did not report created starter profiles", saved.Header().Get("HX-Redirect"), err)
+	}
+	c := redirect.Query().Get("saved")
+	list := f.request("GET", saved.Header().Get("HX-Redirect"), f.first, nil, false)
 	expect(t, list, 200, "Personal ChatGPT")
+	expect(t, list, 200, "Starter profiles created: 2")
+	starters, err := f.sdk.ListProfiles(t.Context(), f.first.owner)
+	if err != nil || len(starters) != 2 {
+		t.Fatal("ChatGPT OAuth did not create starter profiles", starters, err)
+	}
 	if strings.Contains(list.Body.String(), "example-access-token") {
 		t.Fatal("provider list exposed an OAuth token")
 	}

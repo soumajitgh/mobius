@@ -12,6 +12,12 @@ import (
 // SyncEnvironmentKeys atomically reconciles the server-managed connections.
 // Disabled connections retain their IDs only while profiles refer to them.
 func (s *Store) SyncEnvironmentKeys(ctx context.Context, owner uuid.UUID, desired []llm.Connection) error {
+	return s.SyncEnvironmentKeysWithProfiles(ctx, owner, desired, nil)
+}
+
+// SyncEnvironmentKeysWithProfiles atomically reconciles the server-managed connections
+// and inserts starter profiles for newly created connections.
+func (s *Store) SyncEnvironmentKeysWithProfiles(ctx context.Context, owner uuid.UUID, desired []llm.Connection, starters map[string][]llm.Profile) error {
 	next := make(map[string]savedConnection, len(desired))
 	for _, c := range desired {
 		id := c.Metadata.ID
@@ -45,6 +51,11 @@ func (s *Store) SyncEnvironmentKeys(ctx context.Context, owner uuid.UUID, desire
 				all.Connections[owner] = make(map[string]savedConnection)
 			}
 			all.Connections[owner][id] = c
+			if !exists && len(starters[id]) > 0 {
+				if _, err := insertStarterProfiles(&all, owner, id, starters[id]); err != nil {
+					return err
+				}
+			}
 			changed = true
 		}
 		for account, entries := range all.Connections {

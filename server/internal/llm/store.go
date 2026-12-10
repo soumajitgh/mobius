@@ -81,6 +81,10 @@ type Store interface {
 	// The count reflects profiles committed with this connection.
 	SaveConnectionWithProfiles(ctx context.Context, ownerID uuid.UUID, connection Connection, starters []Profile) (int, error)
 
+	// SyncEnvironmentKeysWithProfiles atomically reconciles server-managed connections and
+	// inserts starter profiles for newly created environment connections.
+	SyncEnvironmentKeysWithProfiles(ctx context.Context, ownerID uuid.UUID, desired []Connection, starters map[string][]Profile) error
+
 	ReplaceConnection(ctx context.Context, ownerID uuid.UUID, connection Connection) error
 
 	// ListConnections returns the owner's connection metadata.

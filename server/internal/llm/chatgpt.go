@@ -33,6 +33,8 @@ type ChatGPTStore interface {
 	// UpdateChatGPT serializes the callback across processes for the selected connection.
 	// A nil result keeps the current session and an error cancels the update.
 	UpdateChatGPT(ctx context.Context, owner uuid.UUID, id, name string, update func(*OAuthTokens) (*OAuthTokens, error)) (Connection, error)
+	// UpdateChatGPTWithProfiles also inserts starter profiles when the connection is new.
+	UpdateChatGPTWithProfiles(ctx context.Context, owner uuid.UUID, id, name string, starters []Profile, update func(*OAuthTokens) (*OAuthTokens, error)) (Connection, int, error)
 }
 
 func HasChatGPTPlan(scope string) bool {
@@ -64,7 +66,7 @@ func (session OAuthTokens) registrationOnly() *OAuthTokens {
 }
 
 // ConnectChatGPT runs a local browser authorization and persists its verified credentials.
-func (s *Service) ConnectChatGPT(ctx context.Context, owner uuid.UUID, id string, open BrowserOpener) (ConnectionMetadata, error) {
+func (s *Service) ConnectChatGPT(ctx context.Context, owner uuid.UUID, id string, open BrowserOpener) (ConnectionSaveResult, error) {
 	return s.ConnectChatGPTWithOptions(ctx, owner, ChatGPTConnectInput{ID: id, Open: open})
 }
 
@@ -76,32 +78,36 @@ type ChatGPTConnectInput struct {
 }
 
 // ConnectChatGPTWithOptions supports named connections and a final caller authorization check.
-func (s *Service) ConnectChatGPTWithOptions(ctx context.Context, owner uuid.UUID, input ChatGPTConnectInput) (ConnectionMetadata, error) {
+func (s *Service) ConnectChatGPTWithOptions(ctx context.Context, owner uuid.UUID, input ChatGPTConnectInput) (ConnectionSaveResult, error) {
 	if owner == uuid.Nil || !ValidID(input.ID) || input.Open == nil || (input.Name != "" && !ValidName(input.Name)) {
-		return ConnectionMetadata{}, ErrInvalidConnection
+		return ConnectionSaveResult{}, ErrInvalidConnection
 	}
 	if s.chatGPT == nil {
-		return ConnectionMetadata{}, ErrProviderUnavailable
+		return ConnectionSaveResult{}, ErrProviderUnavailable
 	}
 	var previous *OAuthTokens
 	switch existing, err := s.store.GetConnection(ctx, owner, input.ID); {
 	case err == nil:
 		if existing.Metadata.Provider != ProviderChatGPT || existing.OAuth == nil {
-			return ConnectionMetadata{}, ErrConnectionConflict
+			return ConnectionSaveResult{}, ErrConnectionConflict
 		}
 		previous = existing.OAuth
 	case !errors.Is(err, ErrNotFound):
-		return ConnectionMetadata{}, err
+		return ConnectionSaveResult{}, err
 	}
 	hostID, err := s.store.ChatGPTHostID(ctx)
 	if err != nil {
-		return ConnectionMetadata{}, err
+		return ConnectionSaveResult{}, err
 	}
 	session, err := s.chatGPT.SignIn(ctx, hostID, previous, input.Open)
 	if err != nil {
-		return ConnectionMetadata{}, err
+		return ConnectionSaveResult{}, err
 	}
-	conn, err := s.store.UpdateChatGPT(ctx, owner, input.ID, input.Name, func(current *OAuthTokens) (*OAuthTokens, error) {
+	var starters []Profile
+	if previous == nil {
+		starters = StarterProfiles(ConnectionMetadata{ID: input.ID, Name: input.Name, Provider: ProviderChatGPT, AuthType: AuthOAuth}, nil)
+	}
+	conn, created, err := s.store.UpdateChatGPTWithProfiles(ctx, owner, input.ID, input.Name, starters, func(current *OAuthTokens) (*OAuthTokens, error) {
 		if !sameChatGPTSession(current, previous) ||
 			(current != nil && (session.ClientID != current.ClientID || session.Subject != current.Subject)) {
 			return nil, ErrConnectionConflict
@@ -113,7 +119,7 @@ func (s *Service) ConnectChatGPTWithOptions(ctx context.Context, owner uuid.UUID
 		}
 		return &session, nil
 	})
-	return conn.Metadata, err
+	return ConnectionSaveResult{ConnectionMetadata: conn.Metadata, CreatedProfiles: created}, err
 }
 
 // ChatGPTConnection returns a usable access token and renews a near-expiry session when allowed.

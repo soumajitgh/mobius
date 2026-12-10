@@ -195,7 +195,7 @@ func TestStarterProfilesCreatedOnce(t *testing.T) {
 	}
 	for _, p := range list {
 		switch p.Name {
-		case "Balanced":
+		case "gpt-5.4-mini":
 			if p.Model != "gpt-5.4-mini" {
 				t.Fatal(p)
 			}
@@ -203,7 +203,7 @@ func TestStarterProfilesCreatedOnce(t *testing.T) {
 			if err := service.UpdateProfile(ctx, owner, p); err != nil {
 				t.Fatal(err)
 			}
-		case "Fast":
+		case "gpt-5-nano":
 			if p.Model != "gpt-5-nano" {
 				t.Fatal(p)
 			}
@@ -223,5 +223,124 @@ func TestStarterProfilesCreatedOnce(t *testing.T) {
 	list, err = service.ListProfiles(ctx, owner)
 	if err != nil || len(list) != 1 || list[0].Name != "My model" {
 		t.Fatal(list, err)
+	}
+}
+
+type providerCatalogValidator struct {
+	models map[string][]string
+	reject map[string]error
+}
+
+func (v providerCatalogValidator) ValidateAPIKey(_ context.Context, provider, _ string) ([]string, error) {
+	if err := v.reject[provider]; err != nil {
+		return nil, err
+	}
+	return v.models[provider], nil
+}
+
+func (v providerCatalogValidator) ListConnectionModels(_ context.Context, c llm.Connection) ([]string, error) {
+	if err := v.reject[c.Metadata.Provider]; err != nil {
+		return nil, err
+	}
+	return v.models[c.Metadata.Provider], nil
+}
+
+func TestStarterProfilesAllProvidersAndFallback(t *testing.T) {
+	ctx := t.Context()
+	owner := uuid.New()
+	validator := providerCatalogValidator{
+		models: map[string][]string{
+			"anthropic":  {"claude-sonnet-4-6", "claude-haiku-4-5-20251001", "claude-opus-4-6"},
+			"gemini":     {"gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"},
+			"openrouter": {"anthropic/claude-sonnet-4.6", "google/gemini-2.5-flash", "anthropic/claude-opus-4.6"},
+			"openai":     {"text-embedding-3-large", "gpt-custom-chat-1", "gpt-custom-chat-2"},
+		},
+	}
+	service := llm.NewService(testStore(t, filepath.Join(t.TempDir(), "credentials", "providers.json"), bytes.Repeat([]byte{43}, 32)), validator, nil)
+
+	for _, tc := range []struct {
+		id, provider string
+		want         []string
+	}{
+		{"c-anthropic", "anthropic", []string{"claude-sonnet-4-6", "claude-haiku-4-5-20251001", "claude-opus-4-6"}},
+		{"c-gemini", "gemini", []string{"gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"}},
+		{"c-openrouter", "openrouter", []string{"anthropic/claude-sonnet-4.6", "google/gemini-2.5-flash", "anthropic/claude-opus-4.6"}},
+		{"c-openai-fallback", "openai", []string{"gpt-custom-chat-1", "gpt-custom-chat-2"}},
+	} {
+		res, err := service.SaveAPIKey(ctx, owner, llm.APIKeyInput{ID: tc.id, Name: tc.id, Provider: tc.provider, Key: "test-key"})
+		if err != nil || res.CreatedProfiles != len(tc.want) {
+			t.Fatalf("%s: created %d, want %d (err=%v)", tc.provider, res.CreatedProfiles, len(tc.want), err)
+		}
+		all, err := service.ListProfiles(ctx, owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]bool{}
+		for _, p := range all {
+			if p.ConnectionID == tc.id {
+				if p.Name != p.Model {
+					t.Fatalf("%s: expected model-ID name, got Name=%q Model=%q", tc.provider, p.Name, p.Model)
+				}
+				got[p.Model] = true
+			}
+		}
+		for _, model := range tc.want {
+			if !got[model] {
+				t.Fatalf("%s: missing starter profile %q in %v", tc.provider, model, got)
+			}
+		}
+	}
+}
+
+func TestEnvironmentKeysAutoSeedValidProvidersOnce(t *testing.T) {
+	ctx := t.Context()
+	owner := uuid.New()
+	store := testStore(t, filepath.Join(t.TempDir(), "credentials", "providers.json"), bytes.Repeat([]byte{44}, 32))
+	validator := providerCatalogValidator{
+		models: map[string][]string{
+			"anthropic":        {"claude-sonnet-4-6", "claude-opus-4-6"},
+			"openrouter":       {"anthropic/claude-sonnet-4.6"},
+			llm.ProviderOllama: {"llama3.2:latest", "qwen2.5-coder:7b"},
+		},
+		reject: map[string]error{
+			"openai": llm.ErrProviderRejected,
+		},
+	}
+	service := llm.NewService(store, validator, nil)
+	desired := []llm.Connection{
+		{Metadata: llm.ConnectionMetadata{ID: "env-anthropic", Name: "Anthropic (environment)", Provider: "anthropic", AuthType: llm.AuthAPIKey}, APIKey: "valid-key"},
+		{Metadata: llm.ConnectionMetadata{ID: "env-openrouter", Name: "OpenRouter (environment)", Provider: "openrouter", AuthType: llm.AuthAPIKey}, APIKey: "valid-key"},
+		{Metadata: llm.ConnectionMetadata{ID: "env-ollama", Name: "Ollama (environment)", Provider: llm.ProviderOllama, AuthType: llm.AuthAPIKey}, APIKey: "valid-key", BaseURL: "http://127.0.0.1:11434"},
+		{Metadata: llm.ConnectionMetadata{ID: "env-openai", Name: "OpenAI (environment)", Provider: "openai", AuthType: llm.AuthAPIKey}, APIKey: "bad-key"},
+	}
+	if err := service.SyncEnvironmentKeys(ctx, owner, desired); err != nil {
+		t.Fatal(err)
+	}
+	list, err := service.ListProfiles(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byConn := map[string][]string{}
+	for _, p := range list {
+		if p.Name != p.Model {
+			t.Fatalf("expected model-ID name, got %+v", p)
+		}
+		byConn[p.ConnectionID] = append(byConn[p.ConnectionID], p.Model)
+	}
+	if len(byConn["env-anthropic"]) != 2 || len(byConn["env-openrouter"]) != 1 || len(byConn["env-ollama"]) != 2 || len(byConn["env-openai"]) != 0 {
+		t.Fatalf("unexpected seeded env profiles: %v", byConn)
+	}
+
+	// Deleting a seeded profile and syncing again (restart/key rotation) must not recreate it.
+	if err := service.DeleteProfile(ctx, owner, list[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	desired[0].APIKey = "rotated-key"
+	if err := service.SyncEnvironmentKeys(ctx, owner, desired); err != nil {
+		t.Fatal(err)
+	}
+	after, err := service.ListProfiles(ctx, owner)
+	if err != nil || len(after) != len(list)-1 {
+		t.Fatalf("restart recreated deleted starter profiles: got %d, want %d (err=%v)", len(after), len(list)-1, err)
 	}
 }
