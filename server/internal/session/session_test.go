@@ -345,3 +345,25 @@ func TestStartClonesWorkspaceAndRunsSetup(t *testing.T) {
 		t.Fatal("the restart replaced the session's clone")
 	}
 }
+
+func TestRename(t *testing.T) {
+	m, _, projectID := setup(t, &fakeRuntime{script: ready})
+	s := settled(t, m, create(t, m, projectID).ID)
+	if err := m.Rename(t.Context(), s.ID, "  Fix   the\tlogin page  "); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := m.Get(t.Context(), s.ID); err != nil || got.Title != "Fix the login page" {
+		t.Fatalf("renamed session = %+v, %v", got, err)
+	}
+	for _, bad := range []string{"", "   ", strings.Repeat("x", session.MaxTitleLength+1), "a\x00b"} {
+		if err := m.Rename(t.Context(), s.ID, bad); !errors.Is(err, session.ErrInvalid) {
+			t.Errorf("Rename(%q) = %v", bad, err)
+		}
+	}
+	if err := m.Rename(t.Context(), s.ID, strings.Repeat("é", session.MaxTitleLength)); err != nil {
+		t.Errorf("a title of %d characters was refused: %v", session.MaxTitleLength, err)
+	}
+	if err := m.Rename(t.Context(), nanoid.New(), "Other"); !errors.Is(err, session.ErrNotFound) {
+		t.Errorf("renaming a missing session = %v", err)
+	}
+}

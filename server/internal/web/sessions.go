@@ -60,6 +60,8 @@ func (a projectAdmin) sessionRoutes(r chi.Router, limit func(http.Handler) http.
 	r.With(limit).Post("/projects/{id}/sessions", a.createSession)
 	r.Get(base, a.sessionPage)
 	r.Get(base+"/status", a.sessionStatus)
+	r.Get(base+"/changes", a.sessionChangesPage)
+	r.Get(base+"/changes/diff", a.sessionChangesDiff)
 	if a.monitor != nil {
 		r.Get(base+"/metrics", a.sessionMetrics)
 	}
@@ -71,6 +73,7 @@ func (a projectAdmin) sessionRoutes(r chi.Router, limit func(http.Handler) http.
 	r.Post(base+"/permission", a.answerPermission)
 	r.With(limit).Post(base+"/start", a.startSession)
 	r.Post(base+"/delete", a.deleteSession)
+	r.Post(base+"/rename", a.renameSession)
 	// Session pages used to live outside their project.
 	r.Get("/sessions/{session}", a.movedSession)
 }
@@ -91,6 +94,7 @@ func (a projectAdmin) navSessions(ctx context.Context) map[string][]components.N
 		url := sessionURL(s.ProjectID, s.ID)
 		out[s.ProjectID] = append(out[s.ProjectID], components.NavSession{
 			ID: s.ID, Title: s.Title, Href: url, Status: sandboxLifecycle(s, activity), DeleteAction: url + "/delete",
+			RenameAction: a.renameAction(url),
 		})
 	}
 	return out
@@ -194,6 +198,10 @@ func (a projectAdmin) sessionView(r *http.Request, s *session.Session) pages.Ses
 	if a.monitor != nil {
 		view.MetricsURL = sessionURL(s.ProjectID, s.ID) + "/metrics"
 	}
+	if a.changes() != nil {
+		view.ChangesURL = sessionURL(s.ProjectID, s.ID) + "/changes"
+	}
+	view.RenameAction = a.renameAction(sessionURL(s.ProjectID, s.ID))
 	view.ProfileID = s.ProfileID
 	view.Approval = string(s.Approval)
 	if profiles, err := a.profiles(r.Context(), s.OwnerID); err == nil {
@@ -274,4 +282,45 @@ func (a projectAdmin) deleteSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirectAdmin(w, r, returnTo(r, sessionURL(s.ProjectID, s.ID)+"/"))
+}
+
+// sessionRenamer renames sessions; session.Manager provides it.
+type sessionRenamer interface {
+	Rename(ctx context.Context, id, title string) error
+}
+
+// renameAction is the form action that renames the session at url, or empty
+// when sessions cannot be renamed.
+func (a projectAdmin) renameAction(url string) string {
+	if _, ok := a.Sessions.(sessionRenamer); !ok {
+		return ""
+	}
+	return url + "/rename"
+}
+
+// renameSession answers the shared rename dialog and returns to the page it
+// opened on.
+func (a projectAdmin) renameSession(w http.ResponseWriter, r *http.Request) {
+	renamer, ok := a.Sessions.(sessionRenamer)
+	if !ok {
+		Error(w, r, http.StatusNotFound)
+		return
+	}
+	s, ok := a.loadSession(w, r)
+	if !ok || !parseForm(w, r) {
+		return
+	}
+	switch err := renamer.Rename(r.Context(), s.ID, r.PostForm.Get("title")); {
+	case errors.Is(err, session.ErrInvalid):
+		Error(w, r, http.StatusBadRequest)
+		return
+	case errors.Is(err, session.ErrNotFound):
+		Error(w, r, http.StatusNotFound)
+		return
+	case err != nil:
+		a.logger.Errorw("rename session", "session", s.ID, "error", err)
+		Error(w, r, http.StatusServiceUnavailable)
+		return
+	}
+	redirectAdmin(w, r, returnTo(r, ""))
 }

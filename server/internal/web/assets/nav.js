@@ -53,6 +53,27 @@
       : `${foldedCookie}=; path=/web; max-age=0; samesite=lax`;
   });
 
+  // Rename a session in the shared dialog. Each rename button carries its
+  // form action and the current title.
+  const renameDialog = document.getElementById('rename-session-dialog');
+  if (renameDialog instanceof HTMLDialogElement) {
+    const form = renameDialog.querySelector('[data-rename-form]');
+    const input = renameDialog.querySelector('[data-rename-input]');
+    document.addEventListener('click', event => {
+      const button = event.target.closest?.('[data-rename-action]');
+      if (button) {
+        form.action = button.dataset.renameAction;
+        input.value = button.dataset.renameTitle ?? '';
+        renameDialog.showModal();
+        input.select();
+        return;
+      }
+      if (event.target.closest?.('[data-rename-cancel]') || event.target === renameDialog) {
+        renameDialog.close();
+      }
+    });
+  }
+
   // Ask before a destructive action.
   document.addEventListener('submit', event => {
     const form = event.target;
