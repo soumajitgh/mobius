@@ -47,6 +47,9 @@ type Container struct {
 	Running bool
 	Failed  bool
 	Health  string
+	Labels  map[string]string
+	// Workspace is the host directory mounted at /workspace.
+	Workspace string
 }
 
 func (b *Backend) Create(ctx context.Context, spec ContainerSpec) error {
@@ -237,6 +240,14 @@ func (b *Backend) inspect(ctx context.Context, id string) (container.InspectResp
 
 func summarize(cur container.InspectResponse) Container {
 	c := Container{ID: cur.ID, Name: strings.TrimPrefix(cur.Name, "/"), ImageID: cur.Image}
+	if cur.Config != nil {
+		c.Labels = cur.Config.Labels
+	}
+	for _, m := range cur.Mounts {
+		if m.Destination == workspaceTarget {
+			c.Workspace = m.Source
+		}
+	}
 	if state := cur.State; state != nil {
 		c.Running = state.Status == container.StateRunning
 		c.Failed = state.OOMKilled || state.Error != "" || state.Status == container.StateDead

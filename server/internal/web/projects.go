@@ -133,7 +133,7 @@ func (a projectAdmin) list(w http.ResponseWriter, r *http.Request) {
 		}
 		rows[i] = pages.ProjectRow{ID: p.ID, Name: p.Name, Repository: repo}
 	}
-	llmAdmin{logger: a.logger}.render(w, r, http.StatusOK, pages.Projects(rows, projectNotice(r.URL.Query().Get("notice"))))
+	llmAdmin{logger: a.logger}.render(w, r, http.StatusOK, pages.Projects(rows, r.URL.Query().Get("notice") == "profile"))
 }
 
 // sources lists the repository picker tabs: each provider the owner has
@@ -488,13 +488,4 @@ func returnTo(r *http.Request, gone string) string {
 		return "/web/"
 	}
 	return u.RequestURI()
-}
-
-// projectNotice explains why the projects page was shown instead.
-func projectNotice(code string) string {
-	switch code {
-	case "profile":
-		return "Save an LLM profile that uses an API key to start a session."
-	}
-	return ""
 }

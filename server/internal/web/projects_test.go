@@ -272,3 +272,18 @@ func TestAdminDeleteProject(t *testing.T) {
 		t.Fatalf("delete returned to %q", w.Header().Get("Location"))
 	}
 }
+
+func TestAdminNewSessionNeedsProfile(t *testing.T) {
+	f := newFixture(t, nil, withProjects)
+	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false)
+	if w.Code != 303 || w.Header().Get("Location") != "/web/projects?notice=profile" {
+		t.Fatalf("create session without a profile returned %d %q", w.Code, w.Header().Get("Location"))
+	}
+	page := f.request("GET", "/web/projects?notice=profile", f.first, nil, false)
+	expect(t, page, 200, "Add an LLM profile to start a session")
+	expect(t, page, 200, `href="/web/settings/llm-profiles/new#llm-profiles"`)
+}

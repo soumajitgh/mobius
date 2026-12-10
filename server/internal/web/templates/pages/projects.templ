@@ -385,7 +385,9 @@ type ProjectRow struct {
 	Repository string
 }
 
-templ Projects(rows []ProjectRow, notice string) {
+// Projects lists projects. needsProfile explains that a session could not
+// start because the owner has no LLM profile that sessions can use.
+templ Projects(rows []ProjectRow, needsProfile bool) {
 	@components.AdminLayout("Projects", "projects") {
 		<section class="settings-section">
 			<header class="settings-section-header">
@@ -398,8 +400,14 @@ templ Projects(rows []ProjectRow, notice string) {
 					New project
 				</a>
 			</header>
-			if notice != "" {
-				<p class="text-sm text-muted-foreground" role="status">{ notice }</p>
+			if needsProfile {
+				<div class="alert" data-variant="destructive" role="alert">
+					<h4>Add an LLM profile to start a session</h4>
+					<section>
+						<p>Sessions need an LLM profile whose connection uses an API key. ChatGPT sign-in can’t run sessions yet.</p>
+						<p><a class="underline" href="/web/settings/llm-profiles/new#llm-profiles">Add an LLM profile</a></p>
+					</section>
+				</div>
 			}
 			if len(rows) == 0 {
 				<div class="settings-empty">

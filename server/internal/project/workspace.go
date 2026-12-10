@@ -24,6 +24,9 @@ func NewWorkspace(projectsDir string) (Workspace, error) {
 	return Workspace{root: filepath.Clean(projectsDir)}, nil
 }
 
+// Root is the projects directory.
+func (w Workspace) Root() string { return w.root }
+
 // The path helpers return an empty string for an invalid ID.
 func (w Workspace) ProjectRoot(projectID string) string { return w.path(projectID) }
 

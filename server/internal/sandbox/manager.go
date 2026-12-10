@@ -12,7 +12,7 @@ import (
 	"io"
 	"math"
 	"os"
-	"strings"
+	"path/filepath"
 	"time"
 
 	"github.com/containerd/errdefs"
@@ -156,18 +156,31 @@ func (m *Lifecycle) SessionContainer(ctx context.Context, projectID, sessionID s
 	return m.find(ctx, sessionLabels(projectID, sessionID))
 }
 
-// Recover removes session containers whose session or project no longer
-// exists. It runs on server startup and never starts a container.
+// Recover removes every Mobius container of this server that is not a live
+// session's container: those of deleted sessions or projects, and any left by
+// older versions. A container belongs to this server when its workspace lies
+// in this server's projects directory, so servers sharing a Docker engine
+// leave each other's containers alone. It runs on server startup and never
+// starts a container.
 func (m *Lifecycle) Recover(ctx context.Context) error {
-	found, err := m.engine.Find(ctx, map[string]string{docker.ManagedLabel: "true", resourceLabel: "session"})
+	root, err := filepath.EvalSymlinks(m.workspace.Root())
+	if err != nil {
+		return fmt.Errorf("resolve projects directory: %w", err)
+	}
+	found, err := m.engine.Find(ctx, map[string]string{docker.ManagedLabel: "true"})
 	if err != nil {
 		return err
 	}
 	var result error
 	for _, c := range found {
-		var exists bool
-		err := m.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM project_sessions s JOIN projects p ON p.id = s.project_id
-			WHERE s.id=? AND p.deleted_at IS NULL)`, strings.TrimPrefix(c.Name, containerPrefix)).Scan(&exists)
+		if rel, err := filepath.Rel(root, c.Workspace); c.Workspace == "" || err != nil || !filepath.IsLocal(rel) {
+			continue
+		}
+		exists := false
+		if c.Labels[resourceLabel] == "session" {
+			err = m.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM project_sessions s JOIN projects p ON p.id = s.project_id
+				WHERE s.id=? AND p.id=? AND p.deleted_at IS NULL)`, c.Labels[sessionLabel], c.Labels[projectLabel]).Scan(&exists)
+		}
 		if err == nil && !exists {
 			err = m.discard(ctx, c)
 		}

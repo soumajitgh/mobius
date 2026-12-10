@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -144,12 +145,47 @@ func TestDockerLifecycle(t *testing.T) {
 	}
 	waitForRunner(t, ctx, second, p.ID, sid2)
 
-	// Recover removes containers whose session is gone.
+	// Recover removes containers whose session is gone and containers left
+	// by older versions, but only those with a workspace in its own projects
+	// directory: another server's containers stay.
+	legacy := extraContainer(t, engine, base.ID, filepath.Join(projectsDir, "legacy"), "runtime")
+	other := extraContainer(t, engine, base.ID, filepath.Join(dir, "elsewhere"), "session")
 	execSQL(t, db, "DELETE FROM project_sessions WHERE id=?", sid2)
 	check(t, second.Recover(ctx))
 	if c, err := second.SessionContainer(ctx, p.ID, sid2); err != nil || c.ID != "" {
 		t.Fatalf("orphan session container after Recover = %+v, %v", c, err)
 	}
+	if found, err := engine.Find(ctx, legacy); err != nil || len(found) != 0 {
+		t.Fatalf("legacy container after Recover = %+v, %v", found, err)
+	}
+	if found, err := engine.Find(ctx, other); err != nil || len(found) != 1 {
+		t.Fatalf("another server's container after Recover = %+v, %v", found, err)
+	}
+}
+
+// extraContainer creates a stopped Mobius container with the given resource
+// type and workspace, removed when the test ends. It returns its labels.
+func extraContainer(t *testing.T, engine *docker.Backend, image, workspace, resource string) map[string]string {
+	t.Helper()
+	check(t, os.MkdirAll(workspace, 0o700))
+	id := nanoid.New()
+	labels := map[string]string{docker.ManagedLabel: "true", "mobius.resource.type": resource, "mobius.session.id": id, "mobius.test": id}
+	check(t, engine.Create(t.Context(), docker.ContainerSpec{
+		Name: "mobius-test-" + id, ImageID: image, Workspace: workspace, Labels: labels,
+		NanoCPUs: 1e9, MemoryBytes: 256 << 20, PIDs: 64,
+	}))
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		found, err := engine.Find(ctx, labels)
+		for _, c := range found {
+			err = errors.Join(err, engine.Discard(ctx, c.ID))
+		}
+		if err != nil {
+			t.Errorf("remove test container: %v", err)
+		}
+	})
+	return labels
 }
 
 func execSQL(t *testing.T, db *sql.DB, query string, args ...any) {
