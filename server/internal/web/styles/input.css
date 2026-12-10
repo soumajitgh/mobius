@@ -413,32 +413,19 @@
     @apply mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-4 lg:h-[calc(100dvh-6.5rem)];
   }
 
-  .session-info-toggle {
-    @apply relative;
+  /* The session's vertical three-dot actions button. */
+  .session-menu-button {
+    @apply grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring;
   }
 
-  .session-info-toggle > summary {
-    @apply list-none;
+  .session-menu-button:has(+ :popover-open) {
+    @apply bg-accent text-accent-foreground;
   }
 
-  .session-info-toggle > summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .session-info-popover {
-    @apply absolute right-0 z-20 mt-2 grid w-[min(28rem,calc(100vw-2rem))] gap-4 rounded-xl border border-border bg-popover p-4 shadow-lg;
-  }
-
-  .session-details {
-    @apply grid gap-x-6 gap-y-3 text-sm;
-  }
-
-  .session-details dt {
-    @apply text-xs text-muted-foreground;
-  }
-
-  .session-details dd {
-    @apply -mt-2 min-w-0 font-mono text-xs leading-5 break-all;
+  .session-menu-button svg {
+    @apply size-4 fill-none stroke-current;
+    stroke-width: 2.4;
+    stroke-linecap: round;
   }
 
   /* Sandbox usage: a label, a sparkline and the latest value per metric. */
@@ -490,10 +477,6 @@
 
   .session-metric[data-metric="mem"] .session-metric-value {
     @apply min-w-[3.75rem];
-  }
-
-  .session-actions {
-    @apply flex flex-wrap gap-2;
   }
 
   .session-start {

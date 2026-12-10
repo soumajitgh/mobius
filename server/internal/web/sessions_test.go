@@ -205,13 +205,23 @@ func TestSessionHeaderMetrics(t *testing.T) {
 	page := f.request("GET", location, f.first, nil, false)
 	expect(t, page, 200, `data-metrics-url="`+location+`/metrics"`)
 	body := page.Body.String()
-	for _, gone := range []string{"admin-aside", "session-rail", "session-header", "Enter sends"} {
+	for _, gone := range []string{"admin-aside", "session-rail", "session-header", "Enter sends", "Details"} {
 		if strings.Contains(body, gone) {
 			t.Errorf("session page still renders %q", gone)
 		}
 	}
 	if !strings.Contains(body, `<div class="admin-header-actions"><div class="session-metrics"`) {
 		t.Error("the graphs are not in the page header")
+	}
+	// A three-dot menu in the header holds the session's actions.
+	for _, want := range []string{
+		`popovertarget="session-menu"`,
+		`<form method="post" action="` + location + `/start"><button type="submit" class="admin-nav-menu-item" role="menuitem">`,
+		`<form method="post" action="` + location + `/delete" data-confirm=`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("session page is missing %q", want)
+		}
 	}
 
 	v := func(f float64) *float64 { return &f }

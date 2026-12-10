@@ -9,7 +9,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
-	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 	"github.com/soumajitgh/mobius/server/internal/session"
 	"github.com/soumajitgh/mobius/server/internal/web/templates/components"
@@ -186,40 +185,21 @@ func (a projectAdmin) loadSession(w http.ResponseWriter, r *http.Request) (*sess
 	return nil, false
 }
 
-func (a projectAdmin) sessionView(r *http.Request, s *session.Session) (pages.SessionPage, error) {
+func (a projectAdmin) sessionView(r *http.Request, s *session.Session) pages.SessionPage {
 	view := pages.SessionPage{
 		ID: s.ID, ProjectID: s.ProjectID, Title: s.Title, URL: sessionURL(s.ProjectID, s.ID),
 		Status: string(s.Status), Error: s.LastError,
-		Branch:  protocol.Branch(s.ID),
-		Harness: s.Harness, HarnessSession: s.HarnessSessionID, Profile: s.ProfileID,
-		Created: s.CreatedAt.Local().Format("2 Jan 2006, 15:04"),
+		Branch: protocol.Branch(s.ID), Harness: s.Harness,
 	}
 	if a.monitor != nil {
 		view.MetricsURL = sessionURL(s.ProjectID, s.ID) + "/metrics"
-	}
-	if !s.StartedAt.IsZero() {
-		view.Started = s.StartedAt.Local().Format("2 Jan 2006, 15:04")
-	}
-	p, err := a.Manager.Get(r.Context(), s.ProjectID)
-	switch {
-	case errors.Is(err, project.ErrNotFound):
-		view.ProjectName = "Deleted project"
-	case err != nil:
-		return view, err
-	default:
-		view.ProjectName = p.Name
 	}
 	view.ProfileID = s.ProfileID
 	view.Approval = string(s.Approval)
 	if profiles, err := a.profiles(r.Context(), s.OwnerID); err == nil {
 		view.Profiles = profiles
-		if i := slices.IndexFunc(profiles, func(o pages.ProfileOption) bool { return o.ID == s.ProfileID }); i >= 0 {
-			view.Profile = profiles[i].Label
-		} else {
-			view.Profile = "Unavailable"
-		}
 	}
-	return view, nil
+	return view
 }
 
 // movedSession redirects a session's old address to its page.
@@ -242,8 +222,9 @@ func (a projectAdmin) sessionPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	view, err := a.sessionView(r, s)
-	if err == nil && s.Status == session.Ready {
+	view := a.sessionView(r, s)
+	var err error
+	if s.Status == session.Ready {
 		view.Chat, err = a.chatView(r, s)
 	}
 	if err != nil {
@@ -262,11 +243,7 @@ func (a projectAdmin) sessionStatus(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	view, err := a.sessionView(r, s)
-	if err != nil {
-		Error(w, r, http.StatusServiceUnavailable)
-		return
-	}
+	view := a.sessionView(r, s)
 	if isHTMX(r) && s.Status != session.Starting {
 		w.Header().Set("HX-Refresh", "true")
 	}

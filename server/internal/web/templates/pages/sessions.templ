@@ -14,26 +14,21 @@ const (
 )
 
 type SessionPage struct {
-	ID          string
-	ProjectID   string
-	ProjectName string
+	ID        string
+	ProjectID string
 	// URL is the session's page; its other routes extend it.
-	URL            string
-	Title          string
-	Status         string
-	Error          string
-	Branch         string
-	Harness        string
-	HarnessSession string
-	// Profile labels the session's LLM profile; ProfileID is its ID and
-	// Profiles the ones the session can switch to.
-	Profile   string
+	URL     string
+	Title   string
+	Status  string
+	Error   string
+	Branch  string
+	Harness string
+	// ProfileID is the session's LLM profile and Profiles the ones it can
+	// switch to.
 	ProfileID string
 	Profiles  []ProfileOption
 	// Approval is when the harness asks before acting: auto or ask.
 	Approval string
-	Created  string
-	Started  string
 	// MetricsURL serves the sandbox's recent CPU and memory; empty without a
 	// metrics collector.
 	MetricsURL string
@@ -57,17 +52,37 @@ templ SessionDetail(p SessionPage) {
 }
 
 // sessionHeaderActions sit at the right of the page header: the sandbox's
-// usage while it runs, and the session's details and actions.
+// usage while it runs, and the session's actions menu.
 templ sessionHeaderActions(p SessionPage) {
 	if p.Status == SessionReady && p.MetricsURL != "" {
 		@sessionMetrics(p)
 	}
-	<details class="session-info-toggle">
-		<summary class="btn" data-variant="ghost" data-size="sm">Details</summary>
-		<div class="session-info-popover">
-			@sessionInfo(p)
-		</div>
-	</details>
+	@sessionMenu(p)
+}
+
+// sessionMenu holds the session's actions. Like the sidebar's menus it is a
+// native popover that nav.js places under its button and that asks before
+// deleting; without JavaScript it opens centred and deletes without asking.
+templ sessionMenu(p SessionPage) {
+	<button type="button" class="session-menu-button" popovertarget="session-menu" aria-haspopup="menu" aria-label="Session actions" title="More actions">
+		<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5.5" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="12" cy="18.5" r="1"></circle></svg>
+	</button>
+	<div id="session-menu" class="admin-nav-menu" popover="auto" role="menu" aria-label="Session actions">
+		if p.Status == SessionReady {
+			<form method="post" action={ sessionPath(p, "/start") }>
+				<button type="submit" class="admin-nav-menu-item" role="menuitem">
+					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5"></path></svg>
+					Restart harness
+				</button>
+			</form>
+		}
+		<form method="post" action={ sessionPath(p, "/delete") } data-confirm={ "Delete “" + p.Title + "”? Its sandbox and workspace are removed." }>
+			<button type="submit" class="admin-nav-menu-item" data-variant="destructive" role="menuitem">
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"></path><path d="M10 11v6M14 11v6"></path><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"></path><path d="M9 7V4h6v3"></path></svg>
+				Delete session
+			</button>
+		</form>
+	</div>
 }
 
 // sessionMetrics charts the sandbox's CPU and memory over the last few
@@ -88,45 +103,6 @@ templ sessionMetric(kind, label, title string) {
 			<path class="session-metric-line" data-metric-line></path>
 		</svg>
 		<span class="session-metric-value" data-metric-value>—</span>
-	</div>
-}
-
-templ sessionInfo(p SessionPage) {
-	<dl class="session-details">
-		<dt>Project</dt>
-		<dd>{ p.ProjectName }</dd>
-		<dt>Branch</dt>
-		<dd>{ p.Branch }</dd>
-		<dt>Harness</dt>
-		<dd>
-			if p.Harness != "" {
-				{ p.Harness }
-			} else {
-				Not started
-			}
-		</dd>
-		if p.HarnessSession != "" {
-			<dt>Harness session</dt>
-			<dd>{ p.HarnessSession }</dd>
-		}
-		<dt>LLM profile</dt>
-		<dd>{ p.Profile }</dd>
-		<dt>Created</dt>
-		<dd>{ p.Created }</dd>
-		if p.Started != "" {
-			<dt>Last started</dt>
-			<dd>{ p.Started }</dd>
-		}
-	</dl>
-	<div class="session-actions">
-		if p.Status == SessionReady {
-			<form method="post" action={ sessionPath(p, "/start") }>
-				<button class="btn" data-variant="outline" data-size="sm" type="submit">Restart harness</button>
-			</form>
-		}
-		<form method="post" action={ sessionPath(p, "/delete") }>
-			<button class="btn" data-variant="destructive" data-size="sm" type="submit">Delete session</button>
-		</form>
 	</div>
 }
 
