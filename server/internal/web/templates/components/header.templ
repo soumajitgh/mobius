@@ -146,7 +146,7 @@ templ sidebarProjectList(section string, projects []NavProject) {
 						if len(p.Sessions) > 0 {
 							<ul id={ "nav-sessions-" + p.ID } class="admin-nav-sessions" aria-label={ p.Name + " sessions" } hidden?={ sessionsFolded(p, section) }>
 								for _, session := range p.Sessions {
-									<li class="admin-nav-row admin-nav-session-row">
+									<li class="admin-nav-row admin-nav-session-row" data-session-id={ session.ID }>
 										<a
 											href={ templ.SafeURL(session.Href) }
 											class="admin-nav-session"
@@ -155,10 +155,10 @@ templ sidebarProjectList(section string, projects []NavProject) {
 											}
 										>
 											<span class="admin-nav-session-marker" aria-hidden="true">
-												<span class="admin-nav-session-dot" data-status={ session.Status } title={ sessionStatusLabel(session.Status) }></span>
+												<span class="admin-nav-session-dot" data-status={ session.Status } title={ SessionStatusLabel(session.Status) }></span>
 											</span>
 											<span class="min-w-0 flex-1 truncate">{ session.Title }</span>
-											<span class="sr-only">{ ", " + sessionStatusLabel(session.Status) }</span>
+											<span class="sr-only" data-session-sr-status>{ ", " + SessionStatusLabel(session.Status) }</span>
 										</a>
 										<span class="admin-nav-row-actions">
 											if session.RenameAction != "" {
