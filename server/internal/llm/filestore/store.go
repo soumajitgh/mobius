@@ -125,14 +125,9 @@ func insertStarterProfiles(all *catalog, owner uuid.UUID, connectionID string, s
 			return 0, llm.ErrConnectionConflict
 		}
 		all.Profiles[owner][p.ID] = p
-		if all.DefaultProfiles[owner] == "" {
-			if all.DefaultProfiles == nil {
-				all.DefaultProfiles = make(defaultProfiles)
-			}
-			all.DefaultProfiles[owner] = p.ID
-		}
 		created++
 	}
+	all.ensureDefault(owner)
 	return created, nil
 }
 

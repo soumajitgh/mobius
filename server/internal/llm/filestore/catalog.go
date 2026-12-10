@@ -51,3 +51,33 @@ func (c catalog) usesConnection(owner uuid.UUID, connectionID string) bool {
 	}
 	return false
 }
+
+// ensureDefault maintains the invariant that an owner with at least one saved
+// profile always has a valid default profile. It returns the active default ID
+// (or "" when the owner has no profiles) and whether the catalog was modified.
+func (c *catalog) ensureDefault(owner uuid.UUID) (string, bool) {
+	owned := c.Profiles[owner]
+	if len(owned) == 0 {
+		if _, ok := c.DefaultProfiles[owner]; ok {
+			delete(c.DefaultProfiles, owner)
+			return "", true
+		}
+		return "", false
+	}
+	if id := c.DefaultProfiles[owner]; id != "" {
+		if _, exists := owned[id]; exists {
+			return id, false
+		}
+	}
+	var picked string
+	for id := range owned {
+		if picked == "" || id < picked {
+			picked = id
+		}
+	}
+	if c.DefaultProfiles == nil {
+		c.DefaultProfiles = make(defaultProfiles)
+	}
+	c.DefaultProfiles[owner] = picked
+	return picked, true
+}

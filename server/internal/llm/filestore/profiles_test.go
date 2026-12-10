@@ -267,12 +267,37 @@ func TestDefaultProfileLifecycle(t *testing.T) {
 	if err := service.SetDefaultProfile(ctx, owner, "missing"); !errors.Is(err, llm.ErrNotFound) {
 		t.Fatalf("missing SetDefaultProfile = %v", err)
 	}
-	// Deleting the default profile clears it.
+	// Deleting the default profile reassigns to a remaining profile; deleting the last clears it.
 	if err := service.DeleteProfile(ctx, owner, second.ID); err != nil {
 		t.Fatal(err)
 	}
+	if def, err := service.DefaultProfile(ctx, owner); err != nil || def != first.ID {
+		t.Fatalf("default after deleting active default = %q, want %q (err=%v)", def, first.ID, err)
+	}
+	if err := service.DeleteProfile(ctx, owner, first.ID); err != nil {
+		t.Fatal(err)
+	}
 	if def, err := service.DefaultProfile(ctx, owner); err != nil || def != "" {
-		t.Fatalf("default after delete = %q, %v", def, err)
+		t.Fatalf("default after deleting last profile = %q, %v", def, err)
+	}
+
+	// Self-healing: existing catalogs with profiles but no default_profiles entry auto-assign one on read.
+	if err := service.SaveProfile(ctx, owner, first); err != nil {
+		t.Fatal(err)
+	}
+	store := testStore(t, path, bytes.Repeat([]byte{42}, 32))
+	if err := store.locked(ctx, func(dir *os.Root) error {
+		all, err := store.read(dir)
+		if err != nil {
+			return err
+		}
+		all.DefaultProfiles = nil
+		return store.write(dir, all, store.aead)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if def, err := service.DefaultProfile(ctx, owner); err != nil || def != first.ID {
+		t.Fatalf("self-healed default = %q, want %q (err=%v)", def, first.ID, err)
 	}
 }
 
