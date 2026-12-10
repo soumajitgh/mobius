@@ -6,8 +6,6 @@ The dashboard is available at `/web/` after you sign in. `GET /api/v1/system/sta
 
 For setup instructions and source code, see the [Mobius repository](https://github.com/soumajitgh/mobius#quick-start).
 
-See [Project sandboxes](./features/project-sandboxes.md) for Docker runtime configuration and migration behavior.
-
 Mobius has one account per installation. Create it during onboarding and use it to sign in to the dashboard or API. Use `PATCH /api/v1/auth/me` to change its name, email, or password. A password change revokes existing sessions.
 
 On upgrade from a multi-account installation, Mobius keeps the earliest active administrator as the owner and revokes other accounts’ sessions. Archived account data stays associated with its original account.
