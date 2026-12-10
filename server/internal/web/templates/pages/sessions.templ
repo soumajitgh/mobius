@@ -38,6 +38,12 @@ type SessionPage struct {
 	// RenameAction renames the session; empty when sessions cannot be
 	// renamed.
 	RenameAction string
+	// Starred reports whether the session is pinned under its project in the
+	// sidebar.
+	Starred bool
+	// StarAction toggles the session's starred state; empty when sessions
+	// cannot be starred.
+	StarAction string
 	// TerminalURL is the session's Terminal tab; empty when sessions cannot
 	// run shells.
 	TerminalURL string
@@ -63,12 +69,49 @@ templ SessionDetail(p SessionPage) {
 }
 
 // sessionHeaderActions sit at the right of the page header: the sandbox's
-// usage while it runs, and the session's actions menu.
+// usage while it runs, the star/pin button, and the session's actions menu.
 templ sessionHeaderActions(p SessionPage) {
 	if p.Status == SessionReady && p.MetricsURL != "" {
 		@sessionMetrics(p)
 	}
+	if p.StarAction != "" {
+		@sessionStarButton(p)
+	}
 	@sessionMenu(p)
+}
+
+func starLabel(starred bool) string {
+	if starred {
+		return "Unstar session"
+	}
+	return "Star session"
+}
+
+func starTitle(starred bool) string {
+	if starred {
+		return "Unpin from project"
+	}
+	return "Pin to top of project"
+}
+
+// sessionStarButton toggles pinning the session under its project in the
+// sidebar. Without JavaScript it submits a standard form POST and redirects
+// back; nav.js enhances it to update in place and reorder the sidebar live.
+templ sessionStarButton(p SessionPage) {
+	<form method="post" action={ templ.SafeURL(p.StarAction) } class="session-star-form" data-star-form data-session-id={ p.ID } data-project-id={ p.ProjectID }>
+		<input type="hidden" name="starred" value={ strconv.FormatBool(!p.Starred) }/>
+		<input type="hidden" name="return" value={ p.URL }/>
+		<button
+			type="submit"
+			class="session-star-button"
+			data-starred={ strconv.FormatBool(p.Starred) }
+			aria-pressed={ strconv.FormatBool(p.Starred) }
+			aria-label={ starLabel(p.Starred) }
+			title={ starTitle(p.Starred) }
+		>
+			<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+		</button>
+	</form>
 }
 
 // sessionMenu holds the session's actions. Like the sidebar's menus it is a

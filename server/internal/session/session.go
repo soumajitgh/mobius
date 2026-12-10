@@ -49,9 +49,15 @@ type Session struct {
 	Approval Approval
 	// StartedAt is when the harness last started; zero if it never has.
 	StartedAt time.Time
+	// StarredAt is when the session was starred (pinned under its project);
+	// zero when not starred.
+	StarredAt time.Time
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
+
+// Starred reports whether the session is pinned in the sidebar.
+func (s Session) Starred() bool { return !s.StarredAt.IsZero() }
 
 // Approval is a session's approval policy, after OpenHands' confirmation
 // policy: when the harness must ask before it acts.

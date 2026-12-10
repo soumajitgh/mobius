@@ -384,6 +384,40 @@ func (m *Manager) Rename(ctx context.Context, id, title string) error {
 	return nil
 }
 
+// SetStarred pins or unpins a session under its project in the sidebar.
+// Starring an already starred session preserves its original starred_at
+// timestamp so its pin position does not jump.
+func (m *Manager) SetStarred(ctx context.Context, id string, starred bool) error {
+	if !validID(id) {
+		return ErrNotFound
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := formatTime(time.Now().UTC())
+	var (
+		res sql.Result
+		err error
+	)
+	if starred {
+		res, err = m.db.ExecContext(ctx,
+			"UPDATE project_sessions SET starred_at=CASE WHEN starred_at='' THEN ? ELSE starred_at END, updated_at=? WHERE id=?",
+			now, now, id)
+	} else {
+		res, err = m.db.ExecContext(ctx,
+			"UPDATE project_sessions SET starred_at='', updated_at=? WHERE id=?",
+			now, id)
+	}
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // launchNaming runs the session-naming workflow in the background and renames
 // the session if it succeeds and the session still has DefaultTitle.
 func (m *Manager) launchNaming(s Session, message string) {

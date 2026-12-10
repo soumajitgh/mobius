@@ -2,9 +2,11 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -78,6 +80,7 @@ func (a projectAdmin) sessionRoutes(r chi.Router, limit func(http.Handler) http.
 	r.With(limit).Post(base+"/start", a.startSession)
 	r.Post(base+"/delete", a.deleteSession)
 	r.Post(base+"/rename", a.renameSession)
+	r.Post(base+"/star", a.starSession)
 	// Session pages used to live outside their project.
 	r.Get("/sessions/{session}", a.movedSession)
 }
@@ -97,8 +100,10 @@ func (a projectAdmin) navSessions(ctx context.Context) map[string][]components.N
 	for _, s := range sessions {
 		url := sessionURL(s.ProjectID, s.ID)
 		out[s.ProjectID] = append(out[s.ProjectID], components.NavSession{
-			ID: s.ID, Title: s.Title, Href: url, Status: sandboxLifecycle(s, activity), DeleteAction: url + "/delete",
+			ID: s.ID, Title: s.Title, Href: url, Status: sandboxLifecycle(s, activity), Starred: s.Starred(),
+			DeleteAction: url + "/delete",
 			RenameAction: a.renameAction(url),
+			StarAction:   a.starAction(url),
 		})
 	}
 	return out
@@ -211,6 +216,8 @@ func (a projectAdmin) sessionView(r *http.Request, s *session.Session) pages.Ses
 		view.ChangesURL = sessionURL(s.ProjectID, s.ID) + "/changes"
 	}
 	view.RenameAction = a.renameAction(sessionURL(s.ProjectID, s.ID))
+	view.Starred = s.Starred()
+	view.StarAction = a.starAction(sessionURL(s.ProjectID, s.ID))
 	if a.terminals() != nil {
 		view.TerminalURL = sessionURL(s.ProjectID, s.ID) + "/terminal"
 	}
@@ -335,6 +342,57 @@ func (a projectAdmin) renameSession(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		a.logger.Errorw("rename session", "session", s.ID, "error", err)
 		Error(w, r, http.StatusServiceUnavailable)
+		return
+	}
+	redirectAdmin(w, r, returnTo(r, ""))
+}
+
+// sessionStarrer stars or unstars sessions; session.Manager provides it.
+type sessionStarrer interface {
+	SetStarred(ctx context.Context, id string, starred bool) error
+}
+
+// starAction is the form action that stars/unstars the session at url, or
+// empty when sessions cannot be starred.
+func (a projectAdmin) starAction(url string) string {
+	if _, ok := a.Sessions.(sessionStarrer); !ok {
+		return ""
+	}
+	return url + "/star"
+}
+
+// starSession pins or unpins a session under its project in the sidebar.
+func (a projectAdmin) starSession(w http.ResponseWriter, r *http.Request) {
+	starrer, ok := a.Sessions.(sessionStarrer)
+	if !ok {
+		Error(w, r, http.StatusNotFound)
+		return
+	}
+	s, ok := a.loadSession(w, r)
+	if !ok || !parseForm(w, r) {
+		return
+	}
+	starred := !s.Starred()
+	switch strings.ToLower(strings.TrimSpace(r.PostForm.Get("starred"))) {
+	case "true", "1":
+		starred = true
+	case "false", "0":
+		starred = false
+	}
+	switch err := starrer.SetStarred(r.Context(), s.ID, starred); {
+	case errors.Is(err, session.ErrNotFound):
+		Error(w, r, http.StatusNotFound)
+		return
+	case err != nil:
+		a.logger.Errorw("star session", "session", s.ID, "error", err)
+		Error(w, r, http.StatusServiceUnavailable)
+		return
+	}
+	if r.Header.Get("Mobius-Nav") == "1" || strings.Contains(r.Header.Get("Accept"), "application/json") {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(struct {
+			Starred bool `json:"starred"`
+		}{Starred: starred})
 		return
 	}
 	redirectAdmin(w, r, returnTo(r, ""))
