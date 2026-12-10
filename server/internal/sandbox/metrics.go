@@ -20,8 +20,8 @@ func (r runtimeMetrics) Running(ctx context.Context) ([]metrics.Runtime, error) 
 	}
 	out := make([]metrics.Runtime, 0, len(found))
 	for _, c := range found {
-		if id := c.Labels[projectLabel]; id != "" {
-			out = append(out, metrics.Runtime{ProjectID: id, ContainerID: c.ID, Status: c.Status})
+		if id := c.Labels[sessionLabel]; id != "" {
+			out = append(out, metrics.Runtime{ProjectID: c.Labels[projectLabel], SessionID: id, ContainerID: c.ID, Status: c.Status})
 		}
 	}
 	return out, nil

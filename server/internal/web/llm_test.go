@@ -95,6 +95,12 @@ const (
 // project registry and a session manager with a scripted runtime.
 func newFixture(t *testing.T, oauth llm.ChatGPTAuthenticator, projects int) fixture {
 	t.Helper()
+	return newMonitoredFixture(t, oauth, projects, nil)
+}
+
+// newMonitoredFixture is newFixture with a metrics collector.
+func newMonitoredFixture(t *testing.T, oauth llm.ChatGPTAuthenticator, projects int, monitor web.Monitor) fixture {
+	t.Helper()
 	ctx := t.Context()
 	dir := t.TempDir()
 	secret := make([]byte, 32)
@@ -144,7 +150,7 @@ func newFixture(t *testing.T, oauth llm.ChatGPTAuthenticator, projects int) fixt
 		builds = newProjectServices(t, db.Pool, filepath.Join(dir, "projects"))
 		services = builds.admin()
 	}
-	router := httpserver.Router(ctx, system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), ids, sdk, git, services, nil, nil, config.Config{}, log)
+	router := httpserver.Router(ctx, system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), ids, sdk, git, services, monitor, nil, config.Config{}, log)
 	return fixture{router: router, store: store, sdk: sdk, first: login(first), second: login(first), ids: ids, git: git, builds: builds}
 }
 

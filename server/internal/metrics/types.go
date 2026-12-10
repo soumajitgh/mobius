@@ -33,9 +33,10 @@ type Host struct {
 	DiskUsed  uint64
 }
 
-// Sandbox is one sample of a running project sandbox.
+// Sandbox is one sample of a running session sandbox.
 type Sandbox struct {
 	ProjectID   string
+	SessionID   string
 	ContainerID string
 	// Status is Docker's human-readable state, such as "Up 3 hours".
 	Status string
@@ -66,6 +67,7 @@ type Snapshot struct {
 // Runtime is a running sandbox container.
 type Runtime struct {
 	ProjectID   string
+	SessionID   string
 	ContainerID string
 	Status      string
 }
@@ -91,10 +93,10 @@ type Containers interface {
 	Stats(ctx context.Context, containerID string) (Counters, error)
 }
 
-// Event marks a sandbox starting or stopping.
+// Event marks a session's sandbox starting or stopping.
 type Event struct {
 	At        time.Time
-	ProjectID string
+	SessionID string
 	Kind      string
 }
 

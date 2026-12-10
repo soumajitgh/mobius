@@ -21,7 +21,6 @@ type SessionPage struct {
 	URL            string
 	Title          string
 	Status         string
-	StatusLabel    string
 	Error          string
 	Branch         string
 	Harness        string
@@ -35,7 +34,10 @@ type SessionPage struct {
 	Approval string
 	Created  string
 	Started  string
-	Chat     ChatView
+	// MetricsURL serves the sandbox's recent CPU and memory; empty without a
+	// metrics collector.
+	MetricsURL string
+	Chat       ChatView
 }
 
 func sessionPath(p SessionPage, suffix string) templ.SafeURL {
@@ -43,24 +45,8 @@ func sessionPath(p SessionPage, suffix string) templ.SafeURL {
 }
 
 templ SessionDetail(p SessionPage) {
-	@components.AdminAsideLayout(p.Title, "session/"+p.ID, sessionRail(p)) {
+	@components.AdminHeaderLayout(p.Title, "session/"+p.ID, sessionHeaderActions(p)) {
 		<div class="session-page" data-state={ p.Status }>
-			<header class="session-header">
-				<p class="flex min-w-0 flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-					<span class="truncate">{ p.ProjectName }</span>
-					<span aria-hidden="true">·</span>
-					<code class="min-w-0 truncate font-mono" title="This session's Git branch">{ p.Branch }</code>
-				</p>
-				<div class="flex items-center gap-2">
-					@sessionBadge(p.Status, p.StatusLabel)
-					<details class="session-info-toggle">
-						<summary class="btn" data-variant="outline" data-size="sm">Details</summary>
-						<div class="session-info-popover">
-							@sessionInfo(p)
-						</div>
-					</details>
-				</div>
-			</header>
 			if p.Status == SessionReady {
 				@sessionChat(p)
 			} else {
@@ -70,17 +56,45 @@ templ SessionDetail(p SessionPage) {
 	}
 }
 
-// sessionRail shows the session's details beside the conversation on wide
-// screens. Narrow screens open them from the header instead.
-templ sessionRail(p SessionPage) {
-	<div class="session-rail">
-		<h2 class="text-sm font-semibold">Session</h2>
-		@sessionInfo(p)
+// sessionHeaderActions sit at the right of the page header: the sandbox's
+// usage while it runs, and the session's details and actions.
+templ sessionHeaderActions(p SessionPage) {
+	if p.Status == SessionReady && p.MetricsURL != "" {
+		@sessionMetrics(p)
+	}
+	<details class="session-info-toggle">
+		<summary class="btn" data-variant="ghost" data-size="sm">Details</summary>
+		<div class="session-info-popover">
+			@sessionInfo(p)
+		</div>
+	</details>
+}
+
+// sessionMetrics charts the sandbox's CPU and memory over the last few
+// minutes. session-metrics.js polls MetricsURL and draws the lines.
+templ sessionMetrics(p SessionPage) {
+	<div class="session-metrics" data-metrics-url={ p.MetricsURL } role="group" aria-label="Sandbox usage">
+		@sessionMetric("cpu", "CPU", "Share of the sandbox's CPU limit, last 5 minutes")
+		@sessionMetric("mem", "RAM", "Sandbox memory in use, last 5 minutes")
+	</div>
+	<script src="/web/assets/session-metrics.js" defer></script>
+}
+
+templ sessionMetric(kind, label, title string) {
+	<div class="session-metric" data-metric={ kind } title={ title }>
+		<span class="session-metric-label">{ label }</span>
+		<svg class="session-metric-graph" viewBox="0 0 64 20" preserveAspectRatio="none" aria-hidden="true">
+			<path class="session-metric-area" data-metric-area></path>
+			<path class="session-metric-line" data-metric-line></path>
+		</svg>
+		<span class="session-metric-value" data-metric-value>—</span>
 	</div>
 }
 
 templ sessionInfo(p SessionPage) {
 	<dl class="session-details">
+		<dt>Project</dt>
+		<dd>{ p.ProjectName }</dd>
 		<dt>Branch</dt>
 		<dd>{ p.Branch }</dd>
 		<dt>Harness</dt>
@@ -216,18 +230,6 @@ func hasProfile(options []ProfileOption, id string) bool {
 		}
 	}
 	return false
-}
-
-// sessionBadge maps session states onto the shared status pill colors.
-templ sessionBadge(status, label string) {
-	switch status {
-		case SessionStarting:
-			@statusBadge(StatusBusy, label)
-		case SessionReady:
-			@statusBadge(StatusReady, label)
-		default:
-			@statusBadge(StatusFailed, label)
-	}
 }
 
 // sessionChat is the conversation with the session's harness. The page
@@ -369,7 +371,7 @@ templ sessionChat(p SessionPage) {
 					</button>
 				</div>
 			</div>
-			<p class="chat-hint" x-text="hint">Enter sends · Shift+Enter adds a line</p>
+			<p class="chat-hint" x-show="hint" x-text="hint" x-cloak></p>
 		</form>
 		<form id="chat-profile-form" method="post" action={ sessionPath(p, "/profile") }></form>
 		<form id="chat-approval-form" method="post" action={ sessionPath(p, "/approval") }></form>

@@ -13,25 +13,32 @@ templ Layout(title string) {
 }
 
 templ AdminLayout(title, section string) {
-	@adminShell(title, section, nil) {
+	@adminShell(title, section, nil, nil) {
 		{ children... }
 	}
 }
 
 // AdminAsideLayout adds a full-height rail on the right edge of wide screens.
 templ AdminAsideLayout(title, section string, aside templ.Component) {
-	@adminShell(title, section, aside) {
+	@adminShell(title, section, aside, nil) {
 		{ children... }
 	}
 }
 
-templ adminShell(title, section string, aside templ.Component) {
+// AdminHeaderLayout puts actions at the right end of the page's header row.
+templ AdminHeaderLayout(title, section string, actions templ.Component) {
+	@adminShell(title, section, nil, actions) {
+		{ children... }
+	}
+}
+
+templ adminShell(title, section string, aside, actions templ.Component) {
 	@document(title) {
 		<a href="#main-content" class="admin-skip-link">Skip to content</a>
 		<div class={ "admin-shell", templ.KV("admin-shell-aside", aside != nil) }>
 			@adminSidebar(section)
 			<main id="main-content" tabindex="-1" class="min-w-0">
-				@pageHeader(title)
+				@adminHeader(title, actions)
 				<div class="page-gutters page-content">
 					{ children... }
 				</div>

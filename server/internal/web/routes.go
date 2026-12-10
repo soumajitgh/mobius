@@ -56,6 +56,9 @@ var monitoringJS []byte
 //go:embed assets/session.js
 var sessionJS []byte
 
+//go:embed assets/session-metrics.js
+var sessionMetricsJS []byte
+
 //go:embed assets/alpine.min.js
 var alpineJS []byte
 
@@ -72,25 +75,26 @@ var assets = map[string]struct {
 	contentType string
 	body        []byte
 }{
-	"form.js":          {"application/javascript", formJS},
-	"dialog.js":        {"application/javascript", dialogJS},
-	"nav.js":           {"application/javascript", navJS},
-	"profiles.js":      {"application/javascript", profilesJS},
-	"projects.js":      {"application/javascript", projectsJS},
-	"monitoring.js":    {"application/javascript", monitoringJS},
-	"session.js":       {"application/javascript", sessionJS},
-	"alpine.min.js":    {"application/javascript", alpineJS},
-	"uplot.min.js":     {"application/javascript", uplotJS},
-	"app.css":          {"text/css; charset=utf-8", css},
-	"htmx.min.js":      {"text/javascript; charset=utf-8", htmx},
-	"geist.woff2":      {"font/woff2", geist},
-	"geist-mono.woff2": {"font/woff2", geistMono},
+	"form.js":            {"application/javascript", formJS},
+	"dialog.js":          {"application/javascript", dialogJS},
+	"nav.js":             {"application/javascript", navJS},
+	"profiles.js":        {"application/javascript", profilesJS},
+	"projects.js":        {"application/javascript", projectsJS},
+	"monitoring.js":      {"application/javascript", monitoringJS},
+	"session.js":         {"application/javascript", sessionJS},
+	"session-metrics.js": {"application/javascript", sessionMetricsJS},
+	"alpine.min.js":      {"application/javascript", alpineJS},
+	"uplot.min.js":       {"application/javascript", uplotJS},
+	"app.css":            {"text/css; charset=utf-8", css},
+	"htmx.min.js":        {"text/javascript; charset=utf-8", htmx},
+	"geist.woff2":        {"font/woff2", geist},
+	"geist-mono.woff2":   {"font/woff2", geistMono},
 }
 
 func Routes(ctx context.Context, service *system.Service, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects Projects, monitor Monitor, limit func(http.Handler) http.Handler, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(Security, requestTimeout)
-	projectPages := projectAdmin{Projects: projects, git: gitService, llm: llmService, stopping: ctx, logger: logger}
+	projectPages := projectAdmin{Projects: projects, git: gitService, llm: llmService, monitor: monitor, stopping: ctx, logger: logger}
 	if projects.Manager != nil {
 		r.Use(projectPages.withNavigation)
 	}

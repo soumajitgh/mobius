@@ -23,7 +23,8 @@ const (
 	eventLimit   = 256
 )
 
-// Series keys. Sandbox series are "sandbox/<project ID>/cpu" and ".../mem".
+// Series keys. Sandbox series are "session/<session ID>/cpu" and ".../mem":
+// each session runs in its own sandbox.
 const (
 	HostCPU      = "host.cpu"
 	HostUser     = "host.user"
@@ -33,8 +34,16 @@ const (
 	HostMemCache = "host.mem_cache"
 )
 
-func SandboxCPU(projectID string) string { return "sandbox/" + projectID + "/cpu" }
-func SandboxMem(projectID string) string { return "sandbox/" + projectID + "/mem" }
+// sandboxPrefix starts sandbox series keys. History saved before sandboxes
+// were per session used "sandbox/<project ID>/..."; queries skip it and it
+// ages out of the Store.
+const sandboxPrefix = "session/"
+
+func SandboxCPU(sessionID string) string { return sandboxPrefix + sessionID + "/cpu" }
+func SandboxMem(sessionID string) string { return sandboxPrefix + sessionID + "/mem" }
+
+// isHost reports whether a series key is one of the host series.
+func isHost(key string) bool { return strings.HasPrefix(key, "host.") }
 
 // Options configure a Collector. Containers and Store are optional.
 type Options struct {
@@ -58,12 +67,13 @@ type Collector struct {
 	prev     map[string]Counters
 	errored  bool
 
-	mu        sync.RWMutex
-	latest    Snapshot
-	series    map[string]*history
-	memLimits map[string]uint64
-	running   map[string]bool
-	events    []Event
+	mu     sync.RWMutex
+	latest Snapshot
+	series map[string]*history
+	// limits holds each sandbox's latest memory and CPU limits.
+	limits  map[string]sandboxLimit
+	running map[string]bool
+	events  []Event
 }
 
 func New(opts Options) *Collector {
@@ -75,7 +85,7 @@ func New(opts Options) *Collector {
 	}
 	return &Collector{
 		opts: opts, readHost: newHostReader(opts.DataDir).read, wake: make(chan struct{}, 1),
-		prev: map[string]Counters{}, series: map[string]*history{}, memLimits: map[string]uint64{},
+		prev: map[string]Counters{}, series: map[string]*history{}, limits: map[string]sandboxLimit{},
 	}
 }
 
@@ -250,22 +260,22 @@ func (c *Collector) record(snap Snapshot) []rollup {
 	}
 	running := make(map[string]bool, len(snap.Sandboxes))
 	for _, s := range snap.Sandboxes {
-		running[s.ProjectID] = true
-		c.memLimits[s.ProjectID] = s.MemLimit
-		put(SandboxMem(s.ProjectID), float64(s.MemUsed))
+		running[s.SessionID] = true
+		c.limits[s.SessionID] = sandboxLimit{mem: s.MemLimit, cpu: s.CPULimit}
+		put(SandboxMem(s.SessionID), float64(s.MemUsed))
 		if s.Warm {
-			put(SandboxCPU(s.ProjectID), s.CPU)
+			put(SandboxCPU(s.SessionID), s.CPU)
 		}
 	}
 	if c.running != nil {
 		for id := range running {
 			if !c.running[id] {
-				c.event(Event{At: snap.At, ProjectID: id, Kind: EventStarted})
+				c.event(Event{At: snap.At, SessionID: id, Kind: EventStarted})
 			}
 		}
 		for id := range c.running {
 			if !running[id] {
-				c.event(Event{At: snap.At, ProjectID: id, Kind: EventStopped})
+				c.event(Event{At: snap.At, SessionID: id, Kind: EventStopped})
 			}
 		}
 	}
@@ -314,6 +324,11 @@ func (c *Collector) prune(ctx context.Context) {
 			delete(c.series, key)
 		}
 	}
+	for id := range c.limits {
+		if c.series[SandboxMem(id)] == nil {
+			delete(c.limits, id)
+		}
+	}
 	c.events = slices.DeleteFunc(c.events, func(e Event) bool { return e.At.UnixMilli() < cutoff })
 }
 
@@ -336,7 +351,8 @@ type Series struct {
 	Range Range
 	Now   time.Time
 	Table Table
-	// Sandboxes lists projects with data in the window, sorted by ID.
+	// Sandboxes lists sessions whose sandbox has data in the window, sorted
+	// by ID.
 	Sandboxes []string
 	MemTotal  uint64
 	MemLimits map[string]uint64
@@ -355,13 +371,13 @@ func (c *Collector) Query(r Range, after int64) Series {
 	points := map[string][]Point{}
 	for key, h := range c.series {
 		t := h[r.tier]
-		if t.newest() < from {
+		id, sandbox := strings.CutPrefix(key, sandboxPrefix)
+		if t.newest() < from || !sandbox && !isHost(key) {
 			continue
 		}
-		if id, ok := strings.CutPrefix(key, "sandbox/"); ok && strings.HasSuffix(id, "/mem") {
-			id = strings.TrimSuffix(id, "/mem")
+		if id, ok := strings.CutSuffix(id, "/mem"); sandbox && ok {
 			out.Sandboxes = append(out.Sandboxes, id)
-			out.MemLimits[id] = c.memLimits[id]
+			out.MemLimits[id] = c.limits[id].mem
 		}
 		points[key] = t.since(start)
 	}
@@ -376,4 +392,35 @@ func (c *Collector) Query(r Range, after int64) Series {
 		}
 	}
 	return out
+}
+
+type sandboxLimit struct {
+	mem uint64
+	cpu float64
+}
+
+// SessionSeries is one session sandbox's recent raw samples, aligned on T.
+// Its columns are named by SandboxCPU and SandboxMem.
+type SessionSeries struct {
+	Now      time.Time
+	Table    Table
+	MemLimit uint64
+	CPULimit float64
+}
+
+// Session returns the raw samples of one session's sandbox from the last
+// span. With after set, only points at or after it are returned.
+func (c *Collector) Session(id string, span time.Duration, after int64) SessionSeries {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	now := c.opts.Clock()
+	start := max(now.Add(-span).UnixMilli(), after)
+	points := map[string][]Point{}
+	for _, key := range []string{SandboxCPU(id), SandboxMem(id)} {
+		if h := c.series[key]; h != nil {
+			points[key] = h[rawTier].since(start)
+		}
+	}
+	limit := c.limits[id]
+	return SessionSeries{Now: now, Table: align(points), MemLimit: limit.mem, CPULimit: limit.cpu}
 }

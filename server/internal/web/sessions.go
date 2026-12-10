@@ -61,6 +61,9 @@ func (a projectAdmin) sessionRoutes(r chi.Router, limit func(http.Handler) http.
 	r.With(limit).Post("/projects/{id}/sessions", a.createSession)
 	r.Get(base, a.sessionPage)
 	r.Get(base+"/status", a.sessionStatus)
+	if a.monitor != nil {
+		r.Get(base+"/metrics", a.sessionMetrics)
+	}
 	r.Get(base+"/stream", a.sessionStream)
 	r.With(limit).Post(base+"/messages", a.sendMessage)
 	r.Post(base+"/cancel", a.cancelTurn)
@@ -183,23 +186,16 @@ func (a projectAdmin) loadSession(w http.ResponseWriter, r *http.Request) (*sess
 	return nil, false
 }
 
-func sessionStatusLabel(s session.Status) string {
-	switch s {
-	case session.Starting:
-		return "Starting"
-	case session.Ready:
-		return "Ready"
-	}
-	return "Failed"
-}
-
 func (a projectAdmin) sessionView(r *http.Request, s *session.Session) (pages.SessionPage, error) {
 	view := pages.SessionPage{
 		ID: s.ID, ProjectID: s.ProjectID, Title: s.Title, URL: sessionURL(s.ProjectID, s.ID),
-		Status: string(s.Status), StatusLabel: sessionStatusLabel(s.Status), Error: s.LastError,
+		Status: string(s.Status), Error: s.LastError,
 		Branch:  protocol.Branch(s.ID),
 		Harness: s.Harness, HarnessSession: s.HarnessSessionID, Profile: s.ProfileID,
 		Created: s.CreatedAt.Local().Format("2 Jan 2006, 15:04"),
+	}
+	if a.monitor != nil {
+		view.MetricsURL = sessionURL(s.ProjectID, s.ID) + "/metrics"
 	}
 	if !s.StartedAt.IsZero() {
 		view.Started = s.StartedAt.Local().Format("2 Jan 2006, 15:04")
