@@ -88,11 +88,11 @@ func setup(t *testing.T, oauth llm.ChatGPTAuthenticator) fixture {
 // Project modes for newFixture.
 const (
 	noProjects = iota
-	withSandboxes
+	withProjects
 )
 
 // newFixture serves the admin dashboard. With projects, it uses a real
-// project registry and fakes for sandboxes and the build queue.
+// project registry and a session manager with a scripted runtime.
 func newFixture(t *testing.T, oauth llm.ChatGPTAuthenticator, projects int) fixture {
 	t.Helper()
 	ctx := t.Context()

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -91,6 +93,14 @@ func setup(t *testing.T, runtime *fakeRuntime) (*session.Manager, *sql.DB, strin
 
 func setupWith(t *testing.T, runtime session.Runtime, opts ...func(*session.Options)) (*session.Manager, *sql.DB, string) {
 	t.Helper()
+	m, db, p, _ := setupProject(t, runtime, opts...)
+	return m, db, p.ID
+}
+
+// setupProject creates a project and a session manager; the returned
+// workspace lets options clone sessions from the project.
+func setupProject(t *testing.T, runtime session.Runtime, opts ...func(*session.Options)) (*session.Manager, *sql.DB, *project.Project, project.Workspace) {
+	t.Helper()
 	data, err := config.NewDataDir(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +128,11 @@ func setupWith(t *testing.T, runtime session.Runtime, opts ...func(*session.Opti
 	if err != nil {
 		t.Fatal(err)
 	}
-	options := session.Options{Runtime: runtime, Profiles: profiles{}}
+	workspace, err := project.NewWorkspace(data.ProjectsPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := session.Options{Runtime: runtime, Profiles: profiles{}, Projects: projects, Workspace: workspace}
 	for _, opt := range opts {
 		opt(&options)
 	}
@@ -127,7 +141,7 @@ func setupWith(t *testing.T, runtime session.Runtime, opts ...func(*session.Opti
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Close)
-	return m, db.Pool, p.ID
+	return m, db.Pool, p, workspace
 }
 
 func create(t *testing.T, m *session.Manager, projectID string) *session.Session {
@@ -196,7 +210,7 @@ func TestStartFailuresAndRetry(t *testing.T) {
 			_ = out.Encode(protocol.Event{Type: protocol.EventError, Error: "provider authentication required"})
 			return 1, nil
 		}, "The harness could not start: provider authentication required"},
-		{func(protocol.StartRequest, *json.Encoder) (int, error) { return 0, sandbox.ErrUnprovisioned }, "Build the project's sandbox"},
+		{func(protocol.StartRequest, *json.Encoder) (int, error) { return 0, sandbox.ErrNoBaseImage }, "The sandbox image mobius/base:v1 is missing."},
 		{func(protocol.StartRequest, *json.Encoder) (int, error) { return 2, nil }, "The runner exited with code 2."},
 	}
 	for _, failure := range failures {
@@ -270,5 +284,64 @@ func TestNewRecoversInterruptedStarts(t *testing.T) {
 	got, err := m.Get(t.Context(), s.ID)
 	if err != nil || got.Status != session.Failed || got.LastError == "" {
 		t.Fatalf("recovered session = %+v, %v", got, err)
+	}
+}
+
+// setupRuntime records the setup script runs and answers the session host
+// like fakeRuntime.
+type setupRuntime struct {
+	*fakeRuntime
+	setups int
+}
+
+func (r *setupRuntime) ExecSession(ctx context.Context, projectID, sessionID string, argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	if argv[0] == "bash" {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.setups++
+		return 0, nil
+	}
+	return r.fakeRuntime.ExecSession(ctx, projectID, sessionID, argv, stdin, stdout, stderr)
+}
+
+func TestStartClonesWorkspaceAndRunsSetup(t *testing.T) {
+	runtime := &setupRuntime{fakeRuntime: &fakeRuntime{script: ready}}
+	m, _, p, workspace := setupProject(t, runtime)
+	s := settled(t, m, create(t, m, p.ID).ID)
+	if s.Status != session.Ready {
+		t.Fatalf("session = %q %q", s.Status, s.LastError)
+	}
+	// A project without a repository starts each session in an empty one, on
+	// the session's branch.
+	dir := workspace.SessionWorkspace(p.ID, s.ID)
+	head, err := os.ReadFile(filepath.Join(dir, ".git", "HEAD"))
+	if err != nil || strings.TrimSpace(string(head)) != "ref: refs/heads/"+protocol.Branch(s.ID) {
+		t.Fatalf("session HEAD = %q, %v", head, err)
+	}
+	if runtime.setups != 0 {
+		t.Fatal("ran a setup script the repository does not have")
+	}
+
+	// The clone survives a restart, and the repository's setup script runs.
+	if err := os.MkdirAll(filepath.Join(dir, ".mobius"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".mobius", "setup.sh"), []byte("true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Start(t.Context(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if s = settled(t, m, s.ID); s.Status != session.Ready {
+		t.Fatalf("restarted session = %q %q", s.Status, s.LastError)
+	}
+	runtime.mu.Lock()
+	setups := runtime.setups
+	runtime.mu.Unlock()
+	if setups != 1 {
+		t.Fatalf("setup script ran %d times, want 1", setups)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".mobius", "setup.sh")); err != nil {
+		t.Fatal("the restart replaced the session's clone")
 	}
 }

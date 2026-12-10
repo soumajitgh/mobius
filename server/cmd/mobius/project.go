@@ -11,47 +11,40 @@ import (
 
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/database"
-	"github.com/soumajitgh/mobius/server/internal/gitprovider"
-	identitysqlite "github.com/soumajitgh/mobius/server/internal/identity/sqlite"
 	"github.com/soumajitgh/mobius/server/internal/project"
-	"github.com/soumajitgh/mobius/server/internal/sandbox"
-	"github.com/soumajitgh/mobius/server/internal/sandbox/docker"
 	"github.com/soumajitgh/mobius/server/migrations"
 )
 
-func runProject(command string, args []string) int {
-	flags := flag.NewFlagSet(command, flag.ContinueOnError)
+// runCreateProject registers a project. Its sessions clone the repository
+// when they start.
+func runCreateProject(args []string) int {
+	flags := flag.NewFlagSet("create-project", flag.ContinueOnError)
 	var create project.CreateRequest
-	id := ""
-	if command == "create-project" {
-		flags.StringVar(&create.Name, "name", "", "project name")
-		flags.StringVar(&create.RepositoryURL, "repository", "", "HTTPS Git URL (empty initializes a repository)")
-		flags.StringVar(&create.DefaultBranch, "branch", "", "branch to check out")
-		flags.StringVar(&create.Description, "description", "", "project description")
-		flags.StringVar(&create.SetupInstructions, "setup", "", "development setup instructions")
-	} else {
-		flags.StringVar(&id, "project", "", "existing project ID")
-	}
+	flags.StringVar(&create.Name, "name", "", "project name")
+	flags.StringVar(&create.RepositoryURL, "repository", "", "HTTPS Git URL (empty starts sessions in an empty repository)")
+	flags.StringVar(&create.DefaultBranch, "branch", "", "branch sessions start from")
+	flags.StringVar(&create.Description, "description", "", "project description")
+	flags.StringVar(&create.SetupInstructions, "setup", "", "development setup instructions")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
 	}
-	if flags.NArg() != 0 || (command == "provision-project" && id == "") {
+	if flags.NArg() != 0 {
 		flags.Usage()
 		return 2
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := provisionProject(ctx, create, id); err != nil {
+	if err := createProject(ctx, create); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	return 0
 }
 
-func provisionProject(ctx context.Context, create project.CreateRequest, id string) error {
+func createProject(ctx context.Context, create project.CreateRequest) error {
 	if err := config.LoadDotEnv(); err != nil {
 		return err
 	}
@@ -71,44 +64,14 @@ func provisionProject(ctx context.Context, create project.CreateRequest, id stri
 	if _, err = migration.Up(ctx); err != nil {
 		return err
 	}
-	owner, err := identitysqlite.New(db.DB).Owner(ctx)
-	if err != nil {
-		return fmt.Errorf("resolve onboarded Mobius owner: %w", err)
-	}
 	projects, err := project.New(ctx, db.Pool, cfg.DataDir.ProjectsPath())
 	if err != nil {
 		return err
 	}
-	engine, err := docker.New(ctx)
+	p, err := projects.Create(ctx, create)
 	if err != nil {
 		return err
 	}
-	defer engine.Close()
-	ws, err := project.NewWorkspace(cfg.DataDir.ProjectsPath())
-	if err != nil {
-		return err
-	}
-	life, err := sandbox.New(db.Pool, ws, engine, cfg.SandboxLimits)
-	if err != nil {
-		return err
-	}
-	if id == "" {
-		p, err := projects.Create(ctx, create)
-		if err != nil {
-			return err
-		}
-		id = p.ID
-		fmt.Fprintln(os.Stdout, "Project", id)
-	}
-	git, err := gitprovider.New(db.Pool, cfg.Secret, nil)
-	if err != nil {
-		return err
-	}
-	p := sandbox.Provisioner{Lifecycle: life, Projects: projects, Git: git}
-	s, err := p.Provision(ctx, sandbox.ProvisionRequest{ProjectID: id, Owner: owner.ID})
-	if err != nil {
-		return err
-	}
-	fmt.Fprintln(os.Stdout, s.ImageTag, s.ImageID)
+	fmt.Fprintln(os.Stdout, "Project", p.ID)
 	return nil
 }

@@ -15,9 +15,7 @@ import (
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
 	"github.com/soumajitgh/mobius/server/internal/metrics"
-	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/system"
-	"github.com/soumajitgh/mobius/server/internal/web/templates/components"
 	"github.com/soumajitgh/mobius/server/internal/web/templates/pages"
 	"go.uber.org/zap"
 )
@@ -85,15 +83,14 @@ func (m monitoring) render(w http.ResponseWriter, r *http.Request, view templ.Co
 	_, _ = body.WriteTo(w)
 }
 
-// projectInfo is what the page shows about each project's sandbox.
+// projectInfo is what the page shows about each project.
 type projectInfo struct {
-	name    string
-	slot    int
-	order   int
-	sandbox *sandbox.Sandbox
+	name  string
+	slot  int
+	order int
 }
 
-// projectIndex maps project IDs to names, chart colors and sandbox records.
+// projectIndex maps project IDs to names and chart colors.
 // Colors follow creation order so a project keeps its color across pages.
 func (m monitoring) projectIndex(ctx context.Context) map[string]*projectInfo {
 	out := map[string]*projectInfo{}
@@ -111,17 +108,6 @@ func (m monitoring) projectIndex(ctx context.Context) map[string]*projectInfo {
 			slot = i + 1
 		}
 		out[p.ID] = &projectInfo{name: p.Name, slot: slot, order: i}
-	}
-	if m.projects.Sandboxes != nil {
-		sandboxes, err := m.projects.Sandboxes.List(ctx)
-		if err != nil {
-			m.logger.Warnw("list sandboxes for monitoring", "error", err)
-		}
-		for _, s := range sandboxes {
-			if info := out[s.ProjectID]; info != nil {
-				info.sandbox = &s
-			}
-		}
 	}
 	return out
 }
@@ -183,9 +169,6 @@ func (m monitoring) summaryView(ctx context.Context) pages.MonitorSummary {
 	}
 	for id, info := range index {
 		sample, running := samples[id]
-		if info.sandbox == nil && !running {
-			continue
-		}
 		s.Total++
 		s.Sandboxes = append(s.Sandboxes, sandboxRow(id, info, sample, running))
 	}
@@ -217,21 +200,11 @@ func (p *projectInfo) orderOr() int {
 
 func sandboxRow(id string, info *projectInfo, sample metrics.Sandbox, running bool) pages.SandboxRow {
 	row := pages.SandboxRow{ProjectID: id, Name: info.name, Slot: info.slot, Running: running}
-	switch {
-	case running:
-		row.Status, row.StatusLabel, row.Uptime = components.ProjectReady, "Running", sample.Status
-	case info.sandbox != nil && info.sandbox.Building():
-		row.Status, row.StatusLabel = components.ProjectBuilding, "Building"
-	case info.sandbox != nil && info.sandbox.Status == sandbox.Failed:
-		row.Status, row.StatusLabel = components.ProjectFailed, "Failed"
-	case info.sandbox != nil && info.sandbox.ImageID == "":
-		row.StatusLabel = "Not built"
-	default:
-		row.StatusLabel = "Stopped"
-	}
 	if !running {
+		row.StatusLabel = "Stopped"
 		return row
 	}
+	row.Status, row.StatusLabel, row.Uptime = pages.StatusReady, "Running", sample.Status
 	if sample.Warm {
 		row.CPU = formatNumber(sample.CPU)
 		row.CPUMeter = meter(sample.CPU)

@@ -17,7 +17,6 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/project"
-	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/session"
 	"github.com/soumajitgh/mobius/server/internal/web/templates/components"
 	"github.com/soumajitgh/mobius/server/internal/web/templates/pages"
@@ -32,26 +31,10 @@ type ProjectManager interface {
 	Delete(context.Context, string) error
 }
 
-// SandboxReader reads sandbox records.
-type SandboxReader interface {
-	Get(context.Context, string) (*sandbox.Sandbox, error)
-	List(context.Context) ([]sandbox.Sandbox, error)
-}
-
-// BuildQueue runs sandbox builds in the background.
-type BuildQueue interface {
-	Enqueue(sandbox.ProvisionRequest) error
-	Cancel(projectID string) bool
-	State(projectID string) sandbox.JobState
-}
-
 // Projects groups the project services the dashboard uses. Without a
-// Manager the project pages are not mounted; with one, Sandboxes and Jobs are
-// required because every project builds in a Docker sandbox.
+// Manager the project pages are not mounted.
 type Projects struct {
-	Manager   ProjectManager
-	Sandboxes SandboxReader
-	Jobs      BuildQueue
+	Manager ProjectManager
 	// Sessions is optional; without it the session pages are not mounted.
 	Sessions SessionManager
 	// Conversations is optional; without it session pages show no transcript
@@ -79,7 +62,6 @@ func (a projectAdmin) routes(r chi.Router, limit func(http.Handler) http.Handler
 	r.Get("/projects/new", a.newProject)
 	r.Get("/projects/new/repositories", a.repositories)
 	r.With(limit).Post("/projects", a.create)
-	r.With(limit).Post("/projects/{id}/provision", a.provision)
 	r.Post("/projects/{id}/delete", a.deleteProject)
 	if a.Sessions != nil {
 		a.sessionRoutes(r, limit)
@@ -126,55 +108,15 @@ func (a projectAdmin) navigation(ctx context.Context, folded map[string]bool) []
 		a.logger.Warnw("list projects for navigation", "error", err)
 		return nil
 	}
-	statuses, startable := a.statuses(ctx, projects)
 	sessions := a.navSessions(ctx)
 	nav := make([]components.NavProject, len(projects))
 	for i, p := range projects {
-		nav[i] = components.NavProject{ID: p.ID, Name: p.Name, Status: statuses[p.ID], Sessions: sessions[p.ID], DeleteAction: projectsPath + "/" + p.ID + "/delete", Folded: folded[p.ID]}
-		switch build := projectsPath + "/" + p.ID + "/provision"; statuses[p.ID] {
-		case components.ProjectFailed:
-			nav[i].RetryBuildAction, nav[i].RebuildAction = build, build
-		case components.ProjectQueued, components.ProjectBuilding:
-		default:
-			nav[i].RebuildAction = build
-		}
-		if a.Sessions != nil && startable[p.ID] {
+		nav[i] = components.NavProject{ID: p.ID, Name: p.Name, Sessions: sessions[p.ID], DeleteAction: projectsPath + "/" + p.ID + "/delete", Folded: folded[p.ID]}
+		if a.Sessions != nil {
 			nav[i].NewSessionAction = projectsPath + "/" + p.ID + "/sessions"
 		}
 	}
 	return nav
-}
-
-// statuses maps project IDs to sidebar status markers, and reports which
-// projects can start sessions.
-func (a projectAdmin) statuses(ctx context.Context, projects []project.Project) (map[string]string, map[string]bool) {
-	out, startable := map[string]string{}, map[string]bool{}
-	sandboxes, err := a.Sandboxes.List(ctx)
-	if err != nil {
-		a.logger.Warnw("list sandboxes for navigation", "error", err)
-	}
-	for _, s := range sandboxes {
-		startable[s.ProjectID] = sessionReady(&s, a.Jobs.State(s.ProjectID))
-		switch {
-		case s.Building():
-			out[s.ProjectID] = components.ProjectBuilding
-		case s.Stage == "ready" || (s.Stage == "" && s.ImageID != ""):
-			out[s.ProjectID] = components.ProjectReady
-		case s.Stage == "failed" || s.Stage == "unhealthy":
-			out[s.ProjectID] = components.ProjectFailed
-		}
-	}
-	for _, p := range projects {
-		switch job := a.Jobs.State(p.ID); {
-		case job.Running:
-			out[p.ID] = components.ProjectBuilding
-		case job.Queued:
-			out[p.ID] = components.ProjectQueued
-		case job.Error != "" && out[p.ID] == "":
-			out[p.ID] = components.ProjectFailed
-		}
-	}
-	return out, startable
 }
 
 func (a projectAdmin) list(w http.ResponseWriter, r *http.Request) {
@@ -183,31 +125,15 @@ func (a projectAdmin) list(w http.ResponseWriter, r *http.Request) {
 		Error(w, r, http.StatusServiceUnavailable)
 		return
 	}
-	statuses, _ := a.statuses(r.Context(), projects)
 	rows := make([]pages.ProjectRow, len(projects))
 	for i, p := range projects {
 		repo := p.RepositoryURL
 		if repo == "" {
 			repo = "Empty repository"
 		}
-		status := statuses[p.ID]
-		rows[i] = pages.ProjectRow{ID: p.ID, Name: p.Name, Repository: repo, Status: status, StatusLabel: navStatusLabel(status)}
+		rows[i] = pages.ProjectRow{ID: p.ID, Name: p.Name, Repository: repo}
 	}
 	llmAdmin{logger: a.logger}.render(w, r, http.StatusOK, pages.Projects(rows, projectNotice(r.URL.Query().Get("notice"))))
-}
-
-func navStatusLabel(status string) string {
-	switch status {
-	case components.ProjectQueued:
-		return "Queued"
-	case components.ProjectBuilding:
-		return "Building"
-	case components.ProjectReady:
-		return "Ready"
-	case components.ProjectFailed:
-		return "Needs attention"
-	}
-	return "Not built"
 }
 
 // sources lists the repository picker tabs: each provider the owner has
@@ -464,7 +390,7 @@ func (a projectAdmin) create(w http.ResponseWriter, r *http.Request) {
 		a.renderForm(w, r, http.StatusUnprocessableEntity, form)
 		return
 	}
-	p, err := a.Manager.Create(r.Context(), req)
+	_, err = a.Manager.Create(r.Context(), req)
 	if errors.Is(err, project.ErrInvalid) {
 		message := strings.TrimPrefix(err.Error(), project.ErrInvalid.Error()+": ")
 		if strings.Contains(message, "branch") {
@@ -481,15 +407,10 @@ func (a projectAdmin) create(w http.ResponseWriter, r *http.Request) {
 		a.renderForm(w, r, http.StatusServiceUnavailable, form)
 		return
 	}
-	location := projectsPath
-	if err := a.Jobs.Enqueue(sandbox.ProvisionRequest{ProjectID: p.ID, Owner: middleware.Principal(r).User.ID}); err != nil {
-		a.logger.Warnw("queue project build", "project", p.ID, "error", err)
-		location += "?notice=queue"
-	}
-	redirectAdmin(w, r, location)
+	redirectAdmin(w, r, projectsPath)
 }
 
-// checkRemote accepts the credential-free HTTPS remotes that provisioning clones.
+// checkRemote accepts the credential-free HTTPS remotes that sessions clone.
 func checkRemote(raw string) string {
 	u, err := url.Parse(raw)
 	if raw == "" {
@@ -526,24 +447,8 @@ func (a projectAdmin) load(w http.ResponseWriter, r *http.Request) (*project.Pro
 	return nil, false
 }
 
-// provision queues a new sandbox build, such as a retry after a failed one,
-// and returns to the page the sidebar sent it from.
-func (a projectAdmin) provision(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.load(w, r)
-	if !ok || !parseForm(w, r) {
-		return
-	}
-	err := a.Jobs.Enqueue(sandbox.ProvisionRequest{ProjectID: p.ID, Owner: middleware.Principal(r).User.ID})
-	if err != nil && !errors.Is(err, sandbox.ErrBuildPending) {
-		a.logger.Errorw("queue project build", "project", p.ID, "error", err)
-		Error(w, r, http.StatusServiceUnavailable)
-		return
-	}
-	redirectAdmin(w, r, returnTo(r, ""))
-}
-
-// deleteProject deletes the project's sessions, with their sandboxes and
-// workspaces, drops any pending build, then removes the project.
+// deleteProject deletes the project's sessions, with their containers and
+// workspaces, then removes the project.
 func (a projectAdmin) deleteProject(w http.ResponseWriter, r *http.Request) {
 	p, ok := a.load(w, r)
 	if !ok || !parseForm(w, r) {
@@ -564,7 +469,6 @@ func (a projectAdmin) deleteProject(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	a.Jobs.Cancel(p.ID)
 	if err := a.Manager.Delete(r.Context(), p.ID); err != nil && !errors.Is(err, project.ErrNotFound) {
 		a.logger.Errorw("delete project", "project", p.ID, "error", err)
 		Error(w, r, http.StatusServiceUnavailable)
@@ -589,10 +493,6 @@ func returnTo(r *http.Request, gone string) string {
 // projectNotice explains why the projects page was shown instead.
 func projectNotice(code string) string {
 	switch code {
-	case "queue":
-		return "The project was created, but its sandbox build could not be queued."
-	case "sandbox":
-		return "Sessions start once the project's sandbox is built and no build is pending."
 	case "profile":
 		return "Save an LLM profile that uses an API key to start a session."
 	}

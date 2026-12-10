@@ -3,7 +3,7 @@ package sandbox
 import "errors"
 
 var (
-	ErrNotFound      = errors.New("sandbox not found")
-	ErrUnprovisioned = errors.New("sandbox has no project image")
-	ErrNotRunning    = errors.New("sandbox is not running")
+	ErrNotRunning = errors.New("sandbox is not running")
+	// ErrNoBaseImage reports that the Mobius base image is not built or pulled.
+	ErrNoBaseImage = errors.New("sandbox base image " + BaseImageTag + " is missing")
 )

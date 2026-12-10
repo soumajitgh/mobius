@@ -122,7 +122,7 @@ templ sessionInfo(p SessionPage) {
 templ SessionStatus(p SessionPage) {
 	<section
 		id="session-status"
-		class="provision-card session-status"
+		class="status-card session-status"
 		data-state={ p.Status }
 		aria-labelledby="session-headline"
 		if p.Status == SessionStarting {
@@ -154,8 +154,8 @@ templ SessionStatus(p SessionPage) {
 			</p>
 		</header>
 		if p.Status == SessionStarting {
-			<p class="provision-activity" role="status" aria-live="polite">
-				<span class="provision-pulse" aria-hidden="true"></span>
+			<p class="status-activity" role="status" aria-live="polite">
+				<span class="activity-pulse" aria-hidden="true"></span>
 				<span class="min-w-0 truncate">Preparing { p.Branch }</span>
 			</p>
 			<noscript><a class="w-fit text-sm underline" href={ sessionPath(p, "") }>Refresh status</a></noscript>
@@ -222,11 +222,11 @@ func hasProfile(options []ProfileOption, id string) bool {
 templ sessionBadge(status, label string) {
 	switch status {
 		case SessionStarting:
-			@statusBadge(ProvisionBuilding, label)
+			@statusBadge(StatusBusy, label)
 		case SessionReady:
-			@statusBadge(ProvisionReady, label)
+			@statusBadge(StatusReady, label)
 		default:
-			@statusBadge(ProvisionFailed, label)
+			@statusBadge(StatusFailed, label)
 	}
 }
 
@@ -276,7 +276,7 @@ templ sessionChat(p SessionPage) {
 					x-cloak
 				}
 			>
-				<span class="provision-pulse" aria-hidden="true"></span>
+				<span class="activity-pulse" aria-hidden="true"></span>
 				The agent is working…
 			</p>
 		</div>

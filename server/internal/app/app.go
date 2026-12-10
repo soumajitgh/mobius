@@ -93,12 +93,12 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	syncGit := syncGitTokensHook(identityStore, gitService, cfg.GitEnvironment, logger)
 	identityService := identity.New(identityStore, cfg.Secret, logger, syncKeys, syncGit)
 
-	// Docker is required: every project builds and runs in a sandbox container.
+	// Docker is required: every session runs in its own sandbox container.
 	ping, cancel := context.WithTimeout(ctx, 5*time.Second)
 	engine, err := docker.New(ping)
 	cancel()
 	if err != nil {
-		return fmt.Errorf("project sandboxes require Docker Engine on this host: %w", err)
+		return fmt.Errorf("session sandboxes require Docker Engine on this host: %w", err)
 	}
 	defer engine.Close()
 	workspace, err := project.NewWorkspace(cfg.DataDir.ProjectsPath())
@@ -113,15 +113,8 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	err = sandboxes.Recover(recovery)
 	cancel()
 	if err != nil {
-		logger.Warnw("recover project sandboxes", "error", err)
+		logger.Warnw("remove orphan session containers", "error", err)
 	}
-	provisioner := &sandbox.Provisioner{Lifecycle: sandboxes, Projects: projects, Git: gitService}
-	jobs := sandbox.NewJobs(ctx, provisioner.Provision, func(req sandbox.ProvisionRequest, err error) {
-		logger.Warnw("project sandbox build failed", "project", req.ProjectID, "error", err)
-	})
-	// Stopping cancels a running build and waits for its cleanup.
-	defer jobs.Stop()
-	projectServices.Sandboxes, projectServices.Jobs = sandboxes, jobs
 	devices := push.NewDevices(db.Pool)
 	var notifier session.Notifier
 	if cfg.ExpoPush {
@@ -129,7 +122,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 		defer expo.Close()
 		notifier = expo
 	}
-	sessions, err := session.New(ctx, db.Pool, session.Options{Runtime: sandboxes, Workspace: workspace, Profiles: llmService, Notifier: notifier, Logger: logger})
+	sessions, err := session.New(ctx, db.Pool, session.Options{Runtime: sandboxes, Workspace: workspace, Projects: projects, Git: gitService, Profiles: llmService, Notifier: notifier, Logger: logger})
 	if err != nil {
 		return err
 	}

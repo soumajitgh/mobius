@@ -87,16 +87,11 @@ func TestProjectsPersistWithSetupInstructions(t *testing.T) {
 	if err != nil || !exists {
 		t.Fatalf("workspace exists = %v, %v", exists, err)
 	}
-	for _, path := range []string{workspace.ProjectRoot(first.ID), workspace.WorkspacePath(first.ID), workspace.RepositoryPath(first.ID), workspace.LogsPath(first.ID)} {
-		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !info.IsDir() || info.Mode().Perm() != 0o700 {
-			t.Fatalf("workspace directory %s has mode %v", path, info.Mode())
-		}
+	info, err := os.Stat(workspace.ProjectRoot(first.ID))
+	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+		t.Fatalf("project directory = %v, %v", info, err)
 	}
-	source := filepath.Join(workspace.RepositoryPath(first.ID), "uncommitted.txt")
+	source := filepath.Join(workspace.ProjectRoot(first.ID), "uncommitted.txt")
 	if err := os.WriteFile(source, []byte("local edits"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -219,8 +214,8 @@ func TestValidationAndFailedCreateRollback(t *testing.T) {
 		t.Fatalf("project after failed update = %+v, %v", got, err)
 	}
 	for _, id := range []string{"../escape", p.ID + "/..", strings.ToUpper(p.ID), uuid.Nil.String()} {
-		if workspace.ProjectRoot(id) != "" || workspace.WorkspacePath(id) != "" ||
-			workspace.RepositoryPath(id) != "" || workspace.SessionsPath(id) != "" || workspace.LogsPath(id) != "" {
+		if workspace.ProjectRoot(id) != "" || workspace.SessionRoot(id, p.ID) != "" || workspace.SessionRoot(p.ID, id) != "" ||
+			workspace.SessionWorkspace(p.ID, id) != "" || workspace.SessionState(p.ID, id) != "" {
 			t.Fatalf("derived paths for invalid ID %q", id)
 		}
 		if _, err := workspace.Exists(id); !errors.Is(err, project.ErrInvalid) {
@@ -242,49 +237,35 @@ func TestRecoveryPreservesRetainedDataAndSymlinks(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// An empty directory from an interrupted creation is removed.
 	partial := nanoid.New()
-	if err := os.MkdirAll(workspace.RepositoryPath(partial), 0o700); err != nil {
+	if err := os.Mkdir(workspace.ProjectRoot(partial), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// Anything with content is kept.
 	populated := nanoid.New()
-	if err := os.MkdirAll(workspace.RepositoryPath(populated), 0o700); err != nil {
+	file := filepath.Join(workspace.SessionWorkspace(populated, nanoid.New()), "notes.txt")
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	file := filepath.Join(workspace.RepositoryPath(populated), ".git")
-	if err := os.WriteFile(file, []byte("gitdir: elsewhere"), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte("local changes"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// A symlink in place of a project directory is refused and never followed.
 	linked := nanoid.New()
-	if err := os.Mkdir(workspace.ProjectRoot(linked), 0o700); err != nil {
-		t.Fatal(err)
-	}
 	outside := t.TempDir()
-	protected := filepath.Join(outside, "repository")
-	if err := os.Mkdir(protected, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, workspace.WorkspacePath(linked)); err != nil {
+	if err := os.Symlink(outside, workspace.ProjectRoot(linked)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := workspace.Exists(linked); !errors.Is(err, project.ErrUnsafeWorkspace) {
-		t.Fatalf("exists with symlinked workspace = %v", err)
-	}
-	internal := nanoid.New()
-	if err := os.Mkdir(workspace.ProjectRoot(internal), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join("..", deleted.ID, "workspace"), workspace.WorkspacePath(internal)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := workspace.Exists(internal); !errors.Is(err, project.ErrUnsafeWorkspace) {
-		t.Fatalf("exists with internal symlink = %v", err)
+		t.Fatalf("exists with a symlinked project directory = %v", err)
 	}
 
 	manager(t, db, data)
 	if _, err := os.Lstat(workspace.ProjectRoot(partial)); !os.IsNotExist(err) {
 		t.Fatalf("partial workspace after recovery = %v", err)
 	}
-	for _, path := range []string{file, protected, workspace.WorkspacePath(linked), workspace.WorkspacePath(internal), workspace.RepositoryPath(deleted.ID)} {
+	for _, path := range []string{file, outside, workspace.ProjectRoot(linked), workspace.ProjectRoot(deleted.ID)} {
 		if _, err := os.Lstat(path); err != nil {
 			t.Fatalf("recovery removed %s: %v", path, err)
 		}
