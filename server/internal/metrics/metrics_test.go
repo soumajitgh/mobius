@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -133,7 +134,7 @@ func TestCollectorRecordsSandboxesAndEvents(t *testing.T) {
 	clock := func() time.Time { return now }
 	read := now
 	fake := &fakeContainers{
-		running:  []Runtime{{ProjectID: "p1", ContainerID: "c1", Status: "Up 2 minutes"}},
+		running:  []Runtime{{ProjectID: "p1", SessionID: "s1", ContainerID: "c1", Status: "Up 2 minutes"}},
 		counters: map[string]Counters{"c1": {Read: read, CPUNanos: 0, MemUsed: 100, MemLimit: 1000}},
 	}
 	c := New(Options{Containers: fake, CPULimit: 2, Clock: clock})
@@ -159,11 +160,11 @@ func TestCollectorRecordsSandboxesAndEvents(t *testing.T) {
 	c.tick(ctx)
 
 	series := c.Query(LookupRange("15m"), 0)
-	if len(series.Sandboxes) != 1 || series.Sandboxes[0] != "p1" || series.MemLimits["p1"] != 1000 {
+	if len(series.Sandboxes) != 1 || series.Sandboxes[0] != "s1" || series.MemLimits["s1"] != 1000 {
 		t.Fatalf("sandboxes = %v, limits = %v", series.Sandboxes, series.MemLimits)
 	}
-	mem := series.Table.Avg[SandboxMem("p1")]
-	cpuSeries := series.Table.Avg[SandboxCPU("p1")]
+	mem := series.Table.Avg[SandboxMem("s1")]
+	cpuSeries := series.Table.Avg[SandboxCPU("s1")]
 	if len(mem) != 2 || *mem[0] != 100 || *mem[1] != 300 || cpuSeries[0] != nil || *cpuSeries[1] != 50 {
 		t.Fatalf("memory %v, cpu %v", mem, cpuSeries)
 	}
@@ -181,6 +182,57 @@ func TestCollectorRecordsSandboxesAndEvents(t *testing.T) {
 	c.tick(ctx)
 	if !c.Latest().DockerErr || len(c.Query(LookupRange("15m"), 0).Events) != 1 {
 		t.Fatal("a Docker outage was not reported or produced events")
+	}
+}
+
+// Two sessions of one project run in separate sandboxes and keep separate
+// series; history from before sandboxes were per session is ignored.
+func TestCollectorKeepsSandboxesPerSession(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	clock := func() time.Time { return now }
+	fake := &fakeContainers{
+		running: []Runtime{
+			{ProjectID: "p1", SessionID: "s1", ContainerID: "c1"},
+			{ProjectID: "p1", SessionID: "s2", ContainerID: "c2"},
+		},
+		counters: map[string]Counters{
+			"c1": {Read: now, MemUsed: 100, MemLimit: 1000},
+			"c2": {Read: now, MemUsed: 700, MemLimit: 2000},
+		},
+	}
+	c := New(Options{Containers: fake, CPULimit: 2, Clock: clock})
+	c.readHost = func(context.Context) (*Host, error) { return nil, errWarming }
+	c.history("sandbox/p1/mem").record(now.UnixMilli(), 5)
+	c.tick(t.Context())
+	now = now.Add(2 * time.Second)
+	fake.counters["c1"] = Counters{Read: now, CPUNanos: 2e9, MemUsed: 300, MemLimit: 1000}
+	fake.counters["c2"] = Counters{Read: now, MemUsed: 800, MemLimit: 2000}
+	c.tick(t.Context())
+
+	s := c.Session("s1", 5*time.Minute, 0)
+	mem, cpu := s.Table.Avg[SandboxMem("s1")], s.Table.Avg[SandboxCPU("s1")]
+	if len(mem) != 2 || *mem[0] != 100 || *mem[1] != 300 || cpu[0] != nil || *cpu[1] != 50 {
+		t.Fatalf("session memory %v, cpu %v", mem, cpu)
+	}
+	if s.MemLimit != 1000 || s.CPULimit != 2 {
+		t.Fatalf("session limits = %d, %v", s.MemLimit, s.CPULimit)
+	}
+	if after := c.Session("s1", 5*time.Minute, now.UnixMilli()); len(after.Table.Times) != 1 {
+		t.Fatalf("after query returned %d rows", len(after.Table.Times))
+	}
+	if missing := c.Session("gone", 5*time.Minute, 0); len(missing.Table.Times) != 0 || missing.MemLimit != 0 {
+		t.Fatalf("unknown session = %+v", missing)
+	}
+
+	series := c.Query(LookupRange("15m"), 0)
+	if !slices.Equal(series.Sandboxes, []string{"s1", "s2"}) || series.MemLimits["s2"] != 2000 {
+		t.Fatalf("sandboxes = %v, limits = %v", series.Sandboxes, series.MemLimits)
+	}
+	if other := series.Table.Avg[SandboxMem("s2")]; len(other) != 2 || *other[1] != 800 {
+		t.Fatalf("second session memory %v", other)
+	}
+	if _, ok := series.Table.Avg["sandbox/p1/mem"]; ok {
+		t.Fatal("the dashboard query returned project-keyed history")
 	}
 }
 
@@ -206,10 +258,10 @@ func TestStoreRestoresRollups(t *testing.T) {
 	clock := func() time.Time { return now }
 	store := NewStore(db.Pool)
 	first := New(Options{Store: store, Clock: clock})
-	first.record(Snapshot{At: now, Sandboxes: []Sandbox{{ProjectID: "p", MemUsed: 10}}})
-	first.record(Snapshot{At: now.Add(30 * time.Second), Sandboxes: []Sandbox{{ProjectID: "p", MemUsed: 30}}})
+	first.record(Snapshot{At: now, Sandboxes: []Sandbox{{ProjectID: "p", SessionID: "s", MemUsed: 10}}})
+	first.record(Snapshot{At: now.Add(30 * time.Second), Sandboxes: []Sandbox{{ProjectID: "p", SessionID: "s", MemUsed: 30}}})
 	// Crossing into the next minute closes and returns the first bucket.
-	rollups := first.record(Snapshot{At: now.Add(time.Minute), Sandboxes: []Sandbox{{ProjectID: "p", MemUsed: 50}}})
+	rollups := first.record(Snapshot{At: now.Add(time.Minute), Sandboxes: []Sandbox{{ProjectID: "p", SessionID: "s", MemUsed: 50}}})
 	if len(rollups) != 1 || rollups[0].Avg != 20 || rollups[0].Max != 30 {
 		t.Fatalf("rollups = %+v", rollups)
 	}
@@ -224,8 +276,8 @@ func TestStoreRestoresRollups(t *testing.T) {
 		t.Fatal(err)
 	}
 	day := second.Query(LookupRange("24h"), 0)
-	mem := day.Table.Avg[SandboxMem("p")]
-	if len(mem) != 2 || *mem[0] != 20 || *mem[1] != 50 || *day.Table.Max[SandboxMem("p")][0] != 30 {
+	mem := day.Table.Avg[SandboxMem("s")]
+	if len(mem) != 2 || *mem[0] != 20 || *mem[1] != 50 || *day.Table.Max[SandboxMem("s")][0] != 30 {
 		t.Fatalf("restored series = %v", day.Table)
 	}
 

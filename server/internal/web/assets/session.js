@@ -31,7 +31,7 @@ document.addEventListener('alpine:init', () => {
         if (this.$root.dataset.stream && !this.connected) {
           return 'Reconnecting to the session…';
         }
-        return this.running ? 'The agent is working. Stop it to send a new message.' : 'Enter sends · Shift+Enter adds a line';
+        return this.running ? 'The agent is working. Stop it to send a new message.' : '';
       },
 
       init() {

@@ -74,10 +74,14 @@ type MonitorSummary struct {
 	Sandboxes []SandboxRow
 }
 
-// SandboxRow is a sandbox in the monitoring table.
+// SandboxRow is a session's sandbox in the monitoring table.
 type SandboxRow struct {
-	ProjectID   string
+	// ID is the session's ID; Name is its title, Project its project's name
+	// and Href its page. Project and Href are empty for a deleted session.
+	ID          string
 	Name        string
+	Project     string
+	Href        string
 	Slot        int
 	Status      string
 	StatusLabel string
@@ -117,7 +121,7 @@ templ Dashboard(view Monitoring) {
 			<div class="monitor-toolbar">
 				<div class="min-w-0">
 					<h2 class="text-base font-semibold tracking-tight">Resource usage</h2>
-					<p class="mt-0.5 text-sm text-muted-foreground">CPU and memory of this host and its project sandboxes.</p>
+					<p class="mt-0.5 text-sm text-muted-foreground">CPU and memory of this host and its session sandboxes.</p>
 				</div>
 				<div class="monitor-controls">
 					<span class="live-indicator" data-live-indicator data-state="connecting" hidden>
@@ -150,7 +154,7 @@ templ Dashboard(view Monitoring) {
 					<header class="flex flex-wrap items-end justify-between gap-2">
 						<div>
 							<h2 id="sandboxes-title" class="text-base font-semibold tracking-tight">Sandboxes</h2>
-							<p class="mt-0.5 text-sm text-muted-foreground">Each project's container, measured against its own limits.</p>
+							<p class="mt-0.5 text-sm text-muted-foreground">Each session's container, measured against its own limits.</p>
 						</div>
 					</header>
 					<div class="monitor-grid">
@@ -356,7 +360,7 @@ templ coreStrip(cores []Meter) {
 	}
 }
 
-// SandboxTable lists every project sandbox. With oob set it replaces the
+// SandboxTable lists every session's sandbox. With oob set it replaces the
 // table during a summary refresh.
 templ SandboxTable(s MonitorSummary, oob bool) {
 	<div
@@ -375,7 +379,7 @@ templ SandboxTable(s MonitorSummary, oob bool) {
 		if len(s.Sandboxes) == 0 {
 			<div class="settings-empty">
 				<h3 class="text-sm font-medium">No sandboxes yet</h3>
-				<p class="text-sm text-muted-foreground">Build a project to start its sandbox. Its usage appears here while it runs.</p>
+				<p class="text-sm text-muted-foreground">Each session runs in its own sandbox. Start one and its usage appears here while it runs.</p>
 			</div>
 		} else {
 			<div class="table-container">
@@ -383,7 +387,7 @@ templ SandboxTable(s MonitorSummary, oob bool) {
 					<caption class="sr-only">Sandbox resource usage</caption>
 					<thead>
 						<tr>
-							<th scope="col">Project</th>
+							<th scope="col">Session</th>
 							<th scope="col">Status</th>
 							<th scope="col" class="w-44">CPU</th>
 							<th scope="col" class="w-44">Memory</th>
@@ -398,7 +402,16 @@ templ SandboxTable(s MonitorSummary, oob bool) {
 								<th scope="row" class="font-normal">
 									<span class="sandbox-name">
 										<span class="series-swatch" data-slot={ fmt.Sprint(row.Slot) } aria-hidden="true"></span>
-										<span class="truncate">{ row.Name }</span>
+										<span class="grid min-w-0">
+											if row.Href != "" {
+												<a class="truncate hover:underline" href={ templ.SafeURL(row.Href) }>{ row.Name }</a>
+											} else {
+												<span class="truncate">{ row.Name }</span>
+											}
+											if row.Project != "" {
+												<span class="truncate text-xs text-muted-foreground">{ row.Project }</span>
+											}
+										</span>
 									</span>
 								</th>
 								<td>

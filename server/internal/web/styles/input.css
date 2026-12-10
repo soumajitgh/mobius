@@ -389,8 +389,18 @@
     @apply flex min-w-0 flex-col gap-5 lg:h-[calc(100dvh-6.5rem)];
   }
 
-  /* Session page: the conversation fills the main column; details sit in
-     the right rail on wide screens and behind a header toggle otherwise. */
+  /* Header row with actions at its right end, such as the session page's
+     usage graphs and details. */
+  .admin-page-header {
+    @apply justify-between gap-3;
+  }
+
+  .admin-header-actions {
+    @apply flex shrink-0 items-center gap-3;
+  }
+
+  /* Session page: the conversation fills the main column; details open from
+     the page header. */
   [x-cloak] {
     display: none !important;
   }
@@ -399,48 +409,84 @@
     @apply max-w-none;
   }
 
+  /* The transcript scrolls right up to the header, so the page adds no
+     space above it; the log's own padding and fade take that room. */
+  .page-content:has(> .session-page > .chat) {
+    @apply pt-0;
+  }
+
+  .session-page:has(> .chat) {
+    @apply lg:h-[calc(100dvh-5rem)];
+  }
+
   .session-page {
     @apply mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-4 lg:h-[calc(100dvh-6.5rem)];
   }
 
-  .session-header {
-    @apply flex min-w-0 flex-wrap items-center justify-between gap-3;
+  /* The session's vertical three-dot actions button. */
+  .session-menu-button {
+    @apply grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring;
   }
 
-  .session-info-toggle {
-    @apply relative xl:hidden;
+  .session-menu-button:has(+ :popover-open) {
+    @apply bg-accent text-accent-foreground;
   }
 
-  .session-info-toggle > summary {
-    @apply list-none;
+  .session-menu-button svg {
+    @apply size-4 fill-none stroke-current;
+    stroke-width: 2.4;
+    stroke-linecap: round;
   }
 
-  .session-info-toggle > summary::-webkit-details-marker {
-    display: none;
+  /* Sandbox usage: a label, a sparkline and the latest value per metric. */
+  .session-metrics {
+    @apply hidden items-center gap-4 sm:flex;
   }
 
-  .session-info-popover {
-    @apply absolute right-0 z-20 mt-2 grid w-[min(28rem,calc(100vw-2rem))] gap-4 rounded-xl border border-border bg-popover p-4 shadow-lg;
+  .session-metrics[data-stale] {
+    @apply opacity-50;
   }
 
-  .session-rail {
-    @apply grid content-start gap-4 p-5;
+  .session-metric {
+    @apply flex items-center gap-1.5 text-xs text-muted-foreground;
+    --metric-color: var(--series-1);
   }
 
-  .session-details {
-    @apply grid gap-x-6 gap-y-3 text-sm;
+  .session-metric[data-metric="mem"] {
+    --metric-color: var(--series-7);
   }
 
-  .session-details dt {
-    @apply text-xs text-muted-foreground;
+  .session-metric[data-high] {
+    --metric-color: var(--level-warning);
   }
 
-  .session-details dd {
-    @apply -mt-2 min-w-0 font-mono text-xs leading-5 break-all;
+  .session-metric-label {
+    @apply text-[0.6875rem] font-medium tracking-wide;
   }
 
-  .session-actions {
-    @apply flex flex-wrap gap-2;
+  .session-metric-graph {
+    @apply h-5 w-16 overflow-visible;
+  }
+
+  .session-metric-line {
+    fill: none;
+    stroke: var(--metric-color);
+    stroke-width: 1.25;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .session-metric-area {
+    fill: color-mix(in oklch, var(--metric-color) 18%, transparent);
+  }
+
+  .session-metric-value {
+    @apply min-w-[2.75rem] font-mono text-foreground tabular-nums;
+  }
+
+  .session-metric[data-metric="mem"] .session-metric-value {
+    @apply min-w-[3.75rem];
   }
 
   .session-start {
@@ -453,9 +499,19 @@
     @apply relative flex min-h-[32rem] min-w-0 flex-1 flex-col;
   }
 
+  /* Messages fade out under the header and above the composer as they
+     scroll instead of being cut off. Each fade is no taller than the padding
+     at its end, so nothing is faded while the log rests at that end. */
   .chat-log {
-    @apply min-h-0 flex-1 overflow-y-auto px-1 py-5 sm:px-2;
+    @apply min-h-0 flex-1 overflow-y-auto px-1 py-8 sm:px-2;
     overscroll-behavior: contain;
+    mask-image: linear-gradient(to bottom, transparent, black 2rem, black calc(100% - 2rem), transparent);
+    /* The log still scrolls by wheel, touch and keyboard, without a bar. */
+    scrollbar-width: none;
+  }
+
+  .chat-log::-webkit-scrollbar {
+    display: none;
   }
 
   .chat-items {

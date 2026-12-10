@@ -10,9 +10,11 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/llm"
+	"github.com/soumajitgh/mobius/server/internal/metrics"
 	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
@@ -169,4 +171,89 @@ func TestAdminSidebarFoldsSessions(t *testing.T) {
 	if body := get(location, p.ID); !strings.Contains(body, list+">") {
 		t.Fatal("the sidebar folded the current session's project")
 	}
+}
+
+// sessionMonitor serves canned samples for each session's sandbox.
+type sessionMonitor struct {
+	sessions map[string]metrics.SessionSeries
+	touched  int
+	after    int64
+}
+
+func (m *sessionMonitor) Latest() metrics.Snapshot                  { return metrics.Snapshot{} }
+func (m *sessionMonitor) Query(metrics.Range, int64) metrics.Series { return metrics.Series{} }
+func (m *sessionMonitor) Touch()                                    { m.touched++ }
+func (m *sessionMonitor) Session(id string, _ time.Duration, after int64) metrics.SessionSeries {
+	m.after = after
+	return m.sessions[id]
+}
+
+func TestSessionHeaderMetrics(t *testing.T) {
+	monitor := &sessionMonitor{sessions: map[string]metrics.SessionSeries{}}
+	f := newMonitoredFixture(t, nil, withProjects, monitor)
+	saveProfile(t, f)
+	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	location := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false).Header().Get("Location")
+	f.waitFor(t, location+"/status", "Session ready")
+	id := location[strings.LastIndex(location, "/")+1:]
+
+	// One header: the graphs and details sit in the page's top row, with no
+	// rail beside the conversation and no keyboard hint under the composer.
+	page := f.request("GET", location, f.first, nil, false)
+	expect(t, page, 200, `data-metrics-url="`+location+`/metrics"`)
+	body := page.Body.String()
+	for _, gone := range []string{"admin-aside", "session-rail", "session-header", "Enter sends", "Details"} {
+		if strings.Contains(body, gone) {
+			t.Errorf("session page still renders %q", gone)
+		}
+	}
+	if !strings.Contains(body, `<div class="admin-header-actions"><div class="session-metrics"`) {
+		t.Error("the graphs are not in the page header")
+	}
+	// A three-dot menu in the header holds the session's actions.
+	for _, want := range []string{
+		`popovertarget="session-menu"`,
+		`<form method="post" action="` + location + `/start"><button type="submit" class="admin-nav-menu-item" role="menuitem">`,
+		`<form method="post" action="` + location + `/delete" data-confirm=`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("session page is missing %q", want)
+		}
+	}
+
+	v := func(f float64) *float64 { return &f }
+	monitor.sessions[id] = metrics.SessionSeries{
+		Now: time.UnixMilli(5000),
+		Table: metrics.Table{Times: []int64{1000, 3000}, Avg: map[string][]*float64{
+			metrics.SandboxCPU(id): {nil, v(12.345)},
+			metrics.SandboxMem(id): {v(100), v(200)},
+		}},
+		MemLimit: 4 << 30, CPULimit: 2,
+	}
+	w := f.request("GET", location+"/metrics?after=1000", f.first, nil, false)
+	var got struct {
+		Now      int64      `json:"now"`
+		T        []int64    `json:"t"`
+		CPU      []*float64 `json:"cpu"`
+		Mem      []*float64 `json:"mem"`
+		MemLimit uint64     `json:"memLimit"`
+		CPULimit float64    `json:"cpuLimit"`
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+		t.Fatalf("metrics returned %d %s", w.Code, w.Body)
+	}
+	if got.Now != 5000 || len(got.T) != 2 || got.CPU[0] != nil || *got.CPU[1] != 12.35 || *got.Mem[1] != 200 || got.MemLimit != 4<<30 || got.CPULimit != 2 {
+		t.Fatalf("metrics = %+v", got)
+	}
+	if monitor.after != 1000 || monitor.touched == 0 {
+		t.Fatalf("after %d, touched %d", monitor.after, monitor.touched)
+	}
+	// A session without samples yet still answers, with empty columns.
+	delete(monitor.sessions, id)
+	expect(t, f.request("GET", location+"/metrics", f.first, nil, false), 200, `"t":[]`)
+	expect(t, f.request("GET", location+"/metrics?after=x", f.first, nil, false), 400, "")
+	expect(t, f.request("GET", "/web/projects/"+p.ID+"/sessions/missing123/metrics", f.first, nil, false), 404, "")
 }

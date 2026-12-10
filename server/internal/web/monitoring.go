@@ -24,10 +24,12 @@ import (
 type Monitor interface {
 	Latest() metrics.Snapshot
 	Query(r metrics.Range, after int64) metrics.Series
+	// Session returns one session sandbox's raw samples from the last span.
+	Session(id string, span time.Duration, after int64) metrics.SessionSeries
 	Touch()
 }
 
-// seriesSlots is how many projects get their own chart color. Later projects
+// seriesSlots is how many sandboxes get their own chart color. Later ones
 // share the neutral "other" color rather than reusing a hue.
 const seriesSlots = 8
 
@@ -83,31 +85,46 @@ func (m monitoring) render(w http.ResponseWriter, r *http.Request, view templ.Co
 	_, _ = body.WriteTo(w)
 }
 
-// projectInfo is what the page shows about each project.
-type projectInfo struct {
-	name  string
-	slot  int
-	order int
+// sandboxInfo is what the page shows about each session's sandbox.
+type sandboxInfo struct {
+	name    string
+	project string
+	href    string
+	slot    int
+	order   int
 }
 
-// projectIndex maps project IDs to names and chart colors.
-// Colors follow creation order so a project keeps its color across pages.
-func (m monitoring) projectIndex(ctx context.Context) map[string]*projectInfo {
-	out := map[string]*projectInfo{}
-	if m.projects.Manager == nil {
+// deletedSandbox describes a sandbox whose session no longer exists.
+var deletedSandbox = &sandboxInfo{name: "Deleted session", order: math.MaxInt}
+
+// sandboxIndex maps session IDs to their sandbox's labels and chart color.
+// Colors follow session creation order so a sandbox keeps its color across
+// pages.
+func (m monitoring) sandboxIndex(ctx context.Context) map[string]*sandboxInfo {
+	out := map[string]*sandboxInfo{}
+	if m.projects.Manager == nil || m.projects.Sessions == nil {
 		return out
 	}
-	list, err := m.projects.Manager.List(ctx)
+	projects, err := m.projects.Manager.List(ctx)
 	if err != nil {
 		m.logger.Warnw("list projects for monitoring", "error", err)
 		return out
 	}
-	for i, p := range list {
+	sessions, err := m.projects.Sessions.List(ctx, "")
+	if err != nil {
+		m.logger.Warnw("list sessions for monitoring", "error", err)
+		return out
+	}
+	names := make(map[string]string, len(projects))
+	for _, p := range projects {
+		names[p.ID] = p.Name
+	}
+	for i, s := range sessions {
 		slot := 0
 		if i < seriesSlots {
 			slot = i + 1
 		}
-		out[p.ID] = &projectInfo{name: p.Name, slot: slot, order: i}
+		out[s.ID] = &sandboxInfo{name: s.Title, project: names[s.ProjectID], href: sessionURL(s.ProjectID, s.ID), slot: slot, order: i}
 	}
 	return out
 }
@@ -153,12 +170,12 @@ func (m monitoring) summaryView(ctx context.Context) pages.MonitorSummary {
 	}
 	s.DockerErr = snap.DockerErr
 
-	index := m.projectIndex(ctx)
+	index := m.sandboxIndex(ctx)
 	samples := map[string]metrics.Sandbox{}
 	var cores float64
 	var memory uint64
 	for _, sample := range snap.Sandboxes {
-		samples[sample.ProjectID] = sample
+		samples[sample.SessionID] = sample
 		cores += sample.Cores
 		memory += sample.MemUsed
 	}
@@ -172,11 +189,11 @@ func (m monitoring) summaryView(ctx context.Context) pages.MonitorSummary {
 		s.Total++
 		s.Sandboxes = append(s.Sandboxes, sandboxRow(id, info, sample, running))
 	}
-	// Sandboxes still running for a deleted project keep a row.
+	// Sandboxes still running for a deleted session keep a row.
 	for id, sample := range samples {
 		if index[id] == nil {
 			s.Total++
-			s.Sandboxes = append(s.Sandboxes, sandboxRow(id, &projectInfo{name: "Deleted project", order: math.MaxInt}, sample, true))
+			s.Sandboxes = append(s.Sandboxes, sandboxRow(id, deletedSandbox, sample, true))
 		}
 	}
 	slices.SortFunc(s.Sandboxes, func(a, b pages.SandboxRow) int {
@@ -186,20 +203,20 @@ func (m monitoring) summaryView(ctx context.Context) pages.MonitorSummary {
 			}
 			return 1
 		}
-		return cmp.Compare(index[a.ProjectID].orderOr(), index[b.ProjectID].orderOr())
+		return cmp.Compare(index[a.ID].orderOr(), index[b.ID].orderOr())
 	})
 	return s
 }
 
-func (p *projectInfo) orderOr() int {
+func (p *sandboxInfo) orderOr() int {
 	if p == nil {
 		return math.MaxInt
 	}
 	return p.order
 }
 
-func sandboxRow(id string, info *projectInfo, sample metrics.Sandbox, running bool) pages.SandboxRow {
-	row := pages.SandboxRow{ProjectID: id, Name: info.name, Slot: info.slot, Running: running}
+func sandboxRow(id string, info *sandboxInfo, sample metrics.Sandbox, running bool) pages.SandboxRow {
+	row := pages.SandboxRow{ID: id, Name: info.name, Project: info.project, Href: info.href, Slot: info.slot, Running: running}
 	if !running {
 		row.StatusLabel = "Stopped"
 		return row
@@ -314,16 +331,16 @@ func (m monitoring) series(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Host["peak"] = peak
 	}
-	index := m.projectIndex(r.Context())
+	index := m.sandboxIndex(r.Context())
 	for _, id := range data.Sandboxes {
-		s := sandboxSeries{ID: id, Name: "Deleted project", CPU: col(metrics.SandboxCPU(id)), Mem: col(metrics.SandboxMem(id)), MemLimit: data.MemLimits[id]}
+		s := sandboxSeries{ID: id, Name: deletedSandbox.name, CPU: col(metrics.SandboxCPU(id)), Mem: col(metrics.SandboxMem(id)), MemLimit: data.MemLimits[id]}
 		if info := index[id]; info != nil {
 			s.Name, s.Slot = info.name, info.slot
 		}
 		out.Sandboxes = append(out.Sandboxes, s)
 	}
 	for _, e := range data.Events {
-		out.Events = append(out.Events, seriesEvent{T: e.At.UnixMilli(), ID: e.ProjectID, Kind: e.Kind})
+		out.Events = append(out.Events, seriesEvent{T: e.At.UnixMilli(), ID: e.SessionID, Kind: e.Kind})
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")

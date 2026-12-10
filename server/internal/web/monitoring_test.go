@@ -13,6 +13,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/event"
 	"github.com/soumajitgh/mobius/server/internal/metrics"
 	"github.com/soumajitgh/mobius/server/internal/project"
+	"github.com/soumajitgh/mobius/server/internal/session"
 	"github.com/soumajitgh/mobius/server/internal/system"
 	"go.uber.org/zap"
 )
@@ -20,12 +21,17 @@ import (
 type fakeMonitor struct {
 	snap    metrics.Snapshot
 	series  metrics.Series
+	session map[string]metrics.SessionSeries
 	touched int
 	after   int64
 }
 
 func (f *fakeMonitor) Latest() metrics.Snapshot { return f.snap }
 func (f *fakeMonitor) Touch()                   { f.touched++ }
+func (f *fakeMonitor) Session(id string, span time.Duration, after int64) metrics.SessionSeries {
+	f.after = after
+	return f.session[id]
+}
 func (f *fakeMonitor) Query(r metrics.Range, after int64) metrics.Series {
 	f.after = after
 	s := f.series
@@ -42,9 +48,23 @@ func (p monitorProjects) Get(context.Context, string) (*project.Project, error) 
 func (p monitorProjects) List(context.Context) ([]project.Project, error)       { return p, nil }
 func (p monitorProjects) Delete(context.Context, string) error                  { return nil }
 
+type monitorSessions []session.Session
+
+func (s monitorSessions) Create(context.Context, session.CreateRequest) (*session.Session, error) {
+	return nil, nil
+}
+func (s monitorSessions) Start(context.Context, string) error                   { return nil }
+func (s monitorSessions) Get(context.Context, string) (*session.Session, error) { return nil, nil }
+func (s monitorSessions) List(context.Context, string) ([]session.Session, error) {
+	return s, nil
+}
+func (s monitorSessions) Delete(context.Context, string) error { return nil }
+
 const (
 	busyProject = "busyproject1"
 	idleProject = "idleproject1"
+	busySession = "busysession1"
+	idleSession = "idlesession1"
 )
 
 func monitoringFixture(t *testing.T) (*fakeMonitor, http.Handler) {
@@ -60,7 +80,7 @@ func monitoringFixture(t *testing.T) (*fakeMonitor, http.Handler) {
 				Load1: 1.5,
 			},
 			Sandboxes: []metrics.Sandbox{{
-				ProjectID: busyProject, ContainerID: "c", Status: "Up 3 minutes", Warm: true,
+				ProjectID: busyProject, SessionID: busySession, ContainerID: "c", Status: "Up 3 minutes", Warm: true,
 				CPU: 25, Cores: 0.5, CPULimit: 2, MemUsed: 1900 << 20, MemLimit: 2 << 30, PIDs: 12, PIDLimit: 512,
 				NetRx: 2048,
 			}},
@@ -71,14 +91,14 @@ func monitoringFixture(t *testing.T) (*fakeMonitor, http.Handler) {
 				Times: []int64{1, 2},
 				Avg: map[string][]*float64{
 					metrics.HostCPU:                 {v(12.3456), nil},
-					metrics.SandboxMem(busyProject): {v(100), v(200)},
+					metrics.SandboxMem(busySession): {v(100), v(200)},
 				},
 				Max: map[string][]*float64{metrics.HostCPU: {v(50), nil}},
 			},
-			Sandboxes: []string{busyProject},
+			Sandboxes: []string{busySession},
 			MemTotal:  16 << 30,
-			MemLimits: map[string]uint64{busyProject: 2 << 30},
-			Events:    []metrics.Event{{At: now, ProjectID: busyProject, Kind: metrics.EventStarted}},
+			MemLimits: map[string]uint64{busySession: 2 << 30},
+			Events:    []metrics.Event{{At: now, SessionID: busySession, Kind: metrics.EventStarted}},
 		},
 	}
 	service := system.New(event.New(8), func() time.Time { return now })
@@ -86,6 +106,11 @@ func monitoringFixture(t *testing.T) (*fakeMonitor, http.Handler) {
 		service: service, monitor: monitor, logger: zap.NewNop().Sugar(),
 		projects: Projects{
 			Manager: monitorProjects{{ID: busyProject, Name: "Busy app"}, {ID: idleProject, Name: "Idle app"}},
+			// The idle session is older, so it would come first if it ran.
+			Sessions: monitorSessions{
+				{ID: idleSession, ProjectID: idleProject, Title: "Idle work"},
+				{ID: busySession, ProjectID: busyProject, Title: "Busy work"},
+			},
 		},
 	}
 	r := chi.NewRouter()
@@ -115,7 +140,8 @@ func TestMonitoringPage(t *testing.T) {
 		`42<span class="kpi-unit">%`,
 		`<span class="kpi-unit">of 2 running`,
 		`data-level="warning"`, // storage at 90%
-		`Busy app`, `Idle app`, `Up 3 minutes`, `Not running`,
+		`Busy work`, `Busy app`, `Idle work`, `Idle app`, `Up 3 minutes`, `Not running`,
+		`href="/web/projects/` + busyProject + `/sessions/` + busySession + `"`,
 		`12 / 512`, `2.0 KiB/s`,
 		`/web/assets/uplot.min.js`,
 	} {
@@ -124,7 +150,7 @@ func TestMonitoringPage(t *testing.T) {
 		}
 	}
 	// The running sandbox is listed first and flagged near its memory limit.
-	if strings.Index(body, "Busy app") > strings.Index(body, "Idle app") {
+	if strings.Index(body, "Busy work") > strings.Index(body, "Idle work") {
 		t.Error("running sandbox is not listed first")
 	}
 	if !strings.Contains(body, `1.9 GiB`) || strings.Count(body, `class="level-flag"`) < 2 {
@@ -170,7 +196,7 @@ func TestMonitoringSeries(t *testing.T) {
 	if cpu := got.Host["cpu"]; *cpu[0] != 12.35 || cpu[1] != nil || len(got.Host["user"]) != 2 || *got.Host["peak"][0] != 50 {
 		t.Fatalf("host = %v", got.Host)
 	}
-	if len(got.Sandboxes) != 1 || got.Sandboxes[0].Name != "Busy app" || got.Sandboxes[0].Slot != 1 || got.Sandboxes[0].MemLimit != 2<<30 {
+	if len(got.Sandboxes) != 1 || got.Sandboxes[0].Name != "Busy work" || got.Sandboxes[0].Slot != 2 || got.Sandboxes[0].MemLimit != 2<<30 {
 		t.Fatalf("sandboxes = %+v", got.Sandboxes)
 	}
 	if len(got.Events) != 1 || got.Events[0].Kind != "started" {

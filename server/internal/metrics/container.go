@@ -5,7 +5,7 @@ package metrics
 // start, a restart that reset the counters, or out-of-order reads.
 func rates(rt Runtime, cur Counters, prev *Counters, cpuLimit float64) Sandbox {
 	s := Sandbox{
-		ProjectID: rt.ProjectID, ContainerID: rt.ContainerID, Status: rt.Status,
+		ProjectID: rt.ProjectID, SessionID: rt.SessionID, ContainerID: rt.ContainerID, Status: rt.Status,
 		MemUsed: cur.MemUsed, MemLimit: cur.MemLimit, PIDs: cur.PIDs, PIDLimit: cur.PIDLimit,
 		CPULimit: cpuLimit,
 	}
