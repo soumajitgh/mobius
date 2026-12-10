@@ -519,18 +519,28 @@
 
   /* The conversation sits on the page itself: no card around it, only the
      transcript and a floating pill composer below. */
-  /* Session changes: the changed files beside their diffs. On large screens
-     the panel fits the window and the list and the diffs scroll apart. */
+  /* Session changes: the changed files in a column flush with the app's
+     sidebar, the diffs beside them. On large screens the panel fills the
+     window under the header and the list and the diffs scroll apart. */
+  .page-content:has(> .session-page > .changes) {
+    @apply py-0;
+    padding-inline: 0 !important;
+  }
+
   .session-page:has(> .changes) {
-    @apply max-w-none;
+    @apply max-w-none gap-0 lg:h-[calc(100dvh-3rem)];
   }
 
   .changes {
-    @apply flex min-h-0 flex-1 flex-col gap-4;
+    @apply flex min-h-0 flex-1 flex-col lg:flex-row;
+  }
+
+  .changes-main {
+    @apply flex min-h-0 min-w-0 flex-1 flex-col gap-4 px-4 pt-5 sm:px-6 lg:px-8;
   }
 
   .changes-loading {
-    @apply flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground;
+    @apply flex flex-1 items-center justify-center gap-2 py-16 text-sm text-muted-foreground;
   }
 
   .changes-spinner {
@@ -613,18 +623,15 @@
     @apply rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground;
   }
 
-  .changes-body {
-    @apply grid min-h-0 flex-1 gap-4 lg:grid-cols-[17rem_minmax(0,1fr)];
-  }
-
   /* File list */
-  /* The file list is a panel of its own, the page's navigation. */
+  /* The file list is a second sidebar: full height, against the first. */
   .changes-files {
-    @apply flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-card;
+    @apply flex min-h-0 flex-col border-b border-border lg:w-72 lg:shrink-0 lg:border-r lg:border-b-0;
+    background: var(--sidebar);
   }
 
   .changes-files-header {
-    @apply flex items-center justify-between gap-2 px-3 pt-3 pb-2;
+    @apply flex items-center justify-between gap-2 px-3 pt-4 pb-2;
   }
 
   .changes-files-header h2 {
@@ -736,7 +743,7 @@
 
   /* Diffs */
   .changes-diffs {
-    @apply flex min-w-0 flex-col gap-3 outline-none lg:min-h-0 lg:overflow-y-auto lg:pb-6;
+    @apply flex min-w-0 flex-col gap-3 pb-6 outline-none lg:min-h-0 lg:flex-1 lg:overflow-y-auto;
     scrollbar-width: thin;
   }
 

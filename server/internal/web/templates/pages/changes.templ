@@ -153,10 +153,15 @@ templ SessionChanges(p SessionPage) {
 	}
 }
 
-// ChangesPanel lists the changed files beside their diffs. changes.js links
+// ChangesPanel lists the changed files in a full-height column at the left,
+// beside their diffs. changes.js links
 // the two, filters them, folds files and remembers the ones marked viewed.
 templ ChangesPanel(v ChangesView) {
 	<div id="changes" class="changes" data-changes={ v.SessionID }>
+		if v.Problem == "" && v.Files > 0 {
+			@changesFileList(v)
+		}
+		<div class="changes-main">
 		<div class="changes-toolbar">
 			<p class="changes-summary">
 				if v.Problem != "" {
@@ -206,8 +211,6 @@ templ ChangesPanel(v ChangesView) {
 				}
 			</div>
 		} else {
-			<div class="changes-body">
-				@changesFileList(v)
 				<div class="changes-diffs" data-changes-diffs tabindex="-1">
 					if v.Truncated {
 						<p class="changes-note" role="status">The diff is very large, so some files are left out.</p>
@@ -219,8 +222,8 @@ templ ChangesPanel(v ChangesView) {
 					}
 					<p class="changes-filter-empty" data-changes-none hidden>No changed file matches the filter.</p>
 				</div>
-			</div>
 		}
+		</div>
 	</div>
 }
 
