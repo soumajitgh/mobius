@@ -38,6 +38,9 @@ type SessionPage struct {
 	// RenameAction renames the session; empty when sessions cannot be
 	// renamed.
 	RenameAction string
+	// TerminalURL is the session's Terminal tab; empty when sessions cannot
+	// run shells.
+	TerminalURL string
 	// View is the tab the page shows: SessionViewChat or SessionViewChanges.
 	View string
 	Chat ChatView

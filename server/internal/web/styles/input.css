@@ -912,6 +912,142 @@
     color: var(--destructive);
   }
 
+  /* Session terminal: shell tabs over the active shell, filling the window
+     under the header, flush with the sidebar like the Changes tab. */
+  .page-content:has(> .session-page > .terminal) {
+    @apply py-0;
+    padding-inline: 0 !important;
+  }
+
+  .session-page:has(> .terminal) {
+    @apply h-[calc(100dvh-3rem)] max-w-none gap-0;
+  }
+
+  .terminal {
+    @apply relative flex min-h-0 flex-1 flex-col;
+    background: #0a0a0a;
+  }
+
+  .terminal-bar {
+    @apply flex h-10 shrink-0 items-center gap-1 border-b border-border px-2;
+    background: var(--sidebar);
+  }
+
+  .terminal-tabs {
+    @apply flex min-w-0 items-center gap-1 overflow-x-auto;
+    scrollbar-width: none;
+  }
+
+  .terminal-tab {
+    @apply flex h-7 shrink-0 items-center rounded-md text-xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground;
+  }
+
+  .terminal-tab[data-active] {
+    @apply bg-accent text-accent-foreground;
+  }
+
+  .terminal-tab-select {
+    @apply flex h-full items-center gap-2 rounded-md ps-2.5 pe-1 font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring;
+  }
+
+  /* Each shell's connection: green while live, amber while it reconnects,
+     grey once it exited or lost its window. */
+  .terminal-tab-dot {
+    @apply size-1.5 rounded-full;
+    background: var(--status-queued);
+  }
+
+  .terminal-tab[data-state="live"] .terminal-tab-dot {
+    background: var(--status-ready);
+  }
+
+  .terminal-tab[data-state="exited"] .terminal-tab-dot,
+  .terminal-tab[data-state="replaced"] .terminal-tab-dot,
+  .terminal-tab[data-state="offline"] .terminal-tab-dot {
+    @apply bg-muted-foreground/50;
+  }
+
+  .terminal-tab-close {
+    @apply me-1 grid size-5 place-items-center rounded text-sm leading-none text-muted-foreground opacity-0 transition-opacity hover:bg-background/60 hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring;
+  }
+
+  .terminal-tab:hover .terminal-tab-close,
+  .terminal-tab[data-active] .terminal-tab-close {
+    @apply opacity-100;
+  }
+
+  .terminal-new {
+    @apply grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:opacity-40 disabled:hover:bg-transparent;
+  }
+
+  .terminal-new svg,
+  .terminal-cwd svg,
+  .terminal-empty svg {
+    @apply fill-none stroke-current;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .terminal-new svg {
+    @apply size-4;
+  }
+
+  .terminal-cwd {
+    @apply ms-auto hidden items-center gap-1.5 font-mono text-[11px] text-muted-foreground sm:flex;
+  }
+
+  .terminal-cwd svg {
+    @apply size-3.5;
+  }
+
+  .terminal-status {
+    @apply ms-3 shrink-0 pe-1 text-[11px] text-muted-foreground tabular-nums;
+  }
+
+  .terminal-status[data-state="live"] {
+    color: var(--status-ready);
+  }
+
+  .terminal-status[data-state="reconnecting"],
+  .terminal-status[data-state="connecting"] {
+    color: var(--status-queued);
+  }
+
+  .terminal-screens {
+    @apply relative min-h-0 flex-1;
+  }
+
+  .terminal-screen {
+    @apply absolute inset-0 py-2 ps-3 pe-1;
+  }
+
+  .terminal-screen .xterm {
+    @apply h-full;
+  }
+
+  .terminal-screen .xterm-viewport {
+    scrollbar-width: thin;
+  }
+
+  .terminal-empty {
+    @apply m-auto grid max-w-sm justify-items-center gap-1 px-6 py-16 text-center text-sm;
+  }
+
+  .terminal-empty svg {
+    @apply mb-2 size-6 text-muted-foreground;
+  }
+
+  .terminal-empty .btn {
+    @apply mt-3;
+  }
+
+  .terminal-error {
+    @apply absolute right-4 bottom-4 max-w-sm rounded-md border px-3 py-2 text-xs shadow-lg;
+    border-color: color-mix(in oklch, var(--destructive) 40%, transparent);
+    background: color-mix(in oklch, var(--destructive) 14%, var(--card));
+  }
+
   .chat {
     @apply relative flex min-h-[32rem] min-w-0 flex-1 flex-col;
   }
