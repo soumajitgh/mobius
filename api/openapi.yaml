@@ -423,6 +423,88 @@ paths:
         "204": {description: Switched.}
         default:
           $ref: "#/components/responses/Problem"
+  /api/v1/push-devices:
+    put:
+      operationId: registerPushDevice
+      tags: [Sessions]
+      summary: Receive push notifications for the account's sessions on this device
+      description: >-
+        Notifications say that a session waits for an approval or finished a
+        turn; they carry the project and session IDs but no conversation
+        content. Registering a token again refreshes it.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PushDeviceInput"
+      responses:
+        "204": {description: Registered.}
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: unregisterPushDevice
+      tags: [Sessions]
+      summary: Stop push notifications on a device
+      security: [{ Bearer: [] }]
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema: {type: string, minLength: 1, maxLength: 512}
+      responses:
+        "204": {description: "Unregistered, or was not registered."}
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/projects/{projectId}/sessions/{sessionId}/approval:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/SessionId"
+    put:
+      operationId: setSessionApproval
+      tags: [Sessions]
+      summary: Change when the harness asks before acting
+      description: The next turn runs with the policy. Refused with session_busy while a turn runs.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetSessionApprovalInput"
+      responses:
+        "204": {description: Changed.}
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/projects/{projectId}/sessions/{sessionId}/permissions/{itemId}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/SessionId"
+      - name: itemId
+        in: path
+        required: true
+        description: The item_id of the permission_requested event.
+        schema: {type: string, minLength: 1, maxLength: 256}
+    post:
+      operationId: answerSessionPermission
+      tags: [Sessions]
+      summary: Answer a permission request of the running turn
+      description: >-
+        The answer arrives as a permission_resolved event with the same
+        item_id. Refused with permission_not_pending when the request was
+        already answered, the turn ended, or the option is not offered.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnswerPermissionInput"
+      responses:
+        "202": {description: The answer was passed to the harness.}
+        default:
+          $ref: "#/components/responses/Problem"
   /api/v1/projects/{projectId}/sessions/{sessionId}/events:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -487,7 +569,7 @@ components:
       schema: {type: string, format: uuid}
   responses:
     Problem:
-      description: Request error. Codes include invalid_cursor, stream_reset, not_ready, session_busy, session_not_ready and invalid_profile.
+      description: Request error. Codes include invalid_cursor, stream_reset, not_ready, session_busy, session_not_ready, invalid_profile, invalid_approval, permission_not_pending and invalid_push_device.
       content:
         application/problem+json:
           schema:
@@ -495,7 +577,7 @@ components:
   schemas:
     Session:
       type: object
-      required: [id, project_id, title, status, profile_id, branch, running, created_at]
+      required: [id, project_id, title, status, profile_id, approval, branch, running, created_at]
       properties:
         id: {type: string, format: uuid}
         project_id: {type: string, format: uuid}
@@ -509,6 +591,8 @@ components:
         profile_id:
           type: string
           description: The LLM profile the next turn runs on.
+        approval:
+          $ref: "#/components/schemas/SessionApproval"
         branch: {type: string}
         harness:
           type: string
@@ -541,6 +625,42 @@ components:
         profile_id:
           type: string
           pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$'
+    PushDeviceInput:
+      type: object
+      additionalProperties: false
+      required: [token, platform]
+      properties:
+        token:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: The device's Expo push token.
+        platform:
+          type: string
+          enum: [ios, android]
+    SessionApproval:
+      type: string
+      description: >-
+        When the harness asks before acting. auto runs the session's allowed
+        tools without asking; ask asks before shell commands and edits.
+      enum: [auto, ask]
+    SetSessionApprovalInput:
+      type: object
+      additionalProperties: false
+      required: [approval]
+      properties:
+        approval:
+          $ref: "#/components/schemas/SessionApproval"
+    AnswerPermissionInput:
+      type: object
+      additionalProperties: false
+      required: [option_id]
+      properties:
+        option_id:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: One of the request's options.
     SessionEventPage:
       type: object
       required: [events, running]
@@ -564,7 +684,7 @@ components:
         seq: {type: integer, format: int64}
         type:
           type: string
-          enum: [user_message, agent_message, agent_thought, tool_call, plan, turn_started, turn_ended, error, profile_changed]
+          enum: [user_message, agent_message, agent_thought, tool_call, plan, turn_started, turn_ended, error, profile_changed, approval_changed, permission_requested, permission_resolved]
         item_id: {type: string}
         time: {type: string, format: date-time}
         text: {type: string}
@@ -579,6 +699,31 @@ components:
           description: Why a turn ended, such as end_turn, cancelled or error.
         profile:
           $ref: "#/components/schemas/SessionProfileRef"
+        permission:
+          $ref: "#/components/schemas/SessionPermission"
+    SessionPermission:
+      type: object
+      description: >-
+        A permission request's options; once resolved, the chosen option or
+        cancelled when the turn ended first. The tool field of the event
+        describes what the harness asks to run.
+      required: [options]
+      properties:
+        options:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionPermissionOption"
+        selected: {type: string}
+        cancelled: {type: boolean}
+    SessionPermissionOption:
+      type: object
+      required: [id, name, kind]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        kind:
+          type: string
+          description: ACP option kind, such as allow_once, allow_always, reject_once or reject_always.
     SessionToolCall:
       type: object
       required: [kind, status]

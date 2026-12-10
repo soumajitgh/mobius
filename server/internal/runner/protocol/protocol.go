@@ -67,13 +67,18 @@ const (
 	CommandSetModel CommandType = "set_model"
 	// CommandShutdown stops the host, as closing stdin does.
 	CommandShutdown CommandType = "shutdown"
+	// CommandPermissionReply answers the permission request Item with the
+	// harness's Option ID.
+	CommandPermissionReply CommandType = "permission_reply"
 )
 
 // Command is one line of host input after the StartRequest.
 type Command struct {
-	Type  CommandType `json:"type"`
-	Text  string      `json:"text,omitempty"`
-	Model string      `json:"model,omitempty"`
+	Type   CommandType `json:"type"`
+	Text   string      `json:"text,omitempty"`
+	Model  string      `json:"model,omitempty"`
+	Item   string      `json:"item,omitempty"`
+	Option string      `json:"option,omitempty"`
 }
 
 // EventType names an event. New types may be added; readers skip types they
@@ -103,7 +108,23 @@ const (
 	// EventModelSet answers a set_model command: Model on success, Error
 	// otherwise.
 	EventModelSet EventType = "model_set"
+
+	// EventPermissionRequested reports the harness asking to run Tool. The
+	// turn waits until a permission_reply for Item, or a cancel, answers it.
+	EventPermissionRequested EventType = "permission_requested"
+	// EventPermissionResolved reports how request Item was answered: Option
+	// holds the chosen option, or Outcome is "cancelled".
+	EventPermissionResolved EventType = "permission_resolved"
 )
+
+// PermissionOption is one answer the harness offers to a permission
+// request. Kind is ACP's: allow_once, allow_always, reject_once or
+// reject_always.
+type PermissionOption struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+}
 
 // Chunk kinds.
 const (
@@ -157,6 +178,10 @@ type Event struct {
 	StopReason string      `json:"stop_reason,omitempty"`
 	// Model is the model a set_model command selected.
 	Model string `json:"model,omitempty"`
+	// Permission fields.
+	Options []PermissionOption `json:"options,omitempty"`
+	Option  string             `json:"option,omitempty"`
+	Outcome string             `json:"outcome,omitempty"`
 }
 
 // Branch returns the Git branch of a session's worktree.

@@ -14,8 +14,6 @@ document.addEventListener('alpine:init', () => {
     // Browser objects stay outside Alpine's reactive proxy.
     let source = null;
     let after = '0';
-    // The profile the session runs on, to restore after a refused switch.
-    let profile = '';
 
     return {
       running: false,
@@ -40,9 +38,6 @@ document.addEventListener('alpine:init', () => {
         const root = this.$root;
         this.running = root.dataset.running === 'true';
         after = root.dataset.after || '0';
-        if (this.$refs.profile) {
-          profile = this.$refs.profile.value;
-        }
         this.$refs.log.addEventListener('scroll', () => {
           const log = this.$refs.log;
           this.detached = log.scrollHeight - log.scrollTop - log.clientHeight > followSlack;
@@ -193,36 +188,68 @@ document.addEventListener('alpine:init', () => {
         }
       },
 
-      // switchProfile moves the session to the chosen LLM profile. The change
-      // comes back on the stream as a note in the transcript.
-      async switchProfile() {
-        const select = this.$refs.profile;
-        if (!select || this.switching || select.value === profile) {
+      // changeSetting applies a session setting chosen in a select: the LLM
+      // profile or the approval policy. The select names its form, and
+      // data-current holds the value to restore if the change is refused.
+      // The change comes back on the stream as a note in the transcript.
+      async changeSetting(event) {
+        const select = event.target;
+        const form = select.form;
+        if (!form || this.switching || select.value === select.dataset.current) {
           return;
         }
         if (this.running) {
-          select.value = profile;
+          select.value = select.dataset.current;
           return;
         }
         this.switching = true;
         this.error = '';
         try {
-          const response = await fetch(this.$refs.profileForm.action, {
+          const response = await fetch(form.action, {
             method: 'POST',
             headers: { 'Mobius-Chat': '1' },
-            body: new URLSearchParams(new FormData(this.$refs.profileForm)),
+            body: new URLSearchParams(new FormData(form)),
           });
           if (response.ok) {
-            profile = select.value;
+            select.dataset.current = select.value;
           } else {
-            select.value = profile;
-            this.error = profileProblem(response.status);
+            select.value = select.dataset.current;
+            this.error = settingProblem(select.name, response.status);
           }
         } catch {
-          select.value = profile;
-          this.error = 'The profile could not be switched. Check your connection and try again.';
+          select.value = select.dataset.current;
+          this.error = 'The change could not be saved. Check your connection and try again.';
         } finally {
           this.switching = false;
+        }
+      },
+
+      // answer sends the user's answer to a permission request. The answered
+      // request comes back on the stream and replaces the buttons.
+      async answer(event) {
+        const form = event.target;
+        const button = event.submitter;
+        if (!button) {
+          return;
+        }
+        const actions = button.parentElement;
+        actions.querySelectorAll('button').forEach(b => { b.disabled = true; });
+        this.error = '';
+        try {
+          const response = await fetch(form.action, {
+            method: 'POST',
+            headers: { 'Mobius-Chat': '1' },
+            body: new URLSearchParams(new FormData(form, button)),
+          });
+          if (!response.ok) {
+            this.error = response.status === 409 ? 'That request was already answered.' : 'The answer could not be sent. Try again.';
+            if (response.status !== 409) {
+              actions.querySelectorAll('button').forEach(b => { b.disabled = false; });
+            }
+          }
+        } catch {
+          actions.querySelectorAll('button').forEach(b => { b.disabled = false; });
+          this.error = 'The answer could not be sent. Check your connection and try again.';
         }
       },
 
@@ -241,14 +268,14 @@ document.addEventListener('alpine:init', () => {
     };
   });
 
-  function profileProblem(status) {
-    switch (status) {
-      case 400:
-        return "That LLM profile can't run this session. Choose another one.";
-      case 409:
-        return 'Wait for the agent to finish, or stop it, before switching profiles.';
+  function settingProblem(name, status) {
+    if (status === 409) {
+      return 'Wait for the agent to finish, or stop it, before changing this.';
     }
-    return 'The profile could not be switched. Try again.';
+    if (name === 'profile' && status === 400) {
+      return "That LLM profile can't run this session. Choose another one.";
+    }
+    return 'The change could not be saved. Try again.';
   }
 
   function sendProblem(status) {

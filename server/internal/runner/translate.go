@@ -141,6 +141,14 @@ func (t *translator) update(params json.RawMessage) {
 	}
 }
 
+// breakMessage makes the next chunk start a new message, as a permission
+// request between two chunks does.
+func (t *translator) breakMessage() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.chunkItem = ""
+}
+
 // chunk extends the current message, or starts a new one when the kind or
 // the harness's message ID changes, or something else came in between.
 func (t *translator) chunk(kind, messageID string, content json.RawMessage) {

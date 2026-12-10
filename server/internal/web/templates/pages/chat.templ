@@ -9,6 +9,8 @@ const (
 	ChatPlan    = "plan"
 	ChatTurn    = "turn"
 	ChatError   = "error"
+	// ChatPermission is the agent asking before it acts.
+	ChatPermission = "permission"
 )
 
 // Tool output types.
@@ -40,11 +42,31 @@ type ChatView struct {
 // ChatItem is one entry of the transcript. ID is its element ID: an update
 // to the same item replaces the element.
 type ChatItem struct {
-	ID   string
-	Kind string
-	Text string
-	Tool ToolView
-	Plan []PlanStep
+	ID         string
+	Kind       string
+	Text       string
+	Tool       ToolView
+	Plan       []PlanStep
+	Permission PermissionView
+}
+
+// PermissionView is a permission request: the options while it waits, the
+// answer once it has one.
+type PermissionView struct {
+	// Item identifies the request in answers.
+	Item    string
+	Pending bool
+	Options []PermissionChoice
+	// Answer describes how it was answered.
+	Answer string
+	// Allowed reports an answer that let the tool run.
+	Allowed bool
+}
+
+type PermissionChoice struct {
+	ID     string
+	Name   string
+	Allows bool
 }
 
 type ToolView struct {
@@ -121,6 +143,8 @@ templ ChatEntry(c ChatItem) {
 						}
 					</ol>
 				</section>
+			case ChatPermission:
+				@chatPermission(c)
 			case ChatTurn:
 				<p class="chat-turn">{ c.Text }</p>
 			case ChatError:
@@ -130,6 +154,34 @@ templ ChatEntry(c ChatItem) {
 				</div>
 		}
 	</li>
+}
+
+// chatPermission asks the user to answer the agent. Its buttons submit the
+// page's permission form, which knows the session's URL.
+templ chatPermission(c ChatItem) {
+	<section class="chat-permission" data-pending?={ c.Permission.Pending } data-allowed?={ c.Permission.Allowed } aria-label="Permission request">
+		<h4>{ c.Text }</h4>
+		@chatTool(c.Tool)
+		if c.Permission.Pending {
+			<div class="chat-permission-actions">
+				for _, o := range c.Permission.Options {
+					<button
+						class="btn"
+						if !o.Allows {
+							data-variant="outline"
+						}
+						data-size="sm"
+						type="submit"
+						form="chat-permission-form"
+						name="answer"
+						value={ c.Permission.Item + " " + o.ID }
+					>{ o.Name }</button>
+				}
+			</div>
+		} else {
+			<p class="chat-permission-answer">{ c.Permission.Answer }</p>
+		}
+	</section>
 }
 
 templ chatTool(t ToolView) {

@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
+	"github.com/soumajitgh/mobius/server/internal/push"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 	"github.com/soumajitgh/mobius/server/internal/session"
 )
@@ -30,6 +31,15 @@ type Sessions interface {
 	Send(ctx context.Context, id, text string) error
 	Cancel(ctx context.Context, id string) error
 	SetProfile(ctx context.Context, id, profileID string) error
+	SetApproval(ctx context.Context, id string, approval session.Approval) error
+	ReplyPermission(ctx context.Context, id, item, option string) error
+}
+
+// PushDevices registers the devices that receive an account's session
+// notifications.
+type PushDevices interface {
+	Register(ctx context.Context, owner uuid.UUID, token, platform string) error
+	Unregister(ctx context.Context, owner uuid.UUID, token string) error
 }
 
 const (
@@ -55,7 +65,43 @@ func SessionRoutes(r chi.Router, sessions Sessions, auth, limit func(http.Handle
 	r.With(limit).Post(sessionPath+"/messages", h.send)
 	r.Post(sessionPath+"/cancel", h.cancel)
 	r.Put(sessionPath+"/profile", h.profile)
+	r.Put(sessionPath+"/approval", h.approval)
+	r.Post(sessionPath+"/permissions/{itemId}", h.answer)
 	r.Get(sessionPath+"/events", h.events)
+}
+
+// PushRoutes mounts device registration for push notifications.
+func PushRoutes(r chi.Router, devices PushDevices, auth func(http.Handler) http.Handler) {
+	r = r.With(auth)
+	r.Put("/api/v1/push-devices", func(w http.ResponseWriter, r *http.Request) {
+		input, err := decode[PushDeviceInput](w, r)
+		if err != nil {
+			failure(w, err)
+			return
+		}
+		err = devices.Register(r.Context(), middleware.Principal(r).User.ID, input.Token, string(input.Platform))
+		if err != nil {
+			if errors.Is(err, push.ErrInvalid) {
+				WriteProblem(w, http.StatusUnprocessableEntity, "invalid_push_device")
+				return
+			}
+			WriteProblem(w, http.StatusInternalServerError, "internal_error")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	r.Delete("/api/v1/push-devices", func(w http.ResponseWriter, r *http.Request) {
+		token := r.URL.Query().Get("token")
+		if token == "" {
+			WriteProblem(w, http.StatusUnprocessableEntity, "invalid_push_device")
+			return
+		}
+		if err := devices.Unregister(r.Context(), middleware.Principal(r).User.ID, token); err != nil {
+			WriteProblem(w, http.StatusInternalServerError, "internal_error")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 }
 
 // SessionStream mounts the session WebSocket, which outlives the API's
@@ -192,6 +238,50 @@ func (h sessionHandlers) profile(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (h sessionHandlers) approval(w http.ResponseWriter, r *http.Request) {
+	s, ok := h.load(w, r)
+	if !ok {
+		return
+	}
+	input, err := decode[SetSessionApprovalInput](w, r)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	err = h.sessions.SetApproval(r.Context(), s.ID, session.Approval(input.Approval))
+	if errors.Is(err, session.ErrInvalid) {
+		WriteProblem(w, http.StatusUnprocessableEntity, "invalid_approval")
+		return
+	}
+	if err != nil {
+		failSession(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h sessionHandlers) answer(w http.ResponseWriter, r *http.Request) {
+	s, ok := h.load(w, r)
+	if !ok {
+		return
+	}
+	input, err := decode[AnswerPermissionInput](w, r)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	err = h.sessions.ReplyPermission(r.Context(), s.ID, chi.URLParam(r, "itemId"), input.OptionId)
+	if errors.Is(err, session.ErrInvalid) {
+		WriteProblem(w, http.StatusConflict, "permission_not_pending")
+		return
+	}
+	if err != nil {
+		failSession(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
 func (h sessionHandlers) events(w http.ResponseWriter, r *http.Request) {
 	s, ok := h.load(w, r)
 	if !ok {
@@ -309,7 +399,7 @@ func (h sessionHandlers) load(w http.ResponseWriter, r *http.Request) (*session.
 func (h sessionHandlers) view(s session.Session) Session {
 	out := Session{
 		Id: uuid.MustParse(s.ID), ProjectId: uuid.MustParse(s.ProjectID), Title: s.Title,
-		Status: SessionStatus(s.Status), ProfileId: s.ProfileID, Branch: protocol.Branch(s.ID),
+		Status: SessionStatus(s.Status), ProfileId: s.ProfileID, Approval: SessionApproval(s.Approval), Branch: protocol.Branch(s.ID),
 		Running: h.sessions.Running(s.ID), CreatedAt: s.CreatedAt,
 	}
 	if s.LastError != "" {
@@ -365,6 +455,16 @@ func sessionEventView(e session.Event) SessionEvent {
 			p.Model = &e.Profile.Model
 		}
 		out.Profile = &p
+	}
+	if p := e.Permission; p != nil {
+		permission := SessionPermission{Options: make([]SessionPermissionOption, 0, len(p.Options)), Selected: optional(p.Selected)}
+		for _, o := range p.Options {
+			permission.Options = append(permission.Options, SessionPermissionOption{Id: o.ID, Name: o.Name, Kind: o.Kind})
+		}
+		if p.Cancelled {
+			permission.Cancelled = &p.Cancelled
+		}
+		out.Permission = &permission
 	}
 	if len(e.Plan) > 0 {
 		plan := make([]SessionPlanEntry, 0, len(e.Plan))

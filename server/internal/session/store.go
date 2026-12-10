@@ -19,7 +19,7 @@ type queryer interface {
 
 var columns = []string{
 	"id", "project_id", "owner_id", "profile_id", "title", "status", "last_error",
-	"harness", "harness_session_id", "started_at", "created_at", "updated_at",
+	"harness", "harness_session_id", "approval", "started_at", "created_at", "updated_at",
 }
 
 func selectColumns(prefix string) string {
@@ -32,7 +32,7 @@ func scanSession(row scanner) (*Session, error) {
 	var s Session
 	var owner, started, created, updated string
 	err := row.Scan(&s.ID, &s.ProjectID, &owner, &s.ProfileID, &s.Title, &s.Status, &s.LastError,
-		&s.Harness, &s.HarnessSessionID, &started, &created, &updated)
+		&s.Harness, &s.HarnessSessionID, &s.Approval, &started, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -93,9 +93,12 @@ func listSessions(ctx context.Context, q queryer, projectID string) ([]Session, 
 }
 
 func insertSession(ctx context.Context, q queryer, s *Session) error {
-	_, err := q.ExecContext(ctx, "INSERT INTO project_sessions ("+selectColumns("")+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+	if s.Approval == "" {
+		s.Approval = ApprovalAuto
+	}
+	_, err := q.ExecContext(ctx, "INSERT INTO project_sessions ("+selectColumns("")+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		s.ID, s.ProjectID, s.OwnerID.String(), s.ProfileID, s.Title, s.Status, s.LastError,
-		s.Harness, s.HarnessSessionID, formatTime(s.StartedAt), formatTime(s.CreatedAt), formatTime(s.UpdatedAt))
+		s.Harness, s.HarnessSessionID, s.Approval, formatTime(s.StartedAt), formatTime(s.CreatedAt), formatTime(s.UpdatedAt))
 	return err
 }
 

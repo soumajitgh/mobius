@@ -65,6 +65,24 @@ func (e HealthStatus) Valid() bool {
 	}
 }
 
+// Defines values for PushDeviceInputPlatform.
+const (
+	Android PushDeviceInputPlatform = "android"
+	Ios     PushDeviceInputPlatform = "ios"
+)
+
+// Valid indicates whether the value is a known member of the PushDeviceInputPlatform enum.
+func (e PushDeviceInputPlatform) Valid() bool {
+	switch e {
+	case Android:
+		return true
+	case Ios:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SaveAgentCredentialInputProvider.
 const (
 	Anthropic  SaveAgentCredentialInputProvider = "anthropic"
@@ -110,17 +128,38 @@ func (e SessionStatus) Valid() bool {
 	}
 }
 
+// Defines values for SessionApproval.
+const (
+	Ask  SessionApproval = "ask"
+	Auto SessionApproval = "auto"
+)
+
+// Valid indicates whether the value is a known member of the SessionApproval enum.
+func (e SessionApproval) Valid() bool {
+	switch e {
+	case Ask:
+		return true
+	case Auto:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SessionEventType.
 const (
-	AgentMessage   SessionEventType = "agent_message"
-	AgentThought   SessionEventType = "agent_thought"
-	Error          SessionEventType = "error"
-	Plan           SessionEventType = "plan"
-	ProfileChanged SessionEventType = "profile_changed"
-	ToolCall       SessionEventType = "tool_call"
-	TurnEnded      SessionEventType = "turn_ended"
-	TurnStarted    SessionEventType = "turn_started"
-	UserMessage    SessionEventType = "user_message"
+	AgentMessage        SessionEventType = "agent_message"
+	AgentThought        SessionEventType = "agent_thought"
+	ApprovalChanged     SessionEventType = "approval_changed"
+	Error               SessionEventType = "error"
+	PermissionRequested SessionEventType = "permission_requested"
+	PermissionResolved  SessionEventType = "permission_resolved"
+	Plan                SessionEventType = "plan"
+	ProfileChanged      SessionEventType = "profile_changed"
+	ToolCall            SessionEventType = "tool_call"
+	TurnEnded           SessionEventType = "turn_ended"
+	TurnStarted         SessionEventType = "turn_started"
+	UserMessage         SessionEventType = "user_message"
 )
 
 // Valid indicates whether the value is a known member of the SessionEventType enum.
@@ -130,7 +169,13 @@ func (e SessionEventType) Valid() bool {
 		return true
 	case AgentThought:
 		return true
+	case ApprovalChanged:
+		return true
 	case Error:
+		return true
+	case PermissionRequested:
+		return true
+	case PermissionResolved:
 		return true
 	case Plan:
 		return true
@@ -297,6 +342,12 @@ type AgentCredential struct {
 // AgentCredentialAuthType defines model for AgentCredential.AuthType.
 type AgentCredentialAuthType string
 
+// AnswerPermissionInput defines model for AnswerPermissionInput.
+type AnswerPermissionInput struct {
+	// OptionId One of the request's options.
+	OptionId string `json:"option_id"`
+}
+
 // CreateSessionInput defines model for CreateSessionInput.
 type CreateSessionInput struct {
 	ProfileId string `json:"profile_id"`
@@ -343,6 +394,17 @@ type Problem struct {
 	Type   string             `json:"type"`
 }
 
+// PushDeviceInput defines model for PushDeviceInput.
+type PushDeviceInput struct {
+	Platform PushDeviceInputPlatform `json:"platform"`
+
+	// Token The device's Expo push token.
+	Token string `json:"token"`
+}
+
+// PushDeviceInputPlatform defines model for PushDeviceInput.Platform.
+type PushDeviceInputPlatform string
+
 // RefreshInput defines model for RefreshInput.
 type RefreshInput struct {
 	RefreshToken string `json:"refresh_token"`
@@ -365,8 +427,10 @@ type SendMessageInput struct {
 
 // Session defines model for Session.
 type Session struct {
-	Branch    string    `json:"branch"`
-	CreatedAt time.Time `json:"created_at"`
+	// Approval When the harness asks before acting. auto runs the session's allowed tools without asking; ask asks before shell commands and edits.
+	Approval  SessionApproval `json:"approval"`
+	Branch    string          `json:"branch"`
+	CreatedAt time.Time       `json:"created_at"`
 
 	// Harness The harness that last started, such as "OpenCode 2.4.5".
 	Harness          *string            `json:"harness,omitempty"`
@@ -390,12 +454,18 @@ type Session struct {
 // SessionStatus defines model for Session.Status.
 type SessionStatus string
 
+// SessionApproval When the harness asks before acting. auto runs the session's allowed tools without asking; ask asks before shell commands and edits.
+type SessionApproval string
+
 // SessionEvent One entry of a session's conversation. A stored event has a seq that increases within the session; transient events have none. A later event with the same item_id replaces the earlier one. Clients skip types they do not know.
 type SessionEvent struct {
-	ItemId  *string             `json:"item_id,omitempty"`
-	Plan    *[]SessionPlanEntry `json:"plan,omitempty"`
-	Profile *SessionProfileRef  `json:"profile,omitempty"`
-	Seq     *int64              `json:"seq,omitempty"`
+	ItemId *string `json:"item_id,omitempty"`
+
+	// Permission A permission request's options; once resolved, the chosen option or cancelled when the turn ended first. The tool field of the event describes what the harness asks to run.
+	Permission *SessionPermission  `json:"permission,omitempty"`
+	Plan       *[]SessionPlanEntry `json:"plan,omitempty"`
+	Profile    *SessionProfileRef  `json:"profile,omitempty"`
+	Seq        *int64              `json:"seq,omitempty"`
 
 	// StopReason Why a turn ended, such as end_turn, cancelled or error.
 	StopReason *string          `json:"stop_reason,omitempty"`
@@ -434,6 +504,22 @@ type SessionFrameKind string
 
 // SessionFrameType defines model for SessionFrame.Type.
 type SessionFrameType string
+
+// SessionPermission A permission request's options; once resolved, the chosen option or cancelled when the turn ended first. The tool field of the event describes what the harness asks to run.
+type SessionPermission struct {
+	Cancelled *bool                     `json:"cancelled,omitempty"`
+	Options   []SessionPermissionOption `json:"options"`
+	Selected  *string                   `json:"selected,omitempty"`
+}
+
+// SessionPermissionOption defines model for SessionPermissionOption.
+type SessionPermissionOption struct {
+	Id string `json:"id"`
+
+	// Kind ACP option kind, such as allow_once, allow_always, reject_once or reject_always.
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+}
 
 // SessionPlanEntry defines model for SessionPlanEntry.
 type SessionPlanEntry struct {
@@ -479,6 +565,12 @@ type SessionToolContent struct {
 
 // SessionToolContentType defines model for SessionToolContent.Type.
 type SessionToolContentType string
+
+// SetSessionApprovalInput defines model for SetSessionApprovalInput.
+type SetSessionApprovalInput struct {
+	// Approval When the harness asks before acting. auto runs the session's allowed tools without asking; ask asks before shell commands and edits.
+	Approval SessionApproval `json:"approval"`
+}
 
 // SetSessionProfileInput defines model for SetSessionProfileInput.
 type SetSessionProfileInput struct {

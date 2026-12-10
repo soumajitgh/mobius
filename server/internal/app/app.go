@@ -23,6 +23,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/llm/providers/chatgpt"
 	"github.com/soumajitgh/mobius/server/internal/metrics"
 	"github.com/soumajitgh/mobius/server/internal/project"
+	"github.com/soumajitgh/mobius/server/internal/push"
 	"github.com/soumajitgh/mobius/server/internal/runner"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/sandbox/docker"
@@ -121,7 +122,14 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	// Stopping cancels a running build and waits for its cleanup.
 	defer jobs.Stop()
 	projectServices.Sandboxes, projectServices.Jobs = sandboxes, jobs
-	sessions, err := session.New(ctx, db.Pool, session.Options{Runtime: sandboxes, Profiles: llmService, Logger: logger})
+	devices := push.NewDevices(db.Pool)
+	var notifier session.Notifier
+	if cfg.ExpoPush {
+		expo := push.NewExpo(ctx, devices, push.ExpoURL, logger)
+		defer expo.Close()
+		notifier = expo
+	}
+	sessions, err := session.New(ctx, db.Pool, session.Options{Runtime: sandboxes, Profiles: llmService, Notifier: notifier, Logger: logger})
 	if err != nil {
 		return err
 	}
@@ -170,14 +178,14 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 		return fmt.Errorf("listen on %s: %w", cfg.Address(), err)
 	}
 	defer listener.Close()
-	return runListener(ctx, listener, cfg, identityService, llmService, gitService, projectServices, collector, logger)
+	return runListener(ctx, listener, cfg, identityService, llmService, gitService, projectServices, collector, devices, logger)
 }
 
-func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects web.Projects, monitor web.Monitor, logger *zap.SugaredLogger) error {
+func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects web.Projects, monitor web.Monitor, devices api.PushDevices, logger *zap.SugaredLogger) error {
 	journal := event.New(cfg.EventRetention)
 	service := system.New(journal, time.Now)
 	stream := httpserver.NewStream(journal, api.WriteProblem)
-	server := httpserver.New(httpserver.Router(ctx, service, journal, stream, identityService, llmService, gitService, projects, monitor, cfg, logger), logger)
+	server := httpserver.New(httpserver.Router(ctx, service, journal, stream, identityService, llmService, gitService, projects, monitor, devices, cfg, logger), logger)
 
 	if err := service.Start(); err != nil {
 		return fmt.Errorf("initialize system: %w", err)

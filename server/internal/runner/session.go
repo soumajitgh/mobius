@@ -41,6 +41,14 @@ func pathsFor(id string) (sessionPaths, error) {
 func (p sessionPaths) home() string      { return filepath.Join(p.State, "home") }
 func (p sessionPaths) harnessID() string { return filepath.Join(p.State, "harness-session") }
 
+// harnessHooks receive what the harness sends during its session: updates
+// gets session/update notifications, and permission answers
+// session/request_permission. A nil permission refuses every request.
+type harnessHooks struct {
+	updates    func(json.RawMessage)
+	permission func(context.Context, json.RawMessage) any
+}
+
 // harness is a session's harness process with its harness session open and
 // the requested model and agent selected.
 type harness struct {
@@ -54,7 +62,7 @@ type harness struct {
 // opens or resumes the harness session. updates receives the session/update
 // notifications of that harness session; updates the harness replays while
 // loading the session arrive before openHarness returns.
-func openHarness(ctx context.Context, req protocol.StartRequest, updates func(json.RawMessage)) (_ *harness, err error) {
+func openHarness(ctx context.Context, req protocol.StartRequest, hooks harnessHooks) (_ *harness, err error) {
 	paths, err := pathsFor(req.Session)
 	if err != nil {
 		return nil, err
@@ -99,13 +107,16 @@ func openHarness(ctx context.Context, req protocol.StartRequest, updates func(js
 	if err != nil {
 		return nil, err
 	}
-	handler := func(_ context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
+	handler := func(reqCtx context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
 		switch method {
 		case acp.ClientMethodSessionUpdate:
-			updates(params)
+			hooks.updates(params)
 			return nil, nil
 		case acp.ClientMethodSessionRequestPermission:
-			return refusePermission(params), nil
+			if hooks.permission == nil {
+				return refusePermission(params), nil
+			}
+			return hooks.permission(reqCtx, params), nil
 		}
 		return nil, acp.NewMethodNotFound(method)
 	}

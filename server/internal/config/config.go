@@ -39,6 +39,8 @@ type Config struct {
 	DevRootUser    *DevRootUser
 	LLMEnvironment llm.EnvironmentKeys
 	GitEnvironment gitprovider.EnvironmentTokens
+	// ExpoPush turns on push notifications through Expo's push service.
+	ExpoPush bool
 }
 
 var hostname = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$`)
@@ -85,6 +87,13 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		}
 	}
 	cfg.RunnerURL = value("MOBIUS_RUNNER_URL", "")
+	switch value("MOBIUS_PUSH", "") {
+	case "":
+	case "expo":
+		cfg.ExpoPush = true
+	default:
+		return Config{}, errors.New(`MOBIUS_PUSH must be empty or "expo"`)
+	}
 
 	switch value("LOG_LEVEL", "info") {
 	case "debug":

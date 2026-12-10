@@ -17,7 +17,7 @@ import (
 // fakeAgent is an in-memory ACP agent. A prompt "slow" waits for a cancel;
 // any other prompt streams one message chunk and ends the turn.
 func fakeAgent(t *testing.T) opener {
-	return func(ctx context.Context, req protocol.StartRequest, updates func(json.RawMessage)) (*harness, error) {
+	return func(ctx context.Context, req protocol.StartRequest, hooks harnessHooks) (*harness, error) {
 		clientIn, agentOut := io.Pipe()
 		agentIn, clientOut := io.Pipe()
 		var agent *acp.Connection
@@ -29,9 +29,32 @@ func fakeAgent(t *testing.T) opener {
 					Prompt []struct{ Text string } `json:"prompt"`
 				}
 				_ = json.Unmarshal(params, &p)
-				if p.Prompt[0].Text == "slow" {
+				switch p.Prompt[0].Text {
+				case "slow":
 					<-cancelled
 					return map[string]string{"stopReason": "cancelled"}, nil
+				case "ask", "ask-slow":
+					answer, err := acp.SendRequest[struct {
+						Outcome struct {
+							Outcome  string `json:"outcome"`
+							OptionID string `json:"optionId"`
+						} `json:"outcome"`
+					}](agent, ctx, acp.ClientMethodSessionRequestPermission, map[string]any{
+						"sessionId": "ses_1",
+						"toolCall":  map[string]any{"toolCallId": "c1", "title": "rm -rf build", "kind": "execute"},
+						"options": []map[string]string{
+							{"optionId": "allow", "name": "Allow once", "kind": "allow_once"},
+							{"optionId": "reject", "name": "Reject", "kind": "reject_once"},
+						},
+					})
+					if err != nil {
+						return nil, acp.NewInternalError(nil)
+					}
+					if answer.Outcome.Outcome == "cancelled" {
+						<-cancelled
+						return map[string]string{"stopReason": "cancelled"}, nil
+					}
+					return map[string]string{"stopReason": "end_turn:" + answer.Outcome.OptionID}, nil
 				}
 				_ = agent.SendNotification(ctx, acp.ClientMethodSessionUpdate, map[string]any{
 					"sessionId": "ses_1",
@@ -47,10 +70,13 @@ func fakeAgent(t *testing.T) opener {
 			return nil, acp.NewMethodNotFound(method)
 		}, agentOut, agentIn)
 		agent.SetLogger(slog.New(slog.DiscardHandler))
-		client := acp.NewConnection(func(_ context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
-			if method == acp.ClientMethodSessionUpdate {
-				updates(params)
+		client := acp.NewConnection(func(reqCtx context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
+			switch method {
+			case acp.ClientMethodSessionUpdate:
+				hooks.updates(params)
 				return nil, nil
+			case acp.ClientMethodSessionRequestPermission:
+				return hooks.permission(reqCtx, params), nil
 			}
 			return nil, acp.NewMethodNotFound(method)
 		}, clientOut, clientIn)
@@ -142,6 +168,34 @@ func TestSessionHostRunsTurns(t *testing.T) {
 		t.Fatalf("second prompt during a turn = %+v", e)
 	}
 	send(protocol.Command{Type: protocol.CommandCancel})
+	if e := next(); e.Type != protocol.EventTurnEnded || e.StopReason != "cancelled" {
+		t.Fatalf("cancelled end = %+v", e)
+	}
+
+	// A permission request waits for the answer; an unknown option is ignored.
+	send(protocol.Command{Type: protocol.CommandPrompt, Text: "ask"})
+	request := next()
+	if request.Type != protocol.EventPermissionRequested || request.Tool.Title != "rm -rf build" || request.Tool.Kind != "execute" || len(request.Options) != 2 {
+		t.Fatalf("permission request = %+v", request)
+	}
+	send(protocol.Command{Type: protocol.CommandPermissionReply, Item: request.Item, Option: "maybe"})
+	send(protocol.Command{Type: protocol.CommandPermissionReply, Item: request.Item, Option: "allow"})
+	if e := next(); e.Type != protocol.EventPermissionResolved || e.Item != request.Item || e.Option != "allow" {
+		t.Fatalf("resolved = %+v", e)
+	}
+	if e := next(); e.Type != protocol.EventTurnEnded || e.StopReason != "end_turn:allow" {
+		t.Fatalf("end after allow = %+v", e)
+	}
+
+	// Cancelling a turn answers its pending request as cancelled.
+	send(protocol.Command{Type: protocol.CommandPrompt, Text: "ask-slow"})
+	if e := next(); e.Type != protocol.EventPermissionRequested {
+		t.Fatalf("second request = %+v", e)
+	}
+	send(protocol.Command{Type: protocol.CommandCancel})
+	if e := next(); e.Type != protocol.EventPermissionResolved || e.Outcome != "cancelled" {
+		t.Fatalf("cancelled request = %+v", e)
+	}
 	if e := next(); e.Type != protocol.EventTurnEnded || e.StopReason != "cancelled" {
 		t.Fatalf("cancelled end = %+v", e)
 	}

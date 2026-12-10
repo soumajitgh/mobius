@@ -478,6 +478,26 @@
     @apply min-w-0 rounded-lg border border-border bg-background;
   }
 
+  .chat-permission {
+    @apply grid min-w-0 gap-2 rounded-lg border border-border p-3;
+  }
+
+  .chat-permission[data-pending] {
+    border-color: var(--status-building);
+  }
+
+  .chat-permission > h4 {
+    @apply text-sm font-medium break-words;
+  }
+
+  .chat-permission-actions {
+    @apply flex flex-wrap gap-2;
+  }
+
+  .chat-permission-answer {
+    @apply text-xs text-muted-foreground;
+  }
+
   .chat-tool > summary {
     @apply min-w-0 px-3 py-2 text-muted-foreground hover:text-foreground;
   }

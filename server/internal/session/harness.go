@@ -13,20 +13,30 @@ import (
 type Harness interface {
 	// Launch returns the start request for a session running on the profile,
 	// without the session ID. An error explains why the profile cannot run.
-	Launch(profile llm.ResolvedProfile) (protocol.StartRequest, error)
+	Launch(profile llm.ResolvedProfile, opts LaunchOptions) (protocol.StartRequest, error)
+}
+
+// LaunchOptions are the session settings a harness launch carries besides
+// the profile.
+type LaunchOptions struct {
+	Approval Approval
 }
 
 // OpenCode runs sessions as the "mobius" OpenCode agent. Tools outside the
 // agent's list are denied, including directories outside the worktree.
 type OpenCode struct{}
 
-func (OpenCode) Launch(profile llm.ResolvedProfile) (protocol.StartRequest, error) {
-	config, provider, err := builder.AgentConfig(profile, agent)
+func (OpenCode) Launch(profile llm.ResolvedProfile, opts LaunchOptions) (protocol.StartRequest, error) {
+	a := agent
+	if opts.Approval == ApprovalAsk {
+		a.Ask = []string{"shell", "edit"}
+	}
+	config, provider, err := builder.AgentConfig(profile, a)
 	if err != nil {
 		return protocol.StartRequest{}, err
 	}
 	return protocol.StartRequest{
-		Harness: protocol.HarnessOpenCode, Model: provider + "/" + profile.Profile.Model, Agent: agent.Name,
+		Harness: protocol.HarnessOpenCode, Model: provider + "/" + profile.Profile.Model, Agent: a.Name,
 		Config: config, Key: profile.Connection.APIKey,
 	}, nil
 }

@@ -112,6 +112,22 @@ func chatItem(e session.Event) (pages.ChatItem, bool) {
 		if p := e.Profile; p != nil && p.Name != "" {
 			item.Text = "Switched to " + p.Name + " · " + p.Model + ". The next message runs on it."
 		}
+	case session.EventApprovalChanged:
+		item.Kind = pages.ChatTurn
+		item.Text = approvalNote(session.Approval(e.Text))
+	case session.EventPermissionRequested, session.EventPermissionResolved:
+		if e.Permission == nil {
+			return item, false
+		}
+		item.Kind = pages.ChatPermission
+		item.Text = "The agent asks before it continues"
+		if e.Tool != nil {
+			item.Tool = toolView(*e.Tool)
+			if e.Tool.Title != "" {
+				item.Text = "The agent asks to run " + e.Tool.Title
+			}
+		}
+		item.Permission = permissionView(e)
 	case session.EventTurnEnded:
 		item.Kind = pages.ChatTurn
 		item.Text = turnNote(e.StopReason)
@@ -122,6 +138,30 @@ func chatItem(e session.Event) (pages.ChatItem, bool) {
 		return item, false
 	}
 	return item, true
+}
+
+func permissionView(e session.Event) pages.PermissionView {
+	p := e.Permission
+	view := pages.PermissionView{Item: e.ItemID, Pending: e.Type == session.EventPermissionRequested}
+	for _, o := range p.Options {
+		view.Options = append(view.Options, pages.PermissionChoice{ID: o.ID, Name: o.Name, Allows: o.Allows()})
+		if o.ID == p.Selected {
+			view.Allowed = o.Allows()
+			view.Answer = "You answered: " + o.Name
+		}
+	}
+	if !view.Pending && view.Answer == "" {
+		view.Answer = "Not answered. The turn ended first."
+	}
+	return view
+}
+
+// approvalNote describes an approval policy in the transcript.
+func approvalNote(a session.Approval) string {
+	if a == session.ApprovalAsk {
+		return "The agent now asks before running commands or editing files."
+	}
+	return "The agent now runs commands and edits files without asking."
 }
 
 func toolView(t session.ToolCall) pages.ToolView {
@@ -254,6 +294,10 @@ func chatNotice(code string) string {
 		return "That LLM profile can't run this session. Choose another one."
 	case "profile-busy":
 		return "Wait for the agent to finish, or stop it, before switching profiles."
+	case "approval-busy":
+		return "Wait for the agent to finish, or stop it, before changing when it asks."
+	case "answered":
+		return "That request was already answered."
 	}
 	return ""
 }
@@ -355,6 +399,57 @@ func (a projectAdmin) setProfile(w http.ResponseWriter, r *http.Request) {
 		chatReply(w, r, s, http.StatusServiceUnavailable, "failed")
 	default:
 		chatReply(w, r, s, http.StatusNoContent, "")
+	}
+}
+
+func (a projectAdmin) setApproval(w http.ResponseWriter, r *http.Request) {
+	s, ok := a.loadSession(w, r)
+	if !ok || !parseForm(w, r) {
+		return
+	}
+	if a.Conversations == nil {
+		chatReply(w, r, s, http.StatusServiceUnavailable, "unavailable")
+		return
+	}
+	err := a.Conversations.SetApproval(r.Context(), s.ID, session.Approval(r.PostForm.Get("approval")))
+	switch {
+	case errors.Is(err, session.ErrBusy):
+		chatReply(w, r, s, http.StatusConflict, "approval-busy")
+	case errors.Is(err, session.ErrInvalid):
+		chatReply(w, r, s, http.StatusBadRequest, "failed")
+	case err != nil:
+		a.logger.Errorw("set session approval", "session", s.ID, "error", err)
+		chatReply(w, r, s, http.StatusServiceUnavailable, "failed")
+	default:
+		chatReply(w, r, s, http.StatusNoContent, "")
+	}
+}
+
+// answerPermission answers a permission request. The answer field holds the
+// request's item ID and the chosen option ID, separated by a space.
+func (a projectAdmin) answerPermission(w http.ResponseWriter, r *http.Request) {
+	s, ok := a.loadSession(w, r)
+	if !ok || !parseForm(w, r) {
+		return
+	}
+	if a.Conversations == nil {
+		chatReply(w, r, s, http.StatusServiceUnavailable, "unavailable")
+		return
+	}
+	item, option, found := strings.Cut(r.PostForm.Get("answer"), " ")
+	if !found {
+		chatReply(w, r, s, http.StatusBadRequest, "answered")
+		return
+	}
+	err := a.Conversations.ReplyPermission(r.Context(), s.ID, item, option)
+	switch {
+	case errors.Is(err, session.ErrInvalid):
+		chatReply(w, r, s, http.StatusConflict, "answered")
+	case err != nil:
+		a.logger.Errorw("answer permission request", "session", s.ID, "error", err)
+		chatReply(w, r, s, http.StatusServiceUnavailable, "failed")
+	default:
+		chatReply(w, r, s, http.StatusAccepted, "")
 	}
 }
 

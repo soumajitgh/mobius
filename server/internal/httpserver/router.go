@@ -21,7 +21,7 @@ import (
 	"go.uber.org/zap"
 )
 
-func Router(ctx context.Context, service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects web.Projects, monitor web.Monitor, cfg config.Config, logger *zap.SugaredLogger) http.Handler {
+func Router(ctx context.Context, service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects web.Projects, monitor web.Monitor, devices api.PushDevices, cfg config.Config, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -85,6 +85,9 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 		}
 		if hasSessions {
 			api.SessionRoutes(ordinary, sessions, bearer, limit)
+		}
+		if devices != nil {
+			api.PushRoutes(ordinary, devices, bearer)
 		}
 		api.HandlerWithOptions(api.New(service, journal), api.ChiServerOptions{
 			BaseRouter: ordinary, ErrorHandlerFunc: api.InvalidParams,

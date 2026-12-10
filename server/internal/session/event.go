@@ -1,6 +1,9 @@
 package session
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // EventType names a transcript event. New types may be added; readers skip
 // types they do not know.
@@ -26,6 +29,14 @@ const (
 	// EventProfileChanged reports the session switching to another LLM
 	// profile; Profile names the new one. The next turn runs on it.
 	EventProfileChanged EventType = "profile_changed"
+	// EventApprovalChanged reports a new approval policy, in Text.
+	EventApprovalChanged EventType = "approval_changed"
+	// EventPermissionRequested reports the harness asking before it runs
+	// Tool. The turn waits until EventPermissionResolved with the same
+	// ItemID answers it.
+	EventPermissionRequested EventType = "permission_requested"
+	// EventPermissionResolved reports the answer to a permission request.
+	EventPermissionResolved EventType = "permission_resolved"
 )
 
 // Event is one entry of a session's transcript: what the user sent and what
@@ -54,10 +65,33 @@ type Event struct {
 	// Profile is the LLM profile a turn runs on, on turn_started, or the one
 	// the session switched to, on profile_changed.
 	Profile *ProfileRef
+	// Permission is a permission request's options and, once resolved, its
+	// answer.
+	Permission *Permission
 	// StopReason says why a turn ended, such as "end_turn" or "cancelled".
 	StopReason string
 	Time       time.Time
 }
+
+// Permission is what a permission request offers and how it was answered.
+type Permission struct {
+	Options []PermissionOption `json:"options"`
+	// Selected is the chosen option's ID once the request is answered.
+	Selected string `json:"selected,omitempty"`
+	// Cancelled marks a request the turn ended before anyone answered.
+	Cancelled bool `json:"cancelled,omitempty"`
+}
+
+// PermissionOption is an answer the harness offers. Kind is ACP's
+// allow_once, allow_always, reject_once or reject_always.
+type PermissionOption struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+}
+
+// Allows reports whether the option lets the tool run.
+func (o PermissionOption) Allows() bool { return strings.HasPrefix(o.Kind, "allow") }
 
 // ProfileRef names an LLM profile as it was when an event was recorded.
 type ProfileRef struct {

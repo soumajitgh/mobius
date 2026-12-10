@@ -30,10 +30,47 @@ func (m *Manager) recoverTurns(ctx context.Context) error {
 		return err
 	}
 	for _, id := range ids {
+		if err := m.settleInterrupted(ctx, id); err != nil {
+			return err
+		}
 		if _, err := m.record(ctx, id, Event{Type: EventError, Text: "The server stopped during this turn."}); err != nil {
 			return err
 		}
 		if _, err := m.record(ctx, id, Event{Type: EventTurnEnded, StopReason: "error"}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// settleInterrupted resolves the permission requests an interrupted turn
+// left unanswered, so no client offers to answer them.
+func (m *Manager) settleInterrupted(ctx context.Context, id string) error {
+	events, err := loadEvents(ctx, m.db, id, 0)
+	if err != nil {
+		return err
+	}
+	open := map[string]Event{}
+	var order []string
+	for _, e := range events {
+		switch e.Type {
+		case EventPermissionRequested:
+			open[e.ItemID] = e
+			order = append(order, e.ItemID)
+		case EventPermissionResolved:
+			delete(open, e.ItemID)
+		}
+	}
+	for _, item := range order {
+		request, ok := open[item]
+		if !ok {
+			continue
+		}
+		permission := &Permission{Cancelled: true}
+		if request.Permission != nil {
+			permission.Options = request.Permission.Options
+		}
+		if _, err := m.record(ctx, id, Event{Type: EventPermissionResolved, ItemID: item, Tool: request.Tool, Permission: permission}); err != nil {
 			return err
 		}
 	}
@@ -111,7 +148,7 @@ func (m *Manager) Subscribe(ctx context.Context, id string, after int64) (<-chan
 // record stores an event with the session's next sequence number and
 // publishes it.
 func (m *Manager) record(ctx context.Context, id string, e Event) (Event, error) {
-	data, err := json.Marshal(eventData{Text: e.Text, Tool: e.Tool, Plan: e.Plan, StopReason: e.StopReason, Profile: e.Profile})
+	data, err := json.Marshal(eventData{Text: e.Text, Tool: e.Tool, Plan: e.Plan, StopReason: e.StopReason, Profile: e.Profile, Permission: e.Permission})
 	if err != nil {
 		return e, err
 	}
@@ -148,6 +185,7 @@ type eventData struct {
 	Plan       []PlanEntry `json:"plan,omitempty"`
 	StopReason string      `json:"stop_reason,omitempty"`
 	Profile    *ProfileRef `json:"profile,omitempty"`
+	Permission *Permission `json:"permission,omitempty"`
 }
 
 func loadEvents(ctx context.Context, q queryer, id string, after int64) ([]Event, error) {
@@ -167,7 +205,7 @@ func loadEvents(ctx context.Context, q queryer, id string, after int64) ([]Event
 		if err := json.Unmarshal([]byte(data), &d); err != nil {
 			return nil, fmt.Errorf("session %s event %d: %w", id, e.Seq, err)
 		}
-		e.Text, e.Tool, e.Plan, e.StopReason, e.Profile = d.Text, d.Tool, d.Plan, d.StopReason, d.Profile
+		e.Text, e.Tool, e.Plan, e.StopReason, e.Profile, e.Permission = d.Text, d.Tool, d.Plan, d.StopReason, d.Profile, d.Permission
 		if e.Time, err = time.Parse(time.RFC3339Nano, created); err != nil {
 			return nil, err
 		}

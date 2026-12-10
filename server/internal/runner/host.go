@@ -38,7 +38,7 @@ func SessionHost(ctx context.Context, stdin io.Reader, stdout io.Writer) error {
 }
 
 // opener opens a session's harness; tests replace openHarness.
-type opener func(ctx context.Context, req protocol.StartRequest, updates func(json.RawMessage)) (*harness, error)
+type opener func(ctx context.Context, req protocol.StartRequest, hooks harnessHooks) (*harness, error)
 
 func sessionHost(ctx context.Context, input *bufio.Reader, out *emitter, open opener) error {
 	var req protocol.StartRequest
@@ -48,10 +48,22 @@ func sessionHost(ctx context.Context, input *bufio.Reader, out *emitter, open op
 	// Updates replayed while the harness loads the session are already in
 	// the transcript; only a running turn's updates are forwarded.
 	var current atomic.Pointer[translator]
-	h, err := open(ctx, req, func(params json.RawMessage) {
-		if t := current.Load(); t != nil {
-			t.update(params)
-		}
+	perms := newPermissions(out)
+	h, err := open(ctx, req, harnessHooks{
+		updates: func(params json.RawMessage) {
+			if t := current.Load(); t != nil {
+				t.update(params)
+			}
+		},
+		// Only a running turn can ask; a request outside one is refused.
+		permission: func(ctx context.Context, params json.RawMessage) any {
+			t := current.Load()
+			if t == nil {
+				return refusePermission(params)
+			}
+			t.breakMessage()
+			return perms.request(ctx, params)
+		},
 	})
 	if err != nil {
 		return err
@@ -62,7 +74,7 @@ func sessionHost(ctx context.Context, input *bufio.Reader, out *emitter, open op
 	commands := make(chan protocol.Command)
 	go readCommands(input, commands)
 
-	host := &sessionHostState{ctx: ctx, h: h, out: out, current: &current}
+	host := &sessionHostState{ctx: ctx, h: h, out: out, current: &current, perms: perms}
 	for {
 		select {
 		case <-ctx.Done():
@@ -112,6 +124,7 @@ type sessionHostState struct {
 	h       *harness
 	out     *emitter
 	current *atomic.Pointer[translator]
+	perms   *permissions
 
 	// The running turn, if any.
 	turnDone  chan struct{}
@@ -132,6 +145,10 @@ func (s *sessionHostState) run(c protocol.Command) {
 		s.startTurn(c.Text)
 	case protocol.CommandCancel:
 		s.cancel()
+	case protocol.CommandPermissionReply:
+		// An answer to a request that is no longer pending is dropped; the
+		// server learns the outcome from permission_resolved.
+		s.perms.reply(c.Item, c.Option)
 	case protocol.CommandSetModel:
 		if s.running() {
 			s.out.emit(protocol.Event{Type: protocol.EventModelSet, Error: "a turn is running"})
@@ -184,6 +201,7 @@ func (s *sessionHostState) cancel() {
 		return
 	}
 	s.cancelled = true
+	s.perms.cancelAll()
 	_ = s.h.process.conn.SendNotification(s.ctx, acp.AgentMethodSessionCancel, map[string]string{"sessionId": s.h.session})
 	abandoned := make(chan struct{})
 	s.abandoned = abandoned
@@ -200,6 +218,7 @@ func (s *sessionHostState) cancel() {
 
 func (s *sessionHostState) endTurn() {
 	s.current.Store(nil)
+	s.perms.cancelAll()
 	s.stopTurn()
 	s.turnDone, s.stopTurn, s.abandoned = nil, nil, nil
 }

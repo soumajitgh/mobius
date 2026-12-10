@@ -43,7 +43,9 @@ type Options struct {
 	Profiles llm.ProfileResolver
 	// Harness builds harness launches from profiles; nil means OpenCode.
 	Harness Harness
-	Logger  *zap.SugaredLogger
+	// Notifier, if set, hears when sessions need their owner or finish.
+	Notifier Notifier
+	Logger   *zap.SugaredLogger
 }
 
 type Manager struct {
@@ -51,6 +53,7 @@ type Manager struct {
 	runtime  Runtime
 	profiles llm.ProfileResolver
 	harness  Harness
+	notifier Notifier
 	logger   *zap.SugaredLogger
 
 	ctx  context.Context
@@ -88,7 +91,7 @@ func New(ctx context.Context, db *sql.DB, opts Options) (*Manager, error) {
 	}
 	base, stop := context.WithCancel(context.WithoutCancel(ctx))
 	m := &Manager{
-		db: db, runtime: opts.Runtime, profiles: opts.Profiles, harness: opts.Harness, logger: opts.Logger,
+		db: db, runtime: opts.Runtime, profiles: opts.Profiles, harness: opts.Harness, notifier: opts.Notifier, logger: opts.Logger,
 		ctx: base, stop: stop, starts: map[string]chan struct{}{}, turns: map[string]*turn{},
 		hosts: map[string]*host{}, switching: map[string]bool{},
 	}

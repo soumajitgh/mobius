@@ -16,6 +16,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/identity"
+	"github.com/soumajitgh/mobius/server/internal/push"
 	"github.com/soumajitgh/mobius/server/internal/session"
 )
 
@@ -35,7 +36,7 @@ func newFakeSessions() *fakeSessions {
 func (f *fakeSessions) Create(_ context.Context, req session.CreateRequest) (*session.Session, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	s := &session.Session{ID: uuid.NewString(), ProjectID: req.ProjectID, OwnerID: req.OwnerID, ProfileID: req.ProfileID, Title: "Session 1", Status: session.Starting, CreatedAt: time.Now()}
+	s := &session.Session{ID: uuid.NewString(), ProjectID: req.ProjectID, OwnerID: req.OwnerID, ProfileID: req.ProfileID, Title: "Session 1", Status: session.Starting, Approval: session.ApprovalAuto, CreatedAt: time.Now()}
 	f.sessions[s.ID] = s
 	return s, nil
 }
@@ -148,9 +149,55 @@ func (f *fakeSessions) SetProfile(_ context.Context, id, profileID string) error
 	return nil
 }
 
+func (f *fakeSessions) SetApproval(_ context.Context, id string, approval session.Approval) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if approval != session.ApprovalAuto && approval != session.ApprovalAsk {
+		return session.ErrInvalid
+	}
+	f.sessions[id].Approval = approval
+	return nil
+}
+
+func (f *fakeSessions) ReplyPermission(_ context.Context, id, item, option string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if item != "t1-permission-1" || option != "allow" {
+		return session.ErrInvalid
+	}
+	f.events[id] = append(f.events[id], session.Event{Seq: int64(len(f.events[id]) + 1), Type: session.EventPermissionResolved, ItemID: item,
+		Permission: &session.Permission{Options: []session.PermissionOption{{ID: "allow", Name: "Allow", Kind: "allow_once"}}, Selected: option}, Time: time.Now()})
+	return nil
+}
+
+type fakeDevices struct {
+	mu      sync.Mutex
+	devices map[string]uuid.UUID
+}
+
+func (f *fakeDevices) Register(_ context.Context, owner uuid.UUID, token, platform string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if platform != "ios" && platform != "android" {
+		return push.ErrInvalid
+	}
+	f.devices[token] = owner
+	return nil
+}
+
+func (f *fakeDevices) Unregister(_ context.Context, owner uuid.UUID, token string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.devices[token] == owner {
+		delete(f.devices, token)
+	}
+	return nil
+}
+
 type sessionAPI struct {
 	server  *httptest.Server
 	fake    *fakeSessions
+	devices *fakeDevices
 	owner   uuid.UUID
 	project string
 }
@@ -172,9 +219,11 @@ func newSessionAPI(t *testing.T) sessionAPI {
 	r := chi.NewRouter()
 	api.SessionRoutes(r, fake, auth, func(next http.Handler) http.Handler { return next })
 	api.SessionStream(r, fake, auth)
+	devices := &fakeDevices{devices: map[string]uuid.UUID{}}
+	api.PushRoutes(r, devices, auth)
 	server := httptest.NewServer(r)
 	t.Cleanup(server.Close)
-	return sessionAPI{server: server, fake: fake, owner: uuid.New(), project: uuid.NewString()}
+	return sessionAPI{server: server, fake: fake, devices: devices, owner: uuid.New(), project: uuid.NewString()}
 }
 
 func (a sessionAPI) do(t *testing.T, method, path, body string, user uuid.UUID) (*http.Response, map[string]any) {
@@ -243,6 +292,29 @@ func TestSessionAPI(t *testing.T) {
 		t.Fatalf("session = %v", got)
 	}
 
+	if _, got := a.do(t, "GET", path, "", a.owner); got["approval"] != "auto" {
+		t.Fatalf("approval = %v", got["approval"])
+	}
+	if resp, body := a.do(t, "PUT", path+"/approval", `{"approval":"sometimes"}`, a.owner); resp.StatusCode != http.StatusUnprocessableEntity || body["code"] != "invalid_approval" {
+		t.Fatalf("invalid approval = %d %v", resp.StatusCode, body)
+	}
+	if resp, _ := a.do(t, "PUT", path+"/approval", `{"approval":"ask"}`, a.owner); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("approval = %d", resp.StatusCode)
+	}
+	if resp, body := a.do(t, "POST", path+"/permissions/t1-permission-1", `{"option_id":"never"}`, a.owner); resp.StatusCode != http.StatusConflict || body["code"] != "permission_not_pending" {
+		t.Fatalf("bad answer = %d %v", resp.StatusCode, body)
+	}
+	if resp, _ := a.do(t, "POST", path+"/permissions/t1-permission-1", `{"option_id":"allow"}`, a.owner); resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("answer = %d", resp.StatusCode)
+	}
+	if resp, page := a.do(t, "GET", path+"/events?after=1", "", a.owner); resp.StatusCode != http.StatusOK || len(page["events"].([]any)) != 1 ||
+		page["events"].([]any)[0].(map[string]any)["permission"].(map[string]any)["selected"] != "allow" {
+		t.Fatalf("resolved event = %d %v", resp.StatusCode, page)
+	}
+	a.fake.mu.Lock()
+	a.fake.events[id] = a.fake.events[id][:1]
+	a.fake.mu.Unlock()
+
 	if resp, page := a.do(t, "GET", path+"/events?after=0", "", a.owner); resp.StatusCode != http.StatusOK || len(page["events"].([]any)) != 1 {
 		t.Fatalf("events = %d %v", resp.StatusCode, page)
 	}
@@ -275,6 +347,30 @@ func TestSessionAPI(t *testing.T) {
 	}
 	if resp, _ := a.do(t, "GET", path, "", a.owner); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("get after delete = %d", resp.StatusCode)
+	}
+}
+
+func TestPushDeviceRoutes(t *testing.T) {
+	a := newSessionAPI(t)
+	if resp, _ := a.do(t, "PUT", "/api/v1/push-devices", `{"token":"ExponentPushToken[a]","platform":"ios"}`, a.owner); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("register = %d", resp.StatusCode)
+	}
+	if a.devices.devices["ExponentPushToken[a]"] != a.owner {
+		t.Fatal("device not registered to the account")
+	}
+	if resp, body := a.do(t, "PUT", "/api/v1/push-devices", `{"token":"x","platform":"web"}`, a.owner); resp.StatusCode != http.StatusUnprocessableEntity || body["code"] != "invalid_push_device" {
+		t.Fatalf("bad platform = %d %v", resp.StatusCode, body)
+	}
+	// Another account cannot remove the device.
+	a.do(t, "DELETE", "/api/v1/push-devices?token=ExponentPushToken%5Ba%5D", "", uuid.New())
+	if _, ok := a.devices.devices["ExponentPushToken[a]"]; !ok {
+		t.Fatal("another account unregistered the device")
+	}
+	if resp, _ := a.do(t, "DELETE", "/api/v1/push-devices?token=ExponentPushToken%5Ba%5D", "", a.owner); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("unregister = %d", resp.StatusCode)
+	}
+	if len(a.devices.devices) != 0 {
+		t.Fatal("device still registered")
 	}
 }
 

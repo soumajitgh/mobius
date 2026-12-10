@@ -44,6 +44,12 @@ type SessionConversation interface {
 	// It returns session.ErrBusy during a turn and session.ErrInvalid for a
 	// profile the harness cannot run.
 	SetProfile(ctx context.Context, id, profileID string) error
+	// SetApproval changes when the harness asks before acting, between
+	// turns; it returns session.ErrBusy during a turn.
+	SetApproval(ctx context.Context, id string, approval session.Approval) error
+	// ReplyPermission answers the running turn's permission request. It
+	// returns session.ErrInvalid when the request no longer waits.
+	ReplyPermission(ctx context.Context, id, item, option string) error
 }
 
 // sessionURL is a session's page; other session routes extend it.
@@ -60,6 +66,8 @@ func (a projectAdmin) sessionRoutes(r chi.Router, limit func(http.Handler) http.
 	r.With(limit).Post(base+"/messages", a.sendMessage)
 	r.Post(base+"/cancel", a.cancelTurn)
 	r.Post(base+"/profile", a.setProfile)
+	r.Post(base+"/approval", a.setApproval)
+	r.Post(base+"/permission", a.answerPermission)
 	r.With(limit).Post(base+"/start", a.startSession)
 	r.Post(base+"/delete", a.deleteSession)
 	// Session pages used to live outside their project.
@@ -223,6 +231,7 @@ func (a projectAdmin) sessionView(r *http.Request, s *session.Session) (pages.Se
 		view.ProjectName = p.Name
 	}
 	view.ProfileID = s.ProfileID
+	view.Approval = string(s.Approval)
 	if profiles, err := a.profiles(r.Context(), s.OwnerID); err == nil {
 		view.Profiles = profiles
 		if i := slices.IndexFunc(profiles, func(o pages.ProfileOption) bool { return o.ID == s.ProfileID }); i >= 0 {

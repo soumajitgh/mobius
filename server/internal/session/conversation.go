@@ -49,6 +49,15 @@ type turn struct {
 	mu        sync.Mutex
 	host      *host
 	cancelled bool
+	// pending holds the turn's unanswered permission requests by item ID.
+	pending map[string]pendingRequest
+}
+
+// pendingRequest is a permission request waiting for an answer.
+type pendingRequest struct {
+	// runnerItem is the request's ID in the session host.
+	runnerItem string
+	options    []PermissionOption
 }
 
 // cancel asks the harness to stop the turn, and stops the harness if it has
@@ -144,7 +153,7 @@ func (m *Manager) Send(ctx context.Context, id, text string) error {
 		return err
 	}
 	turnCtx, kill := context.WithTimeout(m.ctx, turnTimeout)
-	t := &turn{kill: kill, done: make(chan struct{})}
+	t := &turn{kill: kill, done: make(chan struct{}), pending: map[string]pendingRequest{}}
 	m.turns[id] = t
 	m.holdHost(m.hosts[id])
 	m.wg.Add(1)
@@ -152,7 +161,7 @@ func (m *Manager) Send(ctx context.Context, id, text string) error {
 		defer m.wg.Done()
 		defer close(t.done)
 		defer kill()
-		state := &turnState{m: m, session: *s, prefix: "t" + uuid.NewString()[:8] + "-", tools: map[string]*toolState{}}
+		state := &turnState{m: m, session: *s, turn: t, prefix: "t" + uuid.NewString()[:8] + "-", tools: map[string]*toolState{}, requests: map[string]Event{}}
 		defer m.finishTurn(id, state)
 		if problem != "" {
 			state.problem = problem
@@ -174,6 +183,34 @@ func (m *Manager) Cancel(_ context.Context, id string) error {
 	return nil
 }
 
+// ReplyPermission answers the running turn's permission request item with
+// one of its options. It returns ErrInvalid when no such request waits or it
+// does not offer the option.
+func (m *Manager) ReplyPermission(_ context.Context, id, item, option string) error {
+	m.mu.Lock()
+	t := m.turns[id]
+	m.mu.Unlock()
+	if t == nil {
+		return fmt.Errorf("%w: no permission request is waiting", ErrInvalid)
+	}
+	t.mu.Lock()
+	req, ok := t.pending[item]
+	h := t.host
+	t.mu.Unlock()
+	if !ok || h == nil {
+		return fmt.Errorf("%w: no permission request is waiting", ErrInvalid)
+	}
+	offered := false
+	for _, o := range req.options {
+		offered = offered || o.ID == option
+	}
+	if !offered {
+		return fmt.Errorf("%w: the request does not offer that answer", ErrInvalid)
+	}
+	// The answer reaches the log as permission_resolved from the harness.
+	return h.send(protocol.Command{Type: protocol.CommandPermissionReply, Item: req.runnerItem, Option: option})
+}
+
 // SetProfile switches the session to another LLM profile of its owner. The
 // next turn runs on it. It returns ErrBusy while the session starts, runs a
 // turn or switches, and ErrInvalid for a profile the harness cannot run.
@@ -192,12 +229,41 @@ func (m *Manager) SetProfile(ctx context.Context, id, profileID string) error {
 	if err != nil {
 		return fmt.Errorf("%w: the LLM profile is unavailable", ErrInvalid)
 	}
-	launch, err := m.harness.Launch(resolved)
+	launch, err := m.harness.Launch(resolved, LaunchOptions{Approval: s.Approval})
 	if err != nil {
 		return fmt.Errorf("%w: the LLM profile cannot run in a sandbox: %s", ErrInvalid, err.Error())
 	}
-	launch.Session = id
+	return m.reconfigure(ctx, id, launch, "profile_id", profileID, Event{Type: EventProfileChanged, Profile: profileRef(resolved)})
+}
 
+// SetApproval changes when the session's harness asks before acting. The
+// next turn runs with it. It returns ErrBusy as SetProfile does.
+func (m *Manager) SetApproval(ctx context.Context, id string, approval Approval) error {
+	if !approval.valid() {
+		return fmt.Errorf("%w: unknown approval policy", ErrInvalid)
+	}
+	s, err := m.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if s.Approval == approval {
+		return nil
+	}
+	s.Approval = approval
+	launch, _, problem := m.harnessLaunch(ctx, *s)
+	if problem != "" {
+		// The profile cannot run now; the policy still applies once it can.
+		launch = protocol.StartRequest{}
+	}
+	return m.reconfigure(ctx, id, launch, "approval", string(approval), Event{Type: EventApprovalChanged, Text: string(approval)})
+}
+
+// reconfigure changes one session setting between turns: it stores column
+// = value, records e, and moves a running harness to launch, in place when
+// only the model changes and by starting it again otherwise. An empty
+// launch stops a running harness.
+func (m *Manager) reconfigure(ctx context.Context, id string, launch protocol.StartRequest, column, value string, e Event) error {
+	launch.Session = id
 	m.mu.Lock()
 	if m.ctx.Err() != nil {
 		m.mu.Unlock()
@@ -220,12 +286,13 @@ func (m *Manager) SetProfile(ctx context.Context, id, profileID string) error {
 		m.mu.Unlock()
 	}()
 
-	_, err = m.db.ExecContext(ctx, "UPDATE project_sessions SET profile_id=?, updated_at=? WHERE id=?",
-		profileID, formatTime(time.Now()), id)
+	// column is one of this package's constant names, never input.
+	_, err := m.db.ExecContext(ctx, "UPDATE project_sessions SET "+column+"=?, updated_at=? WHERE id=?",
+		value, formatTime(time.Now()), id)
 	if err != nil {
 		return err
 	}
-	if _, err := m.record(ctx, id, Event{Type: EventProfileChanged, Profile: profileRef(resolved)}); err != nil {
+	if _, err := m.record(ctx, id, e); err != nil {
 		return err
 	}
 	if h == nil {
@@ -235,11 +302,12 @@ func (m *Manager) SetProfile(ctx context.Context, id, profileID string) error {
 	from := h.launch
 	m.mu.Unlock()
 	switch {
-	case liveSwitch(from, launch) && from.Model != launch.Model:
+	case launch.Model != "" && liveSwitch(from, launch) && from.Model == launch.Model:
+	case launch.Model != "" && liveSwitch(from, launch):
 		m.setModel(id, h, launch)
-	case !liveSwitch(from, launch):
+	default:
 		// The harness reads its configuration and key when it starts; the
-		// next turn starts it again on the new profile.
+		// next turn starts it again with the new launch.
 		if m.dropHostIf(id, h) {
 			m.wg.Add(1)
 			go func() {
@@ -259,7 +327,7 @@ func (m *Manager) harnessLaunch(ctx context.Context, s Session) (protocol.StartR
 		m.logger.Warnw("resolve session profile", "session", s.ID, "error", err)
 		return protocol.StartRequest{}, &ProfileRef{ID: s.ProfileID}, "The session's LLM profile is unavailable. Choose another profile or check it under Settings."
 	}
-	launch, err := m.harness.Launch(profile)
+	launch, err := m.harness.Launch(profile, LaunchOptions{Approval: s.Approval})
 	if err != nil {
 		return protocol.StartRequest{}, profileRef(profile), "The session's LLM profile cannot run in a sandbox: " + err.Error() + "."
 	}
@@ -384,6 +452,7 @@ func (m *Manager) finishTurn(id string, state *turnState) {
 	defer cancel()
 	state.flush()
 	state.settleTools()
+	state.settleRequests()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.turns, id)
@@ -395,6 +464,14 @@ func (m *Manager) finishTurn(id string, state *turnState) {
 		state.stopReason = "error"
 	}
 	m.recordOrLog(ctx, id, Event{Type: EventTurnEnded, StopReason: state.stopReason})
+	switch state.stopReason {
+	case "cancelled":
+		// The user stopped it; there is nothing to tell them.
+	case "error":
+		m.notify(state.session, NotifyTurnFailed, "The turn failed.")
+	default:
+		m.notify(state.session, NotifyTurnEnded, "The agent finished.")
+	}
 }
 
 // turnState folds a turn's runner events into transcript events.
@@ -410,6 +487,9 @@ type turnState struct {
 	text     strings.Builder
 
 	tools map[string]*toolState
+	// requests holds unanswered permission requests by item ID.
+	requests map[string]Event
+	turn     *turn
 
 	ended      bool
 	stopReason string
@@ -475,6 +555,24 @@ func (st *turnState) handle(e protocol.Event) {
 			plan = append(plan, PlanEntry{Content: p.Content, Status: p.Status, Priority: p.Priority})
 		}
 		st.m.recordOrLog(ctx, id, Event{Type: EventPlan, ItemID: st.prefix + e.Item, Plan: plan})
+	case protocol.EventPermissionRequested:
+		st.flush()
+		item := st.prefix + e.Item
+		request := Event{Type: EventPermissionRequested, ItemID: item, Permission: &Permission{}}
+		if e.Tool != nil {
+			request.Tool = toolCall(*e.Tool)
+		}
+		for _, o := range e.Options {
+			request.Permission.Options = append(request.Permission.Options, PermissionOption{ID: o.ID, Name: o.Name, Kind: o.Kind})
+		}
+		st.requests[item] = request
+		st.turn.mu.Lock()
+		st.turn.pending[item] = pendingRequest{runnerItem: e.Item, options: request.Permission.Options}
+		st.turn.mu.Unlock()
+		st.m.recordOrLog(ctx, id, request)
+		st.m.notify(st.session, NotifyApproval, "The agent is waiting for your approval.")
+	case protocol.EventPermissionResolved:
+		st.resolve(st.prefix+e.Item, e.Option, e.Outcome == "cancelled")
 	case protocol.EventTurnEnded:
 		st.flush()
 		st.ended = true
@@ -520,6 +618,30 @@ func (st *turnState) settleTools() {
 			continue
 		}
 		st.m.recordOrLog(context.WithoutCancel(st.m.ctx), st.session.ID, Event{Type: EventToolCall, ItemID: item, Tool: &call})
+	}
+}
+
+// resolve records the answer to a permission request. The resolved event
+// keeps the request's tool and options, so it replaces the request whole.
+func (st *turnState) resolve(item, selected string, cancelled bool) {
+	request, ok := st.requests[item]
+	if !ok {
+		return
+	}
+	delete(st.requests, item)
+	st.turn.mu.Lock()
+	delete(st.turn.pending, item)
+	st.turn.mu.Unlock()
+	permission := &Permission{Options: request.Permission.Options, Selected: selected, Cancelled: cancelled || selected == ""}
+	st.m.recordOrLog(context.WithoutCancel(st.m.ctx), st.session.ID, Event{
+		Type: EventPermissionResolved, ItemID: item, Tool: request.Tool, Permission: permission,
+	})
+}
+
+// settleRequests resolves the requests the turn ended without answering.
+func (st *turnState) settleRequests() {
+	for item := range st.requests {
+		st.resolve(item, "", true)
 	}
 }
 

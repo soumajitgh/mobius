@@ -32,9 +32,11 @@ type SessionPage struct {
 	Profile   string
 	ProfileID string
 	Profiles  []ProfileOption
-	Created        string
-	Started        string
-	Chat           ChatView
+	// Approval is when the harness asks before acting: auto or ask.
+	Approval string
+	Created  string
+	Started  string
+	Chat     ChatView
 }
 
 func sessionPath(p SessionPage, suffix string) templ.SafeURL {
@@ -197,7 +199,7 @@ templ profileSelect(p SessionPage, id, form string) {
 		name="profile"
 		if form != "" {
 			form={ form }
-			x-ref="profile"
+			data-current={ p.ProfileID }
 			x-bind:disabled="running || switching"
 		}
 	>
@@ -305,13 +307,30 @@ templ sessionChat(p SessionPage) {
 			<div class="chat-composer-footer">
 				if len(p.Profiles) > 0 {
 					<label class="sr-only" for="chat-profile">LLM profile</label>
-					<div class="chat-profile" title="The LLM profile the next message runs on" x-on:change="switchProfile">
+					<div class="chat-profile" title="The LLM profile the next message runs on" x-on:change="changeSetting">
 						@profileSelect(p, "chat-profile", "chat-profile-form")
 						<noscript>
 							<button class="btn" data-variant="ghost" data-size="sm" type="submit" form="chat-profile-form">Switch</button>
 						</noscript>
 					</div>
 				}
+				<label class="sr-only" for="chat-approval">Approvals</label>
+				<div class="chat-profile" title="Whether the agent asks before running commands or editing files" x-on:change="changeSetting">
+					<select
+						id="chat-approval"
+						class="select session-profile-select"
+						name="approval"
+						form="chat-approval-form"
+						data-current={ p.Approval }
+						x-bind:disabled="running || switching"
+					>
+						<option value="auto" selected?={ p.Approval != "ask" }>Run without asking</option>
+						<option value="ask" selected?={ p.Approval == "ask" }>Ask before acting</option>
+					</select>
+					<noscript>
+						<button class="btn" data-variant="ghost" data-size="sm" type="submit" form="chat-approval-form">Set</button>
+					</noscript>
+				</div>
 				<p class="chat-hint" x-text="hint">Enter sends · Shift+Enter adds a line</p>
 				<button
 					class="btn"
@@ -341,7 +360,9 @@ templ sessionChat(p SessionPage) {
 				>Stop</button>
 			</div>
 		</form>
-		<form id="chat-profile-form" method="post" action={ sessionPath(p, "/profile") } x-ref="profileForm"></form>
+		<form id="chat-profile-form" method="post" action={ sessionPath(p, "/profile") }></form>
+		<form id="chat-approval-form" method="post" action={ sessionPath(p, "/approval") }></form>
+		<form id="chat-permission-form" method="post" action={ sessionPath(p, "/permission") } x-on:submit.prevent="answer"></form>
 		<template data-chat-stream={ ChatAgent }>
 			<li class="chat-item" data-kind={ ChatAgent } data-streaming>
 				<div class="chat-message"><p class="chat-text"></p></div>

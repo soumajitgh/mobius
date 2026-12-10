@@ -452,8 +452,9 @@ func TestSetProfileRestartsHarness(t *testing.T) {
 // switch models in place.
 type modelHarness struct{}
 
-func (modelHarness) Launch(p llm.ResolvedProfile) (protocol.StartRequest, error) {
-	return protocol.StartRequest{Harness: "test", Model: p.Profile.Model, Config: json.RawMessage(`{}`), Key: p.Connection.APIKey}, nil
+func (modelHarness) Launch(p llm.ResolvedProfile, opts session.LaunchOptions) (protocol.StartRequest, error) {
+	config, _ := json.Marshal(map[string]string{"approval": string(opts.Approval)})
+	return protocol.StartRequest{Harness: "test", Model: p.Profile.Model, Config: config, Key: p.Connection.APIKey}, nil
 }
 
 func TestSetProfileSwitchesModelInPlace(t *testing.T) {
@@ -508,10 +509,14 @@ func TestNewEndsInterruptedTurns(t *testing.T) {
 	m, db, projectID := setupWith(t, rt)
 	s := create(t, m, projectID)
 	settled(t, m, s.ID)
-	// A previous process recorded a turn's start and stopped.
-	for seq, typ := range []session.EventType{session.EventUserMessage, session.EventTurnStarted} {
-		if _, err := db.ExecContext(t.Context(), "INSERT INTO session_events (session_id, seq, type, created_at) VALUES (?, ?, ?, ?)",
-			s.ID, seq+1, typ, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+	// A previous process recorded a turn's start and a question, and stopped.
+	for seq, typ := range []session.EventType{session.EventUserMessage, session.EventTurnStarted, session.EventPermissionRequested} {
+		data := "{}"
+		if typ == session.EventPermissionRequested {
+			data = `{"permission":{"options":[{"id":"allow","name":"Allow","kind":"allow_once"}]}}`
+		}
+		if _, err := db.ExecContext(t.Context(), "INSERT INTO session_events (session_id, seq, type, item_id, data, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+			s.ID, seq+1, typ, "p1", data, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -525,7 +530,201 @@ func TestNewEndsInterruptedTurns(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := types(tr.Events)
-	if len(got) != 4 || got[2] != session.EventError || got[3] != session.EventTurnEnded || tr.Running {
+	if len(got) != 6 || got[3] != session.EventPermissionResolved || got[4] != session.EventError || got[5] != session.EventTurnEnded || tr.Running {
 		t.Fatalf("events = %v, running %v", got, tr.Running)
+	}
+	if p := tr.Events[3].Permission; p == nil || !p.Cancelled || len(p.Options) != 1 {
+		t.Fatalf("settled request = %+v", p)
+	}
+}
+
+// askTurn asks before it acts and ends with the answer, or as cancelled.
+func askTurn(_ protocol.Command, cmds <-chan protocol.Command, out *json.Encoder) bool {
+	_ = out.Encode(protocol.Event{Type: protocol.EventPermissionRequested, Item: "permission-1",
+		Tool:    &protocol.ToolCall{Kind: "execute", Title: "rm -rf build", Status: "pending"},
+		Options: []protocol.PermissionOption{{ID: "allow", Name: "Allow once", Kind: "allow_once"}, {ID: "reject", Name: "Reject", Kind: "reject_once"}}})
+	for c := range cmds {
+		switch c.Type {
+		case protocol.CommandPermissionReply:
+			_ = out.Encode(protocol.Event{Type: protocol.EventPermissionResolved, Item: c.Item, Option: c.Option})
+			_ = out.Encode(protocol.Event{Type: protocol.EventTurnEnded, StopReason: "end_turn"})
+			return false
+		case protocol.CommandCancel:
+			_ = out.Encode(protocol.Event{Type: protocol.EventPermissionResolved, Item: "permission-1", Outcome: "cancelled"})
+			_ = out.Encode(protocol.Event{Type: protocol.EventTurnEnded, StopReason: "cancelled"})
+			return false
+		}
+	}
+	return true
+}
+
+type notifications struct {
+	mu  sync.Mutex
+	got []session.Notification
+}
+
+func (n *notifications) Notify(x session.Notification) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.got = append(n.got, x)
+}
+
+func (n *notifications) kinds() []session.NotificationKind {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	var out []session.NotificationKind
+	for _, x := range n.got {
+		out = append(out, x.Kind)
+	}
+	return out
+}
+
+// pendingRequest waits for the session's unanswered permission request.
+func pendingRequest(t *testing.T, m *session.Manager, id string) session.Event {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		tr, err := m.Transcript(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range tr.Events {
+			if e.Type == session.EventPermissionRequested {
+				return e
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("no permission request")
+	return session.Event{}
+}
+
+func TestPermissionRequestWaitsForReply(t *testing.T) {
+	rt := &hostRuntime{turn: askTurn}
+	notes := &notifications{}
+	m, s := readyHostSession(t, rt, func(o *session.Options) { o.Notifier = notes })
+	if err := m.Send(t.Context(), s.ID, "clean up"); err != nil {
+		t.Fatal(err)
+	}
+	request := pendingRequest(t, m, s.ID)
+	if request.Tool == nil || request.Tool.Title != "rm -rf build" || len(request.Permission.Options) != 2 {
+		t.Fatalf("request = %+v", request)
+	}
+	if err := m.ReplyPermission(t.Context(), s.ID, request.ItemID, "maybe"); !errors.Is(err, session.ErrInvalid) {
+		t.Fatalf("unknown option = %v", err)
+	}
+	if err := m.ReplyPermission(t.Context(), s.ID, "other", "allow"); !errors.Is(err, session.ErrInvalid) {
+		t.Fatalf("unknown request = %v", err)
+	}
+	if err := m.ReplyPermission(t.Context(), s.ID, request.ItemID, "allow"); err != nil {
+		t.Fatal(err)
+	}
+	tr := idle(t, m, s.ID)
+	var resolved *session.Event
+	for i, e := range tr.Events {
+		if e.Type == session.EventPermissionResolved {
+			resolved = &tr.Events[i]
+		}
+	}
+	if resolved == nil || resolved.ItemID != request.ItemID || resolved.Permission.Selected != "allow" || resolved.Tool == nil {
+		t.Fatalf("resolved = %+v", resolved)
+	}
+	if replies := rt.sent(protocol.CommandPermissionReply); len(replies) != 1 || replies[0].Item != "permission-1" {
+		t.Fatalf("replies = %+v", replies)
+	}
+	if err := m.ReplyPermission(t.Context(), s.ID, request.ItemID, "allow"); !errors.Is(err, session.ErrInvalid) {
+		t.Fatalf("reply after the turn = %v", err)
+	}
+	if got := notes.kinds(); len(got) != 2 || got[0] != session.NotifyApproval || got[1] != session.NotifyTurnEnded {
+		t.Fatalf("notifications = %v", got)
+	}
+}
+
+func TestCancelResolvesPermissionRequest(t *testing.T) {
+	rt := &hostRuntime{turn: askTurn}
+	notes := &notifications{}
+	m, s := readyHostSession(t, rt, func(o *session.Options) { o.Notifier = notes })
+	if err := m.Send(t.Context(), s.ID, "clean up"); err != nil {
+		t.Fatal(err)
+	}
+	pendingRequest(t, m, s.ID)
+	if err := m.Cancel(t.Context(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	tr := idle(t, m, s.ID)
+	last := tr.Events[len(tr.Events)-1]
+	if last.Type != session.EventTurnEnded || last.StopReason != "cancelled" {
+		t.Fatalf("last = %+v", last)
+	}
+	resolved := 0
+	for _, e := range tr.Events {
+		if e.Type == session.EventPermissionResolved {
+			resolved++
+			if !e.Permission.Cancelled {
+				t.Fatalf("resolved = %+v", e)
+			}
+		}
+	}
+	if resolved != 1 {
+		t.Fatalf("resolved %d times", resolved)
+	}
+	if got := notes.kinds(); len(got) != 1 || got[0] != session.NotifyApproval {
+		t.Fatalf("notifications = %v", got)
+	}
+}
+
+func TestPermissionRequestSettledWhenHarnessExits(t *testing.T) {
+	rt := &hostRuntime{turn: func(c protocol.Command, cmds <-chan protocol.Command, out *json.Encoder) bool {
+		_ = out.Encode(protocol.Event{Type: protocol.EventPermissionRequested, Item: "permission-1",
+			Options: []protocol.PermissionOption{{ID: "allow", Name: "Allow", Kind: "allow_once"}}})
+		return true
+	}}
+	m, s := readyHostSession(t, rt)
+	if err := m.Send(t.Context(), s.ID, "go"); err != nil {
+		t.Fatal(err)
+	}
+	tr := idle(t, m, s.ID)
+	for _, e := range tr.Events {
+		if e.Type == session.EventPermissionResolved && e.Permission.Cancelled {
+			return
+		}
+	}
+	t.Fatalf("request left unresolved: %+v", tr.Events)
+}
+
+func TestSetApprovalRestartsHarness(t *testing.T) {
+	rt := &hostRuntime{turn: endTurn}
+	m, s := readyHostSession(t, rt, func(o *session.Options) { o.Harness = modelHarness{} })
+	if got, _ := m.Get(t.Context(), s.ID); got.Approval != session.ApprovalAuto {
+		t.Fatalf("default approval = %q", got.Approval)
+	}
+	if err := m.SetApproval(t.Context(), s.ID, "sometimes"); !errors.Is(err, session.ErrInvalid) {
+		t.Fatalf("invalid approval = %v", err)
+	}
+	if err := m.SetApproval(t.Context(), s.ID, session.ApprovalAsk); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := m.Get(t.Context(), s.ID); got.Approval != session.ApprovalAsk {
+		t.Fatalf("approval = %q", got.Approval)
+	}
+	if err := m.Send(t.Context(), s.ID, "hi"); err != nil {
+		t.Fatal(err)
+	}
+	tr := idle(t, m, s.ID)
+	if n := rt.startCount(); n != 2 {
+		t.Fatalf("host starts = %d, want 2", n)
+	}
+	rt.mu.Lock()
+	config := string(rt.starts[1].Config)
+	rt.mu.Unlock()
+	if config != `{"approval":"ask"}` {
+		t.Fatalf("restarted config = %s", config)
+	}
+	changed := false
+	for _, e := range tr.Events {
+		changed = changed || (e.Type == session.EventApprovalChanged && e.Text == "ask")
+	}
+	if !changed {
+		t.Fatalf("no approval_changed event: %+v", tr.Events)
 	}
 }

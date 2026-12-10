@@ -21,11 +21,13 @@ type fakeConversation struct {
 	events   map[string][]session.Event
 	running  map[string]bool
 	profiles map[string]string
+	approval map[string]session.Approval
+	answers  []string
 	live     chan session.Event
 }
 
 func newFakeConversation() *fakeConversation {
-	return &fakeConversation{events: map[string][]session.Event{}, running: map[string]bool{}, profiles: map[string]string{}, live: make(chan session.Event, 16)}
+	return &fakeConversation{events: map[string][]session.Event{}, running: map[string]bool{}, profiles: map[string]string{}, approval: map[string]session.Approval{}, live: make(chan session.Event, 16)}
 }
 
 func (f *fakeConversation) record(id string, events ...session.Event) {
@@ -108,6 +110,32 @@ func (f *fakeConversation) SetProfile(_ context.Context, id, profileID string) e
 		return session.ErrBusy
 	}
 	f.record(id, session.Event{Type: session.EventProfileChanged, Profile: &session.ProfileRef{ID: profileID, Name: "Builder", Model: "gpt-5"}})
+	return nil
+}
+
+func (f *fakeConversation) SetApproval(_ context.Context, id string, approval session.Approval) error {
+	f.mu.Lock()
+	running := f.running[id]
+	if !running {
+		f.approval[id] = approval
+	}
+	f.mu.Unlock()
+	if running {
+		return session.ErrBusy
+	}
+	f.record(id, session.Event{Type: session.EventApprovalChanged, Text: string(approval)})
+	return nil
+}
+
+func (f *fakeConversation) ReplyPermission(_ context.Context, id, item, option string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, e := range f.events[id] {
+		if e.Type == session.EventPermissionResolved && e.ItemID == item {
+			return session.ErrInvalid
+		}
+	}
+	f.answers = append(f.answers, item+"="+option)
 	return nil
 }
 
@@ -224,6 +252,55 @@ func TestSessionTranscript(t *testing.T) {
 	page = f.request("GET", location, f.first, nil, false)
 	expect(t, page, 200, `<p class="chat-turn">Switched to Builder · gpt-5. The next message runs on it.</p>`)
 	expect(t, page, 200, `<select id="chat-profile" class="select session-profile-select" name="profile" form="chat-profile-form"`)
+}
+
+func TestSessionPermissions(t *testing.T) {
+	f := newFixture(t, nil, withSandboxes)
+	location, id := readySession(t, f)
+	chat := f.builds.chat
+	options := []session.PermissionOption{{ID: "once", Name: "Allow once", Kind: "allow_once"}, {ID: "no", Name: "Reject", Kind: "reject_once"}}
+	tool := &session.ToolCall{Title: "rm -rf build", Kind: session.ToolExecute, Status: "pending"}
+	chat.record(id,
+		session.Event{Type: session.EventTurnStarted},
+		session.Event{Type: session.EventPermissionRequested, ItemID: "t1-permission-1", Tool: tool, Permission: &session.Permission{Options: options}},
+	)
+	chat.mu.Lock()
+	chat.running[id] = true
+	chat.mu.Unlock()
+
+	page := f.request("GET", location, f.first, nil, false)
+	expect(t, page, 200, "The agent asks to run rm -rf build")
+	expect(t, page, 200, `form="chat-permission-form" name="answer" value="t1-permission-1 once">Allow once</button>`)
+	expect(t, page, 200, `<form id="chat-permission-form" method="post" action="`+location+`/permission"`)
+
+	w := f.request("POST", location+"/permission", f.first, url.Values{"answer": {"t1-permission-1 once"}}, false)
+	if w.Code != 303 || len(chat.answers) != 1 || chat.answers[0] != "t1-permission-1=once" {
+		t.Fatalf("answer returned %d, answers %v", w.Code, chat.answers)
+	}
+
+	chat.record(id, session.Event{Type: session.EventPermissionResolved, ItemID: "t1-permission-1", Tool: tool, Permission: &session.Permission{Options: options, Selected: "once"}})
+	page = f.request("GET", location, f.first, nil, false)
+	expect(t, page, 200, `<p class="chat-permission-answer">You answered: Allow once</p>`)
+	if strings.Count(page.Body.String(), `id="chat-t1-permission-1"`) != 1 || strings.Contains(page.Body.String(), `name="answer"`) {
+		t.Fatal("an answered request still offers answers")
+	}
+	w = f.request("POST", location+"/permission", f.first, url.Values{"answer": {"t1-permission-1 no"}}, false)
+	if w.Header().Get("Location") != location+"?notice=answered" {
+		t.Fatalf("a second answer returned %q", w.Header().Get("Location"))
+	}
+
+	// The approval policy changes only between turns.
+	if w := f.request("POST", location+"/approval", f.first, url.Values{"approval": {"ask"}}, false); w.Header().Get("Location") != location+"?notice=approval-busy" {
+		t.Fatalf("approval during a turn returned %q", w.Header().Get("Location"))
+	}
+	chat.mu.Lock()
+	chat.running[id] = false
+	chat.mu.Unlock()
+	f.request("POST", location+"/approval", f.first, url.Values{"approval": {"ask"}}, false)
+	if chat.approval[id] != session.ApprovalAsk {
+		t.Fatalf("approval = %q", chat.approval[id])
+	}
+	expect(t, f.request("GET", location, f.first, nil, false), 200, "The agent now asks before running commands or editing files.")
 }
 
 func TestSessionStream(t *testing.T) {
