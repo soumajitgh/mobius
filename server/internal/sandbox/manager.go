@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"os"
 	"time"
 
 	"github.com/containerd/errdefs"
@@ -17,6 +18,7 @@ import (
 
 const (
 	projectLabel  = "mobius.project.id"
+	sessionLabel  = "mobius.session.id"
 	resourceLabel = "mobius.resource.type"
 )
 
@@ -62,140 +64,231 @@ func (m *Lifecycle) Get(ctx context.Context, projectID string) (*Sandbox, error)
 	return load(ctx, m.db, projectID)
 }
 
-func (m *Lifecycle) EnsureRunning(ctx context.Context, projectID string) error {
-	return m.start(ctx, projectID, false)
+func (m *Lifecycle) EnsureSessionRunning(ctx context.Context, projectID, sessionID string) error {
+	return m.startSession(ctx, projectID, sessionID, false)
 }
 
-func (m *Lifecycle) Restart(ctx context.Context, projectID string) error {
-	return m.start(ctx, projectID, true)
+func (m *Lifecycle) RestartSession(ctx context.Context, projectID, sessionID string) error {
+	return m.startSession(ctx, projectID, sessionID, true)
 }
 
-func (m *Lifecycle) start(ctx context.Context, projectID string, restart bool) error {
-	return m.mutate(ctx, projectID, false, func(ctx context.Context, tx *sql.Tx, s *Sandbox, c docker.Container, spec docker.ContainerSpec) error {
-		if err := activeProject(ctx, tx, projectID); err != nil {
+func (m *Lifecycle) startSession(ctx context.Context, projectID, sessionID string, restart bool) error {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := activeProject(ctx, tx, projectID); err != nil {
+		return err
+	}
+	s, err := load(ctx, tx, projectID)
+	if err != nil {
+		return err
+	}
+	if activeStage(s.Stage) {
+		return errors.New("sandbox provisioning is active")
+	}
+	if s.ImageID == "" {
+		return ErrUnprovisioned
+	}
+	spec, err := m.sessionSpec(s, sessionID)
+	if err != nil {
+		return err
+	}
+	if err := checkDir(spec.Workspace, "session workspace"); err != nil {
+		return err
+	}
+	if err := checkDir(spec.SessionState, "session state"); err != nil {
+		return err
+	}
+	c, err := m.find(ctx, spec.Labels)
+	if err != nil {
+		return err
+	}
+	// If the project image was rebuilt, replace the stale session container.
+	if c.ID != "" && c.ImageID != spec.ImageID {
+		if err := m.engine.Discard(ctx, c.ID); err != nil {
+			return fmt.Errorf("replace stale session container: %w", err)
+		}
+		c = docker.Container{}
+	}
+	if c.ID == "" {
+		if err := m.engine.Create(ctx, spec); err != nil && !errdefs.IsConflict(err) {
+			return fmt.Errorf("create session container: %w", err)
+		}
+		c, err = m.find(ctx, spec.Labels)
+		if err != nil {
 			return err
 		}
-		if s.ImageID == "" {
-			return ErrUnprovisioned
-		}
-		if err := m.checkWorkspace(projectID); err != nil {
-			return operationFailed(s, err)
-		}
 		if c.ID == "" {
-			if err := m.engine.Create(ctx, spec); err != nil && !errdefs.IsConflict(err) {
-				return operationFailed(s, fmt.Errorf("create runtime: %w", err))
-			}
-			var err error
-			c, err = m.find(ctx, spec)
-			if err != nil {
-				return operationFailed(s, err)
-			}
-			if c.ID == "" {
-				return operationFailed(s, errors.New("runtime name is occupied or the new container disappeared"))
-			}
-			setRuntime(s, c)
+			return errors.New("session container name is occupied or disappeared")
 		}
-		if err := m.engine.Verify(ctx, c.ID, spec); err != nil {
-			return operationFailed(s, err)
-		}
-		var err error
-		switch {
-		case restart && c.Running:
-			err = m.engine.Restart(ctx, c.ID)
-		case !c.Running:
-			err = m.engine.Start(ctx, c.ID)
-		default:
-			return nil
-		}
-		if err != nil {
-			return operationFailed(s, fmt.Errorf("start runtime: %w", err))
-		}
-		if err := m.refresh(ctx, s, spec); err != nil {
-			return operationFailed(s, err)
-		}
-		if s.Status != Running {
-			return operationFailed(s, ErrNotRunning)
-		}
-		return nil
-	})
-}
-
-func (m *Lifecycle) Stop(ctx context.Context, projectID string) error {
-	return m.mutate(ctx, projectID, false, func(ctx context.Context, _ *sql.Tx, s *Sandbox, c docker.Container, spec docker.ContainerSpec) error {
-		if c.ID == "" {
-			return nil
-		}
-		if err := m.engine.Stop(ctx, c.ID); err != nil {
-			return operationFailed(s, fmt.Errorf("stop runtime: %w", err))
-		}
-		return m.refresh(ctx, s, spec)
-	})
-}
-
-// Remove removes the runtime and sandbox record. Project workspace data and
-// images remain available, including legacy images shared by multiple projects.
-func (m *Lifecycle) Remove(ctx context.Context, projectID string) error {
-	return m.mutate(ctx, projectID, true, func(ctx context.Context, tx *sql.Tx, s *Sandbox, c docker.Container, _ docker.ContainerSpec) error {
-		if c.ID != "" {
-			if err := m.engine.Stop(ctx, c.ID); err != nil {
-				return operationFailed(s, fmt.Errorf("stop runtime: %w", err))
-			}
-			if err := m.engine.Remove(ctx, c.ID); err != nil {
-				return operationFailed(s, fmt.Errorf("remove runtime: %w", err))
-			}
-		}
-		_, err := tx.ExecContext(ctx, "DELETE FROM sandboxes WHERE id=?", s.ID)
+	}
+	if err := m.engine.Verify(ctx, c.ID, spec); err != nil {
 		return err
-	})
+	}
+	switch {
+	case restart && c.Running:
+		err = m.engine.Restart(ctx, c.ID)
+	case !c.Running:
+		err = m.engine.Start(ctx, c.ID)
+	}
+	if err != nil {
+		return fmt.Errorf("start session container: %w", err)
+	}
+	c, err = m.find(ctx, spec.Labels)
+	if err != nil {
+		return err
+	}
+	if !c.Running {
+		return ErrNotRunning
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE project_sessions SET container_id=? WHERE id=?", c.ID, sessionID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
-// Exec starts the project runtime when needed and runs argv in it as the
-// runtime user, with stdin attached. Callers must close stdin when done.
-func (m *Lifecycle) Exec(ctx context.Context, projectID string, argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
-	if err := m.EnsureRunning(ctx, projectID); err != nil {
+func (m *Lifecycle) StopSession(ctx context.Context, projectID, sessionID string) error {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	c, err := m.find(ctx, sessionLabels(projectID, sessionID))
+	if err != nil {
+		return err
+	}
+	if c.ID == "" {
+		return nil
+	}
+	return m.engine.Stop(ctx, c.ID)
+}
+
+func (m *Lifecycle) RemoveSession(ctx context.Context, projectID, sessionID string) error {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	c, err := m.find(ctx, sessionLabels(projectID, sessionID))
+	if err != nil {
+		return err
+	}
+	if c.ID != "" {
+		if err := m.engine.Stop(ctx, c.ID); err != nil {
+			return fmt.Errorf("stop session container: %w", err)
+		}
+		if err := m.engine.Discard(ctx, c.ID); err != nil {
+			return fmt.Errorf("remove session container: %w", err)
+		}
+	}
+	_, _ = m.db.ExecContext(ctx, "UPDATE project_sessions SET container_id='' WHERE id=?", sessionID)
+	return nil
+}
+
+// ExecSession ensures the session's isolated container is running and runs argv
+// in it as the runtime user, with stdin attached.
+func (m *Lifecycle) ExecSession(ctx context.Context, projectID, sessionID string, argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	if err := m.EnsureSessionRunning(ctx, projectID, sessionID); err != nil {
 		return 0, err
 	}
-	var id string
-	err := m.mutate(ctx, projectID, false, func(ctx context.Context, _ *sql.Tx, s *Sandbox, c docker.Container, spec docker.ContainerSpec) error {
-		if !c.Running {
-			return ErrNotRunning
-		}
-		if err := m.engine.Verify(ctx, c.ID, spec); err != nil {
-			return operationFailed(s, err)
-		}
-		id = c.ID
-		return nil
-	})
+	s, err := m.loadReadyImage(ctx, projectID)
 	if err != nil {
 		return 0, err
 	}
-	return m.engine.ExecInput(ctx, id, argv, stdin, stdout, stderr)
+	spec, err := m.sessionSpec(s, sessionID)
+	if err != nil {
+		return 0, err
+	}
+	c, err := m.find(ctx, spec.Labels)
+	if err != nil {
+		return 0, err
+	}
+	if !c.Running {
+		return 0, ErrNotRunning
+	}
+	if err := m.engine.Verify(ctx, c.ID, spec); err != nil {
+		return 0, err
+	}
+	return m.engine.ExecInput(ctx, c.ID, argv, stdin, stdout, stderr)
 }
 
-func (m *Lifecycle) HealthCheck(ctx context.Context, projectID string) error {
-	return m.mutate(ctx, projectID, false, func(ctx context.Context, _ *sql.Tx, s *Sandbox, c docker.Container, spec docker.ContainerSpec) error {
-		if !c.Running {
-			return ErrNotRunning
+func (m *Lifecycle) HealthCheckSession(ctx context.Context, projectID, sessionID string) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	s, err := m.loadReadyImage(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	spec, err := m.sessionSpec(s, sessionID)
+	if err != nil {
+		return err
+	}
+	c, err := m.find(ctx, spec.Labels)
+	if err != nil {
+		return err
+	}
+	if !c.Running {
+		return ErrNotRunning
+	}
+	if err := m.engine.Verify(ctx, c.ID, spec); err != nil {
+		return err
+	}
+	probe, cancelProbe := context.WithTimeout(ctx, 4*time.Second)
+	defer cancelProbe()
+	if err := m.engine.CheckRunner(probe, c.ID); err != nil {
+		return fmt.Errorf("check runner: %w", err)
+	}
+	return nil
+}
+
+// SessionContainer returns the Docker container summary for a session, or an
+// empty Container if no container currently exists.
+func (m *Lifecycle) SessionContainer(ctx context.Context, projectID, sessionID string) (docker.Container, error) {
+	return m.find(ctx, sessionLabels(projectID, sessionID))
+}
+
+// Remove stops and removes all session containers for the project and deletes
+// its sandbox record. Project workspace data and images remain available.
+func (m *Lifecycle) Remove(ctx context.Context, projectID string) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if m.engine != nil {
+		for _, kind := range []string{"session", "runtime"} {
+			found, err := m.engine.Find(ctx, map[string]string{docker.ManagedLabel: "true", projectLabel: projectID, resourceLabel: kind})
+			if err != nil {
+				return err
+			}
+			for _, c := range found {
+				if err := m.engine.Stop(ctx, c.ID); err != nil {
+					return fmt.Errorf("stop container %s: %w", c.Name, err)
+				}
+				if err := m.engine.Discard(ctx, c.ID); err != nil {
+					return fmt.Errorf("remove container %s: %w", c.Name, err)
+				}
+			}
 		}
-		if err := m.checkWorkspace(projectID); err != nil {
-			return operationFailed(s, err)
-		}
-		if err := m.engine.Verify(ctx, c.ID, spec); err != nil {
-			return operationFailed(s, err)
-		}
-		probe, cancel := context.WithTimeout(ctx, 4*time.Second)
-		defer cancel()
-		if err := m.engine.CheckRunner(probe, c.ID); err != nil {
-			s.Health = Unhealthy
-			return fmt.Errorf("check runner: %w", err)
-		}
-		s.Health = Healthy
+	}
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	s, err := load(ctx, tx, projectID)
+	if errors.Is(err, ErrNotFound) {
 		return nil
-	})
+	}
+	if err != nil {
+		return err
+	}
+	if activeStage(s.Stage) {
+		return errors.New("sandbox provisioning is active")
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM sandboxes WHERE id=?", s.ID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
-// Recover reconciles persisted sandboxes on server startup without starting any
-// containers. Docker discovery also recovers creates that happened before a commit.
+// Recover reconciles persisted sandboxes and session containers on server
+// startup without starting any containers.
 func (m *Lifecycle) Recover(ctx context.Context) error {
 	ids, err := m.projectIDs(ctx)
 	if err != nil {
@@ -214,37 +307,117 @@ func (m *Lifecycle) Recover(ctx context.Context) error {
 		if busy {
 			continue
 		}
-		err = m.mutate(ctx, id, true, func(ctx context.Context, tx *sql.Tx, s *Sandbox, c docker.Container, spec docker.ContainerSpec) error {
-			if err := activeProject(ctx, tx, id); errors.Is(err, project.ErrNotFound) {
-				if c.ID != "" {
-					if err := m.engine.Stop(ctx, c.ID); err != nil {
-						return operationFailed(s, err)
-					}
-					return m.refresh(ctx, s, spec)
-				}
-				return nil
-			} else if err != nil {
-				return err
-			}
-			if c.ID != "" {
-				if err := m.checkWorkspace(id); err != nil {
-					return operationFailed(s, err)
-				}
-				if err := m.engine.Verify(ctx, c.ID, spec); err != nil {
-					return operationFailed(s, err)
-				}
-			} else if s.ImageID != "" {
-				if _, err := m.engine.InspectImage(ctx, s.ImageID); err != nil {
-					return operationFailed(s, fmt.Errorf("inspect project image: %w", err))
-				}
-			}
-			return nil
-		})
-		if err != nil {
+		if err := m.recoverProjectImage(ctx, id); err != nil {
 			result = errors.Join(result, fmt.Errorf("recover sandbox for project %s: %w", id, err))
 		}
 	}
+	// Reconcile orphan session containers whose session or project no longer exists.
+	if err := m.recoverSessionContainers(ctx); err != nil {
+		result = errors.Join(result, err)
+	}
 	return result
+}
+
+func (m *Lifecycle) recoverProjectImage(ctx context.Context, projectID string) error {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	s, err := load(ctx, tx, projectID)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if activeStage(s.Stage) {
+		return nil
+	}
+	before := *s
+	if err := activeProject(ctx, tx, projectID); errors.Is(err, project.ErrNotFound) {
+		// Stop and remove any containers left behind for a deleted project.
+		found, findErr := m.engine.Find(ctx, map[string]string{docker.ManagedLabel: "true", projectLabel: projectID})
+		if findErr != nil {
+			return findErr
+		}
+		for _, c := range found {
+			_ = m.engine.Stop(ctx, c.ID)
+			_ = m.engine.Discard(ctx, c.ID)
+		}
+		return tx.Commit()
+	} else if err != nil {
+		return err
+	}
+	if s.ImageID != "" {
+		if _, err := m.engine.InspectImage(ctx, s.ImageID); err != nil {
+			s.Status, s.Health = Failed, Unknown
+		} else {
+			s.Status, s.Health, s.ContainerID = Ready, Healthy, ""
+		}
+	}
+	if *s != before {
+		if err := saveRuntime(ctx, tx, s); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (m *Lifecycle) recoverSessionContainers(ctx context.Context) error {
+	found, err := m.engine.Find(ctx, map[string]string{docker.ManagedLabel: "true", resourceLabel: "session"})
+	if err != nil {
+		return err
+	}
+	var result error
+	for _, c := range found {
+		sessionID := ""
+		// Extract session ID from container name "mobius-session-<id>".
+		if len(c.Name) > len("mobius-session-") {
+			sessionID = c.Name[len("mobius-session-"):]
+		}
+		var exists bool
+		if sessionID != "" {
+			err := m.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM project_sessions s JOIN projects p ON p.id = s.project_id WHERE s.id=? AND p.deleted_at IS NULL)`, sessionID).Scan(&exists)
+			if err != nil {
+				result = errors.Join(result, err)
+				continue
+			}
+		}
+		if !exists {
+			if err := m.engine.Stop(ctx, c.ID); err != nil {
+				result = errors.Join(result, err)
+			}
+			if err := m.engine.Discard(ctx, c.ID); err != nil {
+				result = errors.Join(result, err)
+			}
+		}
+	}
+	return result
+}
+
+func (m *Lifecycle) loadReadyImage(ctx context.Context, projectID string) (*Sandbox, error) {
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if err := activeProject(ctx, tx, projectID); err != nil {
+		return nil, err
+	}
+	s, err := load(ctx, tx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	if activeStage(s.Stage) {
+		return nil, errors.New("sandbox provisioning is active")
+	}
+	if s.ImageID == "" {
+		return nil, ErrUnprovisioned
+	}
+	return s, nil
 }
 
 func (m *Lifecycle) projectIDs(ctx context.Context) ([]string, error) {
@@ -264,54 +437,35 @@ func (m *Lifecycle) projectIDs(ctx context.Context) ([]string, error) {
 	return ids, rows.Err()
 }
 
-func (m *Lifecycle) mutate(ctx context.Context, projectID string, missingOK bool, operation func(context.Context, *sql.Tx, *Sandbox, docker.Container, docker.ContainerSpec) error) error {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	tx, err := m.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
+func sessionLabels(projectID, sessionID string) map[string]string {
+	return map[string]string{
+		docker.ManagedLabel: "true",
+		projectLabel:        projectID,
+		sessionLabel:        sessionID,
+		resourceLabel:       "session",
 	}
-	defer tx.Rollback()
-	s, err := load(ctx, tx, projectID)
-	if missingOK && errors.Is(err, ErrNotFound) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if activeStage(s.Stage) {
-		return errors.New("sandbox provisioning is active")
-	}
-	before := *s
-	spec := m.spec(s)
-	var c docker.Container
-	if s.ImageID != "" || s.ContainerID != "" {
-		c, err = m.find(ctx, spec)
-	}
-	if err != nil {
-		err = operationFailed(s, err)
-	} else {
-		setRuntime(s, c)
-		err = operation(ctx, tx, s, c, spec)
-	}
-	if *s != before {
-		if saveErr := saveRuntime(ctx, tx, s); saveErr != nil {
-			return errors.Join(err, saveErr)
-		}
-	}
-	return errors.Join(err, tx.Commit())
 }
 
-func (m *Lifecycle) spec(s *Sandbox) docker.ContainerSpec {
+func (m *Lifecycle) sessionSpec(s *Sandbox, sessionID string) (docker.ContainerSpec, error) {
+	ws := m.workspace.SessionWorkspace(s.ProjectID, sessionID)
+	state := m.workspace.SessionState(s.ProjectID, sessionID)
+	if ws == "" || state == "" {
+		return docker.ContainerSpec{}, project.ErrInvalid
+	}
 	return docker.ContainerSpec{
-		Name: "mobius-project-" + s.ProjectID, ImageID: s.ImageID, Workspace: m.workspace.WorkspacePath(s.ProjectID),
-		Labels:   map[string]string{docker.ManagedLabel: "true", projectLabel: s.ProjectID, resourceLabel: "runtime"},
-		NanoCPUs: int64(math.Round(m.limits.CPUs * 1e9)), MemoryBytes: m.limits.MemoryBytes, PIDs: m.limits.PIDs,
-	}
+		Name:         "mobius-session-" + sessionID,
+		ImageID:      s.ImageID,
+		Workspace:    ws,
+		SessionState: state,
+		Labels:       sessionLabels(s.ProjectID, sessionID),
+		NanoCPUs:     int64(math.Round(m.limits.CPUs * 1e9)),
+		MemoryBytes:  m.limits.MemoryBytes,
+		PIDs:         m.limits.PIDs,
+	}, nil
 }
 
-func (m *Lifecycle) find(ctx context.Context, spec docker.ContainerSpec) (docker.Container, error) {
-	found, err := m.engine.Find(ctx, spec.Labels)
+func (m *Lifecycle) find(ctx context.Context, labels map[string]string) (docker.Container, error) {
+	found, err := m.engine.Find(ctx, labels)
 	if err != nil {
 		return docker.Container{}, fmt.Errorf("discover runtime: %w", err)
 	}
@@ -319,26 +473,15 @@ func (m *Lifecycle) find(ctx context.Context, spec docker.ContainerSpec) (docker
 		return docker.Container{}, nil
 	}
 	if len(found) > 1 {
-		return docker.Container{}, errors.New("conflicting project runtime containers")
+		return docker.Container{}, errors.New("conflicting runtime containers")
 	}
 	return found[0], nil
 }
 
-func (m *Lifecycle) refresh(ctx context.Context, s *Sandbox, spec docker.ContainerSpec) error {
-	c, err := m.find(ctx, spec)
-	if err == nil {
-		setRuntime(s, c)
-	}
-	return err
-}
-
-func (m *Lifecycle) checkWorkspace(projectID string) error {
-	exists, err := m.workspace.Exists(projectID)
-	if err != nil {
-		return err
-	}
-	if !exists {
-		return errors.New("project workspace is missing")
+func checkDir(path, label string) error {
+	info, err := os.Stat(path)
+	if err != nil || !info.IsDir() {
+		return fmt.Errorf("%s is missing", label)
 	}
 	return nil
 }
@@ -352,37 +495,4 @@ func activeProject(ctx context.Context, tx *sql.Tx, projectID string) error {
 		return project.ErrNotFound
 	}
 	return nil
-}
-
-func setRuntime(s *Sandbox, c docker.Container) {
-	previousID, previousStatus := s.ContainerID, s.Status
-	s.ContainerID, s.Health = c.ID, Unknown
-	switch {
-	case c.Failed:
-		s.Status = Failed
-	case c.Running:
-		s.Status = Running
-		switch c.Health {
-		case "healthy":
-			s.Health = Healthy
-		case "unhealthy":
-			s.Health = Unhealthy
-		}
-	case c.ID != "":
-		s.Status = Stopped
-	case s.ImageID != "":
-		s.Status = Ready
-		if s.ProvisionedAt != "" {
-			s.Health = Healthy
-		}
-	case previousID == "" && (previousStatus == Provisioning || previousStatus == Failed):
-		s.Status = previousStatus
-	default:
-		s.Status = Pending
-	}
-}
-
-func operationFailed(s *Sandbox, err error) error {
-	s.Status, s.Health = Failed, Unknown
-	return err
 }

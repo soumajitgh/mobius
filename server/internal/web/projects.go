@@ -249,7 +249,6 @@ func (a projectAdmin) readForm(r *http.Request) (pages.NewProjectForm, error) {
 		RepositoryURL: strings.TrimSpace(v.Get("repository_url")),
 		Name:          v.Get("name"),
 		Branch:        strings.TrimSpace(v.Get("branch")),
-		ProfileID:     v.Get("profile"),
 		Description:   v.Get("description"),
 		Setup:         v.Get("setup"),
 	}
@@ -265,12 +264,6 @@ func (a projectAdmin) readForm(r *http.Request) (pages.NewProjectForm, error) {
 		v.Del("repository")
 	}
 	form.Source = pickSource(sources, requested)
-	if form.Profiles, err = a.profiles(r.Context(), owner); err != nil {
-		return form, err
-	}
-	if form.ProfileID == "" && len(form.Profiles) > 0 {
-		form.ProfileID = form.Profiles[0].ID
-	}
 	if form.Source.ID == pages.SourceURL {
 		return form, nil
 	}
@@ -431,13 +424,10 @@ func (a projectAdmin) create(w http.ResponseWriter, r *http.Request) {
 	case form.RepositoryError == "":
 		form.RepositoryError = "Choose a repository."
 	}
-	if !slices.ContainsFunc(form.Profiles, func(p pages.ProfileOption) bool { return p.ID == form.ProfileID }) {
-		form.ProfileError = "Choose an LLM profile that uses an API key."
-	}
 	if req.Name == "" && form.RepositoryError == "" {
 		form.NameError = "Enter a project name."
 	}
-	if form.RepositoryError != "" || form.ProfileError != "" || form.NameError != "" {
+	if form.RepositoryError != "" || form.NameError != "" {
 		a.renderForm(w, r, http.StatusUnprocessableEntity, form)
 		return
 	}
@@ -459,7 +449,7 @@ func (a projectAdmin) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	location := projectsPath + "/" + p.ID
-	if err := a.Jobs.Enqueue(sandbox.ProvisionRequest{ProjectID: p.ID, ProfileID: form.ProfileID, Owner: middleware.Principal(r).User.ID}); err != nil {
+	if err := a.Jobs.Enqueue(sandbox.ProvisionRequest{ProjectID: p.ID, Owner: middleware.Principal(r).User.ID}); err != nil {
 		a.logger.Warnw("queue project build", "project", p.ID, "error", err)
 		location += "?queued=false"
 	}
@@ -564,17 +554,7 @@ func (a projectAdmin) provision(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner := middleware.Principal(r).User.ID
-	profiles, err := a.profiles(r.Context(), owner)
-	if err != nil {
-		Error(w, r, http.StatusServiceUnavailable)
-		return
-	}
-	profile := r.PostForm.Get("profile")
-	if !slices.ContainsFunc(profiles, func(o pages.ProfileOption) bool { return o.ID == profile }) {
-		Error(w, r, http.StatusUnprocessableEntity)
-		return
-	}
-	err = a.Jobs.Enqueue(sandbox.ProvisionRequest{ProjectID: p.ID, ProfileID: profile, Owner: owner})
+	err := a.Jobs.Enqueue(sandbox.ProvisionRequest{ProjectID: p.ID, Owner: owner})
 	if err != nil && !errors.Is(err, sandbox.ErrBuildPending) {
 		Error(w, r, http.StatusServiceUnavailable)
 		return

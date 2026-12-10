@@ -119,8 +119,8 @@ func (a projectAdmin) sessionRows(ctx context.Context, projectID string) ([]page
 }
 
 // sessionProfile picks the LLM profile for a new session: the one the form
-// names, else the one that built the sandbox, else the first usable one.
-func (a projectAdmin) sessionProfile(ctx context.Context, owner uuid.UUID, projectID, requested string) (string, error) {
+// names, else the first usable one.
+func (a projectAdmin) sessionProfile(ctx context.Context, owner uuid.UUID, _ string, requested string) (string, error) {
 	profiles, err := a.profiles(ctx, owner)
 	if err != nil {
 		return "", err
@@ -133,9 +133,6 @@ func (a projectAdmin) sessionProfile(ctx context.Context, owner uuid.UUID, proje
 			return requested, nil
 		}
 		return "", nil
-	}
-	if s, err := a.Sandboxes.Get(ctx, projectID); err == nil && usable(s.ProfileID) {
-		return s.ProfileID, nil
 	}
 	if len(profiles) > 0 {
 		return profiles[0].ID, nil
@@ -214,7 +211,7 @@ func (a projectAdmin) sessionView(r *http.Request, s *session.Session) (pages.Se
 	view := pages.SessionPage{
 		ID: s.ID, ProjectID: s.ProjectID, Title: s.Title, URL: sessionURL(s.ProjectID, s.ID),
 		Status: string(s.Status), StatusLabel: sessionStatusLabel(s.Status), Error: s.LastError,
-		Branch: protocol.Branch(s.ID), Worktree: protocol.Worktree(s.ID),
+		Branch:  protocol.Branch(s.ID),
 		Harness: s.Harness, HarnessSession: s.HarnessSessionID, Profile: s.ProfileID,
 		Created: s.CreatedAt.Local().Format("2 Jan 2006, 15:04"),
 	}

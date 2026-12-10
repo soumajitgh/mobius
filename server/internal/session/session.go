@@ -1,7 +1,8 @@
-// Package session manages harness sessions in a project's sandbox. Each
-// session owns a Git worktree on its own branch inside the project workspace
-// and a harness conversation that runs in it. Starting a session creates the
-// worktree and starts the harness through the sandbox runner.
+// Package session manages harness sessions for a Mobius project. Each
+// session owns an isolated Git clone on its own branch, a dedicated sandbox
+// container, and a harness conversation that runs inside it. Starting a
+// session prepares its workspace and container and starts the harness through
+// the sandbox runner.
 package session
 
 import (
@@ -41,6 +42,8 @@ type Session struct {
 	Harness string
 	// HarnessSessionID is the harness's own ID for this session's conversation.
 	HarnessSessionID string
+	// ContainerID is the Docker container ID backing this session, if created.
+	ContainerID string
 	// Approval says when the harness asks before acting.
 	Approval Approval
 	// StartedAt is when the harness last started; zero if it never has.

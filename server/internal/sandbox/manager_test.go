@@ -113,11 +113,12 @@ func TestInitializeProjectSandbox(t *testing.T) {
 			t.Fatalf("duplicate sandbox %q for project %q", id, p.ID)
 		}
 	}
-	if err := first.EnsureRunning(ctx, p.ID); !errors.Is(err, sandbox.ErrUnprovisioned) {
-		t.Fatalf("ensure running without image: %v", err)
+	sid := uuid.NewString()
+	if err := first.EnsureSessionRunning(ctx, p.ID, sid); !errors.Is(err, sandbox.ErrUnprovisioned) {
+		t.Fatalf("ensure session running without image: %v", err)
 	}
-	if err := first.Restart(ctx, p.ID); !errors.Is(err, sandbox.ErrUnprovisioned) {
-		t.Fatalf("restart without image: %v", err)
+	if err := first.RestartSession(ctx, p.ID, sid); !errors.Is(err, sandbox.ErrUnprovisioned) {
+		t.Fatalf("restart session without image: %v", err)
 	}
 	check(t, first.Remove(ctx, p.ID))
 	check(t, first.Remove(ctx, p.ID))
@@ -163,7 +164,6 @@ func TestMigrateProjectImagePins(t *testing.T) {
 		execSQL(t, db, `INSERT INTO projects(id,name,description,repository_url,default_branch,environment_id,environment_version_id,image_id,created_at,updated_at,deleted_at)
 			VALUES(?, 'Legacy','Description','git@example.com:org/repo.git','main',?,?,?,?,?,?)`, id, group, version, imageID, now, now, deletedAt)
 		check(t, os.MkdirAll(workspace.RepositoryPath(id), 0o700))
-		check(t, os.MkdirAll(workspace.WorktreesPath(id), 0o700))
 		check(t, os.WriteFile(filepath.Join(workspace.RepositoryPath(id), "local.txt"), []byte("local changes"), 0o600))
 	}
 	execSQL(t, db, "INSERT INTO environment_projects(owner_id,project_id,version_id) VALUES(?,?,?)", owner, ids[0], latest)

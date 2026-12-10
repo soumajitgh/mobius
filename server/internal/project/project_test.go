@@ -86,7 +86,7 @@ func TestProjectsPersistWithSetupInstructions(t *testing.T) {
 	if err != nil || !exists {
 		t.Fatalf("workspace exists = %v, %v", exists, err)
 	}
-	for _, path := range []string{workspace.ProjectRoot(first.ID), workspace.WorkspacePath(first.ID), workspace.RepositoryPath(first.ID), workspace.WorktreesPath(first.ID), workspace.LogsPath(first.ID)} {
+	for _, path := range []string{workspace.ProjectRoot(first.ID), workspace.WorkspacePath(first.ID), workspace.RepositoryPath(first.ID), workspace.LogsPath(first.ID)} {
 		info, err := os.Stat(path)
 		if err != nil {
 			t.Fatal(err)
@@ -219,7 +219,7 @@ func TestValidationAndFailedCreateRollback(t *testing.T) {
 	}
 	for _, id := range []string{"../escape", p.ID + "/..", strings.ToUpper(p.ID), uuid.Nil.String()} {
 		if workspace.ProjectRoot(id) != "" || workspace.WorkspacePath(id) != "" ||
-			workspace.RepositoryPath(id) != "" || workspace.WorktreesPath(id) != "" || workspace.LogsPath(id) != "" {
+			workspace.RepositoryPath(id) != "" || workspace.SessionsPath(id) != "" || workspace.LogsPath(id) != "" {
 			t.Fatalf("derived paths for invalid ID %q", id)
 		}
 		if _, err := workspace.Exists(id); !errors.Is(err, project.ErrInvalid) {

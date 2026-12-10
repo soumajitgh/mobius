@@ -16,21 +16,18 @@ import "encoding/json"
 const (
 	// HostCommand runs a session host.
 	HostCommand = "session-host"
-	// DeleteCommand removes a session's worktree and harness state.
-	DeleteCommand = "session-delete"
 )
 
 // MaxRequestBytes bounds one line a runner reads.
 const MaxRequestBytes = 1 << 20
 
-// Paths inside the runtime container. The project workspace is mounted at
-// /workspace; each session owns one worktree and one state directory.
+// Paths inside the session container. Each session gets its own container with
+// its isolated repository clone mounted at /workspace and harness state
+// mounted at /var/lib/mobius-session.
 const (
-	WorkspaceRoot  = "/workspace"
-	RepositoryPath = WorkspaceRoot + "/repository"
-	WorktreesPath  = WorkspaceRoot + "/worktrees"
-	SessionsPath   = WorkspaceRoot + "/sessions"
-	BranchPrefix   = "mobius/session/"
+	WorkspaceRoot    = "/workspace"
+	SessionStatePath = "/var/lib/mobius-session"
+	BranchPrefix     = "mobius/session/"
 )
 
 // Harnesses the runner can start.
@@ -162,7 +159,7 @@ type PlanEntry struct {
 type Event struct {
 	Type EventType `json:"type"`
 	// Ready fields.
-	Worktree       string `json:"worktree,omitempty"`
+	Workspace      string `json:"workspace,omitempty"`
 	Branch         string `json:"branch,omitempty"`
 	Harness        string `json:"harness,omitempty"`
 	HarnessSession string `json:"harness_session,omitempty"`
@@ -184,8 +181,5 @@ type Event struct {
 	Outcome string             `json:"outcome,omitempty"`
 }
 
-// Branch returns the Git branch of a session's worktree.
+// Branch returns the Git branch of a session's isolated repository clone.
 func Branch(session string) string { return BranchPrefix + session }
-
-// Worktree returns the container path of a session's worktree.
-func Worktree(session string) string { return WorktreesPath + "/" + session }

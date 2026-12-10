@@ -186,48 +186,24 @@ templ NewProjectFields(form NewProjectForm) {
 					/>
 					@fieldError("project-branch-error", form.BranchError)
 				</label>
-				<label class="grid gap-2 sm:col-span-2">
-					<span class="text-sm font-medium">LLM profile</span>
-					if len(form.Profiles) == 0 {
-						<p class="text-sm text-muted-foreground">
-							Save an LLM profile that uses an API key first. ChatGPT sign-in profiles cannot build sandboxes.
-							<a class="font-medium text-foreground underline underline-offset-4" href="/web/settings#llm-profiles">Open LLM settings</a>
-						</p>
-					} else {
-						<select
-							class="select w-full"
-							name="profile"
-							required
-							if form.ProfileError != "" {
-								aria-invalid="true"
-								aria-describedby="project-profile-error"
-							}
-						>
-							for _, p := range form.Profiles {
-								<option value={ p.ID } selected?={ p.ID == form.ProfileID }>{ p.Label }</option>
-							}
-						</select>
-					}
-					@fieldError("project-profile-error", form.ProfileError)
-				</label>
 			</div>
 			<details class="project-advanced" open?={ form.Description != "" || form.Setup != "" }>
 				<summary>Advanced setup</summary>
 				<div class="grid gap-4 pt-3">
 					<label class="grid gap-2">
 						<span class="text-sm font-medium">Description</span>
-						<textarea class="textarea w-full" name="description" rows="2" maxlength="2000" placeholder="What the project does. The setup agent reads this.">{ form.Description }</textarea>
+						<textarea class="textarea w-full" name="description" rows="2" maxlength="2000" placeholder="What the project does.">{ form.Description }</textarea>
 					</label>
 					<label class="grid gap-2">
 						<span class="text-sm font-medium">Setup instructions</span>
-						<textarea class="textarea w-full font-mono text-xs" name="setup" rows="4" maxlength="8000" placeholder="For example: needs Go 1.25 and PostgreSQL client tools; run make test.">{ form.Setup }</textarea>
+						<textarea class="textarea w-full font-mono text-xs" name="setup" rows="4" maxlength="8000" placeholder="Optional notes. Add .mobius/Dockerfile or .mobius/setup.sh in the repo to customize the sandbox image or startup.">{ form.Setup }</textarea>
 					</label>
 				</div>
 			</details>
 		</section>
 		<footer class="flex flex-wrap items-center justify-end gap-2">
 			<a class="btn" data-variant="ghost" href="/web/">Cancel</a>
-			<button class="btn" type="submit" data-create disabled?={ len(form.Profiles) == 0 }>
+			<button class="btn" type="submit" data-create>
 				Create and build sandbox
 			</button>
 		</footer>
@@ -693,27 +669,15 @@ templ ProvisionStatus(v ProvisionView) {
 		}
 		if v.CanRetry {
 			<form class="provision-retry" method="post" action={ templ.SafeURL("/web/projects/" + v.ProjectID + "/provision") }>
-				if len(v.Profiles) == 0 {
-					<p class="text-sm text-muted-foreground">Save an LLM profile that uses an API key to build this sandbox.</p>
-				} else {
-					<label class="grid min-w-0 flex-1 gap-1.5">
-						<span class="text-xs font-medium text-muted-foreground">LLM profile</span>
-						<select class="select w-full" name="profile" required>
-							for _, p := range v.Profiles {
-								<option value={ p.ID } selected?={ p.ID == v.ProfileID }>{ p.Label }</option>
-							}
-						</select>
-					</label>
-					<button class="btn" type="submit">
-						if v.State == ProvisionIdle {
-							Build sandbox
-						} else if v.State == ProvisionReady {
-							Rebuild
-						} else {
-							Retry build
-						}
-					</button>
-				}
+				<button class="btn" type="submit">
+					if v.State == ProvisionIdle {
+						Build sandbox
+					} else if v.State == ProvisionReady {
+						Rebuild
+					} else {
+						Retry build
+					}
+				</button>
 			</form>
 		}
 		if v.Polling {

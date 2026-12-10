@@ -32,33 +32,24 @@ func TestProgressLogRedactsAndRestarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.start(StepPrepare, 0, "Preparing")
+	p.start(StepPrepare, "Preparing")
 	p.redact("sk-secret-value", "")
 	p.info("using key sk-secret-value")
 	p.done("ready")
-	p.start(StepAgent, 2, "repairing")
-	p.check(result{Name: "go test ./...", Exit: 1, Output: strings.Repeat("x", maxCheckOutput) + "tail sk-secret-value"})
-	p.emit(ProgressEvent{State: StateFailed, Message: "builder failed with sk-secret-value"})
+	p.start(StepBuild, "building")
+	p.emit(ProgressEvent{State: StateFailed, Message: "build failed with sk-secret-value"})
 	if err := p.Close(); err != nil {
 		t.Fatal(err)
 	}
 
 	events, err := m.Progress(id)
-	if err != nil || len(events) != 6 {
+	if err != nil || len(events) != 5 {
 		t.Fatalf("Progress = %d events, %v", len(events), err)
 	}
 	if events[1].Step != StepPrepare || events[1].Message != "using key [redacted]" {
 		t.Fatalf("info event = %+v", events[1])
 	}
-	check := events[4]
-	// The check belongs to the validation step of the current round.
-	if check.Step != StepValidate || check.Check == nil || check.Check.Exit != 1 {
-		t.Fatalf("check event = %+v", check)
-	}
-	if len(check.Check.Output) > maxCheckOutput+len("…") || !strings.HasSuffix(check.Check.Output, "tail [redacted]") {
-		t.Fatalf("check output was not trimmed and redacted: %d bytes", len(check.Check.Output))
-	}
-	if failed := events[5]; failed.Step != StepAgent || failed.Attempt != 2 || failed.Message != "builder failed with [redacted]" {
+	if failed := events[4]; failed.Step != StepBuild || failed.Message != "build failed with [redacted]" {
 		t.Fatalf("failure event = %+v", failed)
 	}
 	for i := 1; i < len(events); i++ {
@@ -79,7 +70,7 @@ func TestProgressLogRedactsAndRestarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.start(StepPrepare, 0, "again")
+	p.start(StepPrepare, "again")
 	// A partially written line is ignored until it is complete.
 	_, _ = p.file.WriteString(`{"step":"clone"`)
 	p.Close()

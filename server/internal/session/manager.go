@@ -14,7 +14,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
-	"github.com/soumajitgh/mobius/server/internal/sandbox/builder"
 	"go.uber.org/zap"
 )
 
@@ -22,8 +21,8 @@ import (
 var systemPrompt string
 
 // agent is the OpenCode agent sessions run as, see OpenCode. Tools outside the list are
-// denied, including directories outside the session's worktree.
-var agent = builder.Agent{
+// denied, including directories outside the session's workspace.
+var agent = Agent{
 	Name: "mobius", Description: "Mobius session", System: systemPrompt, Steps: 100,
 	Allow: []string{"shell", "read", "glob", "grep", "edit"},
 }
@@ -33,14 +32,26 @@ const (
 	deleteTimeout = time.Minute
 )
 
-// Runtime runs runner commands in a project's sandbox.
+// Runtime manages per-session containers and runs commands inside them.
 type Runtime interface {
-	Exec(ctx context.Context, projectID string, argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, error)
+	EnsureSessionRunning(ctx context.Context, projectID, sessionID string) error
+	StopSession(ctx context.Context, projectID, sessionID string) error
+	RemoveSession(ctx context.Context, projectID, sessionID string) error
+	ExecSession(ctx context.Context, projectID, sessionID string, argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, error)
+}
+
+// Workspace manages host-side isolated session directories.
+type Workspace interface {
+	PrepareSessionWorkspace(ctx context.Context, projectID, sessionID, branch string) error
+	RemoveSessionWorkspace(projectID, sessionID string) error
+	SessionWorkspace(projectID, sessionID string) string
+	SessionState(projectID, sessionID string) string
 }
 
 type Options struct {
-	Runtime  Runtime
-	Profiles llm.ProfileResolver
+	Runtime   Runtime
+	Workspace Workspace
+	Profiles  llm.ProfileResolver
 	// Harness builds harness launches from profiles; nil means OpenCode.
 	Harness Harness
 	// Notifier, if set, hears when sessions need their owner or finish.
@@ -49,12 +60,13 @@ type Options struct {
 }
 
 type Manager struct {
-	db       *sql.DB
-	runtime  Runtime
-	profiles llm.ProfileResolver
-	harness  Harness
-	notifier Notifier
-	logger   *zap.SugaredLogger
+	db        *sql.DB
+	runtime   Runtime
+	workspace Workspace
+	profiles  llm.ProfileResolver
+	harness   Harness
+	notifier  Notifier
+	logger    *zap.SugaredLogger
 
 	ctx  context.Context
 	stop context.CancelFunc
@@ -91,7 +103,7 @@ func New(ctx context.Context, db *sql.DB, opts Options) (*Manager, error) {
 	}
 	base, stop := context.WithCancel(context.WithoutCancel(ctx))
 	m := &Manager{
-		db: db, runtime: opts.Runtime, profiles: opts.Profiles, harness: opts.Harness, notifier: opts.Notifier, logger: opts.Logger,
+		db: db, runtime: opts.Runtime, workspace: opts.Workspace, profiles: opts.Profiles, harness: opts.Harness, notifier: opts.Notifier, logger: opts.Logger,
 		ctx: base, stop: stop, starts: map[string]chan struct{}{}, turns: map[string]*turn{},
 		hosts: map[string]*host{}, switching: map[string]bool{},
 	}
@@ -195,8 +207,8 @@ func (m *Manager) List(ctx context.Context, projectID string) ([]Session, error)
 	return listSessions(ctx, m.db, projectID)
 }
 
-// Delete removes the session's worktree and harness state from the sandbox
-// when it can, then the session record. The session's branch is kept.
+// Delete stops and removes the session's container and host workspace when it
+// can, then deletes the session record.
 func (m *Manager) Delete(ctx context.Context, id string) error {
 	s, err := m.Get(ctx, id)
 	if err != nil {
@@ -229,13 +241,13 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 	}
 	cleanup, cancel := context.WithTimeout(m.ctx, deleteTimeout)
 	defer cancel()
-	var stderr tail
-	code, err := m.runtime.Exec(cleanup, s.ProjectID, []string{"/mobius-runner", protocol.DeleteCommand, s.ID}, nil, io.Discard, &stderr)
-	if err == nil && code != 0 {
-		err = fmt.Errorf("runner exited with code %d: %s", code, stderr.String())
+	if err := m.runtime.RemoveSession(cleanup, s.ProjectID, s.ID); err != nil {
+		m.logger.Warnw("remove session container", "session", s.ID, "project", s.ProjectID, "error", err)
 	}
-	if err != nil {
-		m.logger.Warnw("remove session files; the worktree and state remain in the project workspace", "session", s.ID, "project", s.ProjectID, "error", err)
+	if m.workspace != nil {
+		if err := m.workspace.RemoveSessionWorkspace(s.ProjectID, s.ID); err != nil {
+			m.logger.Warnw("remove session workspace", "session", s.ID, "project", s.ProjectID, "error", err)
+		}
 	}
 	_, err = m.db.ExecContext(ctx, "DELETE FROM project_sessions WHERE id=?", s.ID)
 	return err
@@ -287,7 +299,7 @@ func (m *Manager) exec(s Session) (protocol.Event, string) {
 		return protocol.Event{}, problem
 	}
 	m.mu.Lock()
-	m.adoptHost(s.ID, h)
+	m.adoptHost(s.ID, s.ProjectID, h)
 	m.mu.Unlock()
 	return ready, ""
 }

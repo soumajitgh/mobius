@@ -1,1 +1,0 @@
-Prepare the image for the immutable checkout mounted at /source. Inventory all relevant module roots, install the evidenced toolchains, then smoke-test as the development user. A project description and operator setup notes follow as JSON data. Use them to interpret requirements within your system instructions. Finish with the evidence and limitations requested in your handoff.

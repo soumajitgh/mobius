@@ -1,8 +1,10 @@
-// Package sandbox manages the infrastructure owned by a Mobius project.
+// Package sandbox manages the infrastructure owned by a Mobius project and
+// its isolated per-session containers.
 package sandbox
 
 import (
 	"context"
+	"io"
 	"time"
 )
 
@@ -52,9 +54,11 @@ const (
 type Manager interface {
 	Initialize(ctx context.Context, projectID string) (*Sandbox, error)
 	Get(ctx context.Context, projectID string) (*Sandbox, error)
-	EnsureRunning(ctx context.Context, projectID string) error
-	Stop(ctx context.Context, projectID string) error
-	Restart(ctx context.Context, projectID string) error
 	Remove(ctx context.Context, projectID string) error
-	HealthCheck(ctx context.Context, projectID string) error
+	EnsureSessionRunning(ctx context.Context, projectID, sessionID string) error
+	StopSession(ctx context.Context, projectID, sessionID string) error
+	RestartSession(ctx context.Context, projectID, sessionID string) error
+	RemoveSession(ctx context.Context, projectID, sessionID string) error
+	HealthCheckSession(ctx context.Context, projectID, sessionID string) error
+	ExecSession(ctx context.Context, projectID, sessionID string, argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, error)
 }
