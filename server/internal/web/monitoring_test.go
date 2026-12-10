@@ -13,7 +13,6 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/event"
 	"github.com/soumajitgh/mobius/server/internal/metrics"
 	"github.com/soumajitgh/mobius/server/internal/project"
-	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/system"
 	"go.uber.org/zap"
 )
@@ -42,12 +41,6 @@ func (p monitorProjects) Create(context.Context, project.CreateRequest) (*projec
 func (p monitorProjects) Get(context.Context, string) (*project.Project, error) { return nil, nil }
 func (p monitorProjects) List(context.Context) ([]project.Project, error)       { return p, nil }
 func (p monitorProjects) Delete(context.Context, string) error                  { return nil }
-
-type monitorSandboxes []sandbox.Sandbox
-
-func (s monitorSandboxes) Get(context.Context, string) (*sandbox.Sandbox, error) { return nil, nil }
-func (s monitorSandboxes) List(context.Context) ([]sandbox.Sandbox, error)       { return s, nil }
-func (s monitorSandboxes) Progress(string) ([]sandbox.ProgressEvent, error)      { return nil, nil }
 
 const (
 	busyProject = "busyproject1"
@@ -92,8 +85,7 @@ func monitoringFixture(t *testing.T) (*fakeMonitor, http.Handler) {
 	m := monitoring{
 		service: service, monitor: monitor, logger: zap.NewNop().Sugar(),
 		projects: Projects{
-			Manager:   monitorProjects{{ID: busyProject, Name: "Busy app"}, {ID: idleProject, Name: "Idle app"}},
-			Sandboxes: monitorSandboxes{{ProjectID: busyProject, ImageID: "x", Status: sandbox.Running}, {ProjectID: idleProject, ImageID: "x", Status: sandbox.Stopped}},
+			Manager: monitorProjects{{ID: busyProject, Name: "Busy app"}, {ID: idleProject, Name: "Idle app"}},
 		},
 	}
 	r := chi.NewRouter()

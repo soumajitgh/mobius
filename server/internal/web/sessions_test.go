@@ -16,7 +16,6 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
-	"github.com/soumajitgh/mobius/server/internal/sandbox"
 )
 
 // scriptedRunner reports every session as started.
@@ -51,7 +50,7 @@ func (fixedProfile) ResolveProfile(_ context.Context, _ uuid.UUID, id string) (l
 }
 
 func TestAdminSessions(t *testing.T) {
-	f := newFixture(t, nil, withSandboxes)
+	f := newFixture(t, nil, withProjects)
 	saveProfile(t, f)
 	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "demo"})
 	if err != nil {
@@ -60,26 +59,13 @@ func TestAdminSessions(t *testing.T) {
 	projectPath := "/web/projects/" + p.ID
 	newSession := projectPath + "/sessions"
 
-	// Without a built sandbox the sidebar offers no button and creating is refused.
+	// Every project can start sessions straight away.
 	page := f.request("GET", "/web/", f.first, nil, false)
-	if strings.Contains(page.Body.String(), `action="`+newSession+`"`) {
-		t.Fatal("sidebar offered a new session before the sandbox was built")
-	}
-	w := f.request("POST", newSession, f.first, nil, false)
-	if w.Code != 303 || w.Header().Get("Location") != "/web/projects?notice=sandbox" {
-		t.Fatalf("create without a sandbox returned %d %q", w.Code, w.Header().Get("Location"))
-	}
-	expect(t, f.request("GET", "/web/projects?notice=sandbox", f.first, nil, false), 200, "Sessions start once the project&#39;s sandbox is built")
-
-	f.builds.mu.Lock()
-	f.builds.boxes[p.ID] = &sandbox.Sandbox{ProjectID: p.ID, Stage: "ready", ImageID: "sha256:" + strings.Repeat("a", 64), ProfileID: "builder"}
-	f.builds.mu.Unlock()
-	page = f.request("GET", "/web/", f.first, nil, false)
 	expect(t, page, 200, `<form method="post" action="`+newSession+`">`)
 	expect(t, page, 200, `aria-label="New session in demo"`)
 
 	// The sidebar button posts no profile: the first usable profile is used.
-	w = f.request("POST", newSession, f.first, nil, false)
+	w := f.request("POST", newSession, f.first, nil, false)
 	location := w.Header().Get("Location")
 	if w.Code != 303 || !strings.HasPrefix(location, newSession+"/") {
 		t.Fatalf("create session returned %d %q", w.Code, location)
@@ -137,7 +123,7 @@ func TestAdminSessions(t *testing.T) {
 }
 
 func TestAdminSidebarFoldsSessions(t *testing.T) {
-	f := newFixture(t, nil, withSandboxes)
+	f := newFixture(t, nil, withProjects)
 	saveProfile(t, f)
 	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "demo"})
 	if err != nil {
@@ -147,9 +133,6 @@ func TestAdminSidebarFoldsSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.builds.mu.Lock()
-	f.builds.boxes[p.ID] = &sandbox.Sandbox{ProjectID: p.ID, Stage: "ready", ImageID: "sha256:" + strings.Repeat("a", 64)}
-	f.builds.mu.Unlock()
 	location := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false).Header().Get("Location")
 	f.waitFor(t, location+"/status", "Session ready")
 

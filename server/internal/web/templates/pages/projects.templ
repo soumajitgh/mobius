@@ -45,8 +45,6 @@ type NewProjectForm struct {
 	RepositoryURL string
 	Name          string
 	Branch        string
-	ProfileID     string
-	Profiles      []ProfileOption
 	Description   string
 	Setup         string
 
@@ -54,7 +52,6 @@ type NewProjectForm struct {
 	RepositoryError string
 	NameError       string
 	BranchError     string
-	ProfileError    string
 }
 
 const newProjectPath = "/web/projects/new"
@@ -64,7 +61,7 @@ templ NewProject(form NewProjectForm) {
 		<div class="project-page">
 			<header class="grid gap-1">
 				<h2 class="text-xl font-semibold tracking-tight">Create a project</h2>
-				<p class="text-sm text-muted-foreground">Pick a repository. Mobius clones it, asks an agent to install its toolchain, and validates a sandbox image you can run sessions in.</p>
+				<p class="text-sm text-muted-foreground">Pick a repository. Each session clones it into its own sandbox and runs the repository’s .mobius/setup.sh, if it has one.</p>
 			</header>
 			@NewProjectFields(form)
 		</div>
@@ -149,7 +146,7 @@ templ NewProjectFields(form NewProjectForm) {
 				<span class="project-step-number" aria-hidden="true">2</span>
 				<div>
 					<h3 id="project-details-title" class="text-sm font-semibold">Project details</h3>
-					<p class="text-sm text-muted-foreground">Name the project and choose the model that sets up its environment.</p>
+					<p class="text-sm text-muted-foreground">Name the project and choose the branch sessions start from.</p>
 				</div>
 			</header>
 			<div class="grid gap-4 sm:grid-cols-2">
@@ -196,7 +193,7 @@ templ NewProjectFields(form NewProjectForm) {
 					</label>
 					<label class="grid gap-2">
 						<span class="text-sm font-medium">Setup instructions</span>
-						<textarea class="textarea w-full font-mono text-xs" name="setup" rows="4" maxlength="8000" placeholder="Optional notes. Add .mobius/Dockerfile or .mobius/setup.sh in the repo to customize the sandbox image or startup.">{ form.Setup }</textarea>
+						<textarea class="textarea w-full font-mono text-xs" name="setup" rows="4" maxlength="8000" placeholder="Optional notes. Add .mobius/setup.sh to the repository to prepare each session’s sandbox.">{ form.Setup }</textarea>
 					</label>
 				</div>
 			</details>
@@ -204,7 +201,7 @@ templ NewProjectFields(form NewProjectForm) {
 		<footer class="flex flex-wrap items-center justify-end gap-2">
 			<a class="btn" data-variant="ghost" href="/web/">Cancel</a>
 			<button class="btn" type="submit" data-create>
-				Create and build sandbox
+				Create project
 			</button>
 		</footer>
 	</form>
@@ -383,33 +380,39 @@ templ searchIcon() {
 
 // ProjectRow is a project on the projects page.
 type ProjectRow struct {
-	ID          string
-	Name        string
-	Repository  string
-	Status      string
-	StatusLabel string
+	ID         string
+	Name       string
+	Repository string
 }
 
-templ Projects(rows []ProjectRow, notice string) {
+// Projects lists projects. needsProfile explains that a session could not
+// start because the owner has no LLM profile that sessions can use.
+templ Projects(rows []ProjectRow, needsProfile bool) {
 	@components.AdminLayout("Projects", "projects") {
 		<section class="settings-section">
 			<header class="settings-section-header">
 				<div>
 					<h2 class="text-base font-semibold tracking-tight">Projects</h2>
-					<p class="mt-1 text-sm text-muted-foreground">Each project has its own workspace and sandbox image.</p>
+					<p class="mt-1 text-sm text-muted-foreground">Each session clones its project’s repository into its own sandbox.</p>
 				</div>
 				<a class="btn w-fit" href={ templ.SafeURL(newProjectPath) }>
 					@plusIcon()
 					New project
 				</a>
 			</header>
-			if notice != "" {
-				<p class="text-sm text-muted-foreground" role="status">{ notice }</p>
+			if needsProfile {
+				<div class="alert" data-variant="destructive" role="alert">
+					<h4>Add an LLM profile to start a session</h4>
+					<section>
+						<p>Sessions need an LLM profile whose connection uses an API key. ChatGPT sign-in can’t run sessions yet.</p>
+						<p><a class="underline" href="/web/settings/llm-profiles/new#llm-profiles">Add an LLM profile</a></p>
+					</section>
+				</div>
 			}
 			if len(rows) == 0 {
 				<div class="settings-empty">
 					<h3 class="text-sm font-medium">No projects yet</h3>
-					<p class="text-sm text-muted-foreground">Create a project from a repository to build its sandbox.</p>
+					<p class="text-sm text-muted-foreground">Create a project from a repository to start sessions on it.</p>
 				</div>
 			} else {
 				<ul class="settings-list">
@@ -420,7 +423,6 @@ templ Projects(rows []ProjectRow, notice string) {
 									<span class="truncate text-sm font-medium">{ row.Name }</span>
 									<span class="truncate font-mono text-xs text-muted-foreground">{ row.Repository }</span>
 								</span>
-								@statusBadge(row.Status, row.StatusLabel)
 							</div>
 						</li>
 					}
@@ -437,9 +439,9 @@ templ statusBadge(status, label string) {
 	</span>
 }
 
-// Sandbox states shown in status badges.
+// Status badge states: StatusBusy pulses while work is in progress.
 const (
-	ProvisionBuilding = "building"
-	ProvisionReady    = "ready"
-	ProvisionFailed   = "failed"
+	StatusBusy   = "building"
+	StatusReady  = "ready"
+	StatusFailed = "failed"
 )

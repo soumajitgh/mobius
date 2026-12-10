@@ -47,6 +47,9 @@ type Container struct {
 	Running bool
 	Failed  bool
 	Health  string
+	Labels  map[string]string
+	// Workspace is the host directory mounted at /workspace.
+	Workspace string
 }
 
 func (b *Backend) Create(ctx context.Context, spec ContainerSpec) error {
@@ -131,14 +134,6 @@ func (b *Backend) Find(ctx context.Context, labels map[string]string) ([]Contain
 	return found, nil
 }
 
-func (b *Backend) Inspect(ctx context.Context, id string) (Container, error) {
-	cur, err := b.inspect(ctx, id)
-	if err != nil {
-		return Container{}, err
-	}
-	return summarize(cur), nil
-}
-
 func (b *Backend) Verify(ctx context.Context, id string, spec ContainerSpec) error {
 	workspace, user, err := b.workspace(spec.Workspace)
 	if err != nil {
@@ -213,22 +208,6 @@ func (b *Backend) Stop(ctx context.Context, id string) error {
 	return ignoreMissing(err)
 }
 
-func (b *Backend) Restart(ctx context.Context, id string) error {
-	if _, err := b.inspect(ctx, id); err != nil {
-		return err
-	}
-	_, err := b.client.ContainerRestart(ctx, id, client.ContainerRestartOptions{})
-	return err
-}
-
-func (b *Backend) Remove(ctx context.Context, id string) error {
-	if _, err := b.inspect(ctx, id); err != nil {
-		return ignoreMissing(err)
-	}
-	_, err := b.client.ContainerRemove(ctx, id, client.ContainerRemoveOptions{})
-	return ignoreMissing(err)
-}
-
 func (b *Backend) Discard(ctx context.Context, id string) error {
 	if _, err := b.inspect(ctx, id); err != nil {
 		return ignoreMissing(err)
@@ -261,6 +240,14 @@ func (b *Backend) inspect(ctx context.Context, id string) (container.InspectResp
 
 func summarize(cur container.InspectResponse) Container {
 	c := Container{ID: cur.ID, Name: strings.TrimPrefix(cur.Name, "/"), ImageID: cur.Image}
+	if cur.Config != nil {
+		c.Labels = cur.Config.Labels
+	}
+	for _, m := range cur.Mounts {
+		if m.Destination == workspaceTarget {
+			c.Workspace = m.Source
+		}
+	}
 	if state := cur.State; state != nil {
 		c.Running = state.Status == container.StateRunning
 		c.Failed = state.OOMKilled || state.Error != "" || state.Status == container.StateDead

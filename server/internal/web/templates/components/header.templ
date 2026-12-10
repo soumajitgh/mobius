@@ -108,18 +108,6 @@ templ sidebarProjectList(section string, projects []NavProject) {
 									<span class="min-w-0 truncate">{ p.Name }</span>
 								</span>
 							}
-							if p.RetryBuildAction != "" {
-								// A failed build swaps the status dot for a retry button.
-								@navRetryForm(p.RetryBuildAction) {
-									<button type="submit" class="admin-nav-action admin-nav-retry" aria-label={ "Sandbox build failed. Retry build for " + p.Name } title="Build failed · Retry build">
-										@retryIcon()
-									</button>
-								}
-							} else {
-								<span class="admin-nav-status" data-status={ p.Status } title={ projectStatusLabel(p.Status) }>
-									<span class="sr-only">{ projectStatusLabel(p.Status) }</span>
-								</span>
-							}
 							<span class="admin-nav-row-actions">
 								if p.NewSessionAction != "" {
 									<form method="post" action={ templ.SafeURL(p.NewSessionAction) }>
@@ -129,19 +117,7 @@ templ sidebarProjectList(section string, projects []NavProject) {
 									</form>
 								}
 								@navMenu("project-menu-"+p.ID, "Actions for "+p.Name) {
-									if p.RebuildAction != "" {
-										@navRetryForm(p.RebuildAction) {
-											<button type="submit" class="admin-nav-menu-item" role="menuitem">
-												@retryIcon()
-												if p.RetryBuildAction != "" {
-													Retry build
-												} else {
-													Rebuild sandbox
-												}
-											</button>
-										}
-									}
-									@navDelete(p.DeleteAction, "Delete project", "Delete “"+p.Name+"”? Its sessions are deleted with it, along with their sandboxes and workspaces.")
+									@navDelete(p.DeleteAction, "Delete project", "Delete “"+p.Name+"”? Its sessions are deleted with it, along with their containers and workspaces.")
 								}
 							</span>
 						</div>
@@ -200,19 +176,6 @@ templ navDelete(action, label, confirm string) {
 			{ label }
 		</button>
 	</form>
-}
-
-// navRetryForm queues the project's sandbox build again and comes back to
-// the current page. Sessions move to the new image the next time they start.
-templ navRetryForm(action string) {
-	<form method="post" action={ templ.SafeURL(action) }>
-		<input type="hidden" name="return" value={ returnPath(ctx) }/>
-		{ children... }
-	</form>
-}
-
-templ retryIcon() {
-	<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.64-6.36L3 8.3"></path><path d="M3 3.5v4.8h4.8"></path></svg>
 }
 
 templ folderIcon() {

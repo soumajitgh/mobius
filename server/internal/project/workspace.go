@@ -10,7 +10,11 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Workspace derives local paths under the configured projects directory.
+// Workspace derives local paths under the configured projects directory. A
+// project's directory holds only its sessions:
+//
+//	<projects>/<project>/sessions/<session>/workspace  the session's clone
+//	<projects>/<project>/sessions/<session>/state      harness state
 type Workspace struct{ root string }
 
 func NewWorkspace(projectsDir string) (Workspace, error) {
@@ -20,42 +24,29 @@ func NewWorkspace(projectsDir string) (Workspace, error) {
 	return Workspace{root: filepath.Clean(projectsDir)}, nil
 }
 
-// The path helpers return an empty string for an invalid project ID.
-func (w Workspace) ProjectRoot(projectID string) string { return w.path(projectID) }
-func (w Workspace) WorkspacePath(projectID string) string {
-	return w.path(projectID, "workspace")
-}
-func (w Workspace) RepositoryPath(projectID string) string {
-	return w.path(projectID, "workspace", "repository")
-}
+// Root is the projects directory.
+func (w Workspace) Root() string { return w.root }
 
-func (w Workspace) SessionsPath(projectID string) string {
-	return w.path(projectID, "sessions")
-}
+// The path helpers return an empty string for an invalid ID.
+func (w Workspace) ProjectRoot(projectID string) string { return w.path(projectID) }
 
 func (w Workspace) SessionRoot(projectID, sessionID string) string {
-	if !validID(sessionID) {
-		return ""
-	}
-	return w.path(projectID, "sessions", sessionID)
+	return w.sessionPath(projectID, sessionID)
 }
 
 func (w Workspace) SessionWorkspace(projectID, sessionID string) string {
-	if !validID(sessionID) {
-		return ""
-	}
-	return w.path(projectID, "sessions", sessionID, "workspace")
+	return w.sessionPath(projectID, sessionID, "workspace")
 }
 
 func (w Workspace) SessionState(projectID, sessionID string) string {
+	return w.sessionPath(projectID, sessionID, "state")
+}
+
+func (w Workspace) sessionPath(projectID, sessionID string, parts ...string) string {
 	if !validID(sessionID) {
 		return ""
 	}
-	return w.path(projectID, "sessions", sessionID, "state")
-}
-
-func (w Workspace) LogsPath(projectID string) string {
-	return w.path(projectID, "logs")
+	return w.path(projectID, append([]string{"sessions", sessionID}, parts...)...)
 }
 
 func (w Workspace) path(id string, parts ...string) string {
@@ -110,60 +101,25 @@ func openDirectory(parent *os.Root, name string) (*os.Root, error) {
 	return child, nil
 }
 
-// Exists checks that the workspace and both of its directories exist.
+// Exists checks that the project's directory exists and is a real directory.
 func (w Workspace) Exists(projectID string) (bool, error) {
 	if err := checkID(projectID); err != nil {
 		return false, err
 	}
-	err := w.check(projectID)
+	root, err := w.open()
+	if err != nil {
+		return false, err
+	}
+	defer root.Close()
+	project, err := openDirectory(root, projectID)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
-	return err == nil, err
-}
-
-func (w Workspace) check(id string) error {
-	root, err := w.open()
 	if err != nil {
-		return err
+		return false, err
 	}
-	defer root.Close()
-	project, err := openDirectory(root, id)
-	if err != nil {
-		return err
-	}
-	defer project.Close()
-	workspace, err := openDirectory(project, "workspace")
-	if err != nil {
-		return err
-	}
-	defer workspace.Close()
-	dir, err := openDirectory(workspace, "repository")
-	if err != nil {
-		return err
-	}
-	dir.Close()
-	return nil
-}
-
-func populate(root *os.Root, id string) error {
-	project, err := openDirectory(root, id)
-	if err != nil {
-		return err
-	}
-	defer project.Close()
-	if err := project.Mkdir("workspace", 0o700); err != nil {
-		return err
-	}
-	workspace, err := openDirectory(project, "workspace")
-	if err != nil {
-		return err
-	}
-	defer workspace.Close()
-	if err := workspace.Mkdir("repository", 0o700); err != nil {
-		return err
-	}
-	return project.Mkdir("logs", 0o700)
+	project.Close()
+	return true, nil
 }
 
 func readDirectory(root *os.Root) ([]os.DirEntry, error) {
@@ -175,8 +131,9 @@ func readDirectory(root *os.Root) ([]os.DirEntry, error) {
 	return dir.ReadDir(-1)
 }
 
-// pruneEmpty removes only remnants of the expected directory scaffold. Files,
-// links, unexpected directories, and any project containing them are retained.
+// pruneEmpty removes a project directory left empty by an interrupted
+// creation. A directory with anything in it, or that is not a real directory,
+// is kept.
 func pruneEmpty(parent *os.Root, name string) error {
 	project, err := openDirectory(parent, name)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, ErrUnsafeWorkspace) {
@@ -185,96 +142,10 @@ func pruneEmpty(parent *os.Root, name string) error {
 	if err != nil {
 		return err
 	}
-	defer project.Close()
-	ok, err := emptyScaffold(project)
-	if err != nil || !ok {
-		return err
-	}
-
-	workspace, err := openDirectory(project, "workspace")
-	if err == nil {
-		defer workspace.Close()
-		if err := removeDirectory(workspace, "repository"); err != nil {
-			return err
-		}
-		if err := removeDirectory(project, "workspace"); err != nil {
-			return err
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	if err := removeDirectory(project, "logs"); err != nil {
-		return err
-	}
-	return removeDirectory(parent, name)
-}
-
-func emptyScaffold(project *os.Root) (bool, error) {
 	entries, err := readDirectory(project)
-	if err != nil || len(entries) == 0 {
-		return err == nil, err
-	}
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			return false, nil
-		}
-		var empty bool
-		switch entry.Name() {
-		case "logs":
-			empty, err = emptyDirectory(project, "logs")
-		case "workspace":
-			empty, err = emptyWorkspace(project)
-		default:
-			return false, nil
-		}
-		if err != nil || !empty {
-			return false, err
-		}
-	}
-	return true, nil
-}
-
-func emptyWorkspace(project *os.Root) (bool, error) {
-	workspace, err := openDirectory(project, "workspace")
-	if err != nil {
-		return false, err
-	}
-	defer workspace.Close()
-	entries, err := readDirectory(workspace)
-	if err != nil {
-		return false, err
-	}
-	for _, entry := range entries {
-		if !entry.IsDir() || entry.Name() != "repository" {
-			return false, nil
-		}
-		if empty, err := emptyDirectory(workspace, entry.Name()); err != nil || !empty {
-			return false, err
-		}
-	}
-	return true, nil
-}
-
-func emptyDirectory(parent *os.Root, name string) (bool, error) {
-	dir, err := openDirectory(parent, name)
-	if err != nil {
-		return false, err
-	}
-	defer dir.Close()
-	entries, err := readDirectory(dir)
-	return len(entries) == 0, err
-}
-
-func removeDirectory(parent *os.Root, name string) error {
-	info, err := parent.Lstat(name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
+	project.Close()
+	if err != nil || len(entries) > 0 {
 		return err
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("%w: %s is not a directory", ErrUnsafeWorkspace, name)
 	}
 	dir, err := parent.Open(".")
 	if err != nil {

@@ -271,7 +271,7 @@
     }
   }
 
-  /* Actions take the row's right edge, over the project's status dot. */
+  /* Actions take the row's right edge. */
   .admin-nav-row-actions {
     @apply absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 rounded-md opacity-0 transition-opacity;
     background: var(--sidebar);
@@ -283,52 +283,10 @@
     @apply opacity-100;
   }
 
-  .admin-nav-row:hover .admin-nav-status,
-  .admin-nav-row:focus-within .admin-nav-status,
-  .admin-nav-row:has(:popover-open) .admin-nav-status {
-    @apply opacity-0;
-  }
-
-  /* A failed build shows its retry button until the row actions cover it;
-     the same retry is the first item in the row's menu. */
-  .admin-nav-retry {
-    color: var(--destructive);
-  }
-
-  .admin-nav-retry:hover {
-    background: color-mix(in oklch, var(--destructive) 14%, transparent);
-    color: var(--destructive);
-  }
-
   @media (hover: none) {
     .admin-nav-row-actions {
       @apply opacity-100;
     }
-
-    .admin-nav-project-row .admin-nav-status {
-      @apply opacity-0;
-    }
-  }
-
-  .admin-nav-status {
-    @apply mr-2 size-1.5 shrink-0 rounded-full bg-transparent;
-  }
-
-  .admin-nav-status[data-status="queued"] {
-    background: var(--status-queued);
-  }
-
-  .admin-nav-status[data-status="building"] {
-    background: var(--status-building);
-    animation: status-pulse 1.6s ease-in-out infinite;
-  }
-
-  .admin-nav-status[data-status="ready"] {
-    background: var(--status-ready);
-  }
-
-  .admin-nav-status[data-status="failed"] {
-    background: var(--destructive);
   }
 
   .admin-nav-sessions {
@@ -1209,10 +1167,6 @@
     @apply size-1.5 rounded-full bg-muted-foreground;
   }
 
-  .status-pill[data-status="queued"] .status-pill-dot {
-    background: var(--status-queued);
-  }
-
   .status-pill[data-status="building"] .status-pill-dot {
     background: var(--status-building);
     animation: status-pulse 1.6s ease-in-out infinite;
@@ -1227,20 +1181,20 @@
     background: var(--destructive);
   }
 
-  .provision-card {
+  .status-card {
     @apply grid min-w-0 gap-4 rounded-xl border border-border bg-card p-4 sm:p-5;
   }
 
-  .provision-activity {
+  .status-activity {
     @apply flex min-w-0 items-center gap-2.5 rounded-lg bg-muted px-3 py-2 font-mono text-xs;
   }
 
-  .provision-pulse {
+  .activity-pulse {
     @apply relative size-2 shrink-0 rounded-full;
     background: var(--status-building);
   }
 
-  .provision-pulse::after {
+  .activity-pulse::after {
     @apply absolute inset-0 rounded-full content-[''];
     background: var(--status-building);
     animation: status-ping 1.4s cubic-bezier(0, 0, 0.2, 1) infinite;
@@ -1611,9 +1565,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .admin-nav-status,
   .status-pill-dot,
-  .provision-pulse::after,
+  .activity-pulse::after,
   .admin-nav-session-dot,
   .repo-search-spinner,
   .repo-option-chevron,

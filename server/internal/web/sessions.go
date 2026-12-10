@@ -11,7 +11,6 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
-	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/session"
 	"github.com/soumajitgh/mobius/server/internal/web/templates/components"
 	"github.com/soumajitgh/mobius/server/internal/web/templates/pages"
@@ -121,20 +120,6 @@ func sandboxLifecycle(s session.Session, activity sessionActivity) string {
 	return components.SessionIdle
 }
 
-// sessionReady reports whether a sandbox can start sessions: it has a
-// validated image and no build that would replace it is pending.
-func sessionReady(s *sandbox.Sandbox, job sandbox.JobState) bool {
-	return s != nil && s.ImageID != "" && !s.Building() && !job.Queued && !job.Running
-}
-
-func (a projectAdmin) canStartSession(ctx context.Context, projectID string) bool {
-	s, err := a.Sandboxes.Get(ctx, projectID)
-	if err != nil {
-		return false
-	}
-	return sessionReady(s, a.Jobs.State(projectID))
-}
-
 // sessionProfile picks the LLM profile for a new session: the one the form
 // names, else the first usable one.
 func (a projectAdmin) sessionProfile(ctx context.Context, owner uuid.UUID, _ string, requested string) (string, error) {
@@ -160,10 +145,6 @@ func (a projectAdmin) sessionProfile(ctx context.Context, owner uuid.UUID, _ str
 func (a projectAdmin) createSession(w http.ResponseWriter, r *http.Request) {
 	p, ok := a.load(w, r)
 	if !ok || !parseForm(w, r) {
-		return
-	}
-	if !a.canStartSession(r.Context(), p.ID) {
-		redirectAdmin(w, r, projectsPath+"?notice=sandbox")
 		return
 	}
 	owner := middleware.Principal(r).User.ID

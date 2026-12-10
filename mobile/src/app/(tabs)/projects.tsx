@@ -27,7 +27,7 @@ export default function ProjectsScreen() {
               No projects yet
             </Text>
             <Text className="text-center text-xs text-muted-foreground">
-              Connected workspaces and sandbox builds will appear here.
+              Your projects and their sessions will appear here.
             </Text>
           </VStack>
         </Box>

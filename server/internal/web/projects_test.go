@@ -5,14 +5,12 @@ import (
 	"database/sql"
 	"net/url"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/project"
-	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/session"
 	"github.com/soumajitgh/mobius/server/internal/web"
 )
@@ -30,13 +28,10 @@ func (gitStub) CloneURL(repo gitprovider.Repository) string {
 	return "https://github.com/" + repo.String() + ".git"
 }
 
-// projectServices pairs a real project registry with fake sandboxes and builds.
+// projectServices pairs a real project registry with a session manager whose
+// runtime is scripted.
 type projectServices struct {
 	manager project.Manager
-	mu      sync.Mutex
-	boxes   map[string]*sandbox.Sandbox
-	queued  []sandbox.ProvisionRequest
-	states  map[string]sandbox.JobState
 	// sessions is a real session manager whose runtime is scripted.
 	sessions *session.Manager
 	chat     *fakeConversation
@@ -53,60 +48,11 @@ func newProjectServices(t *testing.T, db *sql.DB, dir string) *projectServices {
 		t.Fatal(err)
 	}
 	t.Cleanup(sessions.Close)
-	return &projectServices{manager: manager, boxes: map[string]*sandbox.Sandbox{}, states: map[string]sandbox.JobState{}, sessions: sessions, chat: newFakeConversation()}
+	return &projectServices{manager: manager, sessions: sessions, chat: newFakeConversation()}
 }
 
 func (p *projectServices) admin() web.Projects {
-	return web.Projects{Manager: p.manager, Sandboxes: fakeSandboxes{p}, Jobs: fakeQueue{p}, Sessions: p.sessions, Conversations: p.chat}
-}
-
-type fakeSandboxes struct{ *projectServices }
-
-func (f fakeSandboxes) Get(_ context.Context, id string) (*sandbox.Sandbox, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if s, ok := f.boxes[id]; ok {
-		copy := *s
-		return &copy, nil
-	}
-	return nil, sandbox.ErrNotFound
-}
-
-func (f fakeSandboxes) List(context.Context) ([]sandbox.Sandbox, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var out []sandbox.Sandbox
-	for _, s := range f.boxes {
-		out = append(out, *s)
-	}
-	return out, nil
-}
-
-type fakeQueue struct{ *projectServices }
-
-func (f fakeQueue) Enqueue(req sandbox.ProvisionRequest) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.states[req.ProjectID].Queued {
-		return sandbox.ErrBuildPending
-	}
-	f.queued = append(f.queued, req)
-	f.states[req.ProjectID] = sandbox.JobState{Queued: true, Position: 1}
-	return nil
-}
-
-func (f fakeQueue) Cancel(id string) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	_, ok := f.states[id]
-	delete(f.states, id)
-	return ok
-}
-
-func (f fakeQueue) State(id string) sandbox.JobState {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.states[id]
+	return web.Projects{Manager: p.manager, Sessions: p.sessions, Conversations: p.chat}
 }
 
 func saveProfile(t *testing.T, f fixture) {
@@ -120,7 +66,7 @@ func saveProfile(t *testing.T, f fixture) {
 }
 
 func TestAdminNewProjectPicker(t *testing.T) {
-	f := newFixture(t, nil, withSandboxes)
+	f := newFixture(t, nil, withProjects)
 	const page = "/web/projects/new"
 
 	// Without a connected provider only the URL source is offered, without tabs.
@@ -184,8 +130,8 @@ func TestAdminNewProjectPicker(t *testing.T) {
 	expect(t, f.request("GET", page+"?source=gitlab", f.first, nil, false), 200, `name="source" value="github"`)
 }
 
-func TestAdminCreateProjectQueuesBuild(t *testing.T) {
-	f := newFixture(t, nil, withSandboxes)
+func TestAdminCreateProject(t *testing.T) {
+	f := newFixture(t, nil, withProjects)
 	if _, err := f.git.Connect(t.Context(), f.first.owner, gitprovider.GitHub, gitToken); err != nil {
 		t.Fatal(err)
 	}
@@ -220,9 +166,6 @@ func TestAdminCreateProjectQueuesBuild(t *testing.T) {
 	if p.Name != "mobius" || p.RepositoryURL != "https://github.com/octocat/mobius.git" || p.DefaultBranch != "trunk" || p.SetupInstructions != "Needs Go" {
 		t.Fatalf("project = %+v", p)
 	}
-	if len(f.builds.queued) != 1 || f.builds.queued[0].ProjectID != p.ID || f.builds.queued[0].Owner != f.first.owner {
-		t.Fatalf("queued builds = %+v", f.builds.queued)
-	}
 
 	// A URL source names the project after the repository.
 	w = f.request("POST", "/web/projects", f.first, url.Values{"source": {"url"}, "repository_url": {"https://gitlab.com/group/tool.git"}, "profile": {"builder"}}, true)
@@ -230,21 +173,20 @@ func TestAdminCreateProjectQueuesBuild(t *testing.T) {
 		t.Fatalf("HTMX create returned %d %q", w.Code, w.Header().Get("HX-Redirect"))
 	}
 
-	// The sidebar lists both projects with the queued marker.
+	// The sidebar lists both projects, ready for sessions.
 	page := f.request("GET", "/web/", f.first, nil, false)
 	expect(t, page, 200, `>mobius</span>`)
 	expect(t, page, 200, `>tool</span>`)
-	expect(t, page, 200, `data-status="queued"`)
+	expect(t, page, 200, `<form method="post" action="/web/projects/`+p.ID+`/sessions">`)
 	list := f.request("GET", "/web/projects", f.first, nil, false)
 	expect(t, list, 200, "https://github.com/octocat/mobius.git")
 	if strings.Contains(list.Body.String(), `href="/web/projects/`+p.ID+`"`) {
 		t.Fatal("the projects page links to the removed project page")
 	}
-	expect(t, f.request("GET", "/web/projects?notice=queue", f.first, nil, false), 200, "its sandbox build could not be queued")
 }
 
 func TestAdminProjectPageRemoved(t *testing.T) {
-	f := newFixture(t, nil, withSandboxes)
+	f := newFixture(t, nil, withProjects)
 	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "demo", RepositoryURL: "https://github.com/octocat/demo.git"})
 	if err != nil {
 		t.Fatal(err)
@@ -255,7 +197,7 @@ func TestAdminProjectPageRemoved(t *testing.T) {
 			t.Fatalf("GET %s returned %d", gone, w.Code)
 		}
 	}
-	for _, gone := range []string{path + "/cancel"} {
+	for _, gone := range []string{path + "/cancel", path + "/provision"} {
 		if w := f.request("POST", gone, f.first, nil, false); w.Code != 404 && w.Code != 405 {
 			t.Fatalf("POST %s returned %d", gone, w.Code)
 		}
@@ -270,38 +212,15 @@ func TestAdminProjectPageRemoved(t *testing.T) {
 	expect(t, page, 200, `popovertarget="project-menu-`+p.ID+`"`)
 	expect(t, page, 200, `<form method="post" action="`+path+`/delete" data-confirm=`)
 	expect(t, page, 200, `<input type="hidden" name="return" value="/web/">`)
-	if strings.Contains(body, "Retry build") || strings.Contains(body, "admin-nav-retry") {
-		t.Fatal("the sidebar offered a retry for a project whose build did not fail")
-	}
-	// Any project can rebuild its sandbox from the menu, unless a build waits or runs.
-	expect(t, page, 200, `<form method="post" action="`+path+`/provision">`)
-	expect(t, page, 200, "Rebuild sandbox")
-
-	// A failed build swaps the status dot for a retry button and adds a retry
-	// to the menu; both queue a build and come back to the page.
-	f.builds.mu.Lock()
-	f.builds.boxes[p.ID] = &sandbox.Sandbox{ProjectID: p.ID, Stage: "failed", Status: sandbox.Failed}
-	f.builds.mu.Unlock()
-	page = f.request("GET", "/web/settings", f.first, nil, false)
-	expect(t, page, 200, `class="admin-nav-action admin-nav-retry" aria-label="Sandbox build failed. Retry build for demo"`)
-	expect(t, page, 200, `role="menuitem">`)
-	if strings.Count(page.Body.String(), `action="`+path+`/provision"`) != 2 || strings.Contains(page.Body.String(), "Rebuild sandbox") {
-		t.Fatal("a failed build did not offer a retry button and a Retry build menu item")
-	}
-	expect(t, page, 200, `<input type="hidden" name="return" value="/web/settings">`)
-	w := f.request("POST", path+"/provision", f.first, url.Values{"return": {"/web/settings"}}, false)
-	if w.Code != 303 || w.Header().Get("Location") != "/web/settings" || len(f.builds.queued) != 1 || f.builds.queued[0].ProjectID != p.ID {
-		t.Fatalf("retry returned %d %q with builds %+v", w.Code, w.Header().Get("Location"), f.builds.queued)
-	}
-	// A retry while a build waits is not an error.
-	expect(t, f.request("POST", path+"/provision", f.first, nil, false), 303, "")
-	if strings.Contains(f.request("GET", "/web/", f.first, nil, false).Body.String(), path+"/provision") {
-		t.Fatal("the sidebar kept offering a rebuild once the build was queued")
+	for _, gone := range []string{"Retry build", "Rebuild sandbox", "admin-nav-status", path + "/provision"} {
+		if strings.Contains(body, gone) {
+			t.Fatalf("the sidebar still offers %q", gone)
+		}
 	}
 }
 
 func TestAdminDeleteProject(t *testing.T) {
-	f := newFixture(t, nil, withSandboxes)
+	f := newFixture(t, nil, withProjects)
 	saveProfile(t, f)
 	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "demo"})
 	if err != nil {
@@ -311,9 +230,6 @@ func TestAdminDeleteProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.builds.mu.Lock()
-	f.builds.boxes[p.ID] = &sandbox.Sandbox{ProjectID: p.ID, Stage: "ready", ImageID: "sha256:" + strings.Repeat("a", 64)}
-	f.builds.mu.Unlock()
 	path := "/web/projects/" + p.ID
 	w := f.request("POST", path+"/sessions", f.first, nil, false)
 	location := w.Header().Get("Location")
@@ -355,4 +271,19 @@ func TestAdminDeleteProject(t *testing.T) {
 	if w := f.request("POST", otherPath, f.first, url.Values{"return": {"/web/settings?tab=git"}}, false); w.Header().Get("Location") != "/web/settings?tab=git" {
 		t.Fatalf("delete returned to %q", w.Header().Get("Location"))
 	}
+}
+
+func TestAdminNewSessionNeedsProfile(t *testing.T) {
+	f := newFixture(t, nil, withProjects)
+	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false)
+	if w.Code != 303 || w.Header().Get("Location") != "/web/projects?notice=profile" {
+		t.Fatalf("create session without a profile returned %d %q", w.Code, w.Header().Get("Location"))
+	}
+	page := f.request("GET", "/web/projects?notice=profile", f.first, nil, false)
+	expect(t, page, 200, "Add an LLM profile to start a session")
+	expect(t, page, 200, `href="/web/settings/llm-profiles/new#llm-profiles"`)
 }

@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/nanoid"
+	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 	"go.uber.org/zap"
 )
@@ -43,16 +45,31 @@ type Runtime interface {
 
 // Workspace manages host-side isolated session directories.
 type Workspace interface {
-	PrepareSessionWorkspace(ctx context.Context, projectID, sessionID, branch string) error
+	PrepareSessionWorkspace(ctx context.Context, p project.Project, sessionID, branch string, credentials func(context.Context) (*gitprovider.HTTPAuth, error)) error
 	RemoveSessionWorkspace(projectID, sessionID string) error
 	SessionWorkspace(projectID, sessionID string) string
 	SessionState(projectID, sessionID string) string
 }
 
+// Projects finds the project a session clones.
+type Projects interface {
+	Get(ctx context.Context, id string) (*project.Project, error)
+}
+
+// GitCredentials supplies credentials for private repositories.
+type GitCredentials interface {
+	RepositoryAuth(ctx context.Context, owner uuid.UUID, remote string) (*gitprovider.HTTPAuth, error)
+}
+
 type Options struct {
-	Runtime   Runtime
+	Runtime Runtime
+	// Workspace and Projects clone each session's repository; without them
+	// sessions start with no workspace.
 	Workspace Workspace
-	Profiles  llm.ProfileResolver
+	Projects  Projects
+	// Git, if set, lets sessions clone private repositories.
+	Git      GitCredentials
+	Profiles llm.ProfileResolver
 	// Harness builds harness launches from profiles; nil means OpenCode.
 	Harness Harness
 	// Notifier, if set, hears when sessions need their owner or finish.
@@ -64,6 +81,8 @@ type Manager struct {
 	db        *sql.DB
 	runtime   Runtime
 	workspace Workspace
+	projects  Projects
+	git       GitCredentials
 	profiles  llm.ProfileResolver
 	harness   Harness
 	notifier  Notifier
@@ -91,6 +110,9 @@ func New(ctx context.Context, db *sql.DB, opts Options) (*Manager, error) {
 	if opts.Runtime == nil || opts.Profiles == nil {
 		return nil, errors.New("sessions need a runtime and a profile resolver")
 	}
+	if opts.Workspace != nil && opts.Projects == nil {
+		return nil, errors.New("sessions with a workspace need projects to clone")
+	}
 	if opts.Logger == nil {
 		opts.Logger = zap.NewNop().Sugar()
 	}
@@ -104,7 +126,7 @@ func New(ctx context.Context, db *sql.DB, opts Options) (*Manager, error) {
 	}
 	base, stop := context.WithCancel(context.WithoutCancel(ctx))
 	m := &Manager{
-		db: db, runtime: opts.Runtime, workspace: opts.Workspace, profiles: opts.Profiles, harness: opts.Harness, notifier: opts.Notifier, logger: opts.Logger,
+		db: db, runtime: opts.Runtime, workspace: opts.Workspace, projects: opts.Projects, git: opts.Git, profiles: opts.Profiles, harness: opts.Harness, notifier: opts.Notifier, logger: opts.Logger,
 		ctx: base, stop: stop, starts: map[string]chan struct{}{}, turns: map[string]*turn{},
 		hosts: map[string]*host{}, switching: map[string]bool{},
 	}
@@ -159,7 +181,7 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Session, erro
 	return s, nil
 }
 
-// Start starts a session again, such as after a failure or a sandbox rebuild.
+// Start starts a session again, such as after a failure.
 func (m *Manager) Start(ctx context.Context, id string) error {
 	if !validID(id) {
 		return ErrNotFound

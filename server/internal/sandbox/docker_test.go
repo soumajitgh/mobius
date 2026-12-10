@@ -1,9 +1,9 @@
 package sandbox_test
 
 import (
-	"archive/tar"
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"io"
 	"os"
@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/moby/moby/client"
+	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
@@ -40,40 +40,30 @@ func TestDockerLifecycle(t *testing.T) {
 
 	p, err := projects.Create(ctx, project.CreateRequest{Name: "Docker lifecycle"})
 	check(t, err)
-	tag := "mobius/project/" + p.ID + ":v1"
-	t.Cleanup(func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		if err := engine.RemoveImage(cleanup, tag); err != nil {
-			t.Errorf("remove test image: %v", err)
-		}
-	})
-	t.Cleanup(func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		if err := second.Remove(cleanup, p.ID); err != nil {
-			t.Errorf("remove test sandbox: %v", err)
-		}
-	})
-	_, err = first.Initialize(ctx, p.ID)
-	check(t, err)
 	base, err := engine.InspectImage(ctx, sandbox.BaseImageTag)
 	check(t, err)
-	labels := map[string]string{docker.ManagedLabel: "true", "mobius.project.id": p.ID, "mobius.resource.type": "image"}
-	img := buildTestImage(t, ctx, engine, tag, labels)
-	if img == base.ID {
-		t.Fatal("project image has the base image ID")
-	}
-	execSQL(t, db, "UPDATE sandboxes SET base_image_id=?, image_id=?, image_tag=?, status='ready' WHERE project_id=?",
-		base.ID, img, tag, p.ID)
 
-	// Prepare two isolated session workspaces on the same project.
+	// Two sessions of one project, each with its own clone.
 	sid1, sid2 := nanoid.New(), nanoid.New()
-	check(t, workspace.PrepareSessionWorkspace(ctx, p.ID, sid1, protocol.Branch(sid1)))
-	check(t, workspace.PrepareSessionWorkspace(ctx, p.ID, sid2, protocol.Branch(sid2)))
+	t.Cleanup(func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		for _, sid := range []string{sid1, sid2} {
+			if err := second.RemoveSession(cleanup, p.ID, sid); err != nil {
+				t.Errorf("remove test session: %v", err)
+			}
+		}
+	})
+	check(t, workspace.PrepareSessionWorkspace(ctx, *p, sid1, protocol.Branch(sid1), nil))
+	check(t, workspace.PrepareSessionWorkspace(ctx, *p, sid2, protocol.Branch(sid2), nil))
+	// The container needs a session row to survive Recover.
+	for _, sid := range []string{sid1, sid2} {
+		execSQL(t, db, `INSERT INTO project_sessions(id,project_id,owner_id,profile_id,title,status,created_at,updated_at)
+			VALUES(?,?,?,'p','Session','ready','','')`, sid, p.ID, uuid.NewString())
+	}
 
 	var starts sync.WaitGroup
-	for _, m := range []sandbox.Manager{first, second, first, second} {
+	for _, m := range []*sandbox.Lifecycle{first, second, first, second} {
 		starts.Go(func() {
 			if err := m.EnsureSessionRunning(ctx, p.ID, sid1); err != nil {
 				t.Error(err)
@@ -92,6 +82,9 @@ func TestDockerLifecycle(t *testing.T) {
 	}
 	if c1.Name != "mobius-session-"+sid1 || c2.Name != "mobius-session-"+sid2 {
 		t.Fatalf("unexpected container names: %q, %q", c1.Name, c2.Name)
+	}
+	if c1.ImageID != base.ID || c2.ImageID != base.ID {
+		t.Fatalf("session containers do not run the base image %s: %s, %s", base.ID, c1.ImageID, c2.ImageID)
 	}
 	waitForRunner(t, ctx, first, p.ID, sid1)
 	waitForRunner(t, ctx, first, p.ID, sid2)
@@ -134,13 +127,13 @@ func TestDockerLifecycle(t *testing.T) {
 		t.Fatalf("exec with stdin = %q, exit %d", echoed.String(), exit)
 	}
 
-	// Stop, health-check failure, and restart.
+	// A stopped container keeps its files and starts again on demand.
 	check(t, second.StopSession(ctx, p.ID, sid1))
 	check(t, second.StopSession(ctx, p.ID, sid1))
-	if err := second.HealthCheckSession(ctx, p.ID, sid1); !errors.Is(err, sandbox.ErrNotRunning) {
-		t.Fatalf("health check stopped session: %v", err)
+	if c, err := second.SessionContainer(ctx, p.ID, sid1); err != nil || c.Running {
+		t.Fatalf("stopped session container = %+v, %v", c, err)
 	}
-	check(t, second.RestartSession(ctx, p.ID, sid1))
+	check(t, second.EnsureSessionRunning(ctx, p.ID, sid1))
 	waitForRunner(t, ctx, second, p.ID, sid1)
 
 	// Delete session 1 container; session 2 must remain running.
@@ -152,48 +145,70 @@ func TestDockerLifecycle(t *testing.T) {
 	}
 	waitForRunner(t, ctx, second, p.ID, sid2)
 
-	// Project Remove cleans up all remaining session containers.
-	check(t, second.Remove(ctx, p.ID))
-	found, err := engine.Find(ctx, map[string]string{docker.ManagedLabel: "true", "mobius.project.id": p.ID, "mobius.resource.type": "session"})
-	check(t, err)
-	if len(found) != 0 {
-		t.Fatalf("session containers remain after project removal: %+v", found)
+	// Recover removes containers whose session is gone and containers left
+	// by older versions, but only those with a workspace in its own projects
+	// directory: another server's containers stay.
+	legacy := extraContainer(t, engine, base.ID, filepath.Join(projectsDir, "legacy"), "runtime")
+	other := extraContainer(t, engine, base.ID, filepath.Join(dir, "elsewhere"), "session")
+	execSQL(t, db, "DELETE FROM project_sessions WHERE id=?", sid2)
+	check(t, second.Recover(ctx))
+	if c, err := second.SessionContainer(ctx, p.ID, sid2); err != nil || c.ID != "" {
+		t.Fatalf("orphan session container after Recover = %+v, %v", c, err)
+	}
+	if found, err := engine.Find(ctx, legacy); err != nil || len(found) != 0 {
+		t.Fatalf("legacy container after Recover = %+v, %v", found, err)
+	}
+	if found, err := engine.Find(ctx, other); err != nil || len(found) != 1 {
+		t.Fatalf("another server's container after Recover = %+v, %v", found, err)
 	}
 }
 
-func waitForRunner(t *testing.T, ctx context.Context, m sandbox.Manager, projectID, sessionID string) {
+// extraContainer creates a stopped Mobius container with the given resource
+// type and workspace, removed when the test ends. It returns its labels.
+func extraContainer(t *testing.T, engine *docker.Backend, image, workspace, resource string) map[string]string {
+	t.Helper()
+	check(t, os.MkdirAll(workspace, 0o700))
+	id := nanoid.New()
+	labels := map[string]string{docker.ManagedLabel: "true", "mobius.resource.type": resource, "mobius.session.id": id, "mobius.test": id}
+	check(t, engine.Create(t.Context(), docker.ContainerSpec{
+		Name: "mobius-test-" + id, ImageID: image, Workspace: workspace, Labels: labels,
+		NanoCPUs: 1e9, MemoryBytes: 256 << 20, PIDs: 64,
+	}))
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		found, err := engine.Find(ctx, labels)
+		for _, c := range found {
+			err = errors.Join(err, engine.Discard(ctx, c.ID))
+		}
+		if err != nil {
+			t.Errorf("remove test container: %v", err)
+		}
+	})
+	return labels
+}
+
+func execSQL(t *testing.T, db *sql.DB, query string, args ...any) {
+	t.Helper()
+	_, err := db.ExecContext(t.Context(), query, args...)
+	check(t, err)
+}
+
+// waitForRunner waits until the runner in the session's container answers
+// its health check.
+func waitForRunner(t *testing.T, ctx context.Context, m *sandbox.Lifecycle, projectID, sessionID string) {
 	t.Helper()
 	deadline, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	for {
-		err := m.HealthCheckSession(deadline, projectID, sessionID)
-		if err == nil {
+		exit, err := m.ExecSession(deadline, projectID, sessionID, []string{"/mobius-runner", "healthcheck"}, nil, io.Discard, io.Discard)
+		if err == nil && exit == 0 {
 			return
 		}
 		select {
 		case <-deadline.Done():
-			t.Fatalf("runner never became healthy: %v", err)
+			t.Fatalf("runner never became healthy: exit %d, %v", exit, err)
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
-}
-
-func buildTestImage(t *testing.T, ctx context.Context, engine *docker.Backend, tag string, labels map[string]string) string {
-	t.Helper()
-	dockerfile := "FROM " + sandbox.BaseImageTag + "\n"
-	var buildContext bytes.Buffer
-	w := tar.NewWriter(&buildContext)
-	check(t, w.WriteHeader(&tar.Header{Name: "Dockerfile", Mode: 0o644, Size: int64(len(dockerfile))}))
-	_, err := io.WriteString(w, dockerfile)
-	check(t, err)
-	check(t, w.Close())
-	check(t, engine.BuildImage(ctx, &buildContext, client.ImageBuildOptions{Tags: []string{tag}, Labels: labels, Remove: true}))
-	image, err := engine.InspectImage(ctx, tag)
-	check(t, err)
-	items, err := engine.FindImages(ctx, labels)
-	check(t, err)
-	if len(items) != 1 || items[0].ID != image.ID {
-		t.Fatalf("project image %s was not discovered by its labels: %+v", image.ID, items)
-	}
-	return image.ID
 }

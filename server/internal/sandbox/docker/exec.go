@@ -10,13 +10,9 @@ import (
 	"github.com/moby/moby/client"
 )
 
-// Exec runs an argv inside a managed container and streams its output.
-func (b *Backend) Exec(ctx context.Context, id string, argv []string, stdout, stderr io.Writer) (int, error) {
-	return b.ExecInput(ctx, id, argv, nil, stdout, stderr)
-}
-
-// ExecInput is Exec with stdin attached. The process sees EOF when stdin
-// returns EOF or when the context ends and the connection closes.
+// ExecInput runs an argv inside a managed container and streams its output.
+// With stdin attached, the process sees EOF when stdin returns EOF or when the
+// context ends and the connection closes.
 func (b *Backend) ExecInput(ctx context.Context, id string, argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	if _, err := b.inspect(ctx, id); err != nil {
 		return 0, err

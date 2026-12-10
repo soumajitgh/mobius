@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
 )
@@ -123,11 +124,8 @@ func (m *Manager) startHost(ctx context.Context, s Session, launch protocol.Star
 	if err != nil {
 		return nil, protocol.Event{}, "The session could not be prepared."
 	}
-	if m.workspace != nil {
-		if err := m.workspace.PrepareSessionWorkspace(ctx, s.ProjectID, s.ID, protocol.Branch(s.ID)); err != nil {
-			m.logger.Warnw("prepare session workspace", "session", s.ID, "project", s.ProjectID, "error", err)
-			return nil, protocol.Event{}, "The session workspace could not be prepared."
-		}
+	if problem := m.prepareWorkspace(ctx, s); problem != "" {
+		return nil, protocol.Event{}, problem
 	}
 	if err := m.runtime.EnsureSessionRunning(ctx, s.ProjectID, s.ID); err != nil {
 		return nil, protocol.Event{}, m.hostProblem(ctx, s, hostExit{err: err}, "start")
@@ -213,59 +211,79 @@ func (m *Manager) hostProblem(ctx context.Context, s Session, exit hostExit, dur
 		return "The harness could not start: " + exit.failure
 	case exit.failure != "":
 		return "The harness stopped: " + exit.failure
-	case errors.Is(exit.err, sandbox.ErrUnprovisioned), errors.Is(exit.err, sandbox.ErrNotFound):
-		return "Build the project's sandbox before starting a session."
-	case exit.err != nil && strings.Contains(exit.err.Error(), "provisioning is active"):
-		return "The project's sandbox is building. Try again when the build finishes."
+	case errors.Is(exit.err, sandbox.ErrNoBaseImage):
+		return "The sandbox image " + sandbox.BaseImageTag + " is missing. Build it with make sandbox-base, or pull it with make sandbox-base-pull."
 	case m.ctx.Err() != nil:
 		return "The server stopped while the harness was running."
 	case errors.Is(ctx.Err(), context.DeadlineExceeded) && during == "start":
 		return fmt.Sprintf("The harness did not start within %s.", startTimeout)
 	case exit.err != nil:
 		m.logger.Warnw("run session host", "session", s.ID, "project", s.ProjectID, "error", exit.err)
-		return "The sandbox could not run the harness. Check the project's sandbox and try again."
+		return "The sandbox could not run the harness. Check that Docker is running and try again."
 	case exit.code != 0 && strings.Contains(exit.stderr, "usage: mobius-runner"):
-		return "This project's sandbox image predates the session host. Pull the current base image and rebuild the sandbox."
+		return "The sandbox image " + sandbox.BaseImageTag + " predates the session host. Rebuild it with make sandbox-base."
 	case exit.code != 0:
 		return fmt.Sprintf("The runner exited with code %d. %s", exit.code, exit.stderr)
 	}
 	return "The harness stopped unexpectedly."
 }
 
-// runSetupScript executes /workspace/.mobius/setup.sh inside the session
-// container once per session, guarded by a marker file in the session state dir.
+// prepareWorkspace clones the project's repository for the session the first
+// time it starts.
+func (m *Manager) prepareWorkspace(ctx context.Context, s Session) string {
+	if m.workspace == nil {
+		return ""
+	}
+	p, err := m.projects.Get(ctx, s.ProjectID)
+	if err != nil {
+		m.logger.Warnw("load session project", "session", s.ID, "project", s.ProjectID, "error", err)
+		return "The session's project could not be loaded."
+	}
+	var credentials func(context.Context) (*gitprovider.HTTPAuth, error)
+	if m.git != nil {
+		credentials = func(ctx context.Context) (*gitprovider.HTTPAuth, error) {
+			return m.git.RepositoryAuth(ctx, s.OwnerID, p.RepositoryURL)
+		}
+	}
+	if err := m.workspace.PrepareSessionWorkspace(ctx, *p, s.ID, protocol.Branch(s.ID), credentials); err != nil {
+		m.logger.Warnw("prepare session workspace", "session", s.ID, "project", s.ProjectID, "error", err)
+		return "The repository could not be cloned: " + err.Error()
+	}
+	return ""
+}
+
+// setupScript runs the repository's .mobius/setup.sh once per container. A
+// stopped container keeps what the script set up; a container replaced by a
+// newer base image runs it again.
+const setupScript = `marker=/tmp/.mobius-setup-done
+[ -e "$marker" ] && exit 0
+bash /workspace/.mobius/setup.sh && touch "$marker"`
+
+// runSetupScript runs .mobius/setup.sh in the session's container, if the
+// repository has one.
 func (m *Manager) runSetupScript(ctx context.Context, s Session) string {
 	if m.workspace == nil {
 		return ""
 	}
 	wsDir := m.workspace.SessionWorkspace(s.ProjectID, s.ID)
-	stateDir := m.workspace.SessionState(s.ProjectID, s.ID)
-	if wsDir == "" || stateDir == "" {
+	if wsDir == "" {
 		return ""
 	}
-	script := filepath.Join(wsDir, ".mobius", "setup.sh")
-	info, err := os.Lstat(script)
+	info, err := os.Lstat(filepath.Join(wsDir, ".mobius", "setup.sh"))
 	if err != nil || !info.Mode().IsRegular() {
 		return ""
 	}
-	marker := filepath.Join(stateDir, ".setup-done")
-	if _, err := os.Stat(marker); err == nil {
-		return ""
-	}
 	var stderr tail
-	code, err := m.runtime.ExecSession(ctx, s.ProjectID, s.ID, []string{"bash", "/workspace/.mobius/setup.sh"}, nil, io.Discard, &stderr)
-	if err != nil {
+	code, err := m.runtime.ExecSession(ctx, s.ProjectID, s.ID, []string{"bash", "-c", setupScript}, nil, io.Discard, &stderr)
+	switch {
+	case err != nil:
 		m.logger.Warnw("run .mobius/setup.sh", "session", s.ID, "project", s.ProjectID, "error", err)
 		return "The session setup script (.mobius/setup.sh) could not be run."
-	}
-	if code != 0 {
-		msg := stderr.String()
-		if msg != "" {
-			return fmt.Sprintf("The session setup script (.mobius/setup.sh) exited with code %d: %s", code, msg)
-		}
+	case code != 0 && stderr.String() != "":
+		return fmt.Sprintf("The session setup script (.mobius/setup.sh) exited with code %d: %s", code, stderr.String())
+	case code != 0:
 		return fmt.Sprintf("The session setup script (.mobius/setup.sh) exited with code %d.", code)
 	}
-	_ = os.WriteFile(marker, []byte("ok\n"), 0o600)
 	return ""
 }
 

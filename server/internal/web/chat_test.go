@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/soumajitgh/mobius/server/internal/project"
-	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/session"
 )
 
@@ -148,16 +147,13 @@ func readySession(t *testing.T, f fixture) (string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.builds.mu.Lock()
-	f.builds.boxes[p.ID] = &sandbox.Sandbox{ProjectID: p.ID, Stage: "ready", ImageID: "sha256:" + strings.Repeat("a", 64), ProfileID: "builder"}
-	f.builds.mu.Unlock()
 	location := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false).Header().Get("Location")
 	f.waitFor(t, location+"/status", "Session ready")
 	return location, strings.TrimPrefix(location, "/web/projects/"+p.ID+"/sessions/")
 }
 
 func TestSessionTranscript(t *testing.T) {
-	f := newFixture(t, nil, withSandboxes)
+	f := newFixture(t, nil, withProjects)
 	location, id := readySession(t, f)
 	chat := f.builds.chat
 	chat.record(id,
@@ -255,7 +251,7 @@ func TestSessionTranscript(t *testing.T) {
 }
 
 func TestSessionPermissions(t *testing.T) {
-	f := newFixture(t, nil, withSandboxes)
+	f := newFixture(t, nil, withProjects)
 	location, id := readySession(t, f)
 	chat := f.builds.chat
 	options := []session.PermissionOption{{ID: "once", Name: "Allow once", Kind: "allow_once"}, {ID: "no", Name: "Reject", Kind: "reject_once"}}
@@ -304,7 +300,7 @@ func TestSessionPermissions(t *testing.T) {
 }
 
 func TestSessionStream(t *testing.T) {
-	f := newFixture(t, nil, withSandboxes)
+	f := newFixture(t, nil, withProjects)
 	location, id := readySession(t, f)
 	chat := f.builds.chat
 	chat.record(id,

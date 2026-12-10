@@ -2,15 +2,6 @@ package components
 
 import "context"
 
-// Sidebar project status markers.
-const (
-	ProjectIdle     = ""
-	ProjectQueued   = "queued"
-	ProjectBuilding = "building"
-	ProjectReady    = "ready"
-	ProjectFailed   = "failed"
-)
-
 // Sidebar session markers: where the session's sandbox is in its lifecycle.
 const (
 	// SessionStarting: the container and harness are starting.
@@ -39,7 +30,6 @@ type NavSession struct {
 type NavProject struct {
 	ID       string
 	Name     string
-	Status   string
 	Sessions []NavSession
 	// NewSessionAction is the form action that starts a session in the
 	// project. It is empty when the project cannot start one.
@@ -48,13 +38,6 @@ type NavProject struct {
 	DeleteAction string
 	// Folded hides the project's sessions in the sidebar.
 	Folded bool
-	// RebuildAction is the form action that builds the project's sandbox
-	// again, such as after the base image changes. It is empty while a build
-	// is queued or running.
-	RebuildAction string
-	// RetryBuildAction is the same action, set only when the last build
-	// failed; the sidebar then shows it as a button in place of the status.
-	RetryBuildAction string
 }
 
 type navKey struct{}
@@ -97,20 +80,6 @@ func sidebarProjects(ctx context.Context) []NavProject {
 		return load(ctx)
 	}
 	return nil
-}
-
-func projectStatusLabel(status string) string {
-	switch status {
-	case ProjectQueued:
-		return "Sandbox build queued"
-	case ProjectBuilding:
-		return "Sandbox building"
-	case ProjectReady:
-		return "Sandbox ready"
-	case ProjectFailed:
-		return "Sandbox build failed"
-	}
-	return "No sandbox"
 }
 
 func sessionStatusLabel(status string) string {
