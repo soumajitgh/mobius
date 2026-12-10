@@ -76,7 +76,9 @@ type Options struct {
 	Harness Harness
 	// Notifier, if set, hears when sessions need their owner or finish.
 	Notifier Notifier
-	Logger   *zap.SugaredLogger
+	// TitleGenerator, if set, names a session from its first user message.
+	TitleGenerator TitleGenerator
+	Logger         *zap.SugaredLogger
 	// TerminalGrace is how long a shell runs with nobody watching; zero
 	// means session.TerminalGrace.
 	TerminalGrace time.Duration
@@ -91,6 +93,7 @@ type Manager struct {
 	profiles  llm.ProfileResolver
 	harness   Harness
 	notifier  Notifier
+	namer     TitleGenerator
 	logger    *zap.SugaredLogger
 
 	ctx  context.Context
@@ -138,7 +141,7 @@ func New(ctx context.Context, db *sql.DB, opts Options) (*Manager, error) {
 	}
 	base, stop := context.WithCancel(context.WithoutCancel(ctx))
 	m := &Manager{
-		db: db, runtime: opts.Runtime, workspace: opts.Workspace, projects: opts.Projects, git: opts.Git, profiles: opts.Profiles, harness: opts.Harness, notifier: opts.Notifier, logger: opts.Logger,
+		db: db, runtime: opts.Runtime, workspace: opts.Workspace, projects: opts.Projects, git: opts.Git, profiles: opts.Profiles, harness: opts.Harness, notifier: opts.Notifier, namer: opts.TitleGenerator, logger: opts.Logger,
 		ctx: base, stop: stop, starts: map[string]chan struct{}{}, turns: map[string]*turn{},
 		hosts: map[string]*host{}, switching: map[string]bool{}, termGrace: opts.TerminalGrace,
 	}
@@ -174,14 +177,10 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Session, erro
 	if err := activeProject(ctx, tx, req.ProjectID); err != nil {
 		return nil, err
 	}
-	title, err := nextTitle(ctx, tx, req.ProjectID)
-	if err != nil {
-		return nil, err
-	}
 	now := time.Now().UTC()
 	s := &Session{
 		ID: nanoid.New(), ProjectID: req.ProjectID, OwnerID: req.OwnerID, ProfileID: req.ProfileID,
-		Title: title, Status: Starting, CreatedAt: now, UpdatedAt: now,
+		Title: DefaultTitle, Status: Starting, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := insertSession(ctx, tx, s); err != nil {
 		return nil, fmt.Errorf("insert session: %w", err)
@@ -381,5 +380,42 @@ func (m *Manager) Rename(ctx context.Context, id, title string) error {
 	} else if n == 0 {
 		return ErrNotFound
 	}
+	m.publish(id, Event{Type: EventTitleChanged, Text: title, Transient: true, Time: time.Now().UTC()})
 	return nil
+}
+
+// launchNaming runs the session-naming workflow in the background and renames
+// the session if it succeeds and the session still has DefaultTitle.
+func (m *Manager) launchNaming(s Session, message string) {
+	if m.namer == nil {
+		return
+	}
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		ctx, cancel := context.WithTimeout(m.ctx, namingTimeout)
+		defer cancel()
+		title, err := m.namer.GenerateTitle(ctx, s.OwnerID, message)
+		if err != nil {
+			m.logger.Warnw("generate session title", "session", s.ID, "error", err)
+			return
+		}
+		title = sanitizeTitle(title)
+		if title == "" {
+			return
+		}
+		saveCtx, saveCancel := context.WithTimeout(context.WithoutCancel(m.ctx), 5*time.Second)
+		defer saveCancel()
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		res, err := m.db.ExecContext(saveCtx, "UPDATE project_sessions SET title=?, updated_at=? WHERE id=? AND title=?",
+			title, formatTime(time.Now().UTC()), s.ID, DefaultTitle)
+		if err != nil {
+			m.logger.Warnw("save generated session title", "session", s.ID, "error", err)
+			return
+		}
+		if n, err := res.RowsAffected(); err == nil && n > 0 {
+			m.publish(s.ID, Event{Type: EventTitleChanged, Text: title, Transient: true, Time: time.Now().UTC()})
+		}
+	}()
 }

@@ -122,7 +122,11 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 		defer expo.Close()
 		notifier = expo
 	}
-	sessions, err := session.New(ctx, db.Pool, session.Options{Runtime: sandboxes, Workspace: workspace, Projects: projects, Git: gitService, Profiles: llmService, Notifier: notifier, Logger: logger})
+	sessions, err := session.New(ctx, db.Pool, session.Options{
+		Runtime: sandboxes, Workspace: workspace, Projects: projects, Git: gitService,
+		Profiles: llmService, TitleGenerator: session.NewEinoTitleGenerator(llmService, llmService),
+		Notifier: notifier, Logger: logger,
+	})
 	if err != nil {
 		return err
 	}

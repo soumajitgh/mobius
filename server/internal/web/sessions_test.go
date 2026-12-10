@@ -18,6 +18,8 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
+	"github.com/soumajitgh/mobius/server/internal/session"
+	"github.com/soumajitgh/mobius/server/internal/web/templates/pages"
 )
 
 // scriptedRunner reports every session as started.
@@ -119,7 +121,7 @@ func TestAdminSessions(t *testing.T) {
 	// offers a menu that deletes it.
 	expect(t, page, 200, `href="`+location+`" class="admin-nav-session" aria-current="page">`)
 	expect(t, page, 200, `class="admin-nav-session-dot" data-status="`)
-	expect(t, page, 200, `<span class="min-w-0 flex-1 truncate">Session 1</span>`)
+	expect(t, page, 200, `<span class="min-w-0 flex-1 truncate">New session</span>`)
 	expect(t, page, 200, `popovertarget="session-menu-`+id+`"`)
 	expect(t, page, 200, `<form method="post" action="`+location+`/delete" data-confirm=`)
 	expect(t, page, 200, `<input type="hidden" name="return" value="`+location+`">`)
@@ -359,8 +361,8 @@ func TestRenameSession(t *testing.T) {
 	page := f.request("GET", location, f.first, nil, false)
 	body := page.Body.String()
 	for _, want := range []string{
-		`<button type="button" class="session-rename-button" data-rename-action="` + rename + `" data-rename-title="Session 1"`,
-		`<button type="button" class="admin-nav-action" data-rename-action="` + rename + `" data-rename-title="Session 1"`,
+		`<button type="button" class="session-rename-button" data-rename-action="` + rename + `" data-rename-title="New session"`,
+		`<button type="button" class="admin-nav-action" data-rename-action="` + rename + `" data-rename-title="New session"`,
 		`<dialog id="rename-session-dialog"`,
 		`<input type="hidden" name="return" value="` + location + `">`,
 	} {
@@ -383,4 +385,80 @@ func TestRenameSession(t *testing.T) {
 
 	expect(t, f.request("POST", rename, f.first, url.Values{"title": {"   "}}, false), 400, "")
 	expect(t, f.request("POST", "/web/projects/"+p.ID+"/sessions/missing123/rename", f.first, url.Values{"title": {"x"}}, false), 404, "")
+}
+
+func TestDefaultProfileInSettingsAndSessions(t *testing.T) {
+	f := newFixture(t, nil, withProjects)
+	saveProfile(t, f)
+	if err := f.sdk.SaveProfile(t.Context(), f.first.owner, llm.Profile{ID: "fast", Name: "Fast", ConnectionID: "openai-main", Model: "gpt-4.1-mini"}); err != nil {
+		t.Fatal(err)
+	}
+	// First profile ("builder") is default initially.
+	settings := f.request("GET", "/web/settings", f.first, nil, false)
+	expect(t, settings, 200, `<span class="badge" data-variant="secondary">Default</span>`)
+	expect(t, settings, 200, `action="/web/settings/llm-profiles/fast/default"`)
+
+	// Switching default in Settings redirects back and highlights the new default.
+	w := f.request("POST", "/web/settings/llm-profiles/fast/default", f.first, nil, false)
+	if w.Code != 303 || w.Header().Get("Location") != "/web/settings?saved=fast#llm-profiles" {
+		t.Fatalf("set default returned %d %q", w.Code, w.Header().Get("Location"))
+	}
+	if def, err := f.sdk.DefaultProfile(t.Context(), f.first.owner); err != nil || def != "fast" {
+		t.Fatalf("DefaultProfile() = %q, %v", def, err)
+	}
+
+	// New sessions pick the default profile when none is explicitly requested.
+	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	location := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false).Header().Get("Location")
+	f.waitFor(t, location+"/status", "Session ready")
+	id := location[strings.LastIndex(location, "/")+1:]
+	s, err := f.builds.sessions.Get(t.Context(), id)
+	if err != nil || s.ProfileID != "fast" {
+		t.Fatalf("session profile = %q, want %q (err=%v)", s.ProfileID, "fast", err)
+	}
+}
+
+func TestStartingSessionShowsChatSkeleton(t *testing.T) {
+	f := newFixture(t, nil, withProjects)
+	saveProfile(t, f)
+	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Render the starting session page directly via SessionDetail to verify skeleton markup.
+	var body strings.Builder
+	view := pages.SessionPage{
+		ID:        "sess12345678",
+		ProjectID: p.ID,
+		URL:       "/web/projects/" + p.ID + "/sessions/sess12345678",
+		Title:     session.DefaultTitle,
+		Status:    pages.SessionStarting,
+		Branch:    "mobius/session/sess12345678",
+		Chat:      pages.ChatView{Enabled: true},
+	}
+	if err := pages.SessionDetail(view).Render(t.Context(), &body); err != nil {
+		t.Fatal(err)
+	}
+	html := body.String()
+	for _, want := range []string{
+		`data-state="starting"`,
+		`data-starting="true"`,
+		`data-chat-skeleton`,
+		`id="chat-input"`,
+		`x-bind:disabled="starting || sending"`,
+		`aria-label="Send"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("starting session page missing %q", want)
+		}
+	}
+	// Textarea must remain ready to type (not disabled).
+	idx := strings.Index(html, `id="chat-input"`)
+	end := strings.Index(html[idx:], `</textarea>`)
+	if idx < 0 || end < 0 || strings.Contains(html[idx:idx+end], "disabled") {
+		t.Errorf("chat-input textarea should not be disabled while starting")
+	}
 }

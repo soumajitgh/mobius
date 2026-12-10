@@ -53,7 +53,7 @@ func sessionPath(p SessionPage, suffix string) templ.SafeURL {
 templ SessionDetail(p SessionPage) {
 	@components.AdminHeaderLayout(p.Title, "session/"+p.ID, sessionTabs(p), sessionHeaderActions(p)) {
 		<div class="session-page" data-state={ p.Status }>
-			if p.Status == SessionReady {
+			if p.Status == SessionReady || p.Status == SessionStarting {
 				@sessionChat(p)
 			} else {
 				@SessionStatus(p)
@@ -198,7 +198,7 @@ templ profileSelect(p SessionPage, id, form string) {
 		if form != "" {
 			form={ form }
 			data-current={ p.ProfileID }
-			x-bind:disabled="running || switching"
+			x-bind:disabled="starting || running || switching"
 		}
 	>
 		if !hasProfile(p.Profiles, p.ProfileID) {
@@ -230,13 +230,38 @@ templ sessionChat(p SessionPage) {
 		if p.Chat.Enabled {
 			data-stream={ string(sessionPath(p, "/stream")) }
 		}
+		data-starting={ strconv.FormatBool(p.Status == SessionStarting) }
+		data-status-url={ string(sessionPath(p, "/status")) }
 		data-after={ strconv.FormatInt(p.Chat.After, 10) }
 		data-running={ strconv.FormatBool(p.Chat.Running) }
 	>
 		<div class="chat-log" x-ref="log">
 			<ol class="chat-items" x-ref="items" role="log" aria-label="Transcript" aria-live="polite">
+				if p.Status == SessionStarting {
+					<li class="chat-skeleton" data-chat-skeleton x-show="starting" role="status" aria-live="polite">
+						<div class="chat-skeleton-status">
+							<span class="activity-pulse" aria-hidden="true"></span>
+							<span>Starting session… Preparing { p.Branch }</span>
+						</div>
+						<div class="chat-skeleton-group" aria-hidden="true">
+							<div class="chat-skeleton-bubble"></div>
+							<div class="chat-skeleton-lines">
+								<span class="chat-skeleton-line w-3/4"></span>
+								<span class="chat-skeleton-line w-1/2"></span>
+							</div>
+						</div>
+						<noscript><a class="w-fit text-sm underline" href={ sessionPath(p, "") }>Refresh status</a></noscript>
+					</li>
+				}
 				if len(p.Chat.Items) == 0 {
-					<li class="chat-empty" data-chat-empty>
+					<li
+						class="chat-empty"
+						data-chat-empty
+						x-show="notStarting"
+						if p.Status == SessionStarting {
+							x-cloak
+						}
+					>
 						<p class="font-medium">
 							if p.Chat.Enabled {
 								Ask the agent to work on this project
@@ -313,7 +338,7 @@ templ sessionChat(p SessionPage) {
 							name="approval"
 							form="chat-approval-form"
 							data-current={ p.Approval }
-							x-bind:disabled="running || switching"
+							x-bind:disabled="starting || running || switching"
 						>
 							<option value="auto" selected?={ p.Approval != "ask" } data-detail="Runs commands and edits files on its own" data-tone="queued">Run without asking</option>
 							<option value="ask" selected?={ p.Approval == "ask" } data-detail="Asks you before each command or file edit" data-tone="ready">Ask before acting</option>
@@ -330,11 +355,11 @@ templ sessionChat(p SessionPage) {
 						aria-label="Send"
 						title="Send"
 						x-show="idle"
-						x-bind:disabled="sending"
+						x-bind:disabled="starting || sending"
 						if p.Chat.Running {
 							x-cloak
 						}
-						if !p.Chat.Enabled {
+						if !p.Chat.Enabled || p.Status == SessionStarting {
 							disabled
 						}
 					>
@@ -392,7 +417,7 @@ templ chatPicker(search, label string) {
 		aria-haspopup="listbox"
 		aria-expanded="false"
 		aria-label={ label }
-		x-bind:disabled="running || switching"
+		x-bind:disabled="starting || running || switching"
 		data-picker-trigger
 		hidden
 	>

@@ -146,11 +146,20 @@ func (m *Manager) Send(ctx context.Context, id, text string) error {
 	if m.busy(id) {
 		return ErrBusy
 	}
+	shouldName := false
+	if m.namer != nil && s.Title == DefaultTitle {
+		if hasMsgs, err := hasUserMessages(ctx, m.db, id); err == nil && !hasMsgs {
+			shouldName = true
+		}
+	}
 	if _, err := m.record(ctx, id, Event{Type: EventUserMessage, ItemID: "user-" + nanoid.New(), Text: text}); err != nil {
 		return err
 	}
 	if _, err := m.record(ctx, id, Event{Type: EventTurnStarted, Profile: ref}); err != nil {
 		return err
+	}
+	if shouldName {
+		m.launchNaming(*s, text)
 	}
 	turnCtx, kill := context.WithTimeout(m.ctx, turnTimeout)
 	t := &turn{kill: kill, done: make(chan struct{}), pending: map[string]pendingRequest{}}

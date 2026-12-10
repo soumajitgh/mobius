@@ -225,3 +225,53 @@ func TestStarterProfilesCreatedOnce(t *testing.T) {
 		t.Fatal(list, err)
 	}
 }
+
+func TestDefaultProfileLifecycle(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "credentials", "providers.json")
+	service := llm.NewService(testStore(t, path, bytes.Repeat([]byte{42}, 32)), testValidator{}, nil)
+	owner, other := uuid.New(), uuid.New()
+
+	if def, err := service.DefaultProfile(ctx, owner); err != nil || def != "" {
+		t.Fatalf("empty default = %q, %v", def, err)
+	}
+	if _, err := service.SaveAPIKey(ctx, owner, llm.APIKeyInput{ID: "conn", Provider: "openai", Key: "test-key"}); err != nil {
+		t.Fatal(err)
+	}
+	first := llm.Profile{ID: "first", Name: "First", ConnectionID: "conn", Model: "gpt-4.1-mini"}
+	second := llm.Profile{ID: "second", Name: "Second", ConnectionID: "conn", Model: "gpt-4.1"}
+	if err := service.SaveProfile(ctx, owner, first); err != nil {
+		t.Fatal(err)
+	}
+	// First saved profile becomes the default automatically.
+	if def, err := service.DefaultProfile(ctx, owner); err != nil || def != first.ID {
+		t.Fatalf("auto default = %q, %v", def, err)
+	}
+	if err := service.SaveProfile(ctx, owner, second); err != nil {
+		t.Fatal(err)
+	}
+	// Saving another profile does not overwrite the existing default.
+	if def, err := service.DefaultProfile(ctx, owner); err != nil || def != first.ID {
+		t.Fatalf("default after second save = %q, %v", def, err)
+	}
+	// Changing default works for the owner and rejects unknown/other-owner IDs.
+	if err := service.SetDefaultProfile(ctx, owner, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	if def, err := service.DefaultProfile(ctx, owner); err != nil || def != second.ID {
+		t.Fatalf("updated default = %q, %v", def, err)
+	}
+	if err := service.SetDefaultProfile(ctx, other, second.ID); !errors.Is(err, llm.ErrNotFound) {
+		t.Fatalf("cross-owner SetDefaultProfile = %v", err)
+	}
+	if err := service.SetDefaultProfile(ctx, owner, "missing"); !errors.Is(err, llm.ErrNotFound) {
+		t.Fatalf("missing SetDefaultProfile = %v", err)
+	}
+	// Deleting the default profile clears it.
+	if err := service.DeleteProfile(ctx, owner, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	if def, err := service.DefaultProfile(ctx, owner); err != nil || def != "" {
+		t.Fatalf("default after delete = %q, %v", def, err)
+	}
+}

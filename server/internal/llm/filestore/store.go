@@ -107,6 +107,12 @@ func (s *Store) saveConnection(ctx context.Context, owner uuid.UUID, c llm.Conne
 					return llm.ErrConnectionConflict
 				}
 				all.Profiles[owner][p.ID] = p
+				if all.DefaultProfiles[owner] == "" {
+					if all.DefaultProfiles == nil {
+						all.DefaultProfiles = make(defaultProfiles)
+					}
+					all.DefaultProfiles[owner] = p.ID
+				}
 				created++
 			}
 		}

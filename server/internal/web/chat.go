@@ -584,6 +584,12 @@ func (a projectAdmin) sessionStream(w http.ResponseWriter, r *http.Request) {
 // streamFrame encodes one event for sessionStream; it may be empty.
 func streamFrame(ctx context.Context, e session.Event) ([]byte, error) {
 	var out bytes.Buffer
+	if e.Type == session.EventTitleChanged {
+		if e.Text != "" {
+			writeSSE(&out, "title", "", e.Text)
+		}
+		return out.Bytes(), nil
+	}
 	if e.Delta {
 		kind := pages.ChatAgent
 		if e.Type == session.EventAgentThought {

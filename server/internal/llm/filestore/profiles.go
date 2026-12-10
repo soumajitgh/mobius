@@ -39,6 +39,12 @@ func (s *Store) saveProfile(ctx context.Context, owner uuid.UUID, profile llm.Pr
 			all.Profiles[owner] = make(map[string]llm.Profile)
 		}
 		all.Profiles[owner][profile.ID] = profile
+		if !existing && all.DefaultProfiles[owner] == "" {
+			if all.DefaultProfiles == nil {
+				all.DefaultProfiles = make(defaultProfiles)
+			}
+			all.DefaultProfiles[owner] = profile.ID
+		}
 		return s.write(dir, all, s.aead)
 	})
 }
@@ -77,6 +83,40 @@ func (s *Store) DeleteProfile(ctx context.Context, owner uuid.UUID, id string) e
 		if len(all.Profiles[owner]) == 0 {
 			delete(all.Profiles, owner)
 		}
+		if all.DefaultProfiles[owner] == id {
+			delete(all.DefaultProfiles, owner)
+		}
+		return s.write(dir, all, s.aead)
+	})
+}
+
+func (s *Store) DefaultProfile(ctx context.Context, owner uuid.UUID) (string, error) {
+	if owner == uuid.Nil {
+		return "", llm.ErrInvalidProfile
+	}
+	var id string
+	err := s.locked(ctx, func(dir *os.Root) error {
+		all, err := s.read(dir)
+		if err != nil {
+			return err
+		}
+		candidate := all.DefaultProfiles[owner]
+		if candidate != "" {
+			if _, exists := all.Profiles[owner][candidate]; exists {
+				id = candidate
+			}
+		}
+		return nil
+	})
+	return id, err
+}
+
+func (s *Store) SetDefaultProfile(ctx context.Context, owner uuid.UUID, id string) error {
+	return s.withProfile(ctx, owner, id, func(dir *os.Root, all catalog, _ llm.Profile) error {
+		if all.DefaultProfiles == nil {
+			all.DefaultProfiles = make(defaultProfiles)
+		}
+		all.DefaultProfiles[owner] = id
 		return s.write(dir, all, s.aead)
 	})
 }

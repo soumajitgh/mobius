@@ -37,6 +37,8 @@ const (
 	EventPermissionRequested EventType = "permission_requested"
 	// EventPermissionResolved reports the answer to a permission request.
 	EventPermissionResolved EventType = "permission_resolved"
+	// EventTitleChanged reports that the session's title changed, in Text.
+	EventTitleChanged EventType = "title_changed"
 )
 
 // Event is one entry of a session's transcript: what the user sent and what

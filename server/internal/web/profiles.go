@@ -15,7 +15,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/web/templates/pages"
 )
 
-func profileRows(profiles []llm.Profile, connections []pages.ProviderConnection) []pages.ProfileRow {
+func profileRows(profiles []llm.Profile, connections []pages.ProviderConnection, defaultID string) []pages.ProfileRow {
 	byID := make(map[string]pages.ProviderConnection, len(connections))
 	for _, connection := range connections {
 		byID[connection.ID] = connection
@@ -29,6 +29,7 @@ func profileRows(profiles []llm.Profile, connections []pages.ProviderConnection)
 		rows = append(rows, pages.ProfileRow{
 			ID: profile.ID, Name: profile.Name, Model: profile.Model,
 			Connection: connection.Name + " · " + connection.Provider,
+			Default:    profile.ID == defaultID,
 			Thinking:   profile.Thinking, Levels: append([]string{""}, llm.ThinkingLevels(connection.ProviderID, profile.Model)...),
 		})
 	}
@@ -144,6 +145,15 @@ func (a llmAdmin) renderProfileForm(w http.ResponseWriter, r *http.Request, stat
 		view.ProfileEditor = pages.ProfileSetupEditor(form)
 	}
 	a.renderSettings(w, r, status, view, pages.ProfileSetupForm(form))
+}
+
+func (a llmAdmin) setDefaultProfile(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if err := a.llm.SetDefaultProfile(r.Context(), middleware.Principal(r).User.ID, id); err != nil {
+		renderLookupError(w, r, err)
+		return
+	}
+	redirectAdmin(w, r, savedPath("llm-profiles", id))
 }
 
 func (a llmAdmin) removeProfile(w http.ResponseWriter, r *http.Request) {
