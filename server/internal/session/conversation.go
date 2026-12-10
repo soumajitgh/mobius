@@ -378,7 +378,7 @@ func (m *Manager) turnHost(ctx context.Context, s Session, launch protocol.Start
 		m.noteHarness(context.WithoutCancel(ctx), s.ID, ready.Harness, ready.HarnessSession)
 	}
 	m.mu.Lock()
-	m.adoptHost(s.ID, h)
+	m.adoptHost(s.ID, s.ProjectID, h)
 	m.holdHost(h)
 	m.mu.Unlock()
 	return h, ""

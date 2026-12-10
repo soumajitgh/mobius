@@ -113,11 +113,12 @@ func TestInitializeProjectSandbox(t *testing.T) {
 			t.Fatalf("duplicate sandbox %q for project %q", id, p.ID)
 		}
 	}
-	if err := first.EnsureRunning(ctx, p.ID); !errors.Is(err, sandbox.ErrUnprovisioned) {
-		t.Fatalf("ensure running without image: %v", err)
+	sid := uuid.NewString()
+	if err := first.EnsureSessionRunning(ctx, p.ID, sid); !errors.Is(err, sandbox.ErrUnprovisioned) {
+		t.Fatalf("ensure session running without image: %v", err)
 	}
-	if err := first.Restart(ctx, p.ID); !errors.Is(err, sandbox.ErrUnprovisioned) {
-		t.Fatalf("restart without image: %v", err)
+	if err := first.RestartSession(ctx, p.ID, sid); !errors.Is(err, sandbox.ErrUnprovisioned) {
+		t.Fatalf("restart session without image: %v", err)
 	}
 	check(t, first.Remove(ctx, p.ID))
 	check(t, first.Remove(ctx, p.ID))

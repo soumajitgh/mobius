@@ -119,8 +119,8 @@ func (a projectAdmin) sessionRows(ctx context.Context, projectID string) ([]page
 }
 
 // sessionProfile picks the LLM profile for a new session: the one the form
-// names, else the one that built the sandbox, else the first usable one.
-func (a projectAdmin) sessionProfile(ctx context.Context, owner uuid.UUID, projectID, requested string) (string, error) {
+// names, else the first usable one.
+func (a projectAdmin) sessionProfile(ctx context.Context, owner uuid.UUID, _ string, requested string) (string, error) {
 	profiles, err := a.profiles(ctx, owner)
 	if err != nil {
 		return "", err
@@ -133,9 +133,6 @@ func (a projectAdmin) sessionProfile(ctx context.Context, owner uuid.UUID, proje
 			return requested, nil
 		}
 		return "", nil
-	}
-	if s, err := a.Sandboxes.Get(ctx, projectID); err == nil && usable(s.ProfileID) {
-		return s.ProfileID, nil
 	}
 	if len(profiles) > 0 {
 		return profiles[0].ID, nil

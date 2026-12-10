@@ -18,9 +18,10 @@ import (
 )
 
 const (
-	ManagedLabel    = "mobius.managed"
-	workspaceTarget = "/workspace"
-	fallbackUserID  = 10001
+	ManagedLabel       = "mobius.managed"
+	workspaceTarget    = "/workspace"
+	sessionStateTarget = "/var/lib/mobius-session"
+	fallbackUserID     = 10001
 )
 
 var (
@@ -29,13 +30,14 @@ var (
 )
 
 type ContainerSpec struct {
-	Name        string
-	ImageID     string
-	Workspace   string
-	Labels      map[string]string
-	NanoCPUs    int64
-	MemoryBytes int64
-	PIDs        int64
+	Name         string
+	ImageID      string
+	Workspace    string
+	SessionState string
+	Labels       map[string]string
+	NanoCPUs     int64
+	MemoryBytes  int64
+	PIDs         int64
 }
 
 type Container struct {
@@ -62,6 +64,23 @@ func (b *Backend) Create(ctx context.Context, spec ContainerSpec) error {
 	if err != nil {
 		return err
 	}
+	mounts := []mount.Mount{{
+		Type: mount.TypeBind, Source: workspace, Target: workspaceTarget,
+		BindOptions: &mount.BindOptions{NonRecursive: true},
+	}}
+	if spec.SessionState != "" {
+		stateDir, stateUser, err := b.workspace(spec.SessionState)
+		if err != nil {
+			return fmt.Errorf("session state: %w", err)
+		}
+		if stateUser != user {
+			return fmt.Errorf("session state owner %s differs from workspace owner %s", stateUser, user)
+		}
+		mounts = append(mounts, mount.Mount{
+			Type: mount.TypeBind, Source: stateDir, Target: sessionStateTarget,
+			BindOptions: &mount.BindOptions{NonRecursive: true},
+		})
+	}
 
 	_, err = b.client.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Name: spec.Name,
@@ -77,10 +96,7 @@ func (b *Backend) Create(ctx context.Context, spec ContainerSpec) error {
 			Resources: container.Resources{
 				NanoCPUs: spec.NanoCPUs, Memory: spec.MemoryBytes, MemorySwap: spec.MemoryBytes, PidsLimit: &spec.PIDs,
 			},
-			Mounts: []mount.Mount{{
-				Type: mount.TypeBind, Source: workspace, Target: workspaceTarget,
-				BindOptions: &mount.BindOptions{NonRecursive: true},
-			}},
+			Mounts: mounts,
 		},
 	})
 	return err
@@ -128,6 +144,17 @@ func (b *Backend) Verify(ctx context.Context, id string, spec ContainerSpec) err
 	if err != nil {
 		return err
 	}
+	wantMounts := []struct{ source, target string }{{workspace, workspaceTarget}}
+	if spec.SessionState != "" {
+		stateDir, stateUser, err := b.workspace(spec.SessionState)
+		if err != nil {
+			return fmt.Errorf("session state: %w", err)
+		}
+		if stateUser != user {
+			return fmt.Errorf("session state owner %s differs from workspace owner %s", stateUser, user)
+		}
+		wantMounts = append(wantMounts, struct{ source, target string }{stateDir, sessionStateTarget})
+	}
 	cur, err := b.inspect(ctx, id)
 	if err != nil {
 		return err
@@ -143,15 +170,29 @@ func (b *Backend) Verify(ctx context.Context, id string, spec ContainerSpec) err
 		h == nil || h.Privileged || h.NetworkMode != "bridge" || h.PublishAllPorts ||
 		len(h.PortBindings) != 0 || len(h.Devices) != 0 || len(h.DeviceRequests) != 0 ||
 		len(h.CapAdd) != 0 || !slices.Contains(h.CapDrop, "ALL") || !slices.Contains(h.SecurityOpt, "no-new-privileges") ||
-		len(h.Binds) != 0 || len(h.Mounts) != 1 || len(cur.Mounts) != 1 ||
+		len(h.Binds) != 0 || len(h.Mounts) != len(wantMounts) || len(cur.Mounts) != len(wantMounts) ||
 		h.NanoCPUs <= 0 || h.Memory <= 0 || h.MemorySwap != h.Memory || h.PidsLimit == nil || *h.PidsLimit <= 0 {
 		return errors.New("runtime isolation policy does not match")
 	}
-	m, active := h.Mounts[0], cur.Mounts[0]
-	if m.Type != mount.TypeBind || m.Source != workspace || m.Target != workspaceTarget || m.ReadOnly ||
-		m.BindOptions == nil || !m.BindOptions.NonRecursive ||
-		active.Type != mount.TypeBind || active.Source != workspace || active.Destination != workspaceTarget || !active.RW {
-		return errors.New("runtime workspace mount does not match")
+	for _, want := range wantMounts {
+		matchedHost := false
+		for _, m := range h.Mounts {
+			if m.Type == mount.TypeBind && m.Source == want.source && m.Target == want.target && !m.ReadOnly &&
+				m.BindOptions != nil && m.BindOptions.NonRecursive {
+				matchedHost = true
+				break
+			}
+		}
+		matchedActive := false
+		for _, active := range cur.Mounts {
+			if active.Type == mount.TypeBind && active.Source == want.source && active.Destination == want.target && active.RW {
+				matchedActive = true
+				break
+			}
+		}
+		if !matchedHost || !matchedActive {
+			return errors.New("runtime mount does not match")
+		}
 	}
 	return nil
 }
@@ -185,6 +226,14 @@ func (b *Backend) Remove(ctx context.Context, id string) error {
 		return ignoreMissing(err)
 	}
 	_, err := b.client.ContainerRemove(ctx, id, client.ContainerRemoveOptions{})
+	return ignoreMissing(err)
+}
+
+func (b *Backend) Discard(ctx context.Context, id string) error {
+	if _, err := b.inspect(ctx, id); err != nil {
+		return ignoreMissing(err)
+	}
+	_, err := b.client.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 	return ignoreMissing(err)
 }
 

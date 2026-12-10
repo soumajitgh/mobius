@@ -8,10 +8,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/google/uuid"
@@ -33,8 +31,8 @@ func pathsFor(id string) (sessionPaths, error) {
 	}
 	return sessionPaths{
 		ID:       id,
-		Worktree: filepath.Join(protocol.WorktreesPath, id),
-		State:    filepath.Join(protocol.SessionsPath, id),
+		Worktree: protocol.WorkspaceRoot,
+		State:    protocol.SessionStatePath,
 	}, nil
 }
 
@@ -89,9 +87,6 @@ func openHarness(ctx context.Context, req protocol.StartRequest, hooks harnessHo
 		return nil, err
 	}
 	cleanup = append(cleanup, unlock)
-	if err := ensureWorktree(ctx, paths); err != nil {
-		return nil, err
-	}
 
 	adapter, err := harnessFor(req.Harness)
 	if err != nil {
@@ -270,101 +265,6 @@ func describe(err error) error {
 		return fmt.Errorf("JSON-RPC error %d: %s", rpc.Code, rpc.Message)
 	}
 	return err
-}
-
-// SessionDelete removes a session's worktree and harness state. Its branch
-// stays in the repository so committed work is kept.
-func SessionDelete(ctx context.Context, id string) error {
-	adoptOrphans()
-	defer reapDescendants()
-	paths, err := pathsFor(id)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(paths.State, 0o700); err != nil {
-		return err
-	}
-	unlock, err := lockSession(paths)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	if _, err := os.Lstat(paths.Worktree); err == nil {
-		if _, err := git(ctx, "worktree", "remove", "--force", paths.Worktree); err != nil {
-			if err := os.RemoveAll(paths.Worktree); err != nil {
-				return err
-			}
-		}
-	}
-	// Every worktree of this repository lives in this container, so pruning
-	// only drops records whose directories are gone.
-	if _, err := git(ctx, "worktree", "prune"); err != nil {
-		return err
-	}
-	return os.RemoveAll(paths.State)
-}
-
-// ensureWorktree creates the session's worktree on its own branch. The first
-// turn branches from the repository's HEAD; an empty repository gets an
-// orphan branch.
-func ensureWorktree(ctx context.Context, paths sessionPaths) error {
-	if info, err := os.Lstat(filepath.Join(paths.Worktree, ".git")); err == nil && info.Mode().IsRegular() {
-		return nil
-	}
-	if _, err := os.Lstat(paths.Worktree); err == nil {
-		return fmt.Errorf("worktree path %s exists but is not a worktree", paths.Worktree)
-	}
-	if _, err := git(ctx, "worktree", "prune"); err != nil {
-		return err
-	}
-	branch := protocol.Branch(paths.ID)
-	var args []string
-	switch {
-	case gitOK(ctx, "show-ref", "--verify", "--quiet", "refs/heads/"+branch):
-		args = []string{"worktree", "add", paths.Worktree, branch}
-	case gitOK(ctx, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"):
-		args = []string{"worktree", "add", "-b", branch, paths.Worktree, "HEAD"}
-	default:
-		args = []string{"worktree", "add", "--orphan", "-b", branch, paths.Worktree}
-	}
-	if _, err := git(ctx, args...); err != nil {
-		return fmt.Errorf("create session worktree: %w", err)
-	}
-	return nil
-}
-
-var gitMu sync.Mutex
-
-// git runs in the project repository with fixed arguments, no user or system
-// configuration, and no hooks or fsmonitor from the agent-writable repository.
-func git(ctx context.Context, args ...string) (string, error) {
-	gitMu.Lock()
-	defer gitMu.Unlock()
-	base := []string{
-		"-c", "safe.directory=*", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
-		"--no-optional-locks", "-C", protocol.RepositoryPath,
-	}
-	cmd := exec.CommandContext(ctx, "git", append(base, args...)...)
-	cmd.Env = []string{
-		"PATH=" + defaultPath, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
-		"GIT_TERMINAL_PROMPT=0", "GIT_TEMPLATE_DIR=",
-	}
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	b, err := cmd.Output()
-	if err != nil {
-		message := strings.TrimSpace(stderr.String())
-		if len(message) > 400 {
-			message = message[:400]
-		}
-		return "", fmt.Errorf("git %s: %w: %s", args[0], err, message)
-	}
-	return strings.TrimSpace(string(b)), nil
-}
-
-func gitOK(ctx context.Context, args ...string) bool {
-	_, err := git(ctx, args...)
-	return err == nil
 }
 
 func writeFileAtomic(path string, data []byte) error {

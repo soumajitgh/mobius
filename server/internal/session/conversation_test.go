@@ -29,13 +29,16 @@ type hostRuntime struct {
 	deleted  []string
 }
 
-func (f *hostRuntime) Exec(ctx context.Context, _ string, argv []string, stdin io.Reader, stdout, _ io.Writer) (int, error) {
-	if argv[1] == protocol.DeleteCommand {
-		f.mu.Lock()
-		f.deleted = append(f.deleted, argv[2])
-		f.mu.Unlock()
-		return 0, nil
-	}
+func (f *hostRuntime) EnsureSessionRunning(_ context.Context, _, _ string) error { return nil }
+func (f *hostRuntime) StopSession(_ context.Context, _, _ string) error          { return nil }
+func (f *hostRuntime) RemoveSession(_ context.Context, _, sessionID string) error {
+	f.mu.Lock()
+	f.deleted = append(f.deleted, sessionID)
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *hostRuntime) ExecSession(ctx context.Context, _, _ string, argv []string, stdin io.Reader, stdout, _ io.Writer) (int, error) {
 	in := bufio.NewReader(stdin)
 	line, err := in.ReadBytes('\n')
 	if err != nil {

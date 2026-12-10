@@ -2,11 +2,9 @@ package sandbox
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,17 +12,19 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/moby/moby/api/types/image"
+	"github.com/moby/moby/client"
 	"github.com/soumajitgh/mobius/server/internal/gitprovider"
-	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/project"
-	"github.com/soumajitgh/mobius/server/internal/sandbox/builder"
 	"github.com/soumajitgh/mobius/server/internal/sandbox/docker"
 	"golang.org/x/sys/unix"
 )
 
+const customDockerfile = ".mobius/Dockerfile"
+
 type ProvisionRequest struct {
-	ProjectID, ProfileID string
-	Owner                uuid.UUID
+	ProjectID string
+	Owner     uuid.UUID
 }
 
 // RepositoryCredentials resolves the owner's Git provider token for a remote.
@@ -36,15 +36,12 @@ type RepositoryCredentials interface {
 type Provisioner struct {
 	*Lifecycle
 	Projects project.Manager
-	Profiles llm.ProfileResolver
 	Git      RepositoryCredentials
 }
 
 func activeStage(stage string) bool {
-	return slices.Contains([]string{"initializing", "building", "repairing", "validating"}, stage)
+	return slices.Contains([]string{"initializing", "building"}, stage)
 }
-
-var errUnhealthy = errors.New("candidate exhausted its validation budget")
 
 // The kernel releases this host-local lock on process exit. CLI and server
 // processes share it without holding a SQLite write transaction during a build.
@@ -65,21 +62,8 @@ func (m *Lifecycle) lock(projectID string) (*os.File, error) {
 }
 
 func (m *Lifecycle) cleanupBuild(ctx context.Context, id string) error {
-	for _, kind := range []string{"builder", "validator"} {
-		list, err := m.engine.Find(ctx, map[string]string{docker.ManagedLabel: "true", projectLabel: id, resourceLabel: kind})
-		if err != nil {
-			return err
-		}
-		for _, c := range list {
-			if err := m.engine.Discard(ctx, c.ID); err != nil {
-				return err
-			}
-		}
-	}
-	for round := 0; round < 4; round++ {
-		if err := m.engine.RemoveImage(ctx, fmt.Sprintf("mobius/candidate/%s:attempt-%d", id, round)); err != nil {
-			return err
-		}
+	if err := m.engine.RemoveImage(ctx, fmt.Sprintf("mobius/candidate/%s:build", id)); err != nil {
+		return err
 	}
 	path := filepath.Join(m.workspace.ProjectRoot(id), "data", "builder")
 	entries, err := os.ReadDir(path)
@@ -125,7 +109,7 @@ func (p *Provisioner) Provision(ctx context.Context, req ProvisionRequest) (_ *S
 			progress.emit(ProgressEvent{State: state, Message: err.Error()})
 		}
 	}()
-	progress.start(StepPrepare, 0, "Preparing the project workspace")
+	progress.start(StepPrepare, "Preparing the project workspace")
 	ids, err := p.projectIDs(ctx)
 	if err != nil {
 		return nil, err
@@ -158,47 +142,24 @@ func (p *Provisioner) Provision(ctx context.Context, req ProvisionRequest) (_ *S
 		stage := "failed"
 		if ctx.Err() != nil {
 			stage = "cancelled"
-		} else if errors.Is(err, errUnhealthy) {
-			stage = "unhealthy"
 		}
-		_, dbErr := p.db.ExecContext(cleanup, `UPDATE sandboxes SET provision_stage=?,last_error=?,status=CASE WHEN image_id IS NULL THEN 'failed' ELSE 'ready' END,health=CASE WHEN image_id IS NOT NULL THEN 'healthy' WHEN ?='unhealthy' THEN 'unhealthy' ELSE 'unknown' END WHERE id=?`, stage, err.Error(), stage, s.ID)
+		_, dbErr := p.db.ExecContext(cleanup, `UPDATE sandboxes SET provision_stage=?,last_error=?,status=CASE WHEN image_id IS NULL THEN 'failed' ELSE 'ready' END,health=CASE WHEN image_id IS NOT NULL THEN 'healthy' ELSE 'unknown' END WHERE id=?`, stage, err.Error(), s.ID)
 		err = errors.Join(err, dbErr)
 	}()
-	// Synchronize with any runtime mutation that completed before the stage claim.
-	runtime, err := p.find(ctx, p.spec(s))
-	if err != nil {
-		return nil, err
-	}
-	if runtime.Running {
-		if err = p.engine.Stop(ctx, runtime.ID); err != nil {
-			return nil, err
-		}
-	}
-	if runtime.ID != "" {
-		if err = p.engine.Discard(ctx, runtime.ID); err != nil {
-			return nil, err
-		}
-	}
-	profile, err := p.Profiles.ResolveProfile(ctx, req.Owner, req.ProfileID)
-	if err != nil {
-		return nil, err
-	}
-	config, provider, err := builder.Config(profile)
-	if err != nil {
-		return nil, err
-	}
-	progress.redact(profile.Connection.APIKey)
-	progress.info("Using LLM profile " + profile.Profile.Name + " (" + profile.Profile.Model + ")")
 	progress.done("Workspace ready")
+
 	if pr.RepositoryURL == "" {
-		progress.start(StepClone, 0, "Initializing an empty repository")
+		progress.start(StepClone, "Initializing an empty repository")
 	} else {
-		progress.start(StepClone, 0, "Preparing "+pr.RepositoryURL)
+		progress.start(StepClone, "Preparing "+pr.RepositoryURL)
 	}
 	var auth *gitprovider.HTTPAuth
 	if p.Git != nil && pr.RepositoryURL != "" {
 		if auth, err = p.Git.RepositoryAuth(ctx, req.Owner, pr.RepositoryURL); err != nil {
 			return nil, err
+		}
+		if auth != nil && auth.Header != "" {
+			progress.redact(auth.Header)
 		}
 	}
 	switch {
@@ -216,7 +177,17 @@ func (p *Provisioner) Provision(ctx context.Context, req ProvisionRequest) (_ *S
 	} else {
 		progress.done("Checked out " + shortID(commit))
 	}
-	progress.start(StepBuilder, 0, "Snapshotting the source for the builder")
+
+	progress.start(StepBuild, "Inspecting base image "+BaseImageTag)
+	base, err := p.engine.InspectImage(ctx, BaseImageTag)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateRuntimeImage(base); err != nil {
+		return nil, fmt.Errorf("unexpected Mobius base image configuration: %w", err)
+	}
+	progress.info("Using base image " + BaseImageTag + " " + shortID(base.ID))
+
 	scratch := filepath.Join(p.workspace.ProjectRoot(pr.ID), "data", "builder")
 	if err = os.MkdirAll(scratch, 0700); err != nil {
 		return nil, err
@@ -225,235 +196,84 @@ func (p *Provisioner) Provision(ctx context.Context, req ProvisionRequest) (_ *S
 	if err != nil {
 		return nil, err
 	}
-	root, err = filepath.EvalSymlinks(root)
-	if err != nil {
-		return nil, err
-	}
-	input, err := makeDir(root, "input")
-	if err != nil {
-		return nil, err
-	}
-	source, err := makeDir(root, "source")
-	if err != nil {
+	source := filepath.Join(root, "source")
+	if err = os.Mkdir(source, 0700); err != nil {
 		return nil, err
 	}
 	if err = p.workspace.Snapshot(ctx, pr.ID, commit, source); err != nil {
 		return nil, err
 	}
-	checks, err := projectChecks(source)
-	if err != nil {
+
+	imageID := base.ID
+	imageTag := BaseImageTag
+	custom := false
+	dockerfilePath := filepath.Join(source, filepath.FromSlash(customDockerfile))
+	info, statErr := os.Lstat(dockerfilePath)
+	switch {
+	case statErr == nil && info.Mode().IsRegular():
+		custom = true
+		if _, err = p.db.ExecContext(ctx, "UPDATE sandboxes SET provision_stage='building' WHERE id=?", s.ID); err != nil {
+			return nil, err
+		}
+		progress.info("Found " + customDockerfile + "; building project image")
+		candidate := fmt.Sprintf("mobius/candidate/%s:build", pr.ID)
+		baseArg := base.ID
+		opts := client.ImageBuildOptions{
+			Tags:       []string{candidate},
+			Dockerfile: customDockerfile,
+			BuildArgs:  map[string]*string{"MOBIUS_BASE": &baseArg},
+			Remove:     true,
+			Labels:     map[string]string{docker.ManagedLabel: "true", projectLabel: pr.ID},
+		}
+		if err = p.engine.BuildImageFromDir(ctx, source, opts, progress.info); err != nil {
+			return nil, fmt.Errorf("build %s: %w", customDockerfile, err)
+		}
+		built, err := p.engine.InspectImage(ctx, candidate)
+		if err != nil {
+			return nil, err
+		}
+		if err := validateRuntimeImage(built); err != nil {
+			return nil, fmt.Errorf("%s image does not satisfy runtime contract: %w", customDockerfile, err)
+		}
+		imageID = built.ID
+		imageTag = "mobius/project/" + pr.ID + ":v1"
+		progress.done("Built custom image " + shortID(imageID))
+	case statErr == nil:
+		return nil, fmt.Errorf("%s must be a regular file", customDockerfile)
+	case !errors.Is(statErr, fs.ErrNotExist):
+		return nil, statErr
+	default:
+		progress.done("No " + customDockerfile + " found; using " + BaseImageTag)
+	}
+
+	progress.start(StepPublish, "Publishing the project image")
+	if err := p.publish(ctx, s, commit, base.ID, imageID, imageTag, custom); err != nil {
 		return nil, err
 	}
-	progress.info(fmt.Sprintf("Detected %d project checks from manifests", len(checks)))
-	log, err := os.OpenFile(filepath.Join(p.workspace.LogsPath(pr.ID), "provisioning.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-	if err != nil {
-		return nil, err
+	published, err := p.Get(ctx, pr.ID)
+	if err == nil {
+		progress.done("Ready with " + published.ImageTag)
 	}
-	defer log.Close()
-	setStage := func(stage string, round int) error {
-		_, err := p.db.ExecContext(ctx, "UPDATE sandboxes SET provision_stage=?,repair_attempts=?,container_id=NULL WHERE id=?", stage, round, s.ID)
-		if err == nil {
-			_, err = fmt.Fprintf(log, "%s %s attempt=%d\n", time.Now().UTC().Format(time.RFC3339), stage, round)
-		}
-		return err
+	return published, err
+}
+
+func validateRuntimeImage(img image.InspectResponse) error {
+	if img.Config == nil {
+		return errors.New("image has no config")
 	}
-	var nonce [32]byte
-	rand.Read(nonce[:])
-	password := hex.EncodeToString(nonce[:])
-	progress.redact(password)
-	operator, _ := json.Marshal(map[string]string{"description": pr.Description, "instructions": pr.SetupInstructions, "commit": commit})
-	for name, data := range map[string]string{"password": password, "key": profile.Connection.APIKey, "provider": provider, "model": profile.Profile.Model, "opencode.json": string(config), "prompt": builder.Setup + "\n" + string(operator)} {
-		if err = os.WriteFile(filepath.Join(input, name), []byte(data), 0600); err != nil {
-			return nil, err
-		}
+	if !slices.Equal([]string(img.Config.Entrypoint), []string{"/mobius-runner"}) {
+		return errors.New(`image must keep ENTRYPOINT ["/mobius-runner"]`)
 	}
-	base, err := p.engine.InspectImage(ctx, BaseImageTag)
-	if err != nil {
-		return nil, err
+	if img.Config.User != "mobius" {
+		return errors.New("image must keep USER mobius")
 	}
-	if base.Config == nil || !slices.Equal([]string(base.Config.Entrypoint), []string{"/mobius-runner"}) || base.Config.User != "mobius" || len(base.Config.Volumes) != 0 {
-		return nil, errors.New("unexpected Mobius base image configuration")
+	if img.Config.WorkingDir != "/workspace" {
+		return errors.New("image must keep WORKDIR /workspace")
 	}
-	progress.info("Using base image " + BaseImageTag + " " + shortID(base.ID))
-	spec := p.spec(s)
-	spec.Name = "mobius-build-" + pr.ID
-	spec.Labels[resourceLabel] = "builder"
-	spec.ImageID = base.ID
-	build, err := p.engine.CreateBuilder(ctx, spec, source, input)
-	if err != nil {
-		return nil, err
+	if len(img.Config.Volumes) != 0 {
+		return errors.New("image must not declare VOLUME directives")
 	}
-	secrets := []string{profile.Connection.APIKey, password}
-	progress.info("Created builder container " + shortID(build))
-	checksum, err := p.engine.Audit(ctx, build, secrets)
-	if err != nil {
-		return nil, err
-	}
-	progress.done("Recorded runner checksum " + shortID(checksum))
-	lastFailure := ""
-	for round := 0; round < 4; round++ {
-		stage := "building"
-		if round > 0 {
-			stage = "repairing"
-		}
-		if err = setStage(stage, round); err != nil {
-			return nil, err
-		}
-		if round == 0 {
-			progress.start(StepAgent, round, "OpenCode is installing the project's toolchain")
-		} else {
-			progress.start(StepAgent, round, fmt.Sprintf("OpenCode is repairing failed checks (repair %d of 3)", round))
-		}
-		if err = p.engine.Start(ctx, build); err != nil {
-			return nil, err
-		}
-		if err = p.waitRunner(ctx, build, "builder-health"); err != nil {
-			return nil, err
-		}
-		pre, err := p.probe(ctx, build, probe{Args: []string{"sh", "-ec", "/mobius-runner healthcheck && git --version && opencode --version && test -r /source && test -d /source"}})
-		if err != nil || pre.Exit != 0 {
-			return nil, errors.New("base toolchain precheck failed")
-		}
-		r, err := p.probe(ctx, build, probe{Args: []string{"/mobius-runner", "builder-turn"}})
-		if err != nil || r.Exit != 0 {
-			abort, done := context.WithTimeout(context.Background(), 3*time.Second)
-			_, _ = p.probe(abort, build, probe{Args: []string{"/mobius-runner", "builder-abort"}})
-			done()
-			if err != nil {
-				return nil, err
-			}
-			return nil, errors.New("OpenCode builder turn failed")
-		}
-		for _, secret := range secrets {
-			if secret != "" && strings.Contains(r.Output, secret) {
-				return nil, errors.New("builder handoff contains credential material")
-			}
-		}
-		report, err := builder.ParseReport(r.Output)
-		if err != nil {
-			report = builder.Report{Status: "blocked", Summary: err.Error()}
-		}
-		if len(report.Tools) > 0 {
-			progress.info("Agent reported tools: " + strings.Join(report.Tools, ", "))
-		}
-		if report.Status == "blocked" {
-			progress.info("Agent is blocked: " + report.Summary)
-		} else {
-			progress.done(report.Summary)
-		}
-		if round == 0 {
-			for _, tool := range report.Tools {
-				version := "--version"
-				switch tool {
-				case "go":
-					version = "version"
-				case "java", "javac":
-					version = "-version"
-				}
-				checks = append(checks, probe{Name: tool, Expected: "tool reports its installed version", Args: []string{tool, version}})
-			}
-			for _, check := range report.Checks {
-				expected := "command exits successfully"
-				if check.Contains != "" {
-					expected += " and prints " + check.Contains
-				}
-				checks = append(checks, probe{Name: strings.Join(check.Args, " "), Dir: filepath.Join("repository", check.Directory), Args: check.Args, Expected: expected, Contains: check.Contains})
-			}
-		}
-		if err = p.engine.Stop(ctx, build); err != nil {
-			return nil, err
-		}
-		sum, err := p.engine.Audit(ctx, build, secrets)
-		if err != nil {
-			return nil, err
-		}
-		if sum != checksum {
-			return nil, errors.New("trusted runner checksum changed")
-		}
-		if err = setStage("validating", round); err != nil {
-			return nil, err
-		}
-		progress.start(StepValidate, round, "Snapshotting the candidate image")
-		candidate := fmt.Sprintf("mobius/candidate/%s:attempt-%d", pr.ID, round)
-		image, err := p.engine.Snapshot(ctx, build, candidate)
-		if err != nil {
-			return nil, err
-		}
-		img, err := p.engine.InspectImage(ctx, image)
-		if err != nil {
-			return nil, err
-		}
-		if img.Config == nil || img.Config.User != base.Config.User || img.Config.WorkingDir != "/workspace" || !slices.Equal(img.Config.Entrypoint, base.Config.Entrypoint) || len(img.Config.Cmd) != 0 || !slices.Equal(img.Config.Env, base.Config.Env) {
-			return nil, errors.New("candidate runtime config differs from base")
-		}
-		work, err := makeDir(root, fmt.Sprintf("validation-%d", round))
-		if err != nil {
-			return nil, err
-		}
-		checkout, err := makeDir(work, "repository")
-		if err != nil {
-			return nil, err
-		}
-		if err = p.workspace.Snapshot(ctx, pr.ID, commit, checkout); err != nil {
-			return nil, err
-		}
-		if err = p.workspace.RuntimeOwnership(pr.ID, work); err != nil {
-			return nil, err
-		}
-		progress.info(fmt.Sprintf("Running %d checks in a fresh container", len(checks)+2))
-		results, err := p.validate(ctx, s, image, work, checksum, checks)
-		if err != nil {
-			return nil, err
-		}
-		handoff := result{Name: "builder handoff", Output: report.Summary, Expected: "all required prerequisites installed"}
-		if report.Status == "blocked" {
-			handoff.Exit = 1
-		}
-		results = append(results, handoff)
-		var failures []result
-		var signature []string
-		for i := range results {
-			r := &results[i]
-			for _, secret := range secrets {
-				if secret != "" {
-					r.Output = strings.ReplaceAll(r.Output, secret, "[redacted]")
-				}
-			}
-			if r.Exit != 0 && !r.Advisory {
-				failures = append(failures, *r)
-				signature = append(signature, fmt.Sprintf("%s/%s=%d", r.Dir, r.Name, r.Exit))
-			}
-		}
-		for _, r := range results {
-			progress.check(r)
-		}
-		if len(failures) == 0 {
-			progress.done(fmt.Sprintf("All required checks passed (%d run)", len(results)))
-			progress.start(StepPublish, 0, "Publishing the project image")
-			if err := p.publish(ctx, s, req.ProfileID, commit, base.ID, image, results); err != nil {
-				return nil, err
-			}
-			published, err := p.Get(ctx, pr.ID)
-			if err == nil {
-				progress.done("Published " + published.ImageTag)
-			}
-			return published, err
-		}
-		fingerprint := strings.Join(signature, ", ")
-		progress.info(fmt.Sprintf("%d checks failed: %s", len(failures), fingerprint))
-		if _, err := fmt.Fprintf(log, "validation failed: %s\n", fingerprint); err != nil {
-			return nil, err
-		}
-		if round == 3 || fingerprint == lastFailure {
-			return nil, fmt.Errorf("%w: %s", errUnhealthy, fingerprint)
-		}
-		lastFailure = fingerprint
-		diagnostics, _ := json.Marshal(failures)
-		if err = os.WriteFile(filepath.Join(input, "prompt"), []byte(builder.Repair+"\n"+string(diagnostics)), 0600); err != nil {
-			return nil, err
-		}
-	}
-	return nil, errUnhealthy
+	return nil
 }
 
 // Reconcile the tag with SQLite after a crash between tagging and committing
@@ -502,14 +322,14 @@ func (m *Lifecycle) reconcileBuild(ctx context.Context, id string) error {
 	return err
 }
 
-func (p *Provisioner) publish(ctx context.Context, s *Sandbox, profile, commit, base, image string, results []result) error {
-	tag := "mobius/project/" + s.ProjectID + ":v1"
-	if err := p.engine.TagImage(ctx, image, tag); err != nil {
-		return err
+func (p *Provisioner) publish(ctx context.Context, s *Sandbox, commit, base, imageID, tag string, custom bool) error {
+	if custom {
+		if err := p.engine.TagImage(ctx, imageID, tag); err != nil {
+			return err
+		}
 	}
-	payload, _ := json.Marshal(results)
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	update, err := p.db.ExecContext(ctx, `UPDATE sandboxes SET image_id=?,image_tag=?,base_image_id=?,profile_id=?,repository_commit=?,validation_json=?,updated_at=?,provisioned_at=?,last_error='',status='ready',health='healthy',provision_stage='ready' WHERE id=? AND EXISTS(SELECT 1 FROM projects WHERE id=? AND deleted_at IS NULL)`, image, tag, base, profile, commit, string(payload), now, now, s.ID, s.ProjectID)
+	update, err := p.db.ExecContext(ctx, `UPDATE sandboxes SET image_id=?,image_tag=?,base_image_id=?,profile_id='',repository_commit=?,validation_json='',updated_at=?,provisioned_at=?,last_error='',status='ready',health='healthy',provision_stage='ready' WHERE id=? AND EXISTS(SELECT 1 FROM projects WHERE id=? AND deleted_at IS NULL)`, imageID, tag, base, commit, now, now, s.ID, s.ProjectID)
 	if err == nil {
 		var n int64
 		n, err = update.RowsAffected()
@@ -517,7 +337,7 @@ func (p *Provisioner) publish(ctx context.Context, s *Sandbox, profile, commit, 
 			err = project.ErrNotFound
 		}
 	}
-	if err != nil {
+	if err != nil && custom {
 		restore, done := context.WithTimeout(context.Background(), 10*time.Second)
 		defer done()
 		if s.ImageID != "" && s.ImageTag == tag {
@@ -527,7 +347,7 @@ func (p *Provisioner) publish(ctx context.Context, s *Sandbox, profile, commit, 
 		}
 		return err
 	}
-	return nil
+	return err
 }
 
 // shortID abbreviates a commit, image or container ID for display.

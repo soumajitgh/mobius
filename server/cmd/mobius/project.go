@@ -13,8 +13,6 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/database"
 	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	identitysqlite "github.com/soumajitgh/mobius/server/internal/identity/sqlite"
-	"github.com/soumajitgh/mobius/server/internal/llm"
-	"github.com/soumajitgh/mobius/server/internal/llm/filestore"
 	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/sandbox/docker"
@@ -34,26 +32,26 @@ func runProject(command string, args []string) int {
 	} else {
 		flags.StringVar(&id, "project", "", "existing project ID")
 	}
-	profile := flags.String("profile", "", "owner's LLM profile ID")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
 	}
-	if flags.NArg() != 0 || !llm.ValidID(*profile) || (command == "provision-project" && id == "") {
+	if flags.NArg() != 0 || (command == "provision-project" && id == "") {
 		flags.Usage()
 		return 2
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := provisionProject(ctx, create, id, *profile); err != nil {
+	if err := provisionProject(ctx, create, id); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	return 0
 }
-func provisionProject(ctx context.Context, create project.CreateRequest, id, profile string) error {
+
+func provisionProject(ctx context.Context, create project.CreateRequest, id string) error {
 	if err := config.LoadDotEnv(); err != nil {
 		return err
 	}
@@ -76,10 +74,6 @@ func provisionProject(ctx context.Context, create project.CreateRequest, id, pro
 	owner, err := identitysqlite.New(db.DB).Owner(ctx)
 	if err != nil {
 		return fmt.Errorf("resolve onboarded Mobius owner: %w", err)
-	}
-	profiles, err := filestore.New(cfg.DataDir.LLMStorePath(), cfg.Secret)
-	if err != nil {
-		return err
 	}
 	projects, err := project.New(ctx, db.Pool, cfg.DataDir.ProjectsPath())
 	if err != nil {
@@ -110,9 +104,8 @@ func provisionProject(ctx context.Context, create project.CreateRequest, id, pro
 	if err != nil {
 		return err
 	}
-	// The filestore resolves the existing owner-scoped secret without initiating OAuth.
-	p := sandbox.Provisioner{Lifecycle: life, Projects: projects, Profiles: llm.NewService(profiles, nil, nil), Git: git}
-	s, err := p.Provision(ctx, sandbox.ProvisionRequest{ProjectID: id, ProfileID: profile, Owner: owner.ID})
+	p := sandbox.Provisioner{Lifecycle: life, Projects: projects, Git: git}
+	s, err := p.Provision(ctx, sandbox.ProvisionRequest{ProjectID: id, Owner: owner.ID})
 	if err != nil {
 		return err
 	}
