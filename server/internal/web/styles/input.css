@@ -618,12 +618,35 @@
   }
 
   /* File list */
+  /* The file list is a panel of its own, the page's navigation. */
   .changes-files {
-    @apply flex min-h-0 flex-col gap-2;
+    @apply flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-card;
+  }
+
+  .changes-files-header {
+    @apply flex items-center justify-between gap-2 px-3 pt-3 pb-2;
+  }
+
+  .changes-files-header h2 {
+    @apply text-sm font-semibold;
+  }
+
+  .changes-files-total {
+    @apply rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground tabular-nums;
+  }
+
+  /* How many files are marked viewed; changes.js sets the width. */
+  .changes-files-progress {
+    @apply mx-3 mb-3 h-1 overflow-hidden rounded-full bg-muted;
+  }
+
+  .changes-files-progress span {
+    @apply block h-full w-0 rounded-full transition-[width] duration-300;
+    background: var(--status-building);
   }
 
   .changes-filter {
-    @apply relative;
+    @apply relative mx-3 mb-2;
   }
 
   .changes-filter svg {
@@ -635,7 +658,7 @@
   }
 
   .changes-tree {
-    @apply grid max-h-64 min-h-0 content-start gap-1.5 overflow-y-auto pe-1 lg:max-h-none lg:flex-1;
+    @apply grid max-h-64 min-h-0 content-start gap-1.5 overflow-y-auto px-2 pb-2 lg:max-h-none lg:flex-1;
     scrollbar-width: thin;
   }
 
@@ -652,11 +675,18 @@
   }
 
   .changes-file-link {
-    @apply flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-sm text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring;
+    @apply relative flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm text-foreground/85 transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring;
   }
 
   .changes-file-link[aria-current] {
-    @apply bg-accent text-accent-foreground;
+    @apply bg-accent font-medium text-accent-foreground;
+  }
+
+  /* A bar at the left edge marks the file being read. */
+  .changes-file-link[aria-current]::before {
+    @apply absolute inset-y-1.5 left-0 w-0.5 rounded-full;
+    content: "";
+    background: var(--status-building);
   }
 
   .changes-file-name {
@@ -672,11 +702,15 @@
   }
 
   .changes-keys {
-    @apply hidden px-2 text-[11px] text-muted-foreground lg:block;
+    @apply hidden items-center gap-3 border-t border-border bg-muted/30 px-3 py-2 text-[11px] whitespace-nowrap text-muted-foreground lg:flex;
+  }
+
+  .changes-keys span {
+    @apply flex items-center gap-1;
   }
 
   .changes-keys kbd {
-    @apply rounded border border-border px-1 font-mono text-[10px];
+    @apply grid h-4 min-w-4 place-items-center rounded border border-border bg-background px-1 font-mono text-[10px] text-foreground;
   }
 
   /* A file's status as a letter: added, deleted, modified, renamed. */

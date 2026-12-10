@@ -58,6 +58,10 @@
     if (progress) {
       progress.textContent = `${viewed} / ${all.length} viewed`;
     }
+    const bar = root.querySelector('[data-changes-bar]');
+    if (bar) {
+      bar.style.width = `${all.length ? (100 * viewed) / all.length : 0}%`;
+    }
     const fold = root.querySelector('[data-changes-fold]');
     if (fold) {
       fold.textContent = all.some(f => !f.hasAttribute('data-folded')) ? 'Collapse all' : 'Expand all';

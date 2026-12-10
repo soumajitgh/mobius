@@ -226,6 +226,11 @@ templ ChangesPanel(v ChangesView) {
 
 templ changesFileList(v ChangesView) {
 	<nav class="changes-files" aria-label="Changed files">
+		<header class="changes-files-header">
+			<h2>Files changed</h2>
+			<span class="changes-files-total">{ strconv.Itoa(v.Files) }</span>
+		</header>
+		<div class="changes-files-progress" aria-hidden="true"><span data-changes-bar></span></div>
 		<div class="changes-filter">
 			<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path></svg>
 			<input type="search" class="changes-filter-input" placeholder="Filter files" aria-label="Filter changed files" autocomplete="off" spellcheck="false" data-changes-filter/>
@@ -260,7 +265,11 @@ templ changesFileList(v ChangesView) {
 				</li>
 			}
 		</ul>
-		<p class="changes-keys"><kbd>j</kbd> <kbd>k</kbd> next and previous file · <kbd>v</kbd> viewed · <kbd>/</kbd> filter</p>
+		<p class="changes-keys">
+			<span><kbd>j</kbd><kbd>k</kbd> files</span>
+			<span><kbd>v</kbd> viewed</span>
+			<span><kbd>/</kbd> filter</span>
+		</p>
 	</nav>
 }
 
