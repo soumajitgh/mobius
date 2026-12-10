@@ -34,6 +34,12 @@ func TestValidateProviderAPIKey(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			p := NewValidator(roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if test.provider == OpenRouter && req.URL.String() == openRouterModelsURL {
+					if req.Header.Get("Authorization") != "Bearer "+token {
+						t.Fatal("OpenRouter model request missing bearer authorization")
+					}
+					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"data":[]}`))}, nil
+				}
 				if req.Method != http.MethodGet || req.URL.String() != test.endpoint {
 					t.Fatalf("unexpected request method or destination: %s %s", req.Method, req.URL)
 				}
@@ -68,6 +74,7 @@ func TestModelDiscovery(t *testing.T) {
 		{OpenAI, `{"data":[{"id":"gpt-5-mini"}]}`, "", "", []string{"gpt-5-mini"}},
 		{Anthropic, `{"data":[{"id":"one"}],"has_more":true,"last_id":"one"}`, `{"data":[{"id":"two"}]}`, "after_id=one", []string{"one", "two"}},
 		{Gemini, `{"models":[{"name":"models/embed","supportedGenerationMethods":["embedContent"]}],"nextPageToken":"next"}`, `{"models":[{"name":"models/gemini-2.5-flash","supportedGenerationMethods":["generateContent"]}]}`, "pageToken=next", []string{"gemini-2.5-flash"}},
+		{OpenRouter, `{"data":{"is_management_key":false}}`, `{"data":[{"id":"anthropic/claude-sonnet-4.6"}]}`, "", []string{"anthropic/claude-sonnet-4.6"}},
 		{Anthropic, `{"data":[{"id":"one"}],"has_more":true,"last_id":"one"}`, "invalid", "after_id=one", []string{"one"}},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {

@@ -34,7 +34,7 @@ func (s *Service) ConnectionModels(ctx context.Context, owner uuid.UUID, id stri
 		}
 	}
 	if provider == ProviderChatGPT && !c.Metadata.NeedsSignIn {
-		models = append(models, "gpt-5.4", "gpt-5.5")
+		models = append(models, chatGPTModels...)
 	}
 	models = slices.DeleteFunc(models, func(id string) bool { return !ValidModelID(id) })
 	slices.Sort(models)
