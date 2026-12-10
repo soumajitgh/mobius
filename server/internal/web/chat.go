@@ -488,6 +488,10 @@ func (a projectAdmin) sessionStream(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
+	// Shutdown waits for open requests; the browser reconnects afterwards.
+	if a.stopping != nil {
+		defer context.AfterFunc(a.stopping, cancel)()
+	}
 	events, err := a.Conversations.Subscribe(ctx, s.ID, streamCursor(r))
 	if err != nil {
 		a.logger.Warnw("subscribe to session", "session", s.ID, "error", err)

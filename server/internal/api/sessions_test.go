@@ -205,6 +205,10 @@ type sessionAPI struct {
 // newSessionAPI serves the session routes; the X-User header names the
 // signed-in account, standing in for bearer authentication.
 func newSessionAPI(t *testing.T) sessionAPI {
+	return newStoppableSessionAPI(t, t.Context())
+}
+
+func newStoppableSessionAPI(t *testing.T, stopping context.Context) sessionAPI {
 	fake := newFakeSessions()
 	auth := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -218,7 +222,7 @@ func newSessionAPI(t *testing.T) sessionAPI {
 	}
 	r := chi.NewRouter()
 	api.SessionRoutes(r, fake, auth, func(next http.Handler) http.Handler { return next })
-	api.SessionStream(r, fake, auth)
+	api.SessionStream(stopping, r, fake, auth)
 	devices := &fakeDevices{devices: map[string]uuid.UUID{}}
 	api.PushRoutes(r, devices, auth)
 	server := httptest.NewServer(r)
@@ -422,5 +426,27 @@ func TestSessionStreamFrames(t *testing.T) {
 	_, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: http.Header{"X-User": {uuid.NewString()}}})
 	if err == nil || resp == nil || resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("foreign stream = %v %v", resp, err)
+	}
+}
+
+func TestSessionStreamClosesOnShutdown(t *testing.T) {
+	stopping, stop := context.WithCancel(t.Context())
+	a := newStoppableSessionAPI(t, stopping)
+	s, _ := a.fake.Create(t.Context(), session.CreateRequest{ProjectID: a.project, OwnerID: a.owner, ProfileID: "builder"})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	url := "ws" + strings.TrimPrefix(a.server.URL, "http") + "/api/v1/projects/" + a.project + "/sessions/" + s.ID + "/stream"
+	conn, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: http.Header{"X-User": {a.owner.String()}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	if _, _, err := conn.Read(ctx); err != nil {
+		t.Fatal(err)
+	}
+	stop()
+	_, _, err = conn.Read(ctx)
+	if websocket.CloseStatus(err) != websocket.StatusGoingAway {
+		t.Fatalf("read after shutdown = %v", err)
 	}
 }

@@ -55,7 +55,7 @@ const (
 // SessionRoutes mounts the session REST routes. auth authenticates the
 // request; limit rate-limits the routes that start work.
 func SessionRoutes(r chi.Router, sessions Sessions, auth, limit func(http.Handler) http.Handler) {
-	h := sessionHandlers{sessions}
+	h := sessionHandlers{sessions: sessions}
 	r = r.With(auth)
 	r.Get(sessionsPath, h.list)
 	r.With(limit).Post(sessionsPath, h.create)
@@ -105,12 +105,16 @@ func PushRoutes(r chi.Router, devices PushDevices, auth func(http.Handler) http.
 }
 
 // SessionStream mounts the session WebSocket, which outlives the API's
-// request timeout.
-func SessionStream(r chi.Router, sessions Sessions, auth func(http.Handler) http.Handler) {
-	r.With(auth).Get(sessionPath+"/stream", sessionHandlers{sessions}.stream)
+// request timeout. Streams close when stopping ends, as the server shuts
+// down; clients reconnect with their last seq.
+func SessionStream(stopping context.Context, r chi.Router, sessions Sessions, auth func(http.Handler) http.Handler) {
+	r.With(auth).Get(sessionPath+"/stream", sessionHandlers{sessions: sessions, stopping: stopping}.stream)
 }
 
-type sessionHandlers struct{ sessions Sessions }
+type sessionHandlers struct {
+	sessions Sessions
+	stopping context.Context
+}
 
 func (h sessionHandlers) list(w http.ResponseWriter, r *http.Request) {
 	projectID, ok := pathUUID(w, r, "projectId")
@@ -316,6 +320,11 @@ func (h sessionHandlers) stream(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// stopping is nil only in tests that never shut down.
+	stopping := h.stopping
+	if stopping == nil {
+		stopping = context.Background()
+	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	events, err := h.sessions.Subscribe(ctx, s.ID, after)
@@ -330,6 +339,8 @@ func (h sessionHandlers) stream(w http.ResponseWriter, r *http.Request) {
 	defer conn.CloseNow()
 	conn.SetReadLimit(1024)
 	// The socket takes no messages; reading handles pings and the close.
+	// It ends with the connection, not with shutdown, so a shutdown can still
+	// send its close frame.
 	ctx = conn.CloseRead(ctx)
 
 	send := func(frame SessionFrame) bool {
@@ -350,6 +361,10 @@ func (h sessionHandlers) stream(w http.ResponseWriter, r *http.Request) {
 	for {
 		select {
 		case <-ctx.Done():
+			return
+		case <-stopping.Done():
+			// Shutdown waits for open requests; clients resume from their last seq.
+			_ = conn.Close(websocket.StatusGoingAway, "the server is restarting")
 			return
 		case <-ping.C:
 			pinging, cancel := context.WithTimeout(ctx, streamWriteTimeout)

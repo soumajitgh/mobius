@@ -97,7 +97,7 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 	r.Mount("/web", web.Routes(ctx, service, identityService, llmService, gitService, projects, monitor, limit, logger))
 	r.Get("/api/v1/system/stream", stream.ServeHTTP)
 	if hasSessions {
-		api.SessionStream(r, sessions, bearer)
+		api.SessionStream(ctx, r, sessions, bearer)
 	}
 	return r
 }

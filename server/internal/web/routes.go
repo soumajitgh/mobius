@@ -86,7 +86,7 @@ var assets = map[string]struct {
 func Routes(ctx context.Context, service *system.Service, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects Projects, monitor Monitor, limit func(http.Handler) http.Handler, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(Security, requestTimeout)
-	projectPages := projectAdmin{Projects: projects, git: gitService, llm: llmService, logger: logger}
+	projectPages := projectAdmin{Projects: projects, git: gitService, llm: llmService, stopping: ctx, logger: logger}
 	if projects.Manager != nil {
 		r.Use(projectPages.withNavigation)
 	}
