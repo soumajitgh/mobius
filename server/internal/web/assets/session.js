@@ -150,6 +150,14 @@ document.addEventListener('alpine:init', () => {
         this.$refs.input.focus();
       },
 
+      // autosize grows the message box with its text, up to the CSS
+      // max-height, after which it scrolls.
+      autosize() {
+        const input = this.$refs.input;
+        input.style.height = 'auto';
+        input.style.height = `${input.scrollHeight}px`;
+      },
+
       submitOnEnter(event) {
         if (event.shiftKey || event.isComposing) {
           return;
@@ -176,6 +184,7 @@ document.addEventListener('alpine:init', () => {
           if (response.ok) {
             // The message comes back on the stream as a stored event.
             input.value = '';
+            this.autosize();
             this.running = true;
             this.scrollToEnd();
           } else {

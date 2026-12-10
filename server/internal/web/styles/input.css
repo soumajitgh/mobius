@@ -404,12 +404,14 @@
     @apply flex justify-end;
   }
 
+  /* The conversation sits on the page itself: no card around it, only the
+     transcript and a floating pill composer below. */
   .chat {
-    @apply relative flex min-h-[32rem] min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card;
+    @apply relative flex min-h-[32rem] min-w-0 flex-1 flex-col;
   }
 
   .chat-log {
-    @apply min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6;
+    @apply min-h-0 flex-1 overflow-y-auto px-1 py-5 sm:px-2;
     overscroll-behavior: contain;
   }
 
@@ -649,31 +651,77 @@
   }
 
   .chat-jump {
-    @apply absolute bottom-36 left-1/2 z-10 -translate-x-1/2 shadow-md;
+    @apply absolute bottom-40 left-1/2 z-10 -translate-x-1/2 rounded-full shadow-md;
   }
 
   .chat-composer {
-    @apply grid gap-2 border-t border-border p-3 sm:p-4;
+    @apply mx-auto grid w-full max-w-3xl gap-2 pt-2;
+  }
+
+  /* The pill: message box on top, settings and send inside along the bottom. */
+  .chat-box {
+    @apply grid gap-1 rounded-[1.75rem] border border-border bg-card px-2 pt-2 pb-2 shadow-sm transition-[border-color,box-shadow];
+  }
+
+  .chat-box:focus-within {
+    @apply border-ring/60 ring-3 ring-ring/20;
   }
 
   .chat-input {
-    @apply max-h-60 min-h-16 resize-y;
+    @apply block max-h-60 min-h-11 w-full resize-none overflow-y-auto border-0 bg-transparent px-3 py-2.5 text-base leading-6 outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 md:text-sm;
   }
 
-  .chat-composer-footer {
-    @apply flex items-center justify-end gap-2;
+  .chat-toolbar {
+    @apply flex min-w-0 items-center gap-1.5;
   }
 
   .chat-hint {
-    @apply mr-auto text-xs text-muted-foreground;
+    @apply text-center text-xs text-muted-foreground;
   }
 
-  .chat-profile {
-    @apply flex min-w-0 items-center gap-1;
+  /* Settings chips. Each carries its own color so the model and the approval
+     policy read at a glance: the model in blue, approvals green when the agent
+     asks first and amber when it runs without asking. */
+  .chat-chip {
+    --chip: var(--muted-foreground);
+    @apply relative flex min-w-0 items-center;
+    color: var(--chip);
   }
 
-  .chat-profile .session-profile-select {
-    @apply h-8 max-w-56 truncate text-xs;
+  .chat-chip[data-chip="model"] {
+    --chip: var(--status-building);
+  }
+
+  .chat-chip[data-chip="approval"] {
+    --chip: var(--status-queued);
+  }
+
+  .chat-chip[data-chip="approval"]:has(option[value="ask"]:checked) {
+    --chip: var(--status-ready);
+  }
+
+  .chat-chip-icon {
+    @apply pointer-events-none absolute left-2.5 z-10 shrink-0;
+  }
+
+  .chat-composer select.session-profile-select {
+    @apply h-8 w-full max-w-44 truncate rounded-full border-transparent ps-7 pe-7 text-xs font-medium shadow-none sm:max-w-56;
+    color: inherit;
+    background-color: color-mix(in oklch, var(--chip) 14%, transparent);
+    background-position: center right 0.5rem;
+    background-size: 0.875rem;
+  }
+
+  .chat-composer select.session-profile-select:hover:not(:disabled) {
+    background-color: color-mix(in oklch, var(--chip) 22%, transparent);
+  }
+
+  .chat-composer select.session-profile-select:focus-visible {
+    border-color: color-mix(in oklch, var(--chip) 60%, transparent);
+  }
+
+  .chat-send {
+    @apply ml-auto size-9 shrink-0 rounded-full;
   }
 
   .session-profile-form {
@@ -681,7 +729,7 @@
   }
 
   .chat-error {
-    @apply text-sm;
+    @apply px-4 text-sm;
     color: var(--destructive);
   }
 
