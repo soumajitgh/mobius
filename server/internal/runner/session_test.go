@@ -32,7 +32,7 @@ func TestPathsForRejectsNonCanonicalIDs(t *testing.T) {
 		}
 	}
 	p, err := pathsFor("6f1c7a52-6a55-4d8e-9a39-1ea1d7d6f4b8")
-	if err != nil || p.Worktree != "/workspace/worktrees/6f1c7a52-6a55-4d8e-9a39-1ea1d7d6f4b8" || p.home() != "/workspace/sessions/6f1c7a52-6a55-4d8e-9a39-1ea1d7d6f4b8/home" {
+	if err != nil || p.Worktree != "/workspace" || p.home() != "/var/lib/mobius-session/home" {
 		t.Fatalf("pathsFor() = %+v, %v", p, err)
 	}
 }

@@ -7,14 +7,14 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/sandbox/docker"
 )
 
-// Metrics reads resource usage of running project sandboxes for the
+// Metrics reads resource usage of running session containers for the
 // monitoring collector. It only lists and reads; it never changes containers.
 func (m *Lifecycle) Metrics() metrics.Containers { return runtimeMetrics{m.engine} }
 
 type runtimeMetrics struct{ engine *docker.Backend }
 
 func (r runtimeMetrics) Running(ctx context.Context) ([]metrics.Runtime, error) {
-	found, err := r.engine.ListRunning(ctx, map[string]string{docker.ManagedLabel: "true", resourceLabel: "runtime"})
+	found, err := r.engine.ListRunning(ctx, map[string]string{docker.ManagedLabel: "true", resourceLabel: "session"})
 	if err != nil {
 		return nil, err
 	}

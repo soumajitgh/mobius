@@ -32,6 +32,31 @@ func (w Workspace) WorktreesPath(projectID string) string {
 	return w.path(projectID, "workspace", "worktrees")
 }
 
+func (w Workspace) SessionsPath(projectID string) string {
+	return w.path(projectID, "sessions")
+}
+
+func (w Workspace) SessionRoot(projectID, sessionID string) string {
+	if !validID(sessionID) {
+		return ""
+	}
+	return w.path(projectID, "sessions", sessionID)
+}
+
+func (w Workspace) SessionWorkspace(projectID, sessionID string) string {
+	if !validID(sessionID) {
+		return ""
+	}
+	return w.path(projectID, "sessions", sessionID, "workspace")
+}
+
+func (w Workspace) SessionState(projectID, sessionID string) string {
+	if !validID(sessionID) {
+		return ""
+	}
+	return w.path(projectID, "sessions", sessionID, "state")
+}
+
 func (w Workspace) LogsPath(projectID string) string {
 	return w.path(projectID, "logs")
 }

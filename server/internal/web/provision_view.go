@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/web/templates/pages"
@@ -17,12 +16,10 @@ type stepDefinition struct{ id, title, idle string }
 
 // buildSteps mirror the stages Provision reports, in order.
 var buildSteps = []stepDefinition{
-	{sandbox.StepPrepare, "Prepare workspace", "Reserve the build slot and load the LLM profile"},
+	{sandbox.StepPrepare, "Prepare workspace", "Reserve the build slot and verify the project workspace"},
 	{sandbox.StepClone, "Clone repository", "Fetch the code into the project workspace"},
-	{sandbox.StepBuilder, "Start builder", "Snapshot the source and audit the base image"},
-	{sandbox.StepAgent, "Install toolchain", "An OpenCode agent installs what the project needs"},
-	{sandbox.StepValidate, "Validate image", "Run checks in a fresh container as the runtime user"},
-	{sandbox.StepPublish, "Publish image", "Tag the validated image for this project"},
+	{sandbox.StepBuild, "Prepare image", "Build .mobius/Dockerfile or use mobius/base"},
+	{sandbox.StepPublish, "Publish image", "Record the image for this project's sessions"},
 }
 
 // provisionView describes a project's latest build. Log lines after the byte
@@ -53,52 +50,39 @@ func (a projectAdmin) provisionView(r *http.Request, p *project.Project, after i
 		// The log still describes the previous build.
 		events = nil
 	case pages.ProvisionBuilding:
-		v.StateLabel, v.Headline = "Building", "Building your sandbox"
-		v.Summary = "This usually takes a few minutes. You can leave this page; the build keeps running."
+		v.StateLabel, v.Headline = "Building", "Preparing your sandbox image"
+		v.Summary = "You can leave this page; the build keeps running."
 	case pages.ProvisionReady:
 		v.StateLabel, v.Headline = "Ready", "Sandbox ready"
-		v.Summary = "The validated image is published. Sessions will start from it."
+		v.Summary = "The image is ready. Each session starts in its own isolated container."
 		if s != nil && s.ImageTag != "" {
-			v.Summary = "Sessions will start from " + s.ImageTag + "."
+			v.Summary = "Each session will start in an isolated container from " + s.ImageTag + "."
 		}
 	case pages.ProvisionFailed:
 		v.StateLabel, v.Headline = "Failed", "The sandbox build failed"
 		if s != nil && s.ImageID != "" {
-			v.Summary = "The previously validated image is still available."
+			v.Summary = "The previously published image is still available."
 		}
 	case pages.ProvisionCancelled:
 		v.StateLabel, v.Headline = "Cancelled", "The build was cancelled"
 		if s != nil && s.ImageID != "" {
-			v.Summary = "The previously validated image is still available."
+			v.Summary = "The previously published image is still available."
 		}
 	default:
 		v.StateLabel, v.Headline = "Not built", "This project has no sandbox yet"
-		v.Summary = "Build a sandbox image to run sessions in this project."
+		v.Summary = "Prepare a sandbox image (mobius/base or .mobius/Dockerfile) to run sessions in this project."
 	}
 	v.Steps = steps(events, v.State)
 	v.Polling = v.State == pages.ProvisionQueued || v.State == pages.ProvisionBuilding
 	v.CanCancel = job.Queued || job.Running
 	v.CanRetry = !v.Polling
-	if v.CanRetry {
-		if v.Profiles, err = a.profiles(r.Context(), middleware.Principal(r).User.ID); err != nil {
-			return v, err
-		}
-		if s != nil {
-			v.ProfileID = s.ProfileID
-		}
-	}
 	if v.Error != "" {
 		v.ErrorDetail = v.Error
 		v.Error = explainBuildError(v.Error)
 	}
 	if len(events) > 0 {
 		v.Elapsed = elapsed(events, v.Polling, now)
-		for i := len(events) - 1; i >= 0; i-- {
-			if events[i].Check == nil {
-				v.Activity = events[i].Message
-				break
-			}
-		}
+		v.Activity = events[len(events)-1].Message
 		if !v.Polling {
 			v.Activity = ""
 		}
@@ -177,19 +161,8 @@ func steps(events []sandbox.ProgressEvent, state string) []pages.StepView {
 		case sandbox.StateStarted:
 			step.State, step.Detail, step.Duration = "active", e.Message, ""
 			started[i] = e.Time
-			if e.Step == sandbox.StepAgent && e.Attempt > 0 {
-				step.Title, step.Attempt = "Repair toolchain", fmt.Sprintf("repair %d of 3", e.Attempt)
-				// A repair round validates again.
-				v := &out[index(sandbox.StepValidate)]
-				v.State, v.Duration, v.Detail = "pending", "", "Validate again after the repair"
-			}
-			if e.Step == sandbox.StepValidate && e.Attempt > 0 {
-				step.Attempt = fmt.Sprintf("round %d", e.Attempt+1)
-			}
 		case sandbox.StateInfo:
-			if e.Check == nil {
-				step.Detail = e.Message
-			}
+			step.Detail = e.Message
 		case sandbox.StateDone:
 			step.State, step.Detail = "done", e.Message
 			if !started[i].IsZero() {
@@ -204,7 +177,6 @@ func steps(events []sandbox.ProgressEvent, state string) []pages.StepView {
 	}
 	switch state {
 	case pages.ProvisionReady:
-		// A build from before progress logging, or a log since removed.
 		if len(events) == 0 {
 			for i := range out {
 				out[i].State = "done"
@@ -215,7 +187,6 @@ func steps(events []sandbox.ProgressEvent, state string) []pages.StepView {
 			out[0].State, out[0].Detail = "active", "Starting the build"
 		}
 	case pages.ProvisionFailed, pages.ProvisionCancelled:
-		// The process may have stopped before it could record the failure.
 		for i := range out {
 			if out[i].State == "active" {
 				out[i].State = map[bool]string{true: "cancelled", false: "failed"}[state == pages.ProvisionCancelled]
@@ -226,21 +197,13 @@ func steps(events []sandbox.ProgressEvent, state string) []pages.StepView {
 }
 
 func logLine(e sandbox.ProgressEvent) pages.LogLine {
-	line := pages.LogLine{Time: e.Time.UTC().Format("15:04:05"), Stamp: e.Time.UTC().Format(time.RFC3339), Step: e.Step, Kind: e.State, Text: e.Message}
-	if c := e.Check; c != nil {
-		switch {
-		case c.Exit == 0:
-			line.Kind, line.Text = "pass", "✓ "+c.Name
-		case c.Advisory:
-			line.Kind, line.Text = "advisory", fmt.Sprintf("• %s (advisory, exit %d)", c.Name, c.Exit)
-		default:
-			line.Kind, line.Text = "fail", fmt.Sprintf("✗ %s (exit %d)", c.Name, c.Exit)
-		}
+	return pages.LogLine{
+		Time:  e.Time.UTC().Format("15:04:05"),
+		Stamp: e.Time.UTC().Format(time.RFC3339),
+		Step:  e.Step,
+		Kind:  e.State,
+		Text:  e.Message,
 	}
-	if e.Attempt > 0 && e.State == sandbox.StateStarted {
-		line.Text += fmt.Sprintf(" [attempt %d]", e.Attempt+1)
-	}
-	return line
 }
 
 func elapsed(events []sandbox.ProgressEvent, running bool, now time.Time) string {
@@ -266,10 +229,8 @@ func explainBuildError(message string) string {
 	switch {
 	case strings.Contains(lower, "another provisioner owns the build slot"):
 		return "Another build, possibly from the CLI, is using the build slot. Retry when it finishes."
-	case strings.Contains(lower, "exhausted its validation budget"):
-		return "The environment kept failing the same checks. Review the failed checks in the build details, add setup instructions, and retry."
-	case strings.Contains(lower, "oauth profiles are unsupported"):
-		return "ChatGPT sign-in profiles cannot build sandboxes. Choose a profile that uses an API key."
+	case strings.Contains(lower, "does not satisfy runtime contract"):
+		return "The custom .mobius/Dockerfile must preserve ENTRYPOINT [\"/mobius-runner\"], USER mobius, and WORKDIR /workspace."
 	case strings.Contains(lower, "context canceled"), strings.Contains(lower, "interrupted"):
 		return "The build stopped before it finished."
 	case strings.Contains(lower, "deadline exceeded"):
@@ -278,8 +239,6 @@ func explainBuildError(message string) string {
 		return "The Mobius base image is missing. Run make sandbox-base-pull (or make sandbox-base) on the server host, then retry."
 	case strings.Contains(lower, "repository git operation"):
 		return "Git could not clone the repository. Check the URL and branch, and connect a Git provider for private repositories."
-	case strings.Contains(lower, "opencode builder turn failed"):
-		return "The setup agent stopped with an error. Check the LLM profile's key and model, then retry."
 	}
 	return message
 }

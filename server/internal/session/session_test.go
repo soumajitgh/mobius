@@ -32,13 +32,18 @@ type fakeRuntime struct {
 	script   func(req protocol.StartRequest, out *json.Encoder) (int, error)
 }
 
-func (f *fakeRuntime) Exec(_ context.Context, _ string, argv []string, stdin io.Reader, stdout, _ io.Writer) (int, error) {
+func (f *fakeRuntime) EnsureSessionRunning(_ context.Context, _, _ string) error { return nil }
+func (f *fakeRuntime) StopSession(_ context.Context, _, _ string) error          { return nil }
+func (f *fakeRuntime) RemoveSession(_ context.Context, _, sessionID string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if argv[1] == protocol.DeleteCommand {
-		f.deleted = append(f.deleted, argv[2])
-		return 0, nil
-	}
+	f.deleted = append(f.deleted, sessionID)
+	return nil
+}
+
+func (f *fakeRuntime) ExecSession(_ context.Context, _, _ string, argv []string, stdin io.Reader, stdout, _ io.Writer) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	line, err := bufio.NewReader(stdin).ReadBytes('\n')
 	if err != nil {
 		return 1, nil

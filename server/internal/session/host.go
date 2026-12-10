@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +32,7 @@ const (
 // session's harness open between turns. The Manager owns hosts; it reaches
 // one only through send and the event sink.
 type host struct {
+	projectID string
 	// launch is what the harness runs now. Guarded by Manager.mu.
 	launch protocol.StartRequest
 	// idle stops the host after hostIdle without a turn. Guarded by Manager.mu.
@@ -120,10 +123,22 @@ func (m *Manager) startHost(ctx context.Context, s Session, launch protocol.Star
 	if err != nil {
 		return nil, protocol.Event{}, "The session could not be prepared."
 	}
+	if m.workspace != nil {
+		if err := m.workspace.PrepareSessionWorkspace(ctx, s.ProjectID, s.ID, protocol.Branch(s.ID)); err != nil {
+			m.logger.Warnw("prepare session workspace", "session", s.ID, "project", s.ProjectID, "error", err)
+			return nil, protocol.Event{}, "The session workspace could not be prepared."
+		}
+	}
+	if err := m.runtime.EnsureSessionRunning(ctx, s.ProjectID, s.ID); err != nil {
+		return nil, protocol.Event{}, m.hostProblem(ctx, s, hostExit{err: err}, "start")
+	}
+	if problem := m.runSetupScript(ctx, s); problem != "" {
+		return nil, protocol.Event{}, problem
+	}
 	hostCtx, kill := context.WithCancel(m.ctx)
 	stdin, stdinW := io.Pipe()
 	stdout, stdoutW := io.Pipe()
-	h := &host{launch: launch, stdin: stdinW, kill: kill, done: make(chan struct{})}
+	h := &host{projectID: s.ProjectID, launch: launch, stdin: stdinW, kill: kill, done: make(chan struct{})}
 
 	type result struct {
 		code int
@@ -134,7 +149,7 @@ func (m *Manager) startHost(ctx context.Context, s Session, launch protocol.Star
 	m.wg.Add(2)
 	go func() {
 		defer m.wg.Done()
-		code, err := m.runtime.Exec(hostCtx, s.ProjectID, []string{"/mobius-runner", protocol.HostCommand}, stdin, stdoutW, &stderr)
+		code, err := m.runtime.ExecSession(hostCtx, s.ProjectID, s.ID, []string{"/mobius-runner", protocol.HostCommand}, stdin, stdoutW, &stderr)
 		_ = stdoutW.Close()
 		// The runner reads stdin until it exits; closing it ends the copy and
 		// fails later sends at once.
@@ -217,12 +232,50 @@ func (m *Manager) hostProblem(ctx context.Context, s Session, exit hostExit, dur
 	return "The harness stopped unexpectedly."
 }
 
+// runSetupScript executes /workspace/.mobius/setup.sh inside the session
+// container once per session, guarded by a marker file in the session state dir.
+func (m *Manager) runSetupScript(ctx context.Context, s Session) string {
+	if m.workspace == nil {
+		return ""
+	}
+	wsDir := m.workspace.SessionWorkspace(s.ProjectID, s.ID)
+	stateDir := m.workspace.SessionState(s.ProjectID, s.ID)
+	if wsDir == "" || stateDir == "" {
+		return ""
+	}
+	script := filepath.Join(wsDir, ".mobius", "setup.sh")
+	info, err := os.Lstat(script)
+	if err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	marker := filepath.Join(stateDir, ".setup-done")
+	if _, err := os.Stat(marker); err == nil {
+		return ""
+	}
+	var stderr tail
+	code, err := m.runtime.ExecSession(ctx, s.ProjectID, s.ID, []string{"bash", "/workspace/.mobius/setup.sh"}, nil, io.Discard, &stderr)
+	if err != nil {
+		m.logger.Warnw("run .mobius/setup.sh", "session", s.ID, "project", s.ProjectID, "error", err)
+		return "The session setup script (.mobius/setup.sh) could not be run."
+	}
+	if code != 0 {
+		msg := stderr.String()
+		if msg != "" {
+			return fmt.Sprintf("The session setup script (.mobius/setup.sh) exited with code %d: %s", code, msg)
+		}
+		return fmt.Sprintf("The session setup script (.mobius/setup.sh) exited with code %d.", code)
+	}
+	_ = os.WriteFile(marker, []byte("ok\n"), 0o600)
+	return ""
+}
+
 // adoptHost makes h the session's live host and starts its idle timer.
 // Callers hold m.mu. When the host ends, the Manager forgets it.
-func (m *Manager) adoptHost(id string, h *host) {
+func (m *Manager) adoptHost(id, projectID string, h *host) {
 	if old := m.hosts[id]; old != nil && old != h {
 		go old.stop()
 	}
+	h.projectID = projectID
 	m.hosts[id] = h
 	m.armIdle(id, h)
 	m.wg.Add(1)
@@ -264,6 +317,13 @@ func (m *Manager) armIdle(id string, h *host) {
 		delete(m.hosts, id)
 		m.mu.Unlock()
 		h.stop()
+		if h.projectID != "" {
+			stopCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			if err := m.runtime.StopSession(stopCtx, h.projectID, id); err != nil {
+				m.logger.Warnw("stop idle session container", "session", id, "project", h.projectID, "error", err)
+			}
+		}
 	})
 }
 

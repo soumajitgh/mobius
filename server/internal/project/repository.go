@@ -145,6 +145,110 @@ func (w Workspace) Snapshot(ctx context.Context, id, commit, dest string) error 
 	return run("-c", "core.hooksPath=/dev/null", "read-tree", "--reset", "-u", commit)
 }
 
+// PrepareSessionWorkspace creates an isolated local git clone and state
+// directory for one session on its own branch. It is idempotent when the
+// session workspace already contains a git repository.
+func (w Workspace) PrepareSessionWorkspace(ctx context.Context, projectID, sessionID, branch string) error {
+	if err := checkID(projectID); err != nil {
+		return err
+	}
+	if err := checkID(sessionID); err != nil {
+		return err
+	}
+	if branch == "" {
+		return fmt.Errorf("%w: session branch is required", ErrInvalid)
+	}
+	exists, err := w.Exists(projectID)
+	if err != nil || !exists {
+		return errors.New("project workspace unavailable")
+	}
+	sessionRoot := w.SessionRoot(projectID, sessionID)
+	wsDir := w.SessionWorkspace(projectID, sessionID)
+	stateDir := w.SessionState(projectID, sessionID)
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		return fmt.Errorf("create session state directory: %w", err)
+	}
+	if err := w.RuntimeOwnership(projectID, stateDir); err != nil {
+		return err
+	}
+	if info, err := os.Lstat(filepath.Join(wsDir, ".git")); err == nil && info.IsDir() {
+		return nil
+	}
+	if entries, err := os.ReadDir(wsDir); err == nil && len(entries) > 0 {
+		return fmt.Errorf("session workspace %s exists without a git repository", wsDir)
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	stage, err := os.MkdirTemp(sessionRoot, ".clone-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+
+	env := []string{
+		"PATH=" + os.Getenv("PATH"),
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_ALLOW_PROTOCOL=file",
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_TEMPLATE_DIR=",
+	}
+	git := func(dir string, args ...string) (string, error) {
+		full := append([]string{"-c", "safe.directory=*", "-c", "core.hooksPath=/dev/null", "-c", "credential.helper="}, args...)
+		cmd := exec.CommandContext(ctx, "git", full...)
+		cmd.Dir = dir
+		cmd.Env = env
+		b, err := cmd.Output()
+		if err != nil {
+			return "", fmt.Errorf("session git %s: %w", args[0], err)
+		}
+		return strings.TrimSpace(string(b)), nil
+	}
+
+	repoDir := w.RepositoryPath(projectID)
+	hasCommits := false
+	if info, err := os.Lstat(filepath.Join(repoDir, ".git")); err == nil && info.IsDir() {
+		if _, err := git(repoDir, "rev-parse", "--verify", "HEAD^{commit}"); err == nil {
+			hasCommits = true
+		}
+	}
+	if hasCommits {
+		if _, err := git(sessionRoot, "clone", "--local", "--no-hardlinks", "--", repoDir, stage); err != nil {
+			return err
+		}
+		if _, err := git(stage, "checkout", "-B", branch); err != nil {
+			return err
+		}
+		// Replace the local host path origin with the project's real remote URL if any.
+		if origin, err := git(repoDir, "config", "--local", "--get", "remote.origin.url"); err == nil && origin != "" {
+			_, _ = git(stage, "remote", "set-url", "origin", origin)
+		} else {
+			_, _ = git(stage, "remote", "remove", "origin")
+		}
+	} else {
+		if _, err := git(stage, "init", "-b", branch); err != nil {
+			return err
+		}
+	}
+	if err := w.RuntimeOwnership(projectID, stage); err != nil {
+		return err
+	}
+	_ = os.Remove(wsDir)
+	if err := unix.Rename(stage, wsDir); err != nil {
+		return fmt.Errorf("install session workspace: %w", err)
+	}
+	return nil
+}
+
+// RemoveSessionWorkspace deletes a session's isolated workspace and state directory.
+func (w Workspace) RemoveSessionWorkspace(projectID, sessionID string) error {
+	root := w.SessionRoot(projectID, sessionID)
+	if root == "" {
+		return ErrInvalid
+	}
+	return os.RemoveAll(root)
+}
+
 // RuntimeOwnership is used only for newly created trees. A root-run native
 // server gives its runtime the same non-root identity as the workspace mount.
 func (w Workspace) RuntimeOwnership(id, path string) error {

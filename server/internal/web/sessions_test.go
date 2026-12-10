@@ -19,8 +19,12 @@ import (
 // scriptedRunner reports every session as started.
 type scriptedRunner struct{}
 
-func (scriptedRunner) Exec(_ context.Context, _ string, argv []string, stdin io.Reader, stdout, _ io.Writer) (int, error) {
-	if argv[1] != protocol.HostCommand {
+func (scriptedRunner) EnsureSessionRunning(_ context.Context, _, _ string) error { return nil }
+func (scriptedRunner) StopSession(_ context.Context, _, _ string) error          { return nil }
+func (scriptedRunner) RemoveSession(_ context.Context, _, _ string) error        { return nil }
+
+func (scriptedRunner) ExecSession(_ context.Context, _, _ string, argv []string, stdin io.Reader, stdout, _ io.Writer) (int, error) {
+	if len(argv) < 2 || argv[1] != protocol.HostCommand {
 		return 0, nil
 	}
 	var req protocol.StartRequest
@@ -90,7 +94,7 @@ func TestAdminSessions(t *testing.T) {
 	}
 	page = f.request("GET", location, f.first, nil, false)
 	expect(t, page, 200, "mobius/session/"+id)
-	expect(t, page, 200, "/workspace/worktrees/"+id)
+	expect(t, page, 200, "/workspace")
 	expect(t, page, 200, "Builder · gpt-5")
 	expect(t, page, 200, `x-data="sessionChat"`)
 	expect(t, page, 200, `data-stream="`+location+`/stream"`)

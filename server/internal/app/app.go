@@ -115,7 +115,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if err != nil {
 		logger.Warnw("recover project sandboxes", "error", err)
 	}
-	provisioner := &sandbox.Provisioner{Lifecycle: sandboxes, Projects: projects, Profiles: llmService, Git: gitService}
+	provisioner := &sandbox.Provisioner{Lifecycle: sandboxes, Projects: projects, Git: gitService}
 	jobs := sandbox.NewJobs(ctx, provisioner.Provision, func(req sandbox.ProvisionRequest, err error) {
 		logger.Warnw("project sandbox build failed", "project", req.ProjectID, "error", err)
 	})
@@ -129,7 +129,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 		defer expo.Close()
 		notifier = expo
 	}
-	sessions, err := session.New(ctx, db.Pool, session.Options{Runtime: sandboxes, Profiles: llmService, Notifier: notifier, Logger: logger})
+	sessions, err := session.New(ctx, db.Pool, session.Options{Runtime: sandboxes, Workspace: workspace, Profiles: llmService, Notifier: notifier, Logger: logger})
 	if err != nil {
 		return err
 	}

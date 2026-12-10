@@ -41,6 +41,8 @@ type Session struct {
 	Harness string
 	// HarnessSessionID is the harness's own ID for this session's conversation.
 	HarnessSessionID string
+	// ContainerID is the Docker container ID backing this session, if created.
+	ContainerID string
 	// Approval says when the harness asks before acting.
 	Approval Approval
 	// StartedAt is when the harness last started; zero if it never has.

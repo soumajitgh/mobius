@@ -15,12 +15,10 @@ import (
 
 // Provisioning steps, in the order a build passes through them.
 const (
-	StepPrepare  = "prepare"
-	StepClone    = "clone"
-	StepBuilder  = "builder"
-	StepAgent    = "agent"
-	StepValidate = "validate"
-	StepPublish  = "publish"
+	StepPrepare = "prepare"
+	StepClone   = "clone"
+	StepBuild   = "build"
+	StepPublish = "publish"
 )
 
 // Progress event states.
@@ -34,32 +32,19 @@ const (
 
 const (
 	progressFile = "provisioning.jsonl"
-	// A build writes at most this much progress so a looping agent cannot fill the disk.
+	// A build writes at most this much progress so a noisy build cannot fill the disk.
 	maxProgressBytes = 4 << 20
-	maxCheckOutput   = 4 << 10
 )
 
 // ProgressEvent is one line of a build's progress log. The log restarts with
 // each build, so it always describes the latest attempt.
 type ProgressEvent struct {
-	Time    time.Time    `json:"time"`
-	Step    string       `json:"step"`
-	State   string       `json:"state"`
-	Attempt int          `json:"attempt,omitempty"`
-	Message string       `json:"message"`
-	Check   *CheckResult `json:"check,omitempty"`
+	Time    time.Time `json:"time"`
+	Step    string    `json:"step"`
+	State   string    `json:"state"`
+	Message string    `json:"message"`
 	// Offset is the byte offset just past this event in the log.
 	Offset int64 `json:"-"`
-}
-
-// CheckResult reports one validation probe.
-type CheckResult struct {
-	Name     string `json:"name"`
-	Dir      string `json:"dir,omitempty"`
-	Expected string `json:"expected,omitempty"`
-	Exit     int    `json:"exit"`
-	Output   string `json:"output,omitempty"`
-	Advisory bool   `json:"advisory,omitempty"`
 }
 
 // progress appends redacted events to a project's progress log.
@@ -69,7 +54,6 @@ type progress struct {
 	written int64
 	secrets []string
 	step    string
-	attempt int
 }
 
 // startProgress truncates the project's progress log for a new build.
@@ -120,21 +104,10 @@ func (p *progress) emit(e ProgressEvent) {
 		e.Step = p.step
 	}
 	if e.State == StateStarted {
-		p.step, p.attempt = e.Step, e.Attempt
-	}
-	if e.Attempt == 0 && e.Step == p.step {
-		e.Attempt = p.attempt
+		p.step = e.Step
 	}
 	e.Time = time.Now().UTC()
 	e.Message = p.scrub(e.Message)
-	if e.Check != nil {
-		check := *e.Check
-		check.Output = p.scrub(check.Output)
-		if len(check.Output) > maxCheckOutput {
-			check.Output = "…" + check.Output[len(check.Output)-maxCheckOutput:]
-		}
-		e.Check = &check
-	}
 	line, err := json.Marshal(e)
 	if err != nil || p.written < 0 {
 		return
@@ -149,8 +122,8 @@ func (p *progress) emit(e ProgressEvent) {
 	_, _ = p.file.Write(append(line, '\n'))
 }
 
-func (p *progress) start(step string, attempt int, message string) {
-	p.emit(ProgressEvent{Step: step, State: StateStarted, Attempt: attempt, Message: message})
+func (p *progress) start(step string, message string) {
+	p.emit(ProgressEvent{Step: step, State: StateStarted, Message: message})
 }
 
 func (p *progress) info(message string) {
@@ -159,12 +132,6 @@ func (p *progress) info(message string) {
 
 func (p *progress) done(message string) {
 	p.emit(ProgressEvent{State: StateDone, Message: message})
-}
-
-func (p *progress) check(r result) {
-	p.emit(ProgressEvent{Step: StepValidate, State: StateInfo, Message: r.Name, Check: &CheckResult{
-		Name: r.Name, Dir: r.Dir, Expected: r.Expected, Exit: r.Exit, Output: r.Output, Advisory: r.Advisory,
-	}})
 }
 
 // Progress reads the latest build's progress log. A project that never

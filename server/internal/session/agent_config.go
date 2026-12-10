@@ -1,23 +1,12 @@
-package builder
+package session
 
 import (
-	_ "embed"
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"strings"
 
 	"github.com/soumajitgh/mobius/server/internal/llm"
 )
-
-//go:embed prompts/system.md
-var system string
-
-//go:embed prompts/setup.md
-var Setup string
-
-//go:embed prompts/repair.md
-var Repair string
 
 // Agent describes the primary OpenCode agent a configuration defines.
 type Agent struct {
@@ -29,14 +18,6 @@ type Agent struct {
 	Ask []string
 }
 
-// Config is mounted read-only. The API key is passed only to the OpenCode child.
-func Config(r llm.ResolvedProfile) ([]byte, string, error) {
-	return AgentConfig(r, Agent{
-		Name: "mobius-builder", Description: "Prepare repository development tools", System: system, Steps: 40,
-		Allow: []string{"shell", "read", "glob", "grep", "edit", "external_directory"},
-	})
-}
-
 // AgentConfig returns an OpenCode configuration for the profile's provider
 // and model with one primary agent, and the provider ID OpenCode uses. The
 // key is read from MOBIUS_MODEL_KEY in the harness environment.
@@ -44,7 +25,7 @@ func AgentConfig(r llm.ResolvedProfile, agent Agent) ([]byte, string, error) {
 	c, p := r.Connection, r.Profile
 	provider := c.Metadata.Provider
 	if c.Metadata.AuthType == llm.AuthOAuth {
-		return nil, "", errors.New("OAuth profiles are unsupported for sandbox builds")
+		return nil, "", errors.New("OAuth profiles are unsupported for sandbox sessions")
 	}
 	spec := map[string]any{"env": []string{"MOBIUS_MODEL_KEY"}}
 	body := map[string]any{}
@@ -121,44 +102,4 @@ func AgentConfig(r llm.ResolvedProfile, agent Agent) ([]byte, string, error) {
 	}
 	data, err := json.Marshal(map[string]any{"providers": map[string]any{provider: spec}, "agents": map[string]any{agent.Name: map[string]any{"description": agent.Description, "mode": "primary", "system": agent.System, "steps": agent.Steps, "permissions": permissions}}})
 	return data, provider, err
-}
-
-type Check struct {
-	Directory string
-	Args      []string
-	Contains  string
-}
-
-type Report struct {
-	Checks          []Check
-	Status, Summary string
-	Tools           []string
-}
-
-func ParseReport(raw string) (Report, error) {
-	var r Report
-	err := json.Unmarshal([]byte(raw), &r)
-	if err != nil || (r.Status != "prepared" && r.Status != "blocked") || r.Summary == "" || len(r.Tools)+len(r.Checks) > 24 {
-		return r, errors.New("builder returned an invalid handoff")
-	}
-	for _, c := range r.Checks {
-		if (c.Directory != "" && !fs.ValidPath(c.Directory)) || len(c.Args) == 0 || len(c.Args) > 32 || !validExecutable(c.Args[0]) || len(c.Contains) > 200 {
-			return r, errors.New("builder proposed an invalid project check")
-		}
-		for _, arg := range c.Args {
-			if strings.ContainsRune(arg, 0) || len(arg) > 512 {
-				return r, errors.New("builder proposed an invalid argument")
-			}
-		}
-	}
-	for _, name := range r.Tools {
-		if !validExecutable(name) {
-			return r, errors.New("builder proposed an invalid tool name")
-		}
-	}
-	return r, nil
-}
-
-func validExecutable(name string) bool {
-	return len(name) > 0 && len(name) <= 64 && name[0] != '-' && strings.Trim(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_+.-") == "" && name != "." && name != ".."
 }

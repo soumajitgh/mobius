@@ -13,8 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/moby/moby/client"
 	"github.com/soumajitgh/mobius/server/internal/project"
+	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/sandbox/docker"
 )
@@ -62,40 +64,62 @@ func TestDockerLifecycle(t *testing.T) {
 	if img == base.ID {
 		t.Fatal("project image has the base image ID")
 	}
-	// Publishing is a later milestone. Assign the fixture image by immutable ID.
 	execSQL(t, db, "UPDATE sandboxes SET base_image_id=?, image_id=?, image_tag=?, status='ready' WHERE project_id=?",
 		base.ID, img, tag, p.ID)
+
+	// Prepare two isolated session workspaces on the same project.
+	sid1, sid2 := uuid.NewString(), uuid.NewString()
+	check(t, workspace.PrepareSessionWorkspace(ctx, p.ID, sid1, protocol.Branch(sid1)))
+	check(t, workspace.PrepareSessionWorkspace(ctx, p.ID, sid2, protocol.Branch(sid2)))
 
 	var starts sync.WaitGroup
 	for _, m := range []sandbox.Manager{first, second, first, second} {
 		starts.Go(func() {
-			if err := m.EnsureRunning(ctx, p.ID); err != nil {
+			if err := m.EnsureSessionRunning(ctx, p.ID, sid1); err != nil {
 				t.Error(err)
 			}
 		})
 	}
 	starts.Wait()
-	runtime := current(t, ctx, first, p.ID, sandbox.Running)
-	labels = map[string]string{docker.ManagedLabel: "true", "mobius.project.id": p.ID, "mobius.resource.type": "runtime"}
-	found, err := engine.Find(ctx, labels)
-	check(t, err)
-	if len(found) != 1 || found[0].ID != runtime.ContainerID || found[0].ImageID != img ||
-		found[0].Name != "mobius-project-"+p.ID {
-		t.Fatalf("unexpected Docker resources: %+v", found)
-	}
-	waitForRunner(t, ctx, first, p.ID)
-	if s := current(t, ctx, first, p.ID, sandbox.Running); s.Health != sandbox.Healthy {
-		t.Fatalf("runner health = %s", s.Health)
-	}
+	check(t, first.EnsureSessionRunning(ctx, p.ID, sid2))
 
+	c1, err := first.SessionContainer(ctx, p.ID, sid1)
+	check(t, err)
+	c2, err := first.SessionContainer(ctx, p.ID, sid2)
+	check(t, err)
+	if c1.ID == "" || c2.ID == "" || c1.ID == c2.ID {
+		t.Fatalf("expected two distinct session containers, got %+v and %+v", c1, c2)
+	}
+	if c1.Name != "mobius-session-"+sid1 || c2.Name != "mobius-session-"+sid2 {
+		t.Fatalf("unexpected container names: %q, %q", c1.Name, c2.Name)
+	}
+	waitForRunner(t, ctx, first, p.ID, sid1)
+	waitForRunner(t, ctx, first, p.ID, sid2)
+
+	// Verify non-root execution, no Docker socket, and cross-session isolation.
 	var uid bytes.Buffer
-	exit, err := engine.Exec(ctx, runtime.ContainerID, []string{"id", "-u"}, &uid, io.Discard)
+	exit, err := first.ExecSession(ctx, p.ID, sid1, []string{"id", "-u"}, nil, &uid, io.Discard)
 	check(t, err)
 	if exit != 0 || strings.TrimSpace(uid.String()) == "0" || uid.Len() == 0 {
 		t.Fatalf("runtime did not run as non-root: uid=%q exit=%d", uid.String(), exit)
 	}
-	// Exec attaches stdin, and closing it reaches the process as EOF. Session
-	// turns read their request this way, and EOF cancels them.
+	exit, err = first.ExecSession(ctx, p.ID, sid1, []string{"test", "!", "-S", "/var/run/docker.sock"}, nil, io.Discard, io.Discard)
+	check(t, err)
+	if exit != 0 {
+		t.Fatalf("Docker socket is accessible, exit %d", exit)
+	}
+	exit, err = first.ExecSession(ctx, p.ID, sid1, []string{"sh", "-c", "echo secret-from-s1 > /workspace/only-in-s1.txt"}, nil, io.Discard, io.Discard)
+	check(t, err)
+	if exit != 0 {
+		t.Fatalf("failed writing to session 1 workspace, exit %d", exit)
+	}
+	exit, err = first.ExecSession(ctx, p.ID, sid2, []string{"test", "!", "-e", "/workspace/only-in-s1.txt"}, nil, io.Discard, io.Discard)
+	check(t, err)
+	if exit != 0 {
+		t.Fatalf("session 2 can see session 1 files (isolation broken), exit %d", exit)
+	}
+
+	// ExecSession attaches stdin, and closing it reaches the process as EOF.
 	input, feed := io.Pipe()
 	go func() {
 		_, _ = io.WriteString(feed, "hello\n")
@@ -103,81 +127,46 @@ func TestDockerLifecycle(t *testing.T) {
 		_ = feed.Close()
 	}()
 	var echoed bytes.Buffer
-	exit, err = first.Exec(ctx, p.ID, []string{"sh", "-c", "read line; echo got:$line; cat; echo eof"}, input, &echoed, io.Discard)
+	exit, err = first.ExecSession(ctx, p.ID, sid1, []string{"sh", "-c", "read line; echo got:$line; cat; echo eof"}, input, &echoed, io.Discard)
 	_ = input.Close()
 	check(t, err)
 	if exit != 0 || echoed.String() != "got:hello\neof\n" {
 		t.Fatalf("exec with stdin = %q, exit %d", echoed.String(), exit)
 	}
-	marker := filepath.Join(workspace.RepositoryPath(p.ID), "marker")
-	check(t, os.WriteFile(marker, []byte("persistent"), 0o600))
-	exit, err = engine.Exec(ctx, runtime.ContainerID, []string{"cp", "/workspace/repository/marker", "/workspace/worktrees/copied"}, io.Discard, io.Discard)
+
+	// Stop, health-check failure, and restart.
+	check(t, second.StopSession(ctx, p.ID, sid1))
+	check(t, second.StopSession(ctx, p.ID, sid1))
+	if err := second.HealthCheckSession(ctx, p.ID, sid1); !errors.Is(err, sandbox.ErrNotRunning) {
+		t.Fatalf("health check stopped session: %v", err)
+	}
+	check(t, second.RestartSession(ctx, p.ID, sid1))
+	waitForRunner(t, ctx, second, p.ID, sid1)
+
+	// Delete session 1 container; session 2 must remain running.
+	check(t, second.RemoveSession(ctx, p.ID, sid1))
+	c1After, err := second.SessionContainer(ctx, p.ID, sid1)
 	check(t, err)
-	if exit != 0 {
-		t.Fatalf("workspace is not writable, exit %d", exit)
+	if c1After.ID != "" {
+		t.Fatalf("session 1 container remained after RemoveSession: %+v", c1After)
 	}
-	exit, err = engine.Exec(ctx, runtime.ContainerID, []string{"test", "!", "-S", "/var/run/docker.sock"}, io.Discard, io.Discard)
-	check(t, err)
-	if exit != 0 {
-		t.Fatalf("Docker socket is accessible, exit %d", exit)
-	}
+	waitForRunner(t, ctx, second, p.ID, sid2)
 
-	// Model a crash after Docker created a runtime but before SQLite recorded it.
-	execSQL(t, db, "UPDATE sandboxes SET container_id=NULL, status='ready', health='unknown' WHERE project_id=?", p.ID)
-	check(t, db.Close())
-	_, recovered, _ := managers(t, openDB(t, dbPath), projectsDir, engine)
-	check(t, recovered.Recover(ctx))
-	if s := current(t, ctx, recovered, p.ID, sandbox.Running); s.ContainerID != runtime.ContainerID {
-		t.Fatalf("recovered runtime = %s, want %s", s.ContainerID, runtime.ContainerID)
-	}
-
-	check(t, recovered.Stop(ctx, p.ID))
-	check(t, recovered.Stop(ctx, p.ID))
-	current(t, ctx, recovered, p.ID, sandbox.Stopped)
-	if err := recovered.HealthCheck(ctx, p.ID); !errors.Is(err, sandbox.ErrNotRunning) {
-		t.Fatalf("health check stopped sandbox: %v", err)
-	}
-	check(t, recovered.Restart(ctx, p.ID))
-	waitForRunner(t, ctx, recovered, p.ID)
-	check(t, recovered.Restart(ctx, p.ID))
-	waitForRunner(t, ctx, recovered, p.ID)
-
-	// Delete the container outside Mobius. EnsureRunning must recreate it with the same project workspace.
-	check(t, engine.Stop(ctx, runtime.ContainerID))
-	check(t, engine.Remove(ctx, runtime.ContainerID))
-	check(t, recovered.Recover(ctx))
-	current(t, ctx, recovered, p.ID, sandbox.Ready)
-	check(t, recovered.EnsureRunning(ctx, p.ID))
-	replacement := current(t, ctx, recovered, p.ID, sandbox.Running)
-	if replacement.ContainerID == runtime.ContainerID {
-		t.Fatal("runtime was not recreated")
-	}
-	waitForRunner(t, ctx, recovered, p.ID)
-	var data bytes.Buffer
-	exit, err = engine.Exec(ctx, replacement.ContainerID, []string{"cat", "/workspace/worktrees/copied"}, &data, io.Discard)
-	check(t, err)
-	if exit != 0 || data.String() != "persistent" {
-		t.Fatalf("data in recreated container = %q, exit %d", data.String(), exit)
-	}
-
-	check(t, recovered.Remove(ctx, p.ID))
-	found, err = engine.Find(ctx, labels)
+	// Project Remove cleans up all remaining session containers.
+	check(t, second.Remove(ctx, p.ID))
+	found, err := engine.Find(ctx, map[string]string{docker.ManagedLabel: "true", "mobius.project.id": p.ID, "mobius.resource.type": "session"})
 	check(t, err)
 	if len(found) != 0 {
-		t.Fatalf("runtime remains after removal: %+v", found)
+		t.Fatalf("session containers remain after project removal: %+v", found)
 	}
-	_, err = engine.InspectImage(ctx, img)
-	check(t, err)
-	_, err = os.Stat(marker)
-	check(t, err)
 }
 
-func waitForRunner(t *testing.T, ctx context.Context, m sandbox.Manager, id string) {
+func waitForRunner(t *testing.T, ctx context.Context, m sandbox.Manager, projectID, sessionID string) {
 	t.Helper()
 	deadline, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	for {
-		err := m.HealthCheck(deadline, id)
+		err := m.HealthCheckSession(deadline, projectID, sessionID)
 		if err == nil {
 			return
 		}
