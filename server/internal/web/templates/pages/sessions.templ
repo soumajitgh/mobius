@@ -24,7 +24,6 @@ type SessionPage struct {
 	StatusLabel    string
 	Error          string
 	Branch         string
-	Worktree       string
 	Harness        string
 	HarnessSession string
 	// Profile labels the session's LLM profile; ProfileID is its ID and
@@ -84,8 +83,6 @@ templ sessionInfo(p SessionPage) {
 	<dl class="session-details">
 		<dt>Branch</dt>
 		<dd>{ p.Branch }</dd>
-		<dt>Worktree</dt>
-		<dd>{ p.Worktree }</dd>
 		<dt>Harness</dt>
 		<dd>
 			if p.Harness != "" {
@@ -148,9 +145,9 @@ templ SessionStatus(p SessionPage) {
 			<p class="text-sm text-muted-foreground">
 				switch p.Status {
 					case SessionStarting:
-						Creating the worktree and starting the harness in the project's sandbox.
+						Preparing this session's isolated sandbox and starting the harness.
 					case SessionReady:
-						The harness started in this session's worktree.
+						The harness started in this session's isolated sandbox.
 					default:
 						Fix the problem below, then start the session again.
 				}
@@ -260,7 +257,7 @@ templ sessionChat(p SessionPage) {
 						</p>
 						<p class="text-sm text-muted-foreground">
 							if p.Chat.Enabled {
-								It works in its own worktree on { p.Branch }. Its messages, tool calls and edits show up here as it works.
+								It works in its own isolated sandbox on { p.Branch }. Its messages, tool calls and edits show up here as it works.
 							} else {
 								This server can't hold conversations yet. Once it can, the harness's messages, tool calls and edits show up here.
 							}

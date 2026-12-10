@@ -59,7 +59,7 @@ func (f *fakeRuntime) ExecSession(_ context.Context, _, _ string, argv []string,
 func ready(req protocol.StartRequest, out *json.Encoder) (int, error) {
 	_ = out.Encode(protocol.Event{Type: "progress"}) // unknown types are skipped
 	_ = out.Encode(protocol.Event{
-		Type: protocol.EventReady, Worktree: protocol.Worktree(req.Session), Branch: protocol.Branch(req.Session),
+		Type: protocol.EventReady, Workspace: protocol.WorkspaceRoot, Branch: protocol.Branch(req.Session),
 		Harness: "OpenCode 2.4.5", HarnessSession: "ses_1",
 	})
 	return 0, nil

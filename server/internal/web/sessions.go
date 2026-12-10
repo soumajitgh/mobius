@@ -211,7 +211,7 @@ func (a projectAdmin) sessionView(r *http.Request, s *session.Session) (pages.Se
 	view := pages.SessionPage{
 		ID: s.ID, ProjectID: s.ProjectID, Title: s.Title, URL: sessionURL(s.ProjectID, s.ID),
 		Status: string(s.Status), StatusLabel: sessionStatusLabel(s.Status), Error: s.LastError,
-		Branch: protocol.Branch(s.ID), Worktree: protocol.Worktree(s.ID),
+		Branch:  protocol.Branch(s.ID),
 		Harness: s.Harness, HarnessSession: s.HarnessSessionID, Profile: s.ProfileID,
 		Created: s.CreatedAt.Local().Format("2 Jan 2006, 15:04"),
 	}

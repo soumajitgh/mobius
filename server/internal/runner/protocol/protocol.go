@@ -159,7 +159,7 @@ type PlanEntry struct {
 type Event struct {
 	Type EventType `json:"type"`
 	// Ready fields.
-	Worktree       string `json:"worktree,omitempty"`
+	Workspace      string `json:"workspace,omitempty"`
 	Branch         string `json:"branch,omitempty"`
 	Harness        string `json:"harness,omitempty"`
 	HarnessSession string `json:"harness_session,omitempty"`
@@ -181,8 +181,5 @@ type Event struct {
 	Outcome string             `json:"outcome,omitempty"`
 }
 
-// Branch returns the Git branch of a session's worktree.
+// Branch returns the Git branch of a session's isolated repository clone.
 func Branch(session string) string { return BranchPrefix + session }
-
-// Worktree returns the container path of a session's workspace.
-func Worktree(_ string) string { return WorkspaceRoot }

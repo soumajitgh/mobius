@@ -19,9 +19,9 @@ import (
 
 const defaultPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
-// sessionPaths locates a session's files inside the runtime container.
+// sessionPaths locates a session's files inside its sandbox container.
 type sessionPaths struct {
-	ID, Worktree, State string
+	ID, Workspace, State string
 }
 
 func pathsFor(id string) (sessionPaths, error) {
@@ -30,9 +30,9 @@ func pathsFor(id string) (sessionPaths, error) {
 		return sessionPaths{}, errors.New("session ID must be a canonical UUID")
 	}
 	return sessionPaths{
-		ID:       id,
-		Worktree: protocol.WorkspaceRoot,
-		State:    protocol.SessionStatePath,
+		ID:        id,
+		Workspace: protocol.WorkspaceRoot,
+		State:     protocol.SessionStatePath,
 	}, nil
 }
 
@@ -56,7 +56,7 @@ type harness struct {
 	close   func()
 }
 
-// openHarness locks the session for the harness's lifetime, creates its worktree, starts the harness and
+// openHarness locks the session for the harness's lifetime, starts the harness and
 // opens or resumes the harness session. updates receives the session/update
 // notifications of that harness session; updates the harness replays while
 // loading the session arrive before openHarness returns.
@@ -115,7 +115,7 @@ func openHarness(ctx context.Context, req protocol.StartRequest, hooks harnessHo
 		}
 		return nil, acp.NewMethodNotFound(method)
 	}
-	process, err := startACP(ctx, argv, paths.Worktree, env, handler)
+	process, err := startACP(ctx, argv, paths.Workspace, env, handler)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +137,7 @@ func openHarness(ctx context.Context, req protocol.StartRequest, hooks harnessHo
 	return &harness{
 		process: process, session: harnessSession, close: closeAll,
 		ready: protocol.Event{
-			Type: protocol.EventReady, Worktree: paths.Worktree, Branch: protocol.Branch(paths.ID),
+			Type: protocol.EventReady, Workspace: paths.Workspace, Branch: protocol.Branch(paths.ID),
 			Harness: process.agent, HarnessSession: harnessSession, Resumed: resumed,
 		},
 	}, nil
@@ -189,7 +189,7 @@ func openHarnessSession(ctx context.Context, conn *acp.Connection, paths session
 	if saved, err := os.ReadFile(paths.harnessID()); err == nil && len(saved) > 0 {
 		id := strings.TrimSpace(string(saved))
 		_, err := acp.SendRequest[json.RawMessage](conn, ctx, acp.AgentMethodSessionLoad, map[string]any{
-			"sessionId": id, "cwd": paths.Worktree, "mcpServers": []any{},
+			"sessionId": id, "cwd": paths.Workspace, "mcpServers": []any{},
 		})
 		if err == nil {
 			return id, true, nil
@@ -202,7 +202,7 @@ func openHarnessSession(ctx context.Context, conn *acp.Connection, paths session
 	}
 	created, err := acp.SendRequest[struct {
 		SessionID string `json:"sessionId"`
-	}](conn, ctx, acp.AgentMethodSessionNew, map[string]any{"cwd": paths.Worktree, "mcpServers": []any{}})
+	}](conn, ctx, acp.AgentMethodSessionNew, map[string]any{"cwd": paths.Workspace, "mcpServers": []any{}})
 	if err != nil {
 		return "", false, fmt.Errorf("start harness session: %w", describe(err))
 	}

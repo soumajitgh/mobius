@@ -21,7 +21,7 @@ import (
 var systemPrompt string
 
 // agent is the OpenCode agent sessions run as, see OpenCode. Tools outside the list are
-// denied, including directories outside the session's worktree.
+// denied, including directories outside the session's workspace.
 var agent = Agent{
 	Name: "mobius", Description: "Mobius session", System: systemPrompt, Steps: 100,
 	Allow: []string{"shell", "read", "glob", "grep", "edit"},
@@ -207,8 +207,8 @@ func (m *Manager) List(ctx context.Context, projectID string) ([]Session, error)
 	return listSessions(ctx, m.db, projectID)
 }
 
-// Delete removes the session's worktree and harness state from the sandbox
-// when it can, then the session record. The session's branch is kept.
+// Delete stops and removes the session's container and host workspace when it
+// can, then deletes the session record.
 func (m *Manager) Delete(ctx context.Context, id string) error {
 	s, err := m.Get(ctx, id)
 	if err != nil {
