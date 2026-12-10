@@ -538,3 +538,11 @@ func (m *Manager) noteHarness(ctx context.Context, id, harness, harnessSession s
 		m.logger.Warnw("record session harness", "session", id, "error", err)
 	}
 }
+
+// Running reports whether a turn runs in the session now.
+func (m *Manager) Running(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, running := m.turns[id]
+	return running
+}

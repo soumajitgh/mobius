@@ -288,17 +288,368 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
 
+  /api/v1/projects/{projectId}/sessions:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: listSessions
+      tags: [Sessions]
+      summary: List the signed-in account's sessions in a project
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Sessions, oldest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Session"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createSession
+      tags: [Sessions]
+      summary: Create a session and start its harness
+      description: The session starts in the background; follow its status until it is ready or failed.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSessionInput"
+      responses:
+        "202":
+          description: The session, starting.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/projects/{projectId}/sessions/{sessionId}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      operationId: getSession
+      tags: [Sessions]
+      summary: Read a session
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: The session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteSession
+      tags: [Sessions]
+      summary: Delete a session, its worktree and its conversation
+      description: The session's branch stays in the project repository.
+      security: [{ Bearer: [] }]
+      responses:
+        "204": {description: Deleted.}
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/projects/{projectId}/sessions/{sessionId}/start:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      operationId: startSession
+      tags: [Sessions]
+      summary: Start the session's harness again
+      description: Retries a failed start, or restarts a ready session's harness, which resumes its conversation. Refused with session_busy while a turn runs.
+      security: [{ Bearer: [] }]
+      responses:
+        "202": {description: Starting.}
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/projects/{projectId}/sessions/{sessionId}/messages:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      operationId: sendSessionMessage
+      tags: [Sessions]
+      summary: Send a message, starting a turn
+      description: The message and the turn arrive on the session's events. Refused with session_busy while a turn runs and session_not_ready before the session is ready.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendMessageInput"
+      responses:
+        "202": {description: The turn started.}
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/projects/{projectId}/sessions/{sessionId}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      operationId: cancelSessionTurn
+      tags: [Sessions]
+      summary: Stop the running turn, if there is one
+      security: [{ Bearer: [] }]
+      responses:
+        "204": {description: The harness was asked to stop.}
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/projects/{projectId}/sessions/{sessionId}/profile:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/SessionId"
+    put:
+      operationId: setSessionProfile
+      tags: [Sessions]
+      summary: Switch the session to another LLM profile
+      description: The next turn runs on the profile. Refused with session_busy while a turn runs, and with invalid_profile for a profile the harness cannot run.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetSessionProfileInput"
+      responses:
+        "204": {description: Switched.}
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/projects/{projectId}/sessions/{sessionId}/events:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      operationId: listSessionEvents
+      tags: [Sessions]
+      summary: Read the session's stored events after a cursor
+      security: [{ Bearer: [] }]
+      parameters:
+        - name: after
+          in: query
+          description: The last seq the client holds; 0 or absent reads from the start.
+          schema: {type: integer, format: int64, minimum: 0}
+      responses:
+        "200":
+          description: Stored events in order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionEventPage"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/projects/{projectId}/sessions/{sessionId}/stream:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      operationId: streamSessionEvents
+      tags: [Sessions]
+      summary: Follow the session's events over WebSocket
+      description: >-
+        Upgrades to a WebSocket that sends SessionFrame JSON messages: a sync
+        frame first, then the stored events after the cursor as event frames,
+        then live event, transient and delta frames. Clients keep the last
+        event seq and reconnect with ?after to resume without gaps or
+        repeats. A client that falls too far behind is closed with code 1013
+        and resumes the same way. The socket accepts no messages.
+      security: [{ Bearer: [] }]
+      parameters:
+        - name: after
+          in: query
+          schema: {type: integer, format: int64, minimum: 0}
+      responses:
+        "101": {description: Switching to the WebSocket protocol.}
+        default:
+          $ref: "#/components/responses/Problem"
+
 components:
   securitySchemes:
     Bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    SessionId:
+      name: sessionId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
   responses:
     Problem:
-      description: Request error. Codes include invalid_cursor, stream_reset and not_ready.
+      description: Request error. Codes include invalid_cursor, stream_reset, not_ready, session_busy, session_not_ready and invalid_profile.
       content:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
   schemas:
+    Session:
+      type: object
+      required: [id, project_id, title, status, profile_id, branch, running, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        project_id: {type: string, format: uuid}
+        title: {type: string}
+        status:
+          type: string
+          enum: [starting, ready, failed]
+        last_error:
+          type: string
+          description: Why the latest start failed.
+        profile_id:
+          type: string
+          description: The LLM profile the next turn runs on.
+        branch: {type: string}
+        harness:
+          type: string
+          description: The harness that last started, such as "OpenCode 2.4.5".
+        harness_session_id: {type: string}
+        running:
+          type: boolean
+          description: Whether a turn is running.
+        started_at: {type: string, format: date-time}
+        created_at: {type: string, format: date-time}
+    CreateSessionInput:
+      type: object
+      additionalProperties: false
+      required: [profile_id]
+      properties:
+        profile_id:
+          type: string
+          pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$'
+    SendMessageInput:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text: {type: string, minLength: 1, maxLength: 16384}
+    SetSessionProfileInput:
+      type: object
+      additionalProperties: false
+      required: [profile_id]
+      properties:
+        profile_id:
+          type: string
+          pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$'
+    SessionEventPage:
+      type: object
+      required: [events, running]
+      properties:
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionEvent"
+        running:
+          type: boolean
+          description: Whether a turn is running after these events.
+    SessionEvent:
+      type: object
+      description: >-
+        One entry of a session's conversation. A stored event has a seq that
+        increases within the session; transient events have none. A later
+        event with the same item_id replaces the earlier one. Clients skip
+        types they do not know.
+      required: [type, time]
+      properties:
+        seq: {type: integer, format: int64}
+        type:
+          type: string
+          enum: [user_message, agent_message, agent_thought, tool_call, plan, turn_started, turn_ended, error, profile_changed]
+        item_id: {type: string}
+        time: {type: string, format: date-time}
+        text: {type: string}
+        tool:
+          $ref: "#/components/schemas/SessionToolCall"
+        plan:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionPlanEntry"
+        stop_reason:
+          type: string
+          description: Why a turn ended, such as end_turn, cancelled or error.
+        profile:
+          $ref: "#/components/schemas/SessionProfileRef"
+    SessionToolCall:
+      type: object
+      required: [kind, status]
+      properties:
+        title: {type: string}
+        kind:
+          type: string
+          description: ACP tool kind, such as read, edit, execute or search.
+        status:
+          type: string
+          enum: [pending, in_progress, completed, failed]
+        locations:
+          type: array
+          items: {type: string}
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionToolContent"
+    SessionToolContent:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [text, terminal, diff]
+        text: {type: string}
+        path: {type: string}
+        old_text:
+          type: string
+          description: Absent for a new file.
+        new_text: {type: string}
+    SessionPlanEntry:
+      type: object
+      required: [content]
+      properties:
+        content: {type: string}
+        status:
+          type: string
+          enum: [pending, in_progress, completed]
+        priority: {type: string}
+    SessionProfileRef:
+      type: object
+      required: [id]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        model: {type: string}
+    SessionFrame:
+      type: object
+      description: >-
+        A session stream message. sync comes first with the cursor the
+        stream resumes after and whether a turn runs. event carries a stored
+        event; transient carries an item's state that is not stored, such as
+        a tool call's progress; delta extends the message or thought item_id
+        names with text until an event with that item_id replaces it.
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [sync, event, transient, delta]
+        after:
+          type: integer
+          format: int64
+        running: {type: boolean}
+        event:
+          $ref: "#/components/schemas/SessionEvent"
+        item_id: {type: string}
+        kind:
+          type: string
+          enum: [message, thought]
+        text: {type: string}
     AgentCredential:
       type: object
       required: [id, provider, auth_type]

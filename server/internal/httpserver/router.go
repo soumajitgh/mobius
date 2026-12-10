@@ -64,6 +64,12 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 
 	limit := identitymw.Limit()
 	r.Use(identitymw.Transport(cfg))
+	bearer := func(next http.Handler) http.Handler {
+		return identitymw.Initialized(identityService)(identitymw.Bearer(identityService)(next))
+	}
+	// The session manager behind the dashboard's conversations also serves
+	// the API, so web and mobile clients share one conversation core.
+	sessions, hasSessions := projects.Conversations.(api.Sessions)
 	r.Group(func(ordinary chi.Router) {
 		ordinary.Use(middleware.Timeout(10 * time.Second))
 		redirect := func(w http.ResponseWriter, req *http.Request) {
@@ -77,6 +83,9 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 		if llmService != nil {
 			api.AgentCredentials(ordinary, llmService, identityService, limit)
 		}
+		if hasSessions {
+			api.SessionRoutes(ordinary, sessions, bearer, limit)
+		}
 		api.HandlerWithOptions(api.New(service, journal), api.ChiServerOptions{
 			BaseRouter: ordinary, ErrorHandlerFunc: api.InvalidParams,
 		})
@@ -84,6 +93,9 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 	// The dashboard bounds its own requests: session event streams stay open.
 	r.Mount("/web", web.Routes(ctx, service, identityService, llmService, gitService, projects, monitor, limit, logger))
 	r.Get("/api/v1/system/stream", stream.ServeHTTP)
+	if hasSessions {
+		api.SessionStream(r, sessions, bearer)
+	}
 	return r
 }
 

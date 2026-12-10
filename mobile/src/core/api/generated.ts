@@ -201,10 +201,284 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /** List the signed-in account's sessions in a project */
+        get: operations["listSessions"];
+        put?: never;
+        /**
+         * Create a session and start its harness
+         * @description The session starts in the background; follow its status until it is ready or failed.
+         */
+        post: operations["createSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/sessions/{sessionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        /** Read a session */
+        get: operations["getSession"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a session, its worktree and its conversation
+         * @description The session's branch stays in the project repository.
+         */
+        delete: operations["deleteSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/sessions/{sessionId}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start the session's harness again
+         * @description Retries a failed start, or restarts a ready session's harness, which resumes its conversation. Refused with session_busy while a turn runs.
+         */
+        post: operations["startSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/sessions/{sessionId}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a message, starting a turn
+         * @description The message and the turn arrive on the session's events. Refused with session_busy while a turn runs and session_not_ready before the session is ready.
+         */
+        post: operations["sendSessionMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/sessions/{sessionId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop the running turn, if there is one */
+        post: operations["cancelSessionTurn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/sessions/{sessionId}/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Switch the session to another LLM profile
+         * @description The next turn runs on the profile. Refused with session_busy while a turn runs, and with invalid_profile for a profile the harness cannot run.
+         */
+        put: operations["setSessionProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/sessions/{sessionId}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        /** Read the session's stored events after a cursor */
+        get: operations["listSessionEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/sessions/{sessionId}/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Follow the session's events over WebSocket
+         * @description Upgrades to a WebSocket that sends SessionFrame JSON messages: a sync frame first, then the stored events after the cursor as event frames, then live event, transient and delta frames. Clients keep the last event seq and reconnect with ?after to resume without gaps or repeats. A client that falls too far behind is closed with code 1013 and resumes the same way. The socket accepts no messages.
+         */
+        get: operations["streamSessionEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Session: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            title: string;
+            /** @enum {string} */
+            status: "starting" | "ready" | "failed";
+            /** @description Why the latest start failed. */
+            last_error?: string;
+            /** @description The LLM profile the next turn runs on. */
+            profile_id: string;
+            branch: string;
+            /** @description The harness that last started, such as "OpenCode 2.4.5". */
+            harness?: string;
+            harness_session_id?: string;
+            /** @description Whether a turn is running. */
+            running: boolean;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        CreateSessionInput: {
+            profile_id: string;
+        };
+        SendMessageInput: {
+            text: string;
+        };
+        SetSessionProfileInput: {
+            profile_id: string;
+        };
+        SessionEventPage: {
+            events: components["schemas"]["SessionEvent"][];
+            /** @description Whether a turn is running after these events. */
+            running: boolean;
+        };
+        /** @description One entry of a session's conversation. A stored event has a seq that increases within the session; transient events have none. A later event with the same item_id replaces the earlier one. Clients skip types they do not know. */
+        SessionEvent: {
+            /** Format: int64 */
+            seq?: number;
+            /** @enum {string} */
+            type: "user_message" | "agent_message" | "agent_thought" | "tool_call" | "plan" | "turn_started" | "turn_ended" | "error" | "profile_changed";
+            item_id?: string;
+            /** Format: date-time */
+            time: string;
+            text?: string;
+            tool?: components["schemas"]["SessionToolCall"];
+            plan?: components["schemas"]["SessionPlanEntry"][];
+            /** @description Why a turn ended, such as end_turn, cancelled or error. */
+            stop_reason?: string;
+            profile?: components["schemas"]["SessionProfileRef"];
+        };
+        SessionToolCall: {
+            title?: string;
+            /** @description ACP tool kind, such as read, edit, execute or search. */
+            kind: string;
+            /** @enum {string} */
+            status: "pending" | "in_progress" | "completed" | "failed";
+            locations?: string[];
+            content?: components["schemas"]["SessionToolContent"][];
+        };
+        SessionToolContent: {
+            /** @enum {string} */
+            type: "text" | "terminal" | "diff";
+            text?: string;
+            path?: string;
+            /** @description Absent for a new file. */
+            old_text?: string;
+            new_text?: string;
+        };
+        SessionPlanEntry: {
+            content: string;
+            /** @enum {string} */
+            status?: "pending" | "in_progress" | "completed";
+            priority?: string;
+        };
+        SessionProfileRef: {
+            id: string;
+            name?: string;
+            model?: string;
+        };
+        /** @description A session stream message. sync comes first with the cursor the stream resumes after and whether a turn runs. event carries a stored event; transient carries an item's state that is not stored, such as a tool call's progress; delta extends the message or thought item_id names with text until an event with that item_id replaces it. */
+        SessionFrame: {
+            /** @enum {string} */
+            type: "sync" | "event" | "transient" | "delta";
+            /** Format: int64 */
+            after?: number;
+            running?: boolean;
+            event?: components["schemas"]["SessionEvent"];
+            item_id?: string;
+            /** @enum {string} */
+            kind?: "message" | "thought";
+            text?: string;
+        };
         AgentCredential: {
             id: string;
             provider: string;
@@ -315,7 +589,7 @@ export interface components {
         };
     };
     responses: {
-        /** @description Request error. Codes include invalid_cursor, stream_reset and not_ready. */
+        /** @description Request error. Codes include invalid_cursor, stream_reset, not_ready, session_busy, session_not_ready and invalid_profile. */
         Problem: {
             headers: {
                 [name: string]: unknown;
@@ -325,7 +599,10 @@ export interface components {
             };
         };
     };
-    parameters: never;
+    parameters: {
+        ProjectId: string;
+        SessionId: string;
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -645,6 +922,249 @@ export interface operations {
                 content?: never;
             };
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sessions, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSessionInput"];
+            };
+        };
+        responses: {
+            /** @description The session, starting. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The session. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    startSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Starting. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    sendSessionMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendMessageInput"];
+            };
+        };
+        responses: {
+            /** @description The turn started. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    cancelSessionTurn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The harness was asked to stop. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setSessionProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetSessionProfileInput"];
+            };
+        };
+        responses: {
+            /** @description Switched. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSessionEvents: {
+        parameters: {
+            query?: {
+                /** @description The last seq the client holds; 0 or absent reads from the start. */
+                after?: number;
+            };
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stored events in order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionEventPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    streamSessionEvents: {
+        parameters: {
+            query?: {
+                after?: number;
+            };
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Switching to the WebSocket protocol. */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             default: components["responses"]["Problem"];
         };
     };
