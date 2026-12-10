@@ -233,7 +233,7 @@ func (a projectAdmin) profiles(ctx context.Context, owner uuid.UUID) ([]pages.Pr
 		if c.AuthType != llm.AuthAPIKey || c.Disabled || c.NeedsSignIn {
 			continue
 		}
-		out = append(out, pages.ProfileOption{ID: p.ID, Label: p.Name + " · " + p.Model})
+		out = append(out, pages.ProfileOption{ID: p.ID, Label: p.Name + " · " + p.Model, Name: p.Name, Model: p.Model})
 	}
 	slices.SortStableFunc(out, func(x, y pages.ProfileOption) int { return strings.Compare(x.Label, y.Label) })
 	return out, nil

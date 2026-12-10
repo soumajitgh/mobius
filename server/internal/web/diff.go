@@ -60,12 +60,13 @@ func diffLines(oldText, newText string) ([]pages.DiffLine, bool) {
 		case i < len(a) && j < len(b) && a[i] == b[j]:
 			lines = append(lines, pages.DiffLine{Op: pages.DiffContext, Text: a[i]})
 			i, j = i+1, j+1
-		case j < len(b) && (i == len(a) || common[i][j+1] >= common[i+1][j]):
-			lines = append(lines, pages.DiffLine{Op: pages.DiffAdd, Text: b[j]})
-			j++
-		default:
+		// Removed lines come before the lines that replace them, as in Git.
+		case i < len(a) && (j == len(b) || common[i+1][j] >= common[i][j+1]):
 			lines = append(lines, pages.DiffLine{Op: pages.DiffRemove, Text: a[i]})
 			i++
+		default:
+			lines = append(lines, pages.DiffLine{Op: pages.DiffAdd, Text: b[j]})
+			j++
 		}
 	}
 	return capLines(trimContext(lines))

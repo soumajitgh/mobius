@@ -1,5 +1,7 @@
 package pages
 
+import "strconv"
+
 // Kinds of transcript entries.
 const (
 	ChatUser    = "user"
@@ -12,6 +14,9 @@ const (
 	// ChatPermission is the agent asking before it acts.
 	ChatPermission = "permission"
 )
+
+// ToolExecute is the tool kind of a command the agent runs.
+const ToolExecute = "execute"
 
 // Tool output types.
 const (
@@ -42,9 +47,12 @@ type ChatView struct {
 // ChatItem is one entry of the transcript. ID is its element ID: an update
 // to the same item replaces the element.
 type ChatItem struct {
-	ID         string
-	Kind       string
-	Text       string
+	ID   string
+	Kind string
+	Text string
+	// HTML is the agent's text rendered from Markdown, for agent messages and
+	// thoughts. The server sanitizes it.
+	HTML       string
 	Tool       ToolView
 	Plan       []PlanStep
 	Permission PermissionView
@@ -77,6 +85,20 @@ type ToolView struct {
 	StatusLabel string
 	Locations   []string
 	Outputs     []ToolOutput
+	// Added and Removed count the changed lines of the call's diffs.
+	Added   int
+	Removed int
+}
+
+// hasDiff reports a call that changed files: its line shows the diff
+// without being opened.
+func (t ToolView) hasDiff() bool {
+	for _, out := range t.Outputs {
+		if out.Type == OutputDiff {
+			return true
+		}
+	}
+	return false
 }
 
 type ToolOutput struct {
@@ -122,11 +144,15 @@ templ ChatEntry(c ChatItem) {
 			case ChatUser:
 				<div class="chat-bubble"><p class="chat-text">{ c.Text }</p></div>
 			case ChatAgent:
-				<div class="chat-message"><p class="chat-text">{ c.Text }</p></div>
+				<div class="chat-message chat-markdown">
+					@templ.Raw(c.HTML)
+				</div>
 			case ChatThought:
 				<details class="chat-thought">
 					<summary>Thinking</summary>
-					<p class="chat-text">{ c.Text }</p>
+					<div class="chat-thought-body chat-markdown">
+						@templ.Raw(c.HTML)
+					</div>
 				</details>
 			case ChatTool:
 				@chatTool(c.Tool)
@@ -184,52 +210,82 @@ templ chatPermission(c ChatItem) {
 	</section>
 }
 
+// chatTool is one line per tool call: what it did and to what. A command
+// or a read opens to show its output; an edit shows its diff right away.
 templ chatTool(t ToolView) {
-	<details class="chat-tool" data-status={ t.Status } data-tool={ t.Kind }>
-		<summary>
-			<span class="chat-tool-status" data-status={ t.Status } title={ t.StatusLabel } aria-hidden="true"></span>
-			<span class="chat-tool-kind">{ t.KindLabel }</span>
-			<span class="chat-tool-title">{ t.Title }</span>
-			<span class="chat-tool-state">{ t.StatusLabel }</span>
-		</summary>
-		<div class="chat-tool-body">
-			if len(t.Locations) > 0 {
-				<ul class="chat-tool-locations" aria-label="Files">
-					for _, path := range t.Locations {
-						<li><code>{ path }</code></li>
-					}
-				</ul>
-			}
-			for _, out := range t.Outputs {
-				switch out.Type {
-					case OutputDiff:
-						<figure class="chat-diff">
+	if t.hasDiff() {
+		<section class="chat-tool" data-status={ t.Status } data-tool={ t.Kind } data-diff>
+			<header class="chat-tool-line">
+				@chatToolLine(t)
+			</header>
+			@chatToolBody(t)
+		</section>
+	} else {
+		<details class="chat-tool" data-status={ t.Status } data-tool={ t.Kind }>
+			<summary class="chat-tool-line">
+				@chatToolLine(t)
+			</summary>
+			@chatToolBody(t)
+		</details>
+	}
+}
+
+templ chatToolLine(t ToolView) {
+	<span class="chat-tool-status" data-status={ t.Status } title={ t.StatusLabel } aria-hidden="true"></span>
+	<span class="chat-tool-kind">{ t.KindLabel }</span>
+	<span class="chat-tool-title">{ t.Title }</span>
+	if t.Added > 0 || t.Removed > 0 {
+		<span class="chat-tool-stat">
+			<span data-op={ DiffAdd }>+{ strconv.Itoa(t.Added) }</span>
+			<span data-op={ DiffRemove }>−{ strconv.Itoa(t.Removed) }</span>
+		</span>
+	}
+	<span class="chat-tool-state">{ t.StatusLabel }</span>
+}
+
+templ chatToolBody(t ToolView) {
+	<div class="chat-tool-body">
+		if t.Kind == ToolExecute && t.Title != "" {
+			<pre class="chat-command"><span class="chat-command-prompt" aria-hidden="true">$ </span>{ t.Title }</pre>
+		}
+		if len(t.Locations) > 0 {
+			<ul class="chat-tool-locations" aria-label="Files">
+				for _, path := range t.Locations {
+					<li><code>{ path }</code></li>
+				}
+			</ul>
+		}
+		for _, out := range t.Outputs {
+			switch out.Type {
+				case OutputDiff:
+					<figure class="chat-diff">
+						if len(t.Outputs) > 1 || out.NewFile {
 							<figcaption>
 								<code>{ out.Path }</code>
 								if out.NewFile {
 									<span class="text-muted-foreground">new file</span>
 								}
 							</figcaption>
-							if len(out.Lines) == 0 {
-								<p class="chat-tool-empty">No changes.</p>
-							} else {
-								<pre>
-									for _, line := range out.Lines {
-										<span class="chat-diff-line" data-op={ line.Op }><span class="chat-diff-marker" aria-hidden="true">{ diffMarker(line.Op) }</span>{ line.Text }</span>
-									}
-								</pre>
-							}
-							if out.Truncated {
-								<p class="chat-tool-empty">The diff is shortened.</p>
-							}
-						</figure>
-					default:
-						<pre class="chat-output" data-terminal?={ out.Terminal }>{ out.Text }</pre>
-				}
+						}
+						if len(out.Lines) == 0 {
+							<p class="chat-tool-empty">No changes.</p>
+						} else {
+							<pre>
+								for _, line := range out.Lines {
+									<span class="chat-diff-line" data-op={ line.Op }><span class="chat-diff-marker" aria-hidden="true">{ diffMarker(line.Op) }</span>{ line.Text }</span>
+								}
+							</pre>
+						}
+						if out.Truncated {
+							<p class="chat-tool-empty">The diff is shortened.</p>
+						}
+					</figure>
+				default:
+					<pre class="chat-output" data-terminal?={ out.Terminal }>{ out.Text }</pre>
 			}
-			if len(t.Locations) == 0 && len(t.Outputs) == 0 {
-				<p class="chat-tool-empty">No output yet.</p>
-			}
-		</div>
-	</details>
+		}
+		if len(t.Locations) == 0 && len(t.Outputs) == 0 {
+			<p class="chat-tool-empty">No output yet.</p>
+		}
+	</div>
 }
