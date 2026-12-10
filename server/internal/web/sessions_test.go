@@ -36,13 +36,16 @@ const scriptedChanges = "main\n" +
 func (scriptedRunner) ExecSession(_ context.Context, _, _ string, argv []string, stdin io.Reader, stdout, _ io.Writer) (int, error) {
 	if len(argv) == 2 && argv[1] == protocol.TerminalCommand {
 		// An echo shell: it prints what it is sent until its input closes.
+		if err := protocol.WriteTerminalFrame(stdout, protocol.TerminalTitle, []byte("bash")); err != nil {
+			return 0, err
+		}
 		for {
 			kind, payload, err := protocol.ReadTerminalFrame(stdin)
 			if err != nil {
 				return 0, nil
 			}
 			if kind == protocol.TerminalInput {
-				if _, err := stdout.Write(append([]byte("echo:"), payload...)); err != nil {
+				if err := protocol.WriteTerminalFrame(stdout, protocol.TerminalOutput, append([]byte("echo:"), payload...)); err != nil {
 					return 0, err
 				}
 			}

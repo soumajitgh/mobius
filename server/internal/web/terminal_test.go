@@ -83,9 +83,14 @@ func TestSessionTerminal(t *testing.T) {
 		}
 		return kind, string(data)
 	}
+	// The shell's name comes first, then its output.
+	if kind, data := read(conn); kind != websocket.MessageText || data != `{"type":"title","title":"bash"}` {
+		t.Fatalf("first message = %v %q", kind, data)
+	}
 	if kind, data := read(conn); kind != websocket.MessageBinary || data != "echo:ls\r" {
 		t.Fatalf("shell output = %v %q", kind, data)
 	}
+	expect(t, f.request("GET", page, f.first, nil, false), 200, `&#34;title&#34;:&#34;bash&#34;`)
 
 	// Another site cannot open the shell.
 	if _, resp, err := dial("https://attacker.example"); err == nil || resp == nil || resp.StatusCode != http.StatusForbidden {
@@ -100,6 +105,9 @@ func TestSessionTerminal(t *testing.T) {
 	defer second.CloseNow()
 	if _, data := read(second); data != "echo:ls\r" {
 		t.Fatalf("replay = %q", data)
+	}
+	if _, data := read(second); !strings.Contains(data, `"title":"bash"`) {
+		t.Fatalf("title after replay = %q", data)
 	}
 	if kind, data := read(conn); kind != websocket.MessageText || !strings.Contains(data, `"reason":"replaced"`) {
 		t.Fatalf("replaced window got %v %q", kind, data)

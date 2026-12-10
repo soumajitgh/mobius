@@ -15,10 +15,12 @@ import (
 )
 
 // SessionTerminal is the session's Terminal tab: shells in the session's
-// sandbox, opened in its workspace, one tab each. shells is the session's
-// open shells as JSON; terminal.js draws them with xterm.js and keeps a
-// socket to each. A shell keeps running for a while after the page closes,
-// so switching tabs or reloading comes back to it.
+// sandbox, opened in its workspace. Each shell has a tab named after the
+// program it runs; shells show side by side in panes that tabs and pane
+// headers drag between. shells is the session's open shells as JSON;
+// terminal.js draws them with xterm.js and keeps a socket to each. A shell
+// keeps running for a while after the page closes, so switching tabs or
+// reloading comes back to it.
 func SessionTerminal(p SessionPage, shells string, maxShells int) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -59,7 +61,7 @@ func SessionTerminal(p SessionPage, shells string, maxShells int) templ.Componen
 			var templ_7745c5c3_Var3 string
 			templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs(p.Status)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pages/terminal.templ`, Line: 16, Col: 49}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pages/terminal.templ`, Line: 18, Col: 49}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
 			if templ_7745c5c3_Err != nil {
@@ -77,7 +79,7 @@ func SessionTerminal(p SessionPage, shells string, maxShells int) templ.Componen
 				var templ_7745c5c3_Var4 string
 				templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(p.URL + "/terminals")
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `pages/terminal.templ`, Line: 22, Col: 45}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `pages/terminal.templ`, Line: 24, Col: 45}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var4))
 				if templ_7745c5c3_Err != nil {
@@ -90,7 +92,7 @@ func SessionTerminal(p SessionPage, shells string, maxShells int) templ.Componen
 				var templ_7745c5c3_Var5 string
 				templ_7745c5c3_Var5, templ_7745c5c3_Err = templ.JoinStringErrs(shells)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `pages/terminal.templ`, Line: 23, Col: 34}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `pages/terminal.templ`, Line: 25, Col: 34}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var5))
 				if templ_7745c5c3_Err != nil {
@@ -103,13 +105,13 @@ func SessionTerminal(p SessionPage, shells string, maxShells int) templ.Componen
 				var templ_7745c5c3_Var6 string
 				templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(strconv.Itoa(maxShells))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `pages/terminal.templ`, Line: 24, Col: 48}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `pages/terminal.templ`, Line: 26, Col: 48}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "\"><div class=\"terminal-bar\"><div class=\"terminal-tabs\" role=\"tablist\" aria-label=\"Shells\" data-terminal-tabs></div><button type=\"button\" class=\"terminal-new\" data-terminal-new aria-label=\"New shell\" title=\"New shell\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M5 12h14\"></path><path d=\"M12 5v14\"></path></svg></button> <span class=\"terminal-cwd\" title=\"Shells start in the session's workspace\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3.5 7.5A2.5 2.5 0 0 1 6 5h3.6l2 2.2H18a2.5 2.5 0 0 1 2.5 2.5v6.8A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5z\"></path></svg> /workspace</span> <span class=\"terminal-status\" data-terminal-status aria-live=\"polite\"></span></div><div class=\"terminal-screens\" data-terminal-screens></div><div class=\"terminal-empty\" data-terminal-empty hidden><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 8 4 4-4 4\"></path><path d=\"M12 17h7\"></path></svg><p class=\"font-medium\">No shells open</p><p class=\"text-muted-foreground\">A shell runs in this session's sandbox, in its workspace, alongside the agent.</p><button type=\"button\" class=\"btn\" data-terminal-new>New shell</button></div><p class=\"terminal-error\" data-terminal-error role=\"alert\" hidden></p></div><script src=\"/web/assets/xterm.js\" defer></script> <script src=\"/web/assets/xterm-addon-fit.js\" defer></script> <script src=\"/web/assets/xterm-addon-webgl.js\" defer></script> <script src=\"/web/assets/terminal.js\" defer></script>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "\"><div class=\"terminal-bar\"><div class=\"terminal-tabs\" role=\"tablist\" aria-label=\"Shells\" data-terminal-tabs></div><button type=\"button\" class=\"terminal-new\" data-terminal-new aria-label=\"New shell\" title=\"New shell\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M5 12h14\"></path><path d=\"M12 5v14\"></path></svg></button> <button type=\"button\" class=\"terminal-new\" data-terminal-split aria-label=\"Split: new shell beside this one\" title=\"Split: new shell beside this one\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3.5\" y=\"4.5\" width=\"17\" height=\"15\" rx=\"2.5\"></rect><path d=\"M12 4.5v15\"></path></svg></button> <span class=\"terminal-cwd\" title=\"Shells start in the session's workspace\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3.5 7.5A2.5 2.5 0 0 1 6 5h3.6l2 2.2H18a2.5 2.5 0 0 1 2.5 2.5v6.8A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5z\"></path></svg> /workspace</span> <span class=\"terminal-status\" data-terminal-status aria-live=\"polite\"></span></div><div class=\"terminal-panes\" data-terminal-panes></div><div data-terminal-parking hidden></div><div class=\"terminal-empty\" data-terminal-empty hidden><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 8 4 4-4 4\"></path><path d=\"M12 17h7\"></path></svg><p class=\"font-medium\">No shells open</p><p class=\"text-muted-foreground\">A shell runs in this session's sandbox, in its workspace, alongside the agent.</p><button type=\"button\" class=\"btn\" data-terminal-new>New shell</button></div><p class=\"terminal-error\" data-terminal-error role=\"alert\" hidden></p></div><script src=\"/web/assets/xterm.js\" defer></script> <script src=\"/web/assets/xterm-addon-fit.js\" defer></script> <script src=\"/web/assets/xterm-addon-webgl.js\" defer></script> <script src=\"/web/assets/terminal.js\" defer></script>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

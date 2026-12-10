@@ -61,11 +61,11 @@ func readUntil(t *testing.T, v *session.TerminalView, want string) string {
 	timeout := time.After(5 * time.Second)
 	for !strings.Contains(got, want) {
 		select {
-		case chunk, open := <-v.Output:
+		case e, open := <-v.Events:
 			if !open {
 				t.Fatalf("output ended before %q:\n%s", want, got)
 			}
-			got += string(chunk)
+			got += string(e.Output)
 		case <-timeout:
 			t.Fatalf("output never showed %q:\n%s", want, got)
 		}
@@ -78,7 +78,7 @@ func waitClosed(t *testing.T, v *session.TerminalView) {
 	timeout := time.After(5 * time.Second)
 	for {
 		select {
-		case _, open := <-v.Output:
+		case _, open := <-v.Events:
 			if !open {
 				return
 			}
@@ -120,6 +120,11 @@ func TestTerminalKeepsRunningBetweenViews(t *testing.T) {
 		t.Fatal(err)
 	}
 	readUntil(t, v, "marker-42 30 90")
+	// The shell is named after the program in its foreground.
+	eventually(t, "the shell was never named", func() bool {
+		title := m.Terminals(id)[0].Title
+		return title == "sh" || title == "bash"
+	})
 	v.Close()
 	if reason, _ := v.Ended(); reason != "detached" {
 		t.Fatalf("closed view ended %q", reason)

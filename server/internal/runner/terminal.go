@@ -6,16 +6,23 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/creack/pty"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
+	"golang.org/x/sys/unix"
 )
 
-// hangupGrace is how long a shell has to exit after its hangup before it and
-// what it started are killed.
-const hangupGrace = 2 * time.Second
+const (
+	// hangupGrace is how long a shell has to exit after its hangup before
+	// it and what it started are killed.
+	hangupGrace = 2 * time.Second
+	// titleInterval is how often the terminal's foreground program is
+	// checked.
+	titleInterval = 300 * time.Millisecond
+)
 
 // TerminalOptions describe the shell a terminal runs.
 type TerminalOptions struct {
@@ -26,10 +33,11 @@ type TerminalOptions struct {
 }
 
 // Terminal runs an interactive shell on a pseudo-terminal until stdin closes
-// or the shell exits. It reads terminal frames from stdin and copies the
-// terminal's output to stdout. When stdin closes the shell gets a hangup,
-// and anything still running after a short grace is killed. It returns the
-// shell's exit code.
+// or the shell exits. It reads input and resize frames from stdin, and writes
+// the terminal's output to stdout as output frames, with a title frame
+// whenever the program in the foreground changes. When stdin closes the
+// shell gets a hangup, and anything still running after a short grace is
+// killed. It returns the shell's exit code.
 func Terminal(ctx context.Context, stdin io.Reader, stdout io.Writer, opts TerminalOptions) (int, error) {
 	adoptOrphans()
 	defer reapDescendants()
@@ -49,13 +57,24 @@ func Terminal(ctx context.Context, stdin io.Reader, stdout io.Writer, opts Termi
 		waitErr = cmd.Wait()
 		close(exited)
 	}()
+	out := &frameWriter{w: stdout}
 	output := make(chan struct{})
 	go func() {
 		// Reading ends with an error once the shell and everything holding
 		// the terminal have exited.
-		_, _ = io.Copy(stdout, tty)
+		buf := make([]byte, 32<<10)
+		for {
+			n, err := tty.Read(buf)
+			if n > 0 && out.write(protocol.TerminalOutput, buf[:n]) != nil {
+				break
+			}
+			if err != nil {
+				break
+			}
+		}
 		close(output)
 	}()
+	go reportTitles(tty, out, exited)
 	inputDone := make(chan error, 1)
 	go func() { inputDone <- readTerminalInput(stdin, tty) }()
 
@@ -136,4 +155,51 @@ func terminalEnv(env []string) []string {
 		out = append(out, "LANG=C.UTF-8")
 	}
 	return out
+}
+
+// frameWriter writes whole frames from several goroutines.
+type frameWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (f *frameWriter) write(kind byte, payload []byte) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return protocol.WriteTerminalFrame(f.w, kind, payload)
+}
+
+// reportTitles names the terminal's foreground program whenever it changes,
+// until the shell exits.
+func reportTitles(tty *os.File, out *frameWriter, exited <-chan struct{}) {
+	// Fd would put the terminal in blocking mode, so closing it could no
+	// longer end the output reader; Control leaves it alone.
+	conn, err := tty.SyscallConn()
+	if err != nil {
+		return
+	}
+	foreground := func() (pgid int, err error) {
+		if cerr := conn.Control(func(fd uintptr) { pgid, err = unix.IoctlGetInt(int(fd), unix.TIOCGPGRP) }); cerr != nil {
+			return 0, cerr
+		}
+		return pgid, err
+	}
+	tick := time.NewTicker(titleInterval)
+	defer tick.Stop()
+	last := ""
+	for {
+		if pgid, err := foreground(); err == nil {
+			if name := processName(pgid); name != "" && name != last {
+				last = name
+				if out.write(protocol.TerminalTitle, []byte(name)) != nil {
+					return
+				}
+			}
+		}
+		select {
+		case <-exited:
+			return
+		case <-tick.C:
+		}
+	}
 }

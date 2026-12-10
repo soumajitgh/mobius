@@ -8,9 +8,9 @@ import (
 )
 
 // TerminalCommand runs an interactive shell in the workspace. The server
-// writes terminal frames to the runner's stdin; the runner writes the shell's
-// raw terminal output to its stdout. Closing stdin ends the shell and every
-// process it started.
+// writes input and resize frames to the runner's stdin; the runner writes
+// output and title frames to its stdout. Closing stdin ends the shell and
+// every process it started.
 const TerminalCommand = "terminal"
 
 // Terminal frame kinds. A frame is its kind, the payload's length as a
@@ -21,6 +21,11 @@ const (
 	// TerminalResize carries the terminal's size: columns then rows, each a
 	// big-endian uint16.
 	TerminalResize byte = 'r'
+	// TerminalOutput carries what the shell wrote to its terminal.
+	TerminalOutput byte = 'o'
+	// TerminalTitle names the program in the terminal's foreground, such as
+	// bash, npm or vim, as editors name their terminal tabs.
+	TerminalTitle byte = 't'
 )
 
 // MaxTerminalFrame bounds one frame's payload.

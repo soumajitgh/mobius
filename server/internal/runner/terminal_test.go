@@ -3,6 +3,7 @@ package runner
 import (
 	"bytes"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -11,22 +12,44 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 )
 
-// lockedBuffer collects a terminal's output across goroutines.
+// lockedBuffer collects a terminal's output and titles across goroutines.
 type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
+	mu      sync.Mutex
+	pending []byte
+	out     strings.Builder
+	titles  []string
 }
 
 func (b *lockedBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.buf.Write(p)
+	b.pending = append(b.pending, p...)
+	for {
+		r := bytes.NewReader(b.pending)
+		kind, payload, err := protocol.ReadTerminalFrame(r)
+		if err != nil {
+			return len(p), nil
+		}
+		b.pending = b.pending[len(b.pending)-r.Len():]
+		switch kind {
+		case protocol.TerminalOutput:
+			b.out.Write(payload)
+		case protocol.TerminalTitle:
+			b.titles = append(b.titles, string(payload))
+		}
+	}
 }
 
 func (b *lockedBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.buf.String()
+	return b.out.String()
+}
+
+func (b *lockedBuffer) Titles() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.titles)
 }
 
 func startTerminal(t *testing.T) (*io.PipeWriter, *lockedBuffer, chan int) {
@@ -109,4 +132,24 @@ func TestTerminalFrames(t *testing.T) {
 	if _, _, ok := protocol.ParseResize(protocol.ResizePayload(0, 10)); ok {
 		t.Fatal("accepted a zero-width terminal")
 	}
+}
+
+func TestTerminalNamesTheForegroundProgram(t *testing.T) {
+	w, out, _ := startTerminal(t)
+	deadline := time.Now().Add(5 * time.Second)
+	for !slices.Contains(out.Titles(), "sh") && !slices.Contains(out.Titles(), "bash") {
+		if time.Now().After(deadline) {
+			t.Fatalf("titles = %q", out.Titles())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	send(t, w, protocol.TerminalInput, []byte("sleep 2\n"))
+	deadline = time.Now().Add(5 * time.Second)
+	for !slices.Contains(out.Titles(), "sleep") {
+		if time.Now().After(deadline) {
+			t.Fatalf("titles = %q", out.Titles())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	_ = w.Close()
 }

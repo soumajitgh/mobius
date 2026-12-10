@@ -1014,12 +1014,130 @@
     color: var(--status-queued);
   }
 
-  .terminal-screens {
+  .terminal-tab-label {
+    @apply max-w-40 truncate;
+  }
+
+  /* A shell on screen but not focused keeps a quieter mark. */
+  .terminal-tab[data-shown]:not([data-active]) {
+    @apply text-foreground/80;
+    box-shadow: inset 0 -2px 0 color-mix(in oklch, var(--status-building) 45%, transparent);
+  }
+
+  .terminal-tab[data-active] {
+    box-shadow: inset 0 -2px 0 var(--status-building);
+  }
+
+  .terminal-tab[draggable="true"] {
+    @apply cursor-grab active:cursor-grabbing;
+  }
+
+  /* Where a dragged tab lands among the others. */
+  .terminal-tab[data-drop="before"] {
+    box-shadow: inset 2px 0 0 var(--status-building);
+  }
+
+  .terminal-tab[data-drop="after"] {
+    box-shadow: inset -2px 0 0 var(--status-building);
+  }
+
+  /* Panes: shells side by side, with dividers that resize them. */
+  .terminal-panes {
+    @apply relative flex min-h-0 flex-1;
+  }
+
+  .terminal-pane {
+    @apply relative flex min-w-0 flex-col;
+    flex-basis: 0;
+  }
+
+  .terminal-pane-header {
+    @apply flex h-7 shrink-0 cursor-grab items-center gap-2 border-b border-border px-3 text-[11px] text-muted-foreground select-none active:cursor-grabbing;
+    background: var(--sidebar);
+  }
+
+  /* One pane needs no header: its tab names it. */
+  .terminal-panes[data-count="1"] .terminal-pane-header {
+    display: none;
+  }
+
+  .terminal-pane[data-focused] .terminal-pane-header {
+    @apply text-foreground;
+    box-shadow: inset 0 -2px 0 var(--status-building);
+  }
+
+  .terminal-pane[data-state="live"] .terminal-tab-dot {
+    background: var(--status-ready);
+  }
+
+  .terminal-pane[data-state="exited"] .terminal-tab-dot,
+  .terminal-pane[data-state="replaced"] .terminal-tab-dot,
+  .terminal-pane[data-state="offline"] .terminal-tab-dot {
+    @apply bg-muted-foreground/50;
+  }
+
+  .terminal-pane-name {
+    @apply min-w-0 flex-1 truncate font-medium;
+  }
+
+  .terminal-pane-close {
+    @apply grid size-5 place-items-center rounded text-sm leading-none hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring;
+  }
+
+  .terminal-pane-body {
     @apply relative min-h-0 flex-1;
   }
 
   .terminal-screen {
     @apply absolute inset-0 py-2 ps-3 pe-1;
+  }
+
+  /* While a shell is dragged, panes take the drag, not the terminals. */
+  .terminal[data-dragging] .terminal-pane-body {
+    @apply pointer-events-none;
+  }
+
+  .terminal-pane[data-drop]::after {
+    @apply pointer-events-none absolute inset-y-0 z-10 rounded-sm;
+    content: "";
+    border: 2px solid var(--status-building);
+    background: color-mix(in oklch, var(--status-building) 16%, transparent);
+  }
+
+  .terminal-pane[data-drop="left"]::after {
+    @apply left-0 w-1/2;
+  }
+
+  .terminal-pane[data-drop="right"]::after {
+    @apply right-0 w-1/2;
+  }
+
+  .terminal-pane[data-drop="center"]::after {
+    @apply inset-x-0;
+  }
+
+  .terminal-divider {
+    @apply relative w-px shrink-0 cursor-col-resize bg-border outline-none;
+  }
+
+  /* A wider grip than the line it draws. */
+  .terminal-divider::before {
+    @apply absolute inset-y-0 -left-1.5 z-10 w-3;
+    content: "";
+  }
+
+  .terminal-divider:hover,
+  .terminal-divider:focus-visible,
+  .terminal[data-resizing] .terminal-divider {
+    background: var(--status-building);
+  }
+
+  .terminal[data-resizing] {
+    @apply cursor-col-resize select-none;
+  }
+
+  .terminal[data-resizing] .terminal-pane-body {
+    @apply pointer-events-none;
   }
 
   .terminal-screen .xterm {

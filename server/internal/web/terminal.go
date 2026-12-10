@@ -41,6 +41,7 @@ func (a projectAdmin) terminals() sessionTerminals {
 type terminalJSON struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
+	Title    string `json:"title"`
 	Running  bool   `json:"running"`
 	ExitCode int    `json:"exitCode"`
 }
@@ -48,7 +49,7 @@ type terminalJSON struct {
 func terminalList(infos []session.TerminalInfo) []terminalJSON {
 	out := make([]terminalJSON, 0, len(infos))
 	for _, t := range infos {
-		out = append(out, terminalJSON{ID: t.ID, Name: t.Name, Running: t.Running, ExitCode: t.ExitCode})
+		out = append(out, terminalJSON{ID: t.ID, Name: t.Name, Title: t.Title, Running: t.Running, ExitCode: t.ExitCode})
 	}
 	return out
 }
@@ -131,9 +132,11 @@ func writeTerminalJSON(w http.ResponseWriter, status int, body any) {
 }
 
 // terminalControl is a text message on a terminal's socket. The browser
-// sends resize; the server sends end when the stream stops, saying why.
+// sends resize; the server sends title when the program in the shell's
+// foreground changes, and end when the stream stops, saying why.
 type terminalControl struct {
 	Type   string `json:"type"`
+	Title  string `json:"title,omitempty"`
 	Cols   uint16 `json:"cols,omitempty"`
 	Rows   uint16 `json:"rows,omitempty"`
 	Reason string `json:"reason,omitempty"`
@@ -205,6 +208,13 @@ func (a projectAdmin) terminalSocket(w http.ResponseWriter, r *http.Request) {
 		}
 		replay = replay[n:]
 	}
+	sendTitle := func(title string) bool {
+		data, err := json.Marshal(terminalControl{Type: "title", Title: title})
+		return err == nil && write(websocket.MessageText, data)
+	}
+	if view.Title != "" && !sendTitle(view.Title) {
+		return
+	}
 	ping := time.NewTicker(terminalPing)
 	defer ping.Stop()
 	for {
@@ -221,7 +231,7 @@ func (a projectAdmin) terminalSocket(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return
 			}
-		case chunk, open := <-view.Output:
+		case e, open := <-view.Events:
 			if !open {
 				reason, code := view.Ended()
 				end := terminalControl{Type: "end", Reason: reason}
@@ -234,7 +244,13 @@ func (a projectAdmin) terminalSocket(w http.ResponseWriter, r *http.Request) {
 				_ = conn.Close(websocket.StatusNormalClosure, reason)
 				return
 			}
-			if !write(websocket.MessageBinary, chunk) {
+			if e.Title != "" {
+				if !sendTitle(e.Title) {
+					return
+				}
+				continue
+			}
+			if !write(websocket.MessageBinary, e.Output) {
 				return
 			}
 		}

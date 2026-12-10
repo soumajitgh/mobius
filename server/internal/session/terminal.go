@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -37,6 +38,9 @@ var ErrTerminalLimit = errors.New("session has too many terminals")
 type TerminalInfo struct {
 	ID   string
 	Name string
+	// Title names the program in the shell's foreground, such as bash or
+	// npm; empty until the runner reports one.
+	Title string
 	// Running is false once the shell exited; ExitCode is then its code.
 	Running   bool
 	ExitCode  int
@@ -58,8 +62,11 @@ type terminal struct {
 	// inputMu keeps frames whole when several writers send input.
 	inputMu sync.Mutex
 
-	mu       sync.Mutex
+	mu sync.Mutex
+	// pending holds a frame the runner has only partly written.
+	pending  []byte
 	scroll   []byte
+	title    string
 	view     *TerminalView
 	running  bool
 	exitCode int
@@ -70,28 +77,60 @@ type terminal struct {
 func (t *terminal) info() TerminalInfo {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return TerminalInfo{ID: t.id, Name: t.name, Running: t.running, ExitCode: t.exitCode, CreatedAt: t.created}
+	return TerminalInfo{ID: t.id, Name: t.name, Title: t.title, Running: t.running, ExitCode: t.exitCode, CreatedAt: t.created}
 }
 
-// Write takes the shell's output: it keeps the latest scrollback and passes
-// the output to the current view.
+// Write takes the runner's frames: output joins the scrollback and a title
+// names the shell; both go to the current view.
 func (t *terminal) Write(p []byte) (int, error) {
-	chunk := slices.Clone(p)
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.scroll = append(t.scroll, chunk...)
-	if over := len(t.scroll) - terminalScrollback; over > 0 {
-		t.scroll = slices.Clone(t.scroll[over:])
+	t.pending = append(t.pending, p...)
+	for {
+		r := bytes.NewReader(t.pending)
+		kind, payload, err := protocol.ReadTerminalFrame(r)
+		if err != nil {
+			if !errors.Is(err, io.EOF) && len(t.pending) >= 5+protocol.MaxTerminalFrame {
+				return 0, err
+			}
+			// Wait for the rest of the frame.
+			break
+		}
+		t.pending = t.pending[len(t.pending)-r.Len():]
+		switch kind {
+		case protocol.TerminalOutput:
+			t.scroll = append(t.scroll, payload...)
+			if over := len(t.scroll) - terminalScrollback; over > 0 {
+				t.scroll = slices.Clone(t.scroll[over:])
+			}
+			t.emit(TerminalEvent{Output: payload})
+		case protocol.TerminalTitle:
+			t.title = string(payload)
+			t.emit(TerminalEvent{Title: t.title})
+		}
 	}
+	if len(t.pending) == 0 {
+		t.pending = nil
+	}
+	return len(p), nil
+}
+
+// emit passes an event to the current view. Callers hold t.mu.
+func (t *terminal) emit(e TerminalEvent) {
 	if v := t.view; v != nil {
 		select {
-		case v.out <- chunk:
+		case v.out <- e:
 		default:
 			// The reader fell behind: drop it rather than the shell's output.
 			t.detach(v, "slow")
 		}
 	}
-	return len(p), nil
+}
+
+// TerminalEvent is new output from a shell, or a new title for it.
+type TerminalEvent struct {
+	Output []byte
+	Title  string
 }
 
 // detach ends v's stream; an unwatched shell starts its grace timer.
@@ -128,20 +167,22 @@ func (t *terminal) arm() {
 // TerminalView streams one shell to one reader. A new view of the same shell
 // replaces the old one.
 type TerminalView struct {
-	// Replay is the shell's recent output, to show before Output.
+	// Replay is the shell's recent output, to show before Events, and
+	// Title its current title.
 	Replay []byte
-	// Output carries new output. It closes when the shell exits, when
-	// another view replaces this one, when the reader falls behind or when
-	// the view closes; Ended says which.
-	Output <-chan []byte
+	Title  string
+	// Events carries new output and titles. It closes when the shell exits,
+	// when another view replaces this one, when the reader falls behind or
+	// when the view closes; Ended says which.
+	Events <-chan TerminalEvent
 
-	out    chan []byte
+	out    chan TerminalEvent
 	t      *terminal
 	reason string
 }
 
 // Ended reports why Output closed: "exited" with the shell's exit code,
-// "replaced", "slow", "closed" or "detached". Call it after Output closes.
+// "replaced", "slow", "closed" or "detached". Call it after Events closes.
 func (v *TerminalView) Ended() (reason string, exitCode int) {
 	v.t.mu.Lock()
 	defer v.t.mu.Unlock()
@@ -265,8 +306,8 @@ func (m *Manager) AttachTerminal(sessionID, id string) (*TerminalView, error) {
 	if old := t.view; old != nil {
 		t.detach(old, "replaced")
 	}
-	v := &TerminalView{Replay: slices.Clone(t.scroll), out: make(chan []byte, terminalViewBuffer), t: t}
-	v.Output = v.out
+	v := &TerminalView{Replay: slices.Clone(t.scroll), Title: t.title, out: make(chan TerminalEvent, terminalViewBuffer), t: t}
+	v.Events = v.out
 	if t.idle != nil {
 		t.idle.Stop()
 	}
