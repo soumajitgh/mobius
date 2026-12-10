@@ -34,11 +34,13 @@ func (c savedConnection) metadata(id string) llm.ConnectionMetadata {
 
 type connections map[uuid.UUID]map[string]savedConnection
 type profiles map[uuid.UUID]map[string]llm.Profile
+type defaultProfiles map[uuid.UUID]string
 
 type catalog struct {
-	Connections   connections `json:"connections"`
-	Profiles      profiles    `json:"profiles,omitempty"`
-	ChatGPTHostID string      `json:"chatgpt_host_id,omitempty"`
+	Connections     connections     `json:"connections"`
+	Profiles        profiles        `json:"profiles,omitempty"`
+	DefaultProfiles defaultProfiles `json:"default_profiles,omitempty"`
+	ChatGPTHostID   string          `json:"chatgpt_host_id,omitempty"`
 }
 
 func (c catalog) usesConnection(owner uuid.UUID, connectionID string) bool {

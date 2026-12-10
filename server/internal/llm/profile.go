@@ -46,8 +46,16 @@ type ProfileResolver interface {
 	ResolveProfile(ctx context.Context, ownerID uuid.UUID, id string) (ResolvedProfile, error)
 }
 
+// DefaultProfileResolver reports an account's default LLM profile ID, or ""
+// when none is configured.
+type DefaultProfileResolver interface {
+	DefaultProfile(ctx context.Context, ownerID uuid.UUID) (string, error)
+}
+
 type ProfileStore interface {
 	ProfileResolver
+	DefaultProfileResolver
+	SetDefaultProfile(ctx context.Context, ownerID uuid.UUID, id string) error
 	SetThinking(ctx context.Context, owner uuid.UUID, id, model string, index int) error
 	SaveProfile(ctx context.Context, ownerID uuid.UUID, profile Profile) error
 	UpdateProfile(ctx context.Context, ownerID uuid.UUID, profile Profile) error

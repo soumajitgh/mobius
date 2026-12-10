@@ -1221,6 +1221,30 @@
     @apply grid justify-items-center gap-1 py-16 text-center;
   }
 
+  .chat-skeleton {
+    @apply grid gap-6 py-8;
+  }
+
+  .chat-skeleton-status {
+    @apply inline-flex items-center justify-center gap-2 text-sm text-muted-foreground;
+  }
+
+  .chat-skeleton-group {
+    @apply mx-auto grid w-full max-w-2xl gap-5;
+  }
+
+  .chat-skeleton-bubble {
+    @apply ml-auto h-10 w-48 animate-pulse rounded-2xl bg-muted/60;
+  }
+
+  .chat-skeleton-lines {
+    @apply grid gap-2.5;
+  }
+
+  .chat-skeleton-line {
+    @apply block h-3.5 animate-pulse rounded-md bg-muted/50;
+  }
+
   .chat-item {
     @apply grid min-w-0;
   }

@@ -131,7 +131,7 @@ func sandboxLifecycle(s session.Session, activity sessionActivity) string {
 }
 
 // sessionProfile picks the LLM profile for a new session: the one the form
-// names, else the first usable one.
+// names, else the account's default profile when usable, else the first usable one.
 func (a projectAdmin) sessionProfile(ctx context.Context, owner uuid.UUID, _ string, requested string) (string, error) {
 	profiles, err := a.profiles(ctx, owner)
 	if err != nil {
@@ -145,6 +145,11 @@ func (a projectAdmin) sessionProfile(ctx context.Context, owner uuid.UUID, _ str
 			return requested, nil
 		}
 		return "", nil
+	}
+	if a.llm != nil {
+		if def, err := a.llm.DefaultProfile(ctx, owner); err == nil && usable(def) {
+			return def, nil
+		}
 	}
 	if len(profiles) > 0 {
 		return profiles[0].ID, nil
@@ -241,6 +246,8 @@ func (a projectAdmin) sessionPage(w http.ResponseWriter, r *http.Request) {
 	var err error
 	if s.Status == session.Ready {
 		view.Chat, err = a.chatView(r, s)
+	} else if s.Status == session.Starting {
+		view.Chat = pages.ChatView{Enabled: a.Conversations != nil}
 	}
 	if err != nil {
 		a.logger.Errorw("load session", "session", s.ID, "error", err)
@@ -259,6 +266,7 @@ func (a projectAdmin) sessionStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view := a.sessionView(r, s)
+	w.Header().Set("X-Session-Status", string(s.Status))
 	if isHTMX(r) && s.Status != session.Starting {
 		w.Header().Set("HX-Refresh", "true")
 	}

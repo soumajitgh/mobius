@@ -49,6 +49,7 @@ func (a llmAdmin) routes(r chi.Router, limit func(http.Handler) http.Handler) {
 	r.Get("/settings/llm-profiles/{id}/edit", a.profileForm)
 	r.Post("/settings/llm-profiles/{id}/edit", a.profileForm)
 	r.Post("/settings/llm-profiles/{id}/thinking", a.updateThinking)
+	r.Post("/settings/llm-profiles/{id}/default", a.setDefaultProfile)
 	r.Post("/settings/llm-profiles/{id}/remove", a.removeProfile)
 }
 
@@ -104,10 +105,15 @@ func (a llmAdmin) renderSettings(w http.ResponseWriter, r *http.Request, status 
 		renderLookupError(w, r, err)
 		return
 	}
+	defaultProfile, err := a.llm.DefaultProfile(r.Context(), owner)
+	if err != nil {
+		renderLookupError(w, r, err)
+		return
+	}
 	view.LLMAvailable = true
 	view.ProviderOptions = providerOptions
 	view.Connections = connectionRows(connections)
-	view.Profiles = profileRows(profiles, view.Connections)
+	view.Profiles = profileRows(profiles, view.Connections, defaultProfile)
 	view.LocalOAuth = localOAuth(r)
 	view.Saved = highlightID(r)
 	if n, err := strconv.Atoi(r.URL.Query().Get("created")); err == nil && n > 0 && n <= 20 {

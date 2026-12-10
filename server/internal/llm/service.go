@@ -36,7 +36,10 @@ type Service struct {
 	chatGPT   ChatGPTAuthenticator
 }
 
-var _ ProfileResolver = (*Service)(nil)
+var (
+	_ ProfileResolver        = (*Service)(nil)
+	_ DefaultProfileResolver = (*Service)(nil)
+)
 
 func NewService(store Store, validator APIKeyValidator, chatGPT ChatGPTAuthenticator) *Service {
 	return &Service{store: store, validator: validator, chatGPT: chatGPT}
@@ -98,6 +101,14 @@ func (s *Service) DeleteProfile(ctx context.Context, owner uuid.UUID, id string)
 
 func (s *Service) SetThinking(ctx context.Context, owner uuid.UUID, id, model string, index int) error {
 	return s.store.SetThinking(ctx, owner, id, model, index)
+}
+
+func (s *Service) DefaultProfile(ctx context.Context, owner uuid.UUID) (string, error) {
+	return s.store.DefaultProfile(ctx, owner)
+}
+
+func (s *Service) SetDefaultProfile(ctx context.Context, owner uuid.UUID, id string) error {
+	return s.store.SetDefaultProfile(ctx, owner, id)
 }
 
 // SyncEnvironmentKeys reconciles server-managed connections and auto-seeds starter

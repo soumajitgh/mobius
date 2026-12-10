@@ -13,9 +13,11 @@ document.addEventListener('alpine:init', () => {
   window.Alpine.data('sessionChat', () => {
     // Browser objects stay outside Alpine's reactive proxy.
     let source = null;
+    let statusTimer = null;
     let after = '0';
 
     return {
+      starting: false,
       running: false,
       sending: false,
       switching: false,
@@ -27,7 +29,14 @@ document.addEventListener('alpine:init', () => {
         return !this.running;
       },
 
+      get notStarting() {
+        return !this.starting;
+      },
+
       get hint() {
+        if (this.starting) {
+          return 'Starting session… You can type now and send once it is ready.';
+        }
         if (this.$root.dataset.stream && !this.connected) {
           return 'Reconnecting to the session…';
         }
@@ -36,6 +45,7 @@ document.addEventListener('alpine:init', () => {
 
       init() {
         const root = this.$root;
+        this.starting = root.dataset.starting === 'true';
         this.running = root.dataset.running === 'true';
         after = root.dataset.after || '0';
         this.$refs.log.addEventListener('scroll', () => {
@@ -44,15 +54,55 @@ document.addEventListener('alpine:init', () => {
         }, { passive: true });
         this.scrollToEnd();
         root.querySelectorAll('[data-picker]').forEach(setUpPicker);
-        if (root.dataset.stream) {
+        if (this.starting) {
+          this.pollStatus();
+        } else if (root.dataset.stream) {
           this.connect(root.dataset.stream);
         }
       },
 
       destroy() {
+        if (statusTimer) {
+          clearTimeout(statusTimer);
+          statusTimer = null;
+        }
         if (source) {
           source.close();
           source = null;
+        }
+      },
+
+      async pollStatus() {
+        const url = this.$root.dataset.statusUrl;
+        if (!url || !this.starting) {
+          return;
+        }
+        try {
+          const response = await fetch(url, { cache: 'no-store' });
+          const state = response.headers.get('X-Session-Status');
+          if (state === 'ready') {
+            this.starting = false;
+            this.$root.closest('.session-page')?.setAttribute('data-state', 'ready');
+            this.$refs.items.querySelectorAll('[data-chat-skeleton]').forEach(el => el.remove());
+            const activeDot = document.querySelector('.admin-nav-session[aria-current="page"] .admin-nav-session-dot');
+            if (activeDot) {
+              activeDot.dataset.status = 'live';
+              activeDot.title = 'Live';
+            }
+            if (this.$root.dataset.stream) {
+              this.connect(this.$root.dataset.stream);
+            }
+            return;
+          }
+          if (state && state !== 'starting') {
+            window.location.reload();
+            return;
+          }
+        } catch {
+          // Retry on transient network errors while starting.
+        }
+        if (this.starting) {
+          statusTimer = setTimeout(() => this.pollStatus(), 1000);
         }
       },
 
@@ -78,6 +128,31 @@ document.addEventListener('alpine:init', () => {
         source.addEventListener('state', event => {
           this.running = event.data === 'running';
         });
+        source.addEventListener('title', event => this.updateTitle(event.data));
+      },
+
+      updateTitle(title) {
+        const next = (title || '').trim();
+        if (!next) {
+          return;
+        }
+        document.title = `Mobius · ${next}`;
+        const heading = document.querySelector('.admin-header-title h1');
+        if (heading) {
+          heading.textContent = next;
+        }
+        const activeLink = document.querySelector('.admin-nav-session[aria-current="page"]');
+        if (activeLink) {
+          const label = activeLink.querySelector('.truncate');
+          if (label) {
+            label.textContent = next;
+          }
+          const rename = activeLink.closest('.admin-nav-session-row')?.querySelector('[data-rename-action]');
+          if (rename) {
+            rename.dataset.renameTitle = next;
+            rename.setAttribute('aria-label', `Rename ${next}`);
+          }
+        }
       },
 
       // upsert places an entry, replacing the element with the same ID.
@@ -164,13 +239,16 @@ document.addEventListener('alpine:init', () => {
           return;
         }
         event.preventDefault();
+        if (this.starting) {
+          return;
+        }
         event.target.form.requestSubmit();
       },
 
       async send(event) {
         const form = event.target;
         const input = this.$refs.input;
-        if (this.sending || this.running || this.switching || input.disabled || !input.value.trim()) {
+        if (this.starting || this.sending || this.running || this.switching || input.disabled || !input.value.trim()) {
           return;
         }
         this.sending = true;

@@ -175,14 +175,14 @@ func TestCreateStartsHarness(t *testing.T) {
 	runtime := &fakeRuntime{script: ready}
 	m, _, projectID := setup(t, runtime)
 	s := create(t, m, projectID)
-	if s.Title != "Session 1" || s.Status != session.Starting {
+	if s.Title != session.DefaultTitle || s.Status != session.Starting {
 		t.Fatalf("new session = %+v", s)
 	}
 	done := settled(t, m, s.ID)
 	if done.Status != session.Ready || done.Harness != "OpenCode 2.4.5" || done.HarnessSessionID != "ses_1" || done.StartedAt.IsZero() || done.LastError != "" {
 		t.Fatalf("started session = %+v", done)
 	}
-	if second := create(t, m, projectID); second.Title != "Session 2" {
+	if second := create(t, m, projectID); second.Title != session.DefaultTitle {
 		t.Fatalf("second session title = %q", second.Title)
 	}
 

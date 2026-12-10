@@ -108,11 +108,10 @@ func updateSession(ctx context.Context, q queryer, s *Session) error {
 	return err
 }
 
-// nextTitle numbers sessions within a project.
-func nextTitle(ctx context.Context, q queryer, projectID string) (string, error) {
-	var n int
-	err := q.QueryRowContext(ctx, "SELECT COUNT(*) + 1 FROM project_sessions WHERE project_id=?", projectID).Scan(&n)
-	return fmt.Sprintf("Session %d", n), err
+func hasUserMessages(ctx context.Context, q queryer, sessionID string) (bool, error) {
+	var ok bool
+	err := q.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM session_events WHERE session_id=? AND type=?)", sessionID, EventUserMessage).Scan(&ok)
+	return ok, err
 }
 
 func activeProject(ctx context.Context, q queryer, id string) error {
