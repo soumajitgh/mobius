@@ -385,6 +385,11 @@ type LoginInput struct {
 	Password string              `json:"password"`
 }
 
+// NanoId A record ID; 12 random characters from a-z and 0-9.
+//
+// Example: k3x9q2m7tz1a
+type NanoId = string
+
 // Problem defines model for Problem.
 type Problem struct {
 	Code   string             `json:"code"`
@@ -433,16 +438,24 @@ type Session struct {
 	CreatedAt time.Time       `json:"created_at"`
 
 	// Harness The harness that last started, such as "OpenCode 2.4.5".
-	Harness          *string            `json:"harness,omitempty"`
-	HarnessSessionId *string            `json:"harness_session_id,omitempty"`
-	Id               openapi_types.UUID `json:"id"`
+	Harness          *string `json:"harness,omitempty"`
+	HarnessSessionId *string `json:"harness_session_id,omitempty"`
+
+	// Id A record ID; 12 random characters from a-z and 0-9.
+	//
+	// Example: k3x9q2m7tz1a
+	Id NanoId `json:"id"`
 
 	// LastError Why the latest start failed.
 	LastError *string `json:"last_error,omitempty"`
 
 	// ProfileId The LLM profile the next turn runs on.
-	ProfileId string             `json:"profile_id"`
-	ProjectId openapi_types.UUID `json:"project_id"`
+	ProfileId string `json:"profile_id"`
+
+	// ProjectId A record ID; 12 random characters from a-z and 0-9.
+	//
+	// Example: k3x9q2m7tz1a
+	ProjectId NanoId `json:"project_id"`
 
 	// Running Whether a turn is running.
 	Running   bool          `json:"running"`
@@ -624,11 +637,15 @@ type UpdateAccountInput struct {
 	Password *string              `json:"password,omitempty"`
 }
 
-// ProjectId defines model for ProjectId.
-type ProjectId = openapi_types.UUID
+// ProjectId A record ID; 12 random characters from a-z and 0-9.
+//
+// Example: k3x9q2m7tz1a
+type ProjectId = NanoId
 
-// SessionId defines model for SessionId.
-type SessionId = openapi_types.UUID
+// SessionId A record ID; 12 random characters from a-z and 0-9.
+//
+// Example: k3x9q2m7tz1a
+type SessionId = NanoId
 
 // GetSystemEventsParams defines parameters for GetSystemEvents.
 type GetSystemEventsParams struct {

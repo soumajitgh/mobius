@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/project"
 )
 
@@ -16,7 +16,7 @@ func progressLifecycle(t *testing.T) (*Lifecycle, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := uuid.NewString()
+	id := nanoid.New()
 	if err := os.MkdirAll(ws.LogsPath(id), 0o700); err != nil {
 		t.Fatal(err)
 	}

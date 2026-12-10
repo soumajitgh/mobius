@@ -453,11 +453,14 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description A record ID; 12 random characters from a-z and 0-9.
+         * @example k3x9q2m7tz1a
+         */
+        NanoId: string;
         Session: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            project_id: string;
+            id: components["schemas"]["NanoId"];
+            project_id: components["schemas"]["NanoId"];
             title: string;
             /** @enum {string} */
             status: "starting" | "ready" | "failed";
@@ -701,8 +704,8 @@ export interface components {
         };
     };
     parameters: {
-        ProjectId: string;
-        SessionId: string;
+        ProjectId: components["schemas"]["NanoId"];
+        SessionId: components["schemas"]["NanoId"];
     };
     requestBodies: never;
     headers: never;

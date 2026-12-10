@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	acp "github.com/coder/acp-go-sdk"
-	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 	"golang.org/x/sys/unix"
 )
@@ -25,9 +25,8 @@ type sessionPaths struct {
 }
 
 func pathsFor(id string) (sessionPaths, error) {
-	parsed, err := uuid.Parse(id)
-	if err != nil || parsed == uuid.Nil || parsed.String() != id {
-		return sessionPaths{}, errors.New("session ID must be a canonical UUID")
+	if !nanoid.Valid(id) {
+		return sessionPaths{}, errors.New("session ID must be a 12-character nano ID")
 	}
 	return sessionPaths{
 		ID:        id,

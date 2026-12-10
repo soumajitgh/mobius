@@ -1,7 +1,7 @@
-// Keyboard support for the repository picker and a self-scrolling build log.
-// The admin Content-Security-Policy forbids inline handlers, so behaviour
-// attaches here by delegation. Without JavaScript the picker's options are
-// ordinary submit buttons and the log is a scrollable region.
+// Keyboard support for the repository picker. The admin
+// Content-Security-Policy forbids inline handlers, so behaviour attaches here
+// by delegation. Without JavaScript the picker's options are ordinary submit
+// buttons.
 (() => {
   const options = () => Array.from(document.querySelectorAll('#repository-options [role="option"]'));
 
@@ -79,17 +79,4 @@
     focus?.focus();
     trigger = null;
   });
-
-  // Follow the build log while the reader is at its end. Scrolling up pauses it.
-  const log = document.querySelector('[data-autoscroll]');
-  if (log) {
-    let following = true;
-    const end = () => { log.scrollTop = log.scrollHeight; };
-    log.addEventListener('scroll', () => {
-      following = log.scrollTop + log.clientHeight >= log.scrollHeight - 24;
-    }, { passive: true });
-    new MutationObserver(() => { if (following) end(); }).observe(log, { childList: true });
-    log.closest('details')?.addEventListener('toggle', () => { following = true; end(); });
-    end();
-  }
 })();

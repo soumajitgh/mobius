@@ -41,6 +41,9 @@ var formJS []byte
 //go:embed assets/dialog.js
 var dialogJS []byte
 
+//go:embed assets/nav.js
+var navJS []byte
+
 //go:embed assets/profiles.js
 var profilesJS []byte
 
@@ -71,6 +74,7 @@ var assets = map[string]struct {
 }{
 	"form.js":          {"application/javascript", formJS},
 	"dialog.js":        {"application/javascript", dialogJS},
+	"nav.js":           {"application/javascript", navJS},
 	"profiles.js":      {"application/javascript", profilesJS},
 	"projects.js":      {"application/javascript", projectsJS},
 	"monitoring.js":    {"application/javascript", monitoringJS},

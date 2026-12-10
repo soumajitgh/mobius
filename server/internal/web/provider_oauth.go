@@ -17,6 +17,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/llm/providers/chatgpt"
+	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/web/templates/pages"
 )
 
@@ -62,7 +63,7 @@ func (a *oauthAttempts) start(p identity.Principal, connection string, run func(
 		return "", errOAuthBusy
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, 5*time.Minute)
-	attempt := &oauthAttempt{id: uuid.NewString(), connection: connection, owner: p.User.ID, session: p.Session, cancel: cancel}
+	attempt := &oauthAttempt{id: nanoid.New(), connection: connection, owner: p.User.ID, session: p.Session, cancel: cancel}
 	a.all[attempt.id] = attempt
 	a.mu.Unlock()
 

@@ -10,7 +10,7 @@ import (
 )
 
 func TestReadRequest(t *testing.T) {
-	line := `{"session":"6f1c7a52-6a55-4d8e-9a39-1ea1d7d6f4b8","model":"anthropic/m","config":{"a":1}}` + "\n"
+	line := `{"session":"k3x9q2m7tz1a","model":"anthropic/m","config":{"a":1}}` + "\n"
 	var req protocol.StartRequest
 	err := readRequest(bufio.NewReader(strings.NewReader(line+"trailing input stays unread")), &req)
 	if err != nil || req.Model != "anthropic/m" || string(req.Config) != `{"a":1}` {
@@ -26,12 +26,12 @@ func TestReadRequest(t *testing.T) {
 }
 
 func TestPathsForRejectsNonCanonicalIDs(t *testing.T) {
-	for _, id := range []string{"", "../x", "6F1C7A52-6A55-4D8E-9A39-1EA1D7D6F4B8", "00000000-0000-0000-0000-000000000000"} {
+	for _, id := range []string{"", "../x", "K3X9Q2M7TZ1A", "k3x9q2m7tz1", "6f1c7a52-6a55-4d8e-9a39-1ea1d7d6f4b8"} {
 		if _, err := pathsFor(id); err == nil {
 			t.Errorf("pathsFor(%q) succeeded", id)
 		}
 	}
-	p, err := pathsFor("6f1c7a52-6a55-4d8e-9a39-1ea1d7d6f4b8")
+	p, err := pathsFor("k3x9q2m7tz1a")
 	if err != nil || p.Workspace != "/workspace" || p.home() != "/var/lib/mobius-session/home" {
 		t.Fatalf("pathsFor() = %+v, %v", p, err)
 	}

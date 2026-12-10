@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/server/internal/nanoid"
 )
 
 var (
@@ -71,7 +72,4 @@ type CreateRequest struct {
 	ProfileID string
 }
 
-func validID(id string) bool {
-	parsed, err := uuid.Parse(id)
-	return err == nil && parsed != uuid.Nil && parsed.String() == id
-}
+func validID(id string) bool { return nanoid.Valid(id) }

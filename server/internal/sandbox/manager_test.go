@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/database"
+	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/sandbox/docker"
@@ -84,7 +85,7 @@ func TestInitializeProjectSandbox(t *testing.T) {
 	if _, err := first.Get(ctx, p.ID); !errors.Is(err, sandbox.ErrNotFound) {
 		t.Fatalf("new project has a sandbox: %v", err)
 	}
-	if _, err := first.Initialize(ctx, uuid.NewString()); !errors.Is(err, project.ErrNotFound) {
+	if _, err := first.Initialize(ctx, nanoid.New()); !errors.Is(err, project.ErrNotFound) {
 		t.Fatalf("initialize missing project: %v", err)
 	}
 
@@ -113,7 +114,7 @@ func TestInitializeProjectSandbox(t *testing.T) {
 			t.Fatalf("duplicate sandbox %q for project %q", id, p.ID)
 		}
 	}
-	sid := uuid.NewString()
+	sid := nanoid.New()
 	if err := first.EnsureSessionRunning(ctx, p.ID, sid); !errors.Is(err, sandbox.ErrUnprovisioned) {
 		t.Fatalf("ensure session running without image: %v", err)
 	}
@@ -155,7 +156,7 @@ func TestMigrateProjectImagePins(t *testing.T) {
 	workspace, err := project.NewWorkspace(projectsDir)
 	check(t, err)
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	ids := []string{uuid.NewString(), uuid.NewString()}
+	ids := []string{nanoid.New(), nanoid.New()}
 	for i, id := range ids {
 		var deletedAt any
 		if i == 1 {

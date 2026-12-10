@@ -47,7 +47,7 @@ templ SessionDetail(p SessionPage) {
 		<div class="session-page" data-state={ p.Status }>
 			<header class="session-header">
 				<p class="flex min-w-0 flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-					<a class="truncate underline-offset-4 hover:underline" href={ templ.SafeURL("/web/projects/" + p.ProjectID) }>{ p.ProjectName }</a>
+					<span class="truncate">{ p.ProjectName }</span>
 					<span aria-hidden="true">·</span>
 					<code class="min-w-0 truncate font-mono" title="This session's Git branch">{ p.Branch }</code>
 				</p>

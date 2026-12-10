@@ -1,6 +1,9 @@
 package components
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 templ siteHeader() {
 	<header class="page-gutters site-header admin-top-row">
@@ -60,8 +63,11 @@ templ adminSidebar(section string) {
 	</aside>
 }
 
-// sidebarProjectList shows projects on wide screens. Each project can list
-// its sessions underneath. Narrow screens link to the projects page instead.
+// sidebarProjectList shows projects on wide screens, each followed by its
+// sessions. Projects are headings, not links: the name folds the sessions
+// away and the other actions sit in a menu that appears on hover. Sessions
+// line up with their project and carry a dot for their sandbox's lifecycle.
+// Narrow screens link to the projects page.
 templ sidebarProjectList(section string, projects []NavProject) {
 	<section class="admin-nav-group" aria-labelledby="admin-nav-projects-title">
 		<div class="admin-nav-heading">
@@ -83,40 +89,84 @@ templ sidebarProjectList(section string, projects []NavProject) {
 		} else {
 			<ul class="admin-nav-projects">
 				for _, p := range projects {
-					<li>
-						<div class="admin-nav-project-row">
-							<a
-								href={ templ.SafeURL(p.Href) }
-								class="admin-nav-link admin-nav-project"
-								if section == "project/"+p.ID {
-									aria-current="page"
+					<li class="admin-nav-project">
+						<div class="admin-nav-row admin-nav-project-row">
+							if len(p.Sessions) > 0 {
+								<button
+									type="button"
+									class="admin-nav-row-label admin-nav-fold"
+									aria-expanded={ fmt.Sprint(!sessionsFolded(p, section)) }
+									aria-controls={ "nav-sessions-" + p.ID }
+									data-fold={ p.ID }
+									title={ foldTitle(sessionsFolded(p, section)) }
+								>
+									<span class="min-w-0 truncate">{ p.Name }</span>
+									<svg class="admin-nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+								</button>
+							} else {
+								<span class="admin-nav-row-label">
+									<span class="min-w-0 truncate">{ p.Name }</span>
+								</span>
+							}
+							if p.RetryBuildAction != "" {
+								// A failed build swaps the status dot for a retry button.
+								@navRetryForm(p.RetryBuildAction) {
+									<button type="submit" class="admin-nav-action admin-nav-retry" aria-label={ "Sandbox build failed. Retry build for " + p.Name } title="Build failed · Retry build">
+										@retryIcon()
+									</button>
 								}
-							>
-								@folderIcon()
-								<span class="min-w-0 flex-1 truncate">{ p.Name }</span>
+							} else {
 								<span class="admin-nav-status" data-status={ p.Status } title={ projectStatusLabel(p.Status) }>
 									<span class="sr-only">{ projectStatusLabel(p.Status) }</span>
 								</span>
-							</a>
-							if p.NewSessionAction != "" {
-								<form class="admin-nav-project-action" method="post" action={ templ.SafeURL(p.NewSessionAction) }>
-									<button type="submit" class="admin-nav-action" aria-label={ "New session in " + p.Name } title="New session">
-										<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.38 3.62a1 1 0 0 1 3 3L7.37 18.64a2 2 0 0 1-.85.5l-2.87.84a.5.5 0 0 1-.62-.62l.84-2.87a2 2 0 0 1 .5-.85z"></path></svg>
-									</button>
-								</form>
 							}
+							<span class="admin-nav-row-actions">
+								if p.NewSessionAction != "" {
+									<form method="post" action={ templ.SafeURL(p.NewSessionAction) }>
+										<button type="submit" class="admin-nav-action" aria-label={ "New session in " + p.Name } title="New session">
+											<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>
+										</button>
+									</form>
+								}
+								@navMenu("project-menu-"+p.ID, "Actions for "+p.Name) {
+									if p.RebuildAction != "" {
+										@navRetryForm(p.RebuildAction) {
+											<button type="submit" class="admin-nav-menu-item" role="menuitem">
+												@retryIcon()
+												if p.RetryBuildAction != "" {
+													Retry build
+												} else {
+													Rebuild sandbox
+												}
+											</button>
+										}
+									}
+									@navDelete(p.DeleteAction, "Delete project", "Delete “"+p.Name+"”? Its sessions are deleted with it, along with their sandboxes and workspaces.")
+								}
+							</span>
 						</div>
 						if len(p.Sessions) > 0 {
-							<ul class="admin-nav-sessions" aria-label={ p.Name + " sessions" }>
+							<ul id={ "nav-sessions-" + p.ID } class="admin-nav-sessions" aria-label={ p.Name + " sessions" } hidden?={ sessionsFolded(p, section) }>
 								for _, session := range p.Sessions {
-									<li>
+									<li class="admin-nav-row admin-nav-session-row">
 										<a
 											href={ templ.SafeURL(session.Href) }
 											class="admin-nav-session"
 											if section == "session/"+session.ID {
 												aria-current="page"
 											}
-										>{ session.Title }</a>
+										>
+											<span class="admin-nav-session-marker" aria-hidden="true">
+												<span class="admin-nav-session-dot" data-status={ session.Status } title={ sessionStatusLabel(session.Status) }></span>
+											</span>
+											<span class="min-w-0 flex-1 truncate">{ session.Title }</span>
+											<span class="sr-only">{ ", " + sessionStatusLabel(session.Status) }</span>
+										</a>
+										<span class="admin-nav-row-actions">
+											@navMenu("session-menu-"+session.ID, "Actions for "+session.Title) {
+												@navDelete(session.DeleteAction, "Delete session", "Delete “"+session.Title+"”? Its sandbox and workspace are removed.")
+											}
+										</span>
 									</li>
 								}
 							</ul>
@@ -126,6 +176,43 @@ templ sidebarProjectList(section string, projects []NavProject) {
 			</ul>
 		}
 	</section>
+}
+
+// navMenu is a row's overflow menu. It opens as a native popover, so it
+// needs no JavaScript and is not clipped by the scrolling sidebar; nav.js
+// places it beside its button.
+templ navMenu(id, label string) {
+	<button type="button" class="admin-nav-action" popovertarget={ id } aria-haspopup="menu" aria-label={ label } title="More actions">
+		<svg class="admin-nav-dots" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5.5" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="12" cy="18.5" r="1"></circle></svg>
+	</button>
+	<div id={ id } class="admin-nav-menu" popover="auto" role="menu" aria-label={ label }>
+		{ children... }
+	</div>
+}
+
+// navDelete is a destructive menu item. nav.js asks for confirmation first,
+// and the server returns to the current page unless it was the item deleted.
+templ navDelete(action, label, confirm string) {
+	<form method="post" action={ templ.SafeURL(action) } data-confirm={ confirm }>
+		<input type="hidden" name="return" value={ returnPath(ctx) }/>
+		<button type="submit" class="admin-nav-menu-item" data-variant="destructive" role="menuitem">
+			<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"></path><path d="M10 11v6M14 11v6"></path><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"></path><path d="M9 7V4h6v3"></path></svg>
+			{ label }
+		</button>
+	</form>
+}
+
+// navRetryForm queues the project's sandbox build again and comes back to
+// the current page. Sessions move to the new image the next time they start.
+templ navRetryForm(action string) {
+	<form method="post" action={ templ.SafeURL(action) }>
+		<input type="hidden" name="return" value={ returnPath(ctx) }/>
+		{ children... }
+	</form>
+}
+
+templ retryIcon() {
+	<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.64-6.36L3 8.3"></path><path d="M3 3.5v4.8h4.8"></path></svg>
 }
 
 templ folderIcon() {

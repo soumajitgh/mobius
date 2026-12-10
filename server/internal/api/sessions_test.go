@@ -16,6 +16,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/identity"
+	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/push"
 	"github.com/soumajitgh/mobius/server/internal/session"
 )
@@ -36,7 +37,7 @@ func newFakeSessions() *fakeSessions {
 func (f *fakeSessions) Create(_ context.Context, req session.CreateRequest) (*session.Session, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	s := &session.Session{ID: uuid.NewString(), ProjectID: req.ProjectID, OwnerID: req.OwnerID, ProfileID: req.ProfileID, Title: "Session 1", Status: session.Starting, Approval: session.ApprovalAuto, CreatedAt: time.Now()}
+	s := &session.Session{ID: nanoid.New(), ProjectID: req.ProjectID, OwnerID: req.OwnerID, ProfileID: req.ProfileID, Title: "Session 1", Status: session.Starting, Approval: session.ApprovalAuto, CreatedAt: time.Now()}
 	f.sessions[s.ID] = s
 	return s, nil
 }
@@ -227,7 +228,7 @@ func newStoppableSessionAPI(t *testing.T, stopping context.Context) sessionAPI {
 	api.PushRoutes(r, devices, auth)
 	server := httptest.NewServer(r)
 	t.Cleanup(server.Close)
-	return sessionAPI{server: server, fake: fake, devices: devices, owner: uuid.New(), project: uuid.NewString()}
+	return sessionAPI{server: server, fake: fake, devices: devices, owner: uuid.New(), project: nanoid.New()}
 }
 
 func (a sessionAPI) do(t *testing.T, method, path, body string, user uuid.UUID) (*http.Response, map[string]any) {
@@ -266,7 +267,7 @@ func TestSessionAPI(t *testing.T) {
 	if resp, _ := a.do(t, "GET", path, "", uuid.New()); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("foreign get = %d", resp.StatusCode)
 	}
-	if resp, _ := a.do(t, "GET", "/api/v1/projects/"+uuid.NewString()+"/sessions/"+id, "", a.owner); resp.StatusCode != http.StatusNotFound {
+	if resp, _ := a.do(t, "GET", "/api/v1/projects/"+nanoid.New()+"/sessions/"+id, "", a.owner); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("get under another project = %d", resp.StatusCode)
 	}
 

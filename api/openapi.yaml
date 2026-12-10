@@ -561,12 +561,12 @@ components:
       name: projectId
       in: path
       required: true
-      schema: {type: string, format: uuid}
+      schema: {$ref: "#/components/schemas/NanoId"}
     SessionId:
       name: sessionId
       in: path
       required: true
-      schema: {type: string, format: uuid}
+      schema: {$ref: "#/components/schemas/NanoId"}
   responses:
     Problem:
       description: Request error. Codes include invalid_cursor, stream_reset, not_ready, session_busy, session_not_ready, invalid_profile, invalid_approval, permission_not_pending and invalid_push_device.
@@ -575,12 +575,17 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
   schemas:
+    NanoId:
+      type: string
+      pattern: "^[0-9a-z]{12}$"
+      description: A record ID; 12 random characters from a-z and 0-9.
+      example: k3x9q2m7tz1a
     Session:
       type: object
       required: [id, project_id, title, status, profile_id, approval, branch, running, created_at]
       properties:
-        id: {type: string, format: uuid}
-        project_id: {type: string, format: uuid}
+        id: {$ref: "#/components/schemas/NanoId"}
+        project_id: {$ref: "#/components/schemas/NanoId"}
         title: {type: string}
         status:
           type: string

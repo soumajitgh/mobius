@@ -41,6 +41,7 @@ func (p monitorProjects) Create(context.Context, project.CreateRequest) (*projec
 }
 func (p monitorProjects) Get(context.Context, string) (*project.Project, error) { return nil, nil }
 func (p monitorProjects) List(context.Context) ([]project.Project, error)       { return p, nil }
+func (p monitorProjects) Delete(context.Context, string) error                  { return nil }
 
 type monitorSandboxes []sandbox.Sandbox
 
@@ -49,8 +50,8 @@ func (s monitorSandboxes) List(context.Context) ([]sandbox.Sandbox, error)      
 func (s monitorSandboxes) Progress(string) ([]sandbox.ProgressEvent, error)      { return nil, nil }
 
 const (
-	busyProject = "11111111-1111-4111-8111-111111111111"
-	idleProject = "22222222-2222-4222-8222-222222222222"
+	busyProject = "busyproject1"
+	idleProject = "idleproject1"
 )
 
 func monitoringFixture(t *testing.T) (*fakeMonitor, http.Handler) {

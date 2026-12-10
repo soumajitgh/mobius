@@ -78,7 +78,6 @@ type MonitorSummary struct {
 type SandboxRow struct {
 	ProjectID   string
 	Name        string
-	Href        string
 	Slot        int
 	Status      string
 	StatusLabel string
@@ -397,10 +396,10 @@ templ SandboxTable(s MonitorSummary, oob bool) {
 						for _, row := range s.Sandboxes {
 							<tr data-running?={ row.Running }>
 								<th scope="row" class="font-normal">
-									<a class="sandbox-name" href={ templ.SafeURL(row.Href) }>
+									<span class="sandbox-name">
 										<span class="series-swatch" data-slot={ fmt.Sprint(row.Slot) } aria-hidden="true"></span>
 										<span class="truncate">{ row.Name }</span>
-									</a>
+									</span>
 								</th>
 								<td>
 									<div class="grid gap-1">

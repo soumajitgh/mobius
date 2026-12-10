@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/moby/moby/client"
+	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
@@ -68,7 +68,7 @@ func TestDockerLifecycle(t *testing.T) {
 		base.ID, img, tag, p.ID)
 
 	// Prepare two isolated session workspaces on the same project.
-	sid1, sid2 := uuid.NewString(), uuid.NewString()
+	sid1, sid2 := nanoid.New(), nanoid.New()
 	check(t, workspace.PrepareSessionWorkspace(ctx, p.ID, sid1, protocol.Branch(sid1)))
 	check(t, workspace.PrepareSessionWorkspace(ctx, p.ID, sid2, protocol.Branch(sid2)))
 
