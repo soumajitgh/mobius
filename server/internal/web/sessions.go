@@ -84,11 +84,41 @@ func (a projectAdmin) navSessions(ctx context.Context) map[string][]components.N
 		a.logger.Warnw("list sessions for navigation", "error", err)
 		return nil
 	}
+	activity, _ := a.Sessions.(sessionActivity)
 	out := map[string][]components.NavSession{}
 	for _, s := range sessions {
-		out[s.ProjectID] = append(out[s.ProjectID], components.NavSession{ID: s.ID, Title: s.Title, Href: sessionURL(s.ProjectID, s.ID)})
+		url := sessionURL(s.ProjectID, s.ID)
+		out[s.ProjectID] = append(out[s.ProjectID], components.NavSession{
+			ID: s.ID, Title: s.Title, Href: url, Status: sandboxLifecycle(s, activity), DeleteAction: url + "/delete",
+		})
 	}
 	return out
+}
+
+// sessionActivity reports what a session's sandbox is doing now. The session
+// manager implements it; without it the sidebar knows only stored status.
+type sessionActivity interface {
+	// Running reports whether the agent is running a turn.
+	Running(id string) bool
+	// Live reports whether the sandbox is up with its harness attached.
+	Live(id string) bool
+}
+
+// sandboxLifecycle picks the sidebar marker for a session's sandbox.
+func sandboxLifecycle(s session.Session, activity sessionActivity) string {
+	switch {
+	case s.Status == session.Starting:
+		return components.SessionStarting
+	case s.Status != session.Ready:
+		return components.SessionFailed
+	case activity == nil:
+		return components.SessionLive
+	case activity.Running(s.ID):
+		return components.SessionWorking
+	case activity.Live(s.ID):
+		return components.SessionLive
+	}
+	return components.SessionIdle
 }
 
 // sessionReady reports whether a sandbox can start sessions: it has a
@@ -103,19 +133,6 @@ func (a projectAdmin) canStartSession(ctx context.Context, projectID string) boo
 		return false
 	}
 	return sessionReady(s, a.Jobs.State(projectID))
-}
-
-// sessionRows lists a project's sessions on its page.
-func (a projectAdmin) sessionRows(ctx context.Context, projectID string) ([]pages.SessionRow, error) {
-	sessions, err := a.Sessions.List(ctx, projectID)
-	if err != nil {
-		return nil, err
-	}
-	rows := make([]pages.SessionRow, len(sessions))
-	for i, s := range sessions {
-		rows[i] = pages.SessionRow{ID: s.ID, Title: s.Title, Status: string(s.Status), StatusLabel: sessionStatusLabel(s.Status)}
-	}
-	return rows, nil
 }
 
 // sessionProfile picks the LLM profile for a new session: the one the form
@@ -145,9 +162,8 @@ func (a projectAdmin) createSession(w http.ResponseWriter, r *http.Request) {
 	if !ok || !parseForm(w, r) {
 		return
 	}
-	projectPage := projectsPath + "/" + p.ID
 	if !a.canStartSession(r.Context(), p.ID) {
-		redirectAdmin(w, r, projectPage+"?notice=sandbox")
+		redirectAdmin(w, r, projectsPath+"?notice=sandbox")
 		return
 	}
 	owner := middleware.Principal(r).User.ID
@@ -157,7 +173,7 @@ func (a projectAdmin) createSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if profile == "" {
-		redirectAdmin(w, r, projectPage+"?notice=profile")
+		redirectAdmin(w, r, projectsPath+"?notice=profile")
 		return
 	}
 	s, err := a.Sessions.Create(r.Context(), session.CreateRequest{ProjectID: p.ID, OwnerID: owner, ProfileID: profile})
@@ -167,17 +183,6 @@ func (a projectAdmin) createSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirectAdmin(w, r, sessionURL(s.ProjectID, s.ID))
-}
-
-// sessionNotice explains why the project page refused a new session.
-func sessionNotice(code string) string {
-	switch code {
-	case "sandbox":
-		return "Sessions start once the project's sandbox is built and no build is pending."
-	case "profile":
-		return "Save an LLM profile that uses an API key to start a session."
-	}
-	return ""
 }
 
 // loadSession returns the requested session when it belongs to the caller
@@ -306,7 +311,7 @@ func (a projectAdmin) startSession(w http.ResponseWriter, r *http.Request) {
 
 func (a projectAdmin) deleteSession(w http.ResponseWriter, r *http.Request) {
 	s, ok := a.loadSession(w, r)
-	if !ok {
+	if !ok || !parseForm(w, r) {
 		return
 	}
 	if err := a.Sessions.Delete(r.Context(), s.ID); err != nil && !errors.Is(err, session.ErrNotFound) {
@@ -314,5 +319,5 @@ func (a projectAdmin) deleteSession(w http.ResponseWriter, r *http.Request) {
 		Error(w, r, http.StatusServiceUnavailable)
 		return
 	}
-	redirectAdmin(w, r, projectsPath+"/"+s.ProjectID)
+	redirectAdmin(w, r, returnTo(r, sessionURL(s.ProjectID, s.ID)+"/"))
 }

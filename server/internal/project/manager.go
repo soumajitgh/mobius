@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/server/internal/nanoid"
 )
 
 type manager struct {
@@ -46,11 +46,7 @@ func (m *manager) Create(ctx context.Context, req CreateRequest) (_ *Project, er
 		return nil, err
 	}
 	defer tx.Rollback()
-	id, err := uuid.NewRandom()
-	if err != nil {
-		return nil, fmt.Errorf("generate project ID: %w", err)
-	}
-	p.ID = id.String()
+	p.ID = nanoid.New()
 	p.CreatedAt = time.Now().UTC()
 	p.UpdatedAt = p.CreatedAt
 

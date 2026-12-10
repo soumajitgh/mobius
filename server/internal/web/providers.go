@@ -8,10 +8,10 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/llm/providers"
+	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/web/templates/pages"
 )
 
@@ -89,7 +89,7 @@ func (a llmAdmin) connect(w http.ResponseWriter, r *http.Request) {
 		a.renderProviderSetup(w, r, http.StatusUnprocessableEntity, form)
 		return
 	}
-	connectionID := uuid.NewString()
+	connectionID := nanoid.New()
 	if form.ChatGPT {
 		if !form.LocalOAuth {
 			Error(w, r, http.StatusForbidden)

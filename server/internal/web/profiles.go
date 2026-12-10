@@ -9,9 +9,9 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/llm"
+	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/web/templates/pages"
 )
 
@@ -64,7 +64,7 @@ func (a llmAdmin) profileForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if id == "" {
-		id = uuid.NewString()
+		id = nanoid.New()
 	}
 	form.Connection = r.PostForm.Get("connection")
 	form.Model = strings.TrimSpace(r.PostForm.Get("model"))

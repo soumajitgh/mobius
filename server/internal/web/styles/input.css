@@ -181,7 +181,10 @@
     @apply bg-muted;
   }
 
-  /* Sidebar projects. Narrow screens link to the projects page instead. */
+  /* Sidebar projects. Narrow screens link to the projects page instead.
+     Projects are group headings and their sessions sit beneath them on the
+     same left edge: a session's lifecycle dot takes the column where the
+     project shows its folder icon. Row actions appear on hover or focus. */
   .admin-nav-group {
     @apply mt-4 hidden min-w-0 gap-1 md:grid;
   }
@@ -195,7 +198,7 @@
   }
 
   .admin-nav-action {
-    @apply grid size-6 place-items-center rounded-md text-muted-foreground transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2;
+    @apply grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2;
     outline-color: var(--sidebar-ring);
   }
 
@@ -205,8 +208,13 @@
     stroke-linecap: round;
   }
 
+  .admin-nav-action svg.admin-nav-dots {
+    stroke-width: 2.4;
+  }
+
   .admin-nav-action:hover,
-  .admin-nav-action[aria-current="page"] {
+  .admin-nav-action[aria-current="page"],
+  .admin-nav-action:has(+ :popover-open) {
     background: var(--sidebar-accent);
     color: var(--sidebar-accent-foreground);
   }
@@ -217,45 +225,93 @@
   }
 
   .admin-nav-projects {
-    @apply grid gap-0.5;
+    @apply grid gap-3;
   }
 
   .admin-nav-project {
-    @apply font-normal;
+    @apply grid min-w-0 gap-0.5;
   }
 
-  /* A project row reveals its new-session button on hover or keyboard focus,
-     in place of the status dot. */
-  .admin-nav-project-row {
-    @apply relative;
+  .admin-nav-row {
+    @apply relative flex min-h-8 min-w-0 items-center gap-1 rounded-md pr-1;
   }
 
-  .admin-nav-project-action {
-    @apply absolute top-1/2 right-1 -translate-y-1/2 opacity-0 transition-opacity;
+  .admin-nav-row-label {
+    @apply flex min-h-8 min-w-0 flex-1 items-center gap-1 rounded-md pl-2 text-left text-sm font-medium;
+    color: var(--sidebar-foreground);
   }
 
-  .admin-nav-project-row:hover .admin-nav-project-action,
-  .admin-nav-project-row:focus-within .admin-nav-project-action {
+  /* The project name folds its sessions. Its chevron shows on hover or focus,
+     and stays, pointing right, while the sessions are folded. */
+  .admin-nav-fold {
+    @apply cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2;
+    outline-color: var(--sidebar-ring);
+  }
+
+  .admin-nav-chevron {
+    @apply size-3.5 shrink-0 fill-none stroke-current text-muted-foreground opacity-0 transition-[opacity,transform] duration-150;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .admin-nav-row:hover .admin-nav-chevron,
+  .admin-nav-fold:focus-visible .admin-nav-chevron,
+  .admin-nav-fold[aria-expanded="false"] .admin-nav-chevron {
     @apply opacity-100;
   }
 
-  .admin-nav-project-row:has(.admin-nav-project-action):hover .admin-nav-status,
-  .admin-nav-project-row:has(.admin-nav-project-action):focus-within .admin-nav-status {
-    @apply opacity-0;
+  .admin-nav-fold[aria-expanded="false"] .admin-nav-chevron {
+    @apply -rotate-90;
   }
 
   @media (hover: none) {
-    .admin-nav-project-action {
+    .admin-nav-chevron {
+      @apply opacity-100;
+    }
+  }
+
+  /* Actions take the row's right edge, over the project's status dot. */
+  .admin-nav-row-actions {
+    @apply absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 rounded-md opacity-0 transition-opacity;
+    background: var(--sidebar);
+  }
+
+  .admin-nav-row:hover .admin-nav-row-actions,
+  .admin-nav-row:focus-within .admin-nav-row-actions,
+  .admin-nav-row:has(:popover-open) .admin-nav-row-actions {
+    @apply opacity-100;
+  }
+
+  .admin-nav-row:hover .admin-nav-status,
+  .admin-nav-row:focus-within .admin-nav-status,
+  .admin-nav-row:has(:popover-open) .admin-nav-status {
+    @apply opacity-0;
+  }
+
+  /* A failed build shows its retry button until the row actions cover it;
+     the same retry is the first item in the row's menu. */
+  .admin-nav-retry {
+    color: var(--destructive);
+  }
+
+  .admin-nav-retry:hover {
+    background: color-mix(in oklch, var(--destructive) 14%, transparent);
+    color: var(--destructive);
+  }
+
+  @media (hover: none) {
+    .admin-nav-row-actions {
       @apply opacity-100;
     }
 
-    .admin-nav-project-row:has(.admin-nav-project-action) .admin-nav-status {
+    .admin-nav-project-row .admin-nav-status {
       @apply opacity-0;
     }
   }
 
   .admin-nav-status {
-    @apply size-1.5 shrink-0 rounded-full bg-transparent;
+    @apply mr-2 size-1.5 shrink-0 rounded-full bg-transparent;
   }
 
   .admin-nav-status[data-status="queued"] {
@@ -276,18 +332,92 @@
   }
 
   .admin-nav-sessions {
-    @apply ml-[1.0625rem] grid gap-0.5 border-l py-0.5 pl-2;
-    border-color: var(--sidebar-border);
+    @apply grid gap-0.5;
+  }
+
+  .admin-nav-session-row:hover,
+  .admin-nav-session-row:has(:popover-open),
+  .admin-nav-session-row:has([aria-current="page"]) {
+    background: var(--sidebar-accent);
+  }
+
+  /* Hovered and current rows paint their actions on the row's colour. */
+  .admin-nav-session-row:hover .admin-nav-row-actions,
+  .admin-nav-session-row:has(:popover-open) .admin-nav-row-actions,
+  .admin-nav-session-row:has([aria-current="page"]) .admin-nav-row-actions {
+    background: var(--sidebar-accent);
   }
 
   .admin-nav-session {
-    @apply block truncate rounded-md px-2 py-1 text-xs text-muted-foreground;
+    @apply flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-md pl-2 text-sm text-muted-foreground focus-visible:outline-2 focus-visible:-outline-offset-2;
+    outline-color: var(--sidebar-ring);
   }
 
-  .admin-nav-session:hover,
+  .admin-nav-session-row:hover .admin-nav-session,
   .admin-nav-session[aria-current="page"] {
-    background: var(--sidebar-accent);
     color: var(--sidebar-accent-foreground);
+  }
+
+  .admin-nav-session-marker {
+    @apply grid size-[1.125rem] shrink-0 place-items-center;
+  }
+
+  .admin-nav-session-dot {
+    @apply size-2 rounded-full;
+    background: var(--muted-foreground);
+  }
+
+  .admin-nav-session-dot[data-status="starting"] {
+    background: var(--status-building);
+    animation: status-pulse 1.6s ease-in-out infinite;
+  }
+
+  .admin-nav-session-dot[data-status="working"] {
+    background: var(--status-ready);
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--status-ready) 25%, transparent);
+    animation: status-pulse 1.2s ease-in-out infinite;
+  }
+
+  .admin-nav-session-dot[data-status="live"] {
+    background: var(--status-ready);
+  }
+
+  /* A stopped sandbox is a hollow ring: nothing runs until the next message. */
+  .admin-nav-session-dot[data-status="idle"] {
+    @apply border-[1.5px] bg-transparent;
+    border-color: var(--muted-foreground);
+  }
+
+  .admin-nav-session-dot[data-status="failed"] {
+    background: var(--destructive);
+  }
+
+  /* Row menus open in the top layer; nav.js places them by their button. */
+  .admin-nav-menu {
+    @apply min-w-40 rounded-lg border p-1 shadow-lg;
+    background: var(--popover);
+    color: var(--popover-foreground);
+    border-color: var(--border);
+  }
+
+  .admin-nav-menu-item {
+    @apply flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent;
+  }
+
+  .admin-nav-menu-item[data-variant="destructive"] {
+    color: var(--destructive);
+  }
+
+  .admin-nav-menu-item[data-variant="destructive"]:hover,
+  .admin-nav-menu-item[data-variant="destructive"]:focus-visible {
+    background: color-mix(in oklch, var(--destructive) 12%, transparent);
+  }
+
+  .admin-nav-menu-item svg {
+    @apply size-4 shrink-0 fill-none stroke-current;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   /* New project */
@@ -299,51 +429,6 @@
   /* On large screens the page fits the window and only the log scrolls. */
   .project-page {
     @apply flex min-w-0 flex-col gap-5 lg:h-[calc(100dvh-6.5rem)];
-  }
-
-  .project-layout {
-    @apply grid min-h-0 min-w-0 flex-1 gap-5 lg:grid-cols-[minmax(22rem,26rem)_minmax(0,1fr)];
-  }
-
-  .project-layout > .provision-card {
-    @apply lg:flex lg:min-h-0 lg:flex-col lg:overflow-y-auto;
-  }
-
-  .project-layout .provision-retry {
-    @apply lg:mt-auto;
-  }
-
-  .project-log {
-    @apply flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card;
-  }
-
-  .project-log-header {
-    @apply flex items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5;
-  }
-
-  .project-log .log-pane {
-    @apply h-[28rem] max-h-none min-h-0 rounded-none border-0 bg-transparent px-4 py-3 sm:px-5 lg:h-auto lg:flex-1;
-  }
-
-  /* Project sessions */
-  .project-sessions {
-    @apply grid min-w-0 gap-2;
-  }
-
-  .project-sessions-header {
-    @apply flex min-w-0 flex-wrap items-center justify-between gap-3;
-  }
-
-  .project-session-form {
-    @apply flex min-w-0 flex-wrap items-center gap-2;
-  }
-
-  .project-session-list {
-    @apply flex min-w-0 flex-wrap gap-2;
-  }
-
-  .project-session-link {
-    @apply flex max-w-72 min-w-0 items-center gap-2 rounded-md border border-border px-2.5 py-1 text-sm hover:bg-accent;
   }
 
   /* Session page: the conversation fills the main column; details sit in
@@ -1146,10 +1231,6 @@
     @apply grid min-w-0 gap-4 rounded-xl border border-border bg-card p-4 sm:p-5;
   }
 
-  .provision-header {
-    @apply flex flex-wrap items-start justify-between gap-3;
-  }
-
   .provision-activity {
     @apply flex min-w-0 items-center gap-2.5 rounded-lg bg-muted px-3 py-2 font-mono text-xs;
   }
@@ -1163,105 +1244,6 @@
     @apply absolute inset-0 rounded-full content-[''];
     background: var(--status-building);
     animation: status-ping 1.4s cubic-bezier(0, 0, 0.2, 1) infinite;
-  }
-
-  .stepper {
-    @apply grid;
-  }
-
-  .stepper-item {
-    @apply relative grid grid-cols-[1.5rem_minmax(0,1fr)] gap-3 pb-4 last:pb-0;
-  }
-
-  /* The rail joins each marker to the next. */
-  .stepper-item:not(:last-child)::before {
-    @apply absolute top-6 bottom-0 left-[0.6875rem] w-px bg-border content-[''];
-  }
-
-  .stepper-item[data-state="done"]:not(:last-child)::before {
-    background: var(--status-ready);
-  }
-
-  .stepper-marker {
-    @apply relative z-10 grid size-6 place-items-center rounded-full border border-border bg-card;
-  }
-
-  .stepper-marker svg {
-    @apply size-3.5 fill-none stroke-current;
-    stroke-width: 2.4;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-
-  .stepper-item[data-state="pending"] {
-    @apply text-muted-foreground;
-  }
-
-  .stepper-item[data-state="active"] .stepper-marker {
-    border-color: var(--status-building);
-    border-top-color: transparent;
-    animation: spin 0.9s linear infinite;
-  }
-
-  .stepper-item[data-state="done"] .stepper-marker {
-    background: var(--status-ready);
-    border-color: var(--status-ready);
-    color: var(--background);
-  }
-
-  .stepper-item[data-state="failed"] .stepper-marker,
-  .stepper-item[data-state="cancelled"] .stepper-marker {
-    background: var(--destructive);
-    border-color: var(--destructive);
-    color: var(--background);
-  }
-
-  .stepper-detail {
-    @apply truncate text-xs text-muted-foreground;
-  }
-
-  .stepper-item[data-state="active"] .stepper-detail {
-    @apply text-foreground;
-  }
-
-  .provision-retry {
-    @apply flex flex-wrap items-end gap-2 border-t border-border pt-4;
-  }
-
-  .log-pane {
-    @apply max-h-96 min-h-24 overflow-auto rounded-lg border border-border bg-background p-3 font-mono text-xs leading-5 focus-visible:outline-2 focus-visible:outline-ring;
-  }
-
-  .log-line {
-    @apply grid grid-cols-[auto_4.5rem_minmax(0,1fr)] gap-3;
-  }
-
-  .log-time,
-  .log-step {
-    @apply text-muted-foreground tabular-nums;
-  }
-
-  .log-text {
-    @apply break-words whitespace-pre-wrap;
-  }
-
-  .log-line[data-kind="started"] .log-text {
-    @apply font-semibold;
-  }
-
-  .log-line[data-kind="done"] .log-text,
-  .log-line[data-kind="pass"] .log-text {
-    color: var(--status-ready);
-  }
-
-  .log-line[data-kind="failed"] .log-text,
-  .log-line[data-kind="cancelled"] .log-text,
-  .log-line[data-kind="fail"] .log-text {
-    color: var(--destructive);
-  }
-
-  .log-line[data-kind="advisory"] .log-text {
-    color: var(--status-queued);
   }
 
   /* Monitoring */
@@ -1549,7 +1531,7 @@
   }
 
   .sandbox-name {
-    @apply inline-flex max-w-56 items-center gap-2 font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring;
+    @apply inline-flex max-w-56 items-center gap-2 font-medium text-foreground;
   }
 
   .cell-meter {
@@ -1632,7 +1614,7 @@
   .admin-nav-status,
   .status-pill-dot,
   .provision-pulse::after,
-  .stepper-marker,
+  .admin-nav-session-dot,
   .repo-search-spinner,
   .repo-option-chevron,
   .live-dot,

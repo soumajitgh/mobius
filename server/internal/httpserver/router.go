@@ -8,7 +8,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
-	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/event"
@@ -16,6 +15,7 @@ import (
 	identitymw "github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	"github.com/soumajitgh/mobius/server/internal/llm"
+	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/system"
 	"github.com/soumajitgh/mobius/server/internal/web"
 	"go.uber.org/zap"
@@ -26,7 +26,7 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			start := time.Now()
-			requestID := uuid.New().String()
+			requestID := nanoid.New()
 			w.Header().Set("X-Request-ID", requestID)
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			response := middleware.NewWrapResponseWriter(w, req.ProtoMajor)

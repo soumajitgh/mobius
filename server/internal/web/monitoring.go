@@ -216,7 +216,7 @@ func (p *projectInfo) orderOr() int {
 }
 
 func sandboxRow(id string, info *projectInfo, sample metrics.Sandbox, running bool) pages.SandboxRow {
-	row := pages.SandboxRow{ProjectID: id, Name: info.name, Href: projectsPath + "/" + id, Slot: info.slot, Running: running}
+	row := pages.SandboxRow{ProjectID: id, Name: info.name, Slot: info.slot, Running: running}
 	switch {
 	case running:
 		row.Status, row.StatusLabel, row.Uptime = components.ProjectReady, "Running", sample.Status

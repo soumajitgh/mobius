@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/database"
+	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/migrations"
 )
@@ -241,11 +242,11 @@ func TestRecoveryPreservesRetainedDataAndSymlinks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	partial := uuid.NewString()
+	partial := nanoid.New()
 	if err := os.MkdirAll(workspace.RepositoryPath(partial), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	populated := uuid.NewString()
+	populated := nanoid.New()
 	if err := os.MkdirAll(workspace.RepositoryPath(populated), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +254,7 @@ func TestRecoveryPreservesRetainedDataAndSymlinks(t *testing.T) {
 	if err := os.WriteFile(file, []byte("gitdir: elsewhere"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	linked := uuid.NewString()
+	linked := nanoid.New()
 	if err := os.Mkdir(workspace.ProjectRoot(linked), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +269,7 @@ func TestRecoveryPreservesRetainedDataAndSymlinks(t *testing.T) {
 	if _, err := workspace.Exists(linked); !errors.Is(err, project.ErrUnsafeWorkspace) {
 		t.Fatalf("exists with symlinked workspace = %v", err)
 	}
-	internal := uuid.NewString()
+	internal := nanoid.New()
 	if err := os.Mkdir(workspace.ProjectRoot(internal), 0o700); err != nil {
 		t.Fatal(err)
 	}

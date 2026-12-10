@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/server/internal/nanoid"
 )
 
 type Project struct {
@@ -50,14 +50,11 @@ type Manager interface {
 	Delete(context.Context, string) error
 }
 
-func validID(id string) bool {
-	parsed, err := uuid.Parse(id)
-	return err == nil && parsed != uuid.Nil && parsed.String() == id
-}
+func validID(id string) bool { return nanoid.Valid(id) }
 
 func checkID(id string) error {
 	if !validID(id) {
-		return fmt.Errorf("%w: project ID must be a canonical UUID", ErrInvalid)
+		return fmt.Errorf("%w: project ID must be a 12-character nano ID", ErrInvalid)
 	}
 	return nil
 }

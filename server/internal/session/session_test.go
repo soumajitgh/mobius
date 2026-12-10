@@ -16,6 +16,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/config"
 	"github.com/soumajitgh/mobius/server/internal/database"
 	"github.com/soumajitgh/mobius/server/internal/llm"
+	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
@@ -236,7 +237,7 @@ func TestStartWhileStartingIsBusy(t *testing.T) {
 func TestCreateValidatesAndDeleteCleansUp(t *testing.T) {
 	runtime := &fakeRuntime{script: ready}
 	m, _, projectID := setup(t, runtime)
-	if _, err := m.Create(t.Context(), session.CreateRequest{ProjectID: uuid.NewString(), OwnerID: uuid.New(), ProfileID: "p"}); !errors.Is(err, session.ErrInvalid) {
+	if _, err := m.Create(t.Context(), session.CreateRequest{ProjectID: nanoid.New(), OwnerID: uuid.New(), ProfileID: "p"}); !errors.Is(err, session.ErrInvalid) {
 		t.Fatalf("Create for a missing project = %v, want ErrInvalid", err)
 	}
 	if _, err := m.Create(t.Context(), session.CreateRequest{ProjectID: projectID, OwnerID: uuid.New()}); !errors.Is(err, session.ErrInvalid) {

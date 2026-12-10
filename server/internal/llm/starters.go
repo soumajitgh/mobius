@@ -1,6 +1,6 @@
 package llm
 
-import "github.com/google/uuid"
+import "github.com/soumajitgh/mobius/server/internal/nanoid"
 
 type ConnectionSaveResult struct {
 	ConnectionMetadata
@@ -39,7 +39,7 @@ func starterProfiles(c ConnectionMetadata, models []string) []Profile {
 	for _, role := range starterRoles[c.Provider] {
 		for _, id := range role.candidates {
 			if available[id] {
-				profiles = append(profiles, Profile{ID: uuid.NewString(), Name: role.name, Model: id, ConnectionID: c.ID})
+				profiles = append(profiles, Profile{ID: nanoid.New(), Name: role.name, Model: id, ConnectionID: c.ID})
 				delete(available, id)
 				break
 			}

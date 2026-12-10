@@ -396,3 +396,11 @@ func (m *Manager) dropHostIf(id string, h *host) bool {
 	}
 	return true
 }
+
+// Live reports whether the session's sandbox is up with its harness attached.
+// An idle timeout stops the container; the next turn starts it again.
+func (m *Manager) Live(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.liveHost(id) != nil
+}

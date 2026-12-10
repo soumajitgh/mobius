@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/llm"
+	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 	"go.uber.org/zap"
 )
@@ -145,7 +146,7 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Session, erro
 	}
 	now := time.Now().UTC()
 	s := &Session{
-		ID: uuid.NewString(), ProjectID: req.ProjectID, OwnerID: req.OwnerID, ProfileID: req.ProfileID,
+		ID: nanoid.New(), ProjectID: req.ProjectID, OwnerID: req.OwnerID, ProfileID: req.ProfileID,
 		Title: title, Status: Starting, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := insertSession(ctx, tx, s); err != nil {

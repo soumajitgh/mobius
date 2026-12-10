@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/containerd/errdefs"
-	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/sandbox/docker"
 )
@@ -49,7 +49,7 @@ func (m *Lifecycle) Initialize(ctx context.Context, projectID string) (*Sandbox,
 	if err := activeProject(ctx, tx, projectID); err != nil {
 		return nil, err
 	}
-	s := &Sandbox{ID: uuid.NewString(), ProjectID: projectID, Status: Pending, Health: Unknown, CreatedAt: time.Now().UTC()}
+	s := &Sandbox{ID: nanoid.New(), ProjectID: projectID, Status: Pending, Health: Unknown, CreatedAt: time.Now().UTC()}
 	if err := insert(ctx, tx, s); err != nil {
 		return nil, err
 	}

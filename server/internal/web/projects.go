@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -16,8 +15,10 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/llm"
+	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
+	"github.com/soumajitgh/mobius/server/internal/session"
 	"github.com/soumajitgh/mobius/server/internal/web/templates/components"
 	"github.com/soumajitgh/mobius/server/internal/web/templates/pages"
 	"go.uber.org/zap"
@@ -28,13 +29,13 @@ type ProjectManager interface {
 	Create(context.Context, project.CreateRequest) (*project.Project, error)
 	Get(context.Context, string) (*project.Project, error)
 	List(context.Context) ([]project.Project, error)
+	Delete(context.Context, string) error
 }
 
-// SandboxReader reads sandbox records and build progress.
+// SandboxReader reads sandbox records.
 type SandboxReader interface {
 	Get(context.Context, string) (*sandbox.Sandbox, error)
 	List(context.Context) ([]sandbox.Sandbox, error)
-	Progress(projectID string) ([]sandbox.ProgressEvent, error)
 }
 
 // BuildQueue runs sandbox builds in the background.
@@ -78,23 +79,48 @@ func (a projectAdmin) routes(r chi.Router, limit func(http.Handler) http.Handler
 	r.Get("/projects/new", a.newProject)
 	r.Get("/projects/new/repositories", a.repositories)
 	r.With(limit).Post("/projects", a.create)
-	r.Get("/projects/{id}", a.detail)
-	r.Get("/projects/{id}/progress", a.progress)
 	r.With(limit).Post("/projects/{id}/provision", a.provision)
-	r.Post("/projects/{id}/cancel", a.cancel)
+	r.Post("/projects/{id}/delete", a.deleteProject)
 	if a.Sessions != nil {
 		a.sessionRoutes(r, limit)
 	}
 }
 
-// withNavigation lets the sidebar list projects on pages that render it.
+// withNavigation lets the sidebar list projects on pages that render it, and
+// tells its actions which page to come back to.
 func (a projectAdmin) withNavigation(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		next.ServeHTTP(w, r.WithContext(components.WithProjects(r.Context(), a.navigation)))
+		folded := foldedProjects(r)
+		ctx := components.WithProjects(r.Context(), func(ctx context.Context) []components.NavProject {
+			return a.navigation(ctx, folded)
+		})
+		if r.Method == http.MethodGet {
+			ctx = components.WithReturnPath(ctx, r.URL.RequestURI())
+		}
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
-func (a projectAdmin) navigation(ctx context.Context) []components.NavProject {
+// foldedCookie lists the projects whose sessions the sidebar folds away, as
+// project IDs joined by dots. nav.js writes it when a project is toggled, so
+// the server renders the sidebar folded without a flash on the next page.
+const foldedCookie = "mobius_nav_folded"
+
+func foldedProjects(r *http.Request) map[string]bool {
+	c, err := r.Cookie(foldedCookie)
+	if err != nil {
+		return nil
+	}
+	out := map[string]bool{}
+	for id := range strings.SplitSeq(c.Value, ".") {
+		if nanoid.Valid(id) {
+			out[id] = true
+		}
+	}
+	return out
+}
+
+func (a projectAdmin) navigation(ctx context.Context, folded map[string]bool) []components.NavProject {
 	projects, err := a.Manager.List(ctx)
 	if err != nil {
 		a.logger.Warnw("list projects for navigation", "error", err)
@@ -104,7 +130,14 @@ func (a projectAdmin) navigation(ctx context.Context) []components.NavProject {
 	sessions := a.navSessions(ctx)
 	nav := make([]components.NavProject, len(projects))
 	for i, p := range projects {
-		nav[i] = components.NavProject{ID: p.ID, Name: p.Name, Href: projectsPath + "/" + p.ID, Status: statuses[p.ID], Sessions: sessions[p.ID]}
+		nav[i] = components.NavProject{ID: p.ID, Name: p.Name, Status: statuses[p.ID], Sessions: sessions[p.ID], DeleteAction: projectsPath + "/" + p.ID + "/delete", Folded: folded[p.ID]}
+		switch build := projectsPath + "/" + p.ID + "/provision"; statuses[p.ID] {
+		case components.ProjectFailed:
+			nav[i].RetryBuildAction, nav[i].RebuildAction = build, build
+		case components.ProjectQueued, components.ProjectBuilding:
+		default:
+			nav[i].RebuildAction = build
+		}
 		if a.Sessions != nil && startable[p.ID] {
 			nav[i].NewSessionAction = projectsPath + "/" + p.ID + "/sessions"
 		}
@@ -160,7 +193,7 @@ func (a projectAdmin) list(w http.ResponseWriter, r *http.Request) {
 		status := statuses[p.ID]
 		rows[i] = pages.ProjectRow{ID: p.ID, Name: p.Name, Repository: repo, Status: status, StatusLabel: navStatusLabel(status)}
 	}
-	llmAdmin{logger: a.logger}.render(w, r, http.StatusOK, pages.Projects(rows))
+	llmAdmin{logger: a.logger}.render(w, r, http.StatusOK, pages.Projects(rows, projectNotice(r.URL.Query().Get("notice"))))
 }
 
 func navStatusLabel(status string) string {
@@ -448,10 +481,10 @@ func (a projectAdmin) create(w http.ResponseWriter, r *http.Request) {
 		a.renderForm(w, r, http.StatusServiceUnavailable, form)
 		return
 	}
-	location := projectsPath + "/" + p.ID
+	location := projectsPath
 	if err := a.Jobs.Enqueue(sandbox.ProvisionRequest{ProjectID: p.ID, Owner: middleware.Principal(r).User.ID}); err != nil {
 		a.logger.Warnw("queue project build", "project", p.ID, "error", err)
-		location += "?queued=false"
+		location += "?notice=queue"
 	}
 	redirectAdmin(w, r, location)
 }
@@ -493,80 +526,75 @@ func (a projectAdmin) load(w http.ResponseWriter, r *http.Request) (*project.Pro
 	return nil, false
 }
 
-func (a projectAdmin) detail(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.load(w, r)
-	if !ok {
-		return
-	}
-	view, err := a.provisionView(r, p, 0)
-	if err != nil {
-		a.logger.Errorw("load project build", "project", p.ID, "error", err)
-		Error(w, r, http.StatusServiceUnavailable)
-		return
-	}
-	if r.URL.Query().Get("queued") == "false" {
-		view.Notice = "The project was created, but its build could not be queued. Start it below."
-	}
-	if notice := sessionNotice(r.URL.Query().Get("notice")); notice != "" {
-		view.Notice = notice
-	}
-	repo := p.RepositoryURL
-	if repo == "" {
-		repo = "Empty repository"
-	}
-	page := pages.ProjectPage{ID: p.ID, Name: p.Name, Repository: repo, Branch: p.DefaultBranch, Progress: view}
-	if a.Sessions != nil {
-		page.SessionsEnabled = true
-		page.CanStartSession = a.canStartSession(r.Context(), p.ID)
-		if page.Sessions, err = a.sessionRows(r.Context(), p.ID); err != nil {
-			a.logger.Errorw("list project sessions", "project", p.ID, "error", err)
-			Error(w, r, http.StatusServiceUnavailable)
-			return
-		}
-		if page.SessionProfiles, err = a.profiles(r.Context(), middleware.Principal(r).User.ID); err != nil {
-			Error(w, r, http.StatusServiceUnavailable)
-			return
-		}
-	}
-	llmAdmin{logger: a.logger}.render(w, r, http.StatusOK, pages.ProjectDetail(page))
-}
-
-func (a projectAdmin) progress(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.load(w, r)
-	if !ok {
-		return
-	}
-	after, err := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
-	if err != nil || after < 0 {
-		after = 0
-	}
-	view, err := a.provisionView(r, p, after)
-	if err != nil {
-		Error(w, r, http.StatusServiceUnavailable)
-		return
-	}
-	llmAdmin{logger: a.logger}.render(w, r, http.StatusOK, pages.ProvisionUpdate(view))
-}
-
+// provision queues a new sandbox build, such as a retry after a failed one,
+// and returns to the page the sidebar sent it from.
 func (a projectAdmin) provision(w http.ResponseWriter, r *http.Request) {
 	p, ok := a.load(w, r)
 	if !ok || !parseForm(w, r) {
 		return
 	}
-	owner := middleware.Principal(r).User.ID
-	err := a.Jobs.Enqueue(sandbox.ProvisionRequest{ProjectID: p.ID, Owner: owner})
+	err := a.Jobs.Enqueue(sandbox.ProvisionRequest{ProjectID: p.ID, Owner: middleware.Principal(r).User.ID})
 	if err != nil && !errors.Is(err, sandbox.ErrBuildPending) {
+		a.logger.Errorw("queue project build", "project", p.ID, "error", err)
 		Error(w, r, http.StatusServiceUnavailable)
 		return
 	}
-	redirectAdmin(w, r, projectsPath+"/"+p.ID)
+	redirectAdmin(w, r, returnTo(r, ""))
 }
 
-func (a projectAdmin) cancel(w http.ResponseWriter, r *http.Request) {
+// deleteProject deletes the project's sessions, with their sandboxes and
+// workspaces, drops any pending build, then removes the project.
+func (a projectAdmin) deleteProject(w http.ResponseWriter, r *http.Request) {
 	p, ok := a.load(w, r)
-	if !ok {
+	if !ok || !parseForm(w, r) {
 		return
 	}
+	if a.Sessions != nil {
+		sessions, err := a.Sessions.List(r.Context(), p.ID)
+		if err != nil {
+			a.logger.Errorw("list sessions of deleted project", "project", p.ID, "error", err)
+			Error(w, r, http.StatusServiceUnavailable)
+			return
+		}
+		for _, s := range sessions {
+			if err := a.Sessions.Delete(r.Context(), s.ID); err != nil && !errors.Is(err, session.ErrNotFound) {
+				a.logger.Errorw("delete session of deleted project", "project", p.ID, "session", s.ID, "error", err)
+				Error(w, r, http.StatusServiceUnavailable)
+				return
+			}
+		}
+	}
 	a.Jobs.Cancel(p.ID)
-	redirectAdmin(w, r, projectsPath+"/"+p.ID)
+	if err := a.Manager.Delete(r.Context(), p.ID); err != nil && !errors.Is(err, project.ErrNotFound) {
+		a.logger.Errorw("delete project", "project", p.ID, "error", err)
+		Error(w, r, http.StatusServiceUnavailable)
+		return
+	}
+	redirectAdmin(w, r, returnTo(r, projectsPath+"/"+p.ID+"/"))
+}
+
+// returnTo is where a sidebar action goes back to: the page it was sent from,
+// unless that page is under gone, which the action just deleted. An empty
+// gone deletes nothing.
+func returnTo(r *http.Request, gone string) string {
+	path := r.PostForm.Get("return")
+	u, err := url.Parse(path)
+	if err != nil || u.Scheme != "" || u.Host != "" || !strings.HasPrefix(u.Path, "/web/") ||
+		(gone != "" && strings.HasPrefix(u.Path+"/", gone)) {
+		return "/web/"
+	}
+	return u.RequestURI()
+}
+
+// projectNotice explains why the projects page was shown instead.
+func projectNotice(code string) string {
+	switch code {
+	case "queue":
+		return "The project was created, but its sandbox build could not be queued."
+	case "sandbox":
+		return "Sessions start once the project's sandbox is built and no build is pending."
+	case "profile":
+		return "Save an LLM profile that uses an API key to start a session."
+	}
+	return ""
 }

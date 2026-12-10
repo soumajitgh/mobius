@@ -107,7 +107,7 @@ func hostRun(t *testing.T) (func(protocol.Command), func() protocol.Event, chan 
 		done <- sessionHost(t.Context(), bufio.NewReader(stdin), out, fakeAgent(t))
 		_ = stdout.Close()
 	}()
-	start, _ := json.Marshal(protocol.StartRequest{Session: "6f1c7a52-6a55-4d8e-9a39-1ea1d7d6f4b8", Model: "m", Config: json.RawMessage(`{}`)})
+	start, _ := json.Marshal(protocol.StartRequest{Session: "k3x9q2m7tz1a", Model: "m", Config: json.RawMessage(`{}`)})
 	go func() { _, _ = stdinW.Write(append(start, '\n')) }()
 	events := make(chan protocol.Event, 16)
 	go func() {

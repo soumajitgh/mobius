@@ -15,6 +15,7 @@ ENV GOTOOLCHAIN=local
 COPY server/go.mod server/go.sum ./
 COPY server/cmd/runner ./cmd/runner
 COPY server/internal/runner ./internal/runner
+COPY server/internal/nanoid ./internal/nanoid
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=readonly -trimpath -o /mobius-runner ./cmd/runner
 
 FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391

@@ -9,8 +9,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/llm"
+	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 )
 
@@ -146,7 +146,7 @@ func (m *Manager) Send(ctx context.Context, id, text string) error {
 	if m.busy(id) {
 		return ErrBusy
 	}
-	if _, err := m.record(ctx, id, Event{Type: EventUserMessage, ItemID: "user-" + uuid.NewString(), Text: text}); err != nil {
+	if _, err := m.record(ctx, id, Event{Type: EventUserMessage, ItemID: "user-" + nanoid.New(), Text: text}); err != nil {
 		return err
 	}
 	if _, err := m.record(ctx, id, Event{Type: EventTurnStarted, Profile: ref}); err != nil {
@@ -161,7 +161,7 @@ func (m *Manager) Send(ctx context.Context, id, text string) error {
 		defer m.wg.Done()
 		defer close(t.done)
 		defer kill()
-		state := &turnState{m: m, session: *s, turn: t, prefix: "t" + uuid.NewString()[:8] + "-", tools: map[string]*toolState{}, requests: map[string]Event{}}
+		state := &turnState{m: m, session: *s, turn: t, prefix: "t" + nanoid.New() + "-", tools: map[string]*toolState{}, requests: map[string]Event{}}
 		defer m.finishTurn(id, state)
 		if problem != "" {
 			state.problem = problem

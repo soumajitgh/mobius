@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
@@ -81,7 +82,7 @@ func TestProvisionWithMobiusDir(t *testing.T) {
 	}
 
 	// Run a session container on the custom image and verify the installed tool.
-	sid := uuid.NewString()
+	sid := nanoid.New()
 	check(t, ws.PrepareSessionWorkspace(ctx, p.ID, sid, protocol.Branch(sid)))
 	var out bytes.Buffer
 	exit, err := life.ExecSession(ctx, p.ID, sid, []string{"mobius-custom-check"}, nil, &out, io.Discard)

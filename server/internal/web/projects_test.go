@@ -35,7 +35,6 @@ type projectServices struct {
 	manager project.Manager
 	mu      sync.Mutex
 	boxes   map[string]*sandbox.Sandbox
-	events  map[string][]sandbox.ProgressEvent
 	queued  []sandbox.ProvisionRequest
 	states  map[string]sandbox.JobState
 	// sessions is a real session manager whose runtime is scripted.
@@ -54,7 +53,7 @@ func newProjectServices(t *testing.T, db *sql.DB, dir string) *projectServices {
 		t.Fatal(err)
 	}
 	t.Cleanup(sessions.Close)
-	return &projectServices{manager: manager, boxes: map[string]*sandbox.Sandbox{}, events: map[string][]sandbox.ProgressEvent{}, states: map[string]sandbox.JobState{}, sessions: sessions, chat: newFakeConversation()}
+	return &projectServices{manager: manager, boxes: map[string]*sandbox.Sandbox{}, states: map[string]sandbox.JobState{}, sessions: sessions, chat: newFakeConversation()}
 }
 
 func (p *projectServices) admin() web.Projects {
@@ -83,12 +82,6 @@ func (f fakeSandboxes) List(context.Context) ([]sandbox.Sandbox, error) {
 	return out, nil
 }
 
-func (f fakeSandboxes) Progress(id string) ([]sandbox.ProgressEvent, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.events[id], nil
-}
-
 type fakeQueue struct{ *projectServices }
 
 func (f fakeQueue) Enqueue(req sandbox.ProvisionRequest) error {
@@ -114,11 +107,6 @@ func (f fakeQueue) State(id string) sandbox.JobState {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.states[id]
-}
-
-// event builds a progress event offset by its position in the log.
-func progressEvent(i int, step, state, message string) sandbox.ProgressEvent {
-	return sandbox.ProgressEvent{Time: time.Date(2026, 12, 8, 10, 0, i*10, 0, time.UTC), Step: step, State: state, Message: message, Offset: int64(100 * (i + 1))}
 }
 
 func saveProfile(t *testing.T, f fixture) {
@@ -225,7 +213,7 @@ func TestAdminCreateProjectQueuesBuild(t *testing.T) {
 		"profile": {"builder"}, "setup": {"Needs Go"},
 	}, false)
 	projects, _ = f.builds.manager.List(t.Context())
-	if w.Code != 303 || len(projects) != 1 || w.Header().Get("Location") != "/web/projects/"+projects[0].ID {
+	if w.Code != 303 || len(projects) != 1 || w.Header().Get("Location") != "/web/projects" {
 		t.Fatalf("create returned %d %q with %d projects", w.Code, w.Header().Get("Location"), len(projects))
 	}
 	p := projects[0]
@@ -238,7 +226,7 @@ func TestAdminCreateProjectQueuesBuild(t *testing.T) {
 
 	// A URL source names the project after the repository.
 	w = f.request("POST", "/web/projects", f.first, url.Values{"source": {"url"}, "repository_url": {"https://gitlab.com/group/tool.git"}, "profile": {"builder"}}, true)
-	if w.Code != 200 || !strings.HasPrefix(w.Header().Get("HX-Redirect"), "/web/projects/") {
+	if w.Code != 200 || w.Header().Get("HX-Redirect") != "/web/projects" {
 		t.Fatalf("HTMX create returned %d %q", w.Code, w.Header().Get("HX-Redirect"))
 	}
 
@@ -247,79 +235,124 @@ func TestAdminCreateProjectQueuesBuild(t *testing.T) {
 	expect(t, page, 200, `>mobius</span>`)
 	expect(t, page, 200, `>tool</span>`)
 	expect(t, page, 200, `data-status="queued"`)
-	expect(t, f.request("GET", "/web/projects", f.first, nil, false), 200, "https://github.com/octocat/mobius.git")
+	list := f.request("GET", "/web/projects", f.first, nil, false)
+	expect(t, list, 200, "https://github.com/octocat/mobius.git")
+	if strings.Contains(list.Body.String(), `href="/web/projects/`+p.ID+`"`) {
+		t.Fatal("the projects page links to the removed project page")
+	}
+	expect(t, f.request("GET", "/web/projects?notice=queue", f.first, nil, false), 200, "its sandbox build could not be queued")
 }
 
-func TestAdminProjectBuildProgress(t *testing.T) {
+func TestAdminProjectPageRemoved(t *testing.T) {
 	f := newFixture(t, nil, withSandboxes)
-	saveProfile(t, f)
 	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "demo", RepositoryURL: "https://github.com/octocat/demo.git"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	path := "/web/projects/" + p.ID
-	expect(t, f.request("GET", "/web/projects/"+strings.Repeat("0", 36), f.first, nil, false), 404, "")
-	expect(t, f.request("GET", "/web/projects/not-a-uuid", f.first, nil, false), 404, "")
-
-	// A project without a build offers one.
-	w := f.request("GET", path, f.first, nil, false)
-	expect(t, w, 200, "This project has no sandbox yet")
-	expect(t, w, 200, "Build sandbox")
-	expect(t, w, 200, `aria-current="page"`)
-	if w := f.request("POST", path+"/provision", f.first, nil, false); w.Code != 303 || len(f.builds.queued) != 1 {
-		t.Fatalf("provision returned %d with %d builds", w.Code, len(f.builds.queued))
+	for _, gone := range []string{path, path + "/progress"} {
+		if w := f.request("GET", gone, f.first, nil, false); w.Code != 404 && w.Code != 405 {
+			t.Fatalf("GET %s returned %d", gone, w.Code)
+		}
 	}
-	w = f.request("GET", path, f.first, nil, false)
-	expect(t, w, 200, "Waiting for the build slot")
-	expect(t, w, 200, `hx-trigger="every 1s"`)
-	expect(t, w, 200, "Cancel build")
-	if w := f.request("POST", path+"/cancel", f.first, nil, false); w.Code != 303 || f.builds.states[p.ID].Queued {
-		t.Fatal("cancel did not drop the queued build")
+	for _, gone := range []string{path + "/cancel"} {
+		if w := f.request("POST", gone, f.first, nil, false); w.Code != 404 && w.Code != 405 {
+			t.Fatalf("POST %s returned %d", gone, w.Code)
+		}
 	}
 
-	// A running build shows its steps and streams log lines after an offset.
+	// The sidebar shows the project as a heading with an actions menu, not a link.
+	page := f.request("GET", "/web/", f.first, nil, false)
+	body := page.Body.String()
+	if strings.Contains(body, `href="`+path+`"`) {
+		t.Fatal("the sidebar links to the removed project page")
+	}
+	expect(t, page, 200, `popovertarget="project-menu-`+p.ID+`"`)
+	expect(t, page, 200, `<form method="post" action="`+path+`/delete" data-confirm=`)
+	expect(t, page, 200, `<input type="hidden" name="return" value="/web/">`)
+	if strings.Contains(body, "Retry build") || strings.Contains(body, "admin-nav-retry") {
+		t.Fatal("the sidebar offered a retry for a project whose build did not fail")
+	}
+	// Any project can rebuild its sandbox from the menu, unless a build waits or runs.
+	expect(t, page, 200, `<form method="post" action="`+path+`/provision">`)
+	expect(t, page, 200, "Rebuild sandbox")
+
+	// A failed build swaps the status dot for a retry button and adds a retry
+	// to the menu; both queue a build and come back to the page.
 	f.builds.mu.Lock()
-	f.builds.states[p.ID] = sandbox.JobState{Running: true}
-	f.builds.boxes[p.ID] = &sandbox.Sandbox{ID: "box", ProjectID: p.ID, Stage: "building", Status: sandbox.Provisioning, Health: sandbox.Unknown}
-	f.builds.events[p.ID] = []sandbox.ProgressEvent{
-		progressEvent(0, sandbox.StepPrepare, sandbox.StateStarted, "Preparing the project workspace"),
-		progressEvent(1, sandbox.StepPrepare, sandbox.StateDone, "Workspace ready"),
-		progressEvent(2, sandbox.StepClone, sandbox.StateStarted, "Preparing https://github.com/octocat/demo.git"),
-		progressEvent(3, sandbox.StepClone, sandbox.StateDone, "Checked out 0123456789ab"),
-		progressEvent(4, sandbox.StepBuild, sandbox.StateStarted, "Building custom image from .mobius/Dockerfile"),
-	}
+	f.builds.boxes[p.ID] = &sandbox.Sandbox{ProjectID: p.ID, Stage: "failed", Status: sandbox.Failed}
 	f.builds.mu.Unlock()
-	w = f.request("GET", path, f.first, nil, false)
-	expect(t, w, 200, "Preparing your sandbox image")
-	expect(t, w, 200, `class="stepper-item" data-state="done"`)
-	expect(t, w, 200, `class="stepper-item" data-state="active"`)
-	expect(t, w, 200, "Checked out 0123456789ab")
-	expect(t, w, 200, `hx-get="/web/projects/`+p.ID+`/progress?after=500"`)
-	expect(t, w, 200, `data-status="building"`)
-
-	w = f.request("GET", path+"/progress?after=300", f.first, nil, true)
-	expect(t, w, 200, `id="provision-log" hx-swap-oob="beforeend"`)
-	body := w.Body.String()
-	if strings.Contains(body, "Workspace ready</span>") || !strings.Contains(body, "Building custom image") {
-		t.Fatal("progress did not return only the new log lines")
+	page = f.request("GET", "/web/settings", f.first, nil, false)
+	expect(t, page, 200, `class="admin-nav-action admin-nav-retry" aria-label="Sandbox build failed. Retry build for demo"`)
+	expect(t, page, 200, `role="menuitem">`)
+	if strings.Count(page.Body.String(), `action="`+path+`/provision"`) != 2 || strings.Contains(page.Body.String(), "Rebuild sandbox") {
+		t.Fatal("a failed build did not offer a retry button and a Retry build menu item")
 	}
-	// An offset past the log means a new build started, so the log is replaced.
-	expect(t, f.request("GET", path+"/progress?after=9999", f.first, nil, true), 200, `hx-swap-oob="innerHTML"`)
+	expect(t, page, 200, `<input type="hidden" name="return" value="/web/settings">`)
+	w := f.request("POST", path+"/provision", f.first, url.Values{"return": {"/web/settings"}}, false)
+	if w.Code != 303 || w.Header().Get("Location") != "/web/settings" || len(f.builds.queued) != 1 || f.builds.queued[0].ProjectID != p.ID {
+		t.Fatalf("retry returned %d %q with builds %+v", w.Code, w.Header().Get("Location"), f.builds.queued)
+	}
+	// A retry while a build waits is not an error.
+	expect(t, f.request("POST", path+"/provision", f.first, nil, false), 303, "")
+	if strings.Contains(f.request("GET", "/web/", f.first, nil, false).Body.String(), path+"/provision") {
+		t.Fatal("the sidebar kept offering a rebuild once the build was queued")
+	}
+}
 
-	// A failed build explains itself and offers a retry.
+func TestAdminDeleteProject(t *testing.T) {
+	f := newFixture(t, nil, withSandboxes)
+	saveProfile(t, f)
+	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "other"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	f.builds.mu.Lock()
-	f.builds.states[p.ID] = sandbox.JobState{}
-	box := f.builds.boxes[p.ID]
-	box.Stage, box.Status, box.LastError = "failed", sandbox.Failed, ".mobius/Dockerfile image does not satisfy runtime contract: image must keep USER mobius"
-	f.builds.events[p.ID] = append(f.builds.events[p.ID],
-		sandbox.ProgressEvent{Time: time.Date(2026, 12, 8, 10, 1, 1, 0, time.UTC), Step: sandbox.StepBuild, State: sandbox.StateFailed, Message: box.LastError, Offset: 800},
-	)
+	f.builds.boxes[p.ID] = &sandbox.Sandbox{ProjectID: p.ID, Stage: "ready", ImageID: "sha256:" + strings.Repeat("a", 64)}
 	f.builds.mu.Unlock()
-	w = f.request("GET", path+"/progress?after=500", f.first, nil, true)
-	expect(t, w, 200, "The custom .mobius/Dockerfile must preserve")
-	expect(t, w, 200, "Retry build")
-	if strings.Contains(w.Body.String(), `hx-trigger="every 1s"`) {
-		t.Fatal("a finished build kept polling")
+	path := "/web/projects/" + p.ID
+	w := f.request("POST", path+"/sessions", f.first, nil, false)
+	location := w.Header().Get("Location")
+	if w.Code != 303 || !strings.HasPrefix(location, path+"/sessions/") {
+		t.Fatalf("create session returned %d %q", w.Code, location)
 	}
-	expect(t, f.request("GET", "/web/", f.first, nil, false), 200, `data-status="failed"`)
+	f.waitFor(t, location+"/status", "Session ready")
+
+	expect(t, f.request("POST", "/web/projects/000000000000/delete", f.first, nil, false), 404, "")
+
+	// Deleting from one of the project's own pages lands on the dashboard.
+	w = f.request("POST", path+"/delete", f.first, url.Values{"return": {location}}, false)
+	if w.Code != 303 || w.Header().Get("Location") != "/web/" {
+		t.Fatalf("delete returned %d %q", w.Code, w.Header().Get("Location"))
+	}
+	if _, err := f.builds.manager.Get(t.Context(), p.ID); err == nil {
+		t.Fatal("the project was not deleted")
+	}
+	if sessions, _ := f.builds.sessions.List(t.Context(), p.ID); len(sessions) != 0 {
+		t.Fatalf("the project's sessions were kept: %+v", sessions)
+	}
+	expect(t, f.request("GET", location, f.first, nil, false), 404, "")
+	if strings.Contains(f.request("GET", "/web/", f.first, nil, false).Body.String(), ">demo</span>") {
+		t.Fatal("the sidebar still lists the deleted project")
+	}
+
+	// Elsewhere it returns to the page it was sent from, but only within the admin.
+	otherPath := "/web/projects/" + other.ID + "/delete"
+	for _, c := range []struct{ from, want string }{{"//example.com/web/", "/web/"}, {"https://example.com/web/", "/web/"}} {
+		w := f.request("POST", otherPath, f.first, url.Values{"return": {c.from}}, false)
+		if w.Code != 303 || w.Header().Get("Location") != c.want {
+			t.Fatalf("delete returning to %q went to %d %q", c.from, w.Code, w.Header().Get("Location"))
+		}
+		if other, err = f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "other"}); err != nil {
+			t.Fatal(err)
+		}
+		otherPath = "/web/projects/" + other.ID + "/delete"
+	}
+	if w := f.request("POST", otherPath, f.first, url.Values{"return": {"/web/settings?tab=git"}}, false); w.Header().Get("Location") != "/web/settings?tab=git" {
+		t.Fatalf("delete returned to %q", w.Header().Get("Location"))
+	}
 }

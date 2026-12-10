@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
+	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/push"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 	"github.com/soumajitgh/mobius/server/internal/session"
@@ -117,7 +118,7 @@ type sessionHandlers struct {
 }
 
 func (h sessionHandlers) list(w http.ResponseWriter, r *http.Request) {
-	projectID, ok := pathUUID(w, r, "projectId")
+	projectID, ok := pathID(w, r, "projectId")
 	if !ok {
 		return
 	}
@@ -137,7 +138,7 @@ func (h sessionHandlers) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h sessionHandlers) create(w http.ResponseWriter, r *http.Request) {
-	projectID, ok := pathUUID(w, r, "projectId")
+	projectID, ok := pathID(w, r, "projectId")
 	if !ok {
 		return
 	}
@@ -389,11 +390,11 @@ func (h sessionHandlers) stream(w http.ResponseWriter, r *http.Request) {
 // load returns the request's session if the signed-in account owns it and it
 // belongs to the request's project.
 func (h sessionHandlers) load(w http.ResponseWriter, r *http.Request) (*session.Session, bool) {
-	projectID, ok := pathUUID(w, r, "projectId")
+	projectID, ok := pathID(w, r, "projectId")
 	if !ok {
 		return nil, false
 	}
-	id, ok := pathUUID(w, r, "sessionId")
+	id, ok := pathID(w, r, "sessionId")
 	if !ok {
 		return nil, false
 	}
@@ -413,7 +414,7 @@ func (h sessionHandlers) load(w http.ResponseWriter, r *http.Request) (*session.
 
 func (h sessionHandlers) view(s session.Session) Session {
 	out := Session{
-		Id: uuid.MustParse(s.ID), ProjectId: uuid.MustParse(s.ProjectID), Title: s.Title,
+		Id: s.ID, ProjectId: s.ProjectID, Title: s.Title,
 		Status: SessionStatus(s.Status), ProfileId: s.ProfileID, Approval: SessionApproval(s.Approval), Branch: protocol.Branch(s.ID),
 		Running: h.sessions.Running(s.ID), CreatedAt: s.CreatedAt,
 	}
@@ -544,11 +545,10 @@ func failSession(w http.ResponseWriter, err error) {
 	}
 }
 
-// pathUUID reads a canonical UUID path parameter.
-func pathUUID(w http.ResponseWriter, r *http.Request, name string) (string, bool) {
+// pathID reads a nano ID path parameter.
+func pathID(w http.ResponseWriter, r *http.Request, name string) (string, bool) {
 	value := chi.URLParam(r, name)
-	parsed, err := uuid.Parse(value)
-	if err != nil || parsed.String() != value {
+	if !nanoid.Valid(value) {
 		WriteProblem(w, http.StatusNotFound, "not_found")
 		return "", false
 	}
