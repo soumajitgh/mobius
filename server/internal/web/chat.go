@@ -88,8 +88,10 @@ func chatItem(e session.Event) (pages.ChatItem, bool) {
 		item.Kind = pages.ChatUser
 	case session.EventAgentMessage:
 		item.Kind = pages.ChatAgent
+		item.HTML = renderMarkdown(item.Text)
 	case session.EventAgentThought:
 		item.Kind = pages.ChatThought
+		item.HTML = renderMarkdown(item.Text)
 	case session.EventError:
 		item.Kind = pages.ChatError
 		if item.Text == "" {
@@ -169,9 +171,6 @@ func toolView(t session.ToolCall) pages.ToolView {
 		Kind: t.Kind, KindLabel: toolKindLabel(t.Kind), Title: t.Title,
 		Status: t.Status, StatusLabel: toolStatusLabel(t.Status),
 	}
-	if view.Title == "" {
-		view.Title = view.KindLabel
-	}
 	// A diff names its own file.
 	diffed := map[string]bool{}
 	for _, c := range t.Content {
@@ -188,6 +187,14 @@ func toolView(t session.ToolCall) pages.ToolView {
 		switch c.Type {
 		case session.ContentDiff:
 			lines, cut := diffLines(c.OldText, c.NewText)
+			for _, l := range lines {
+				switch l.Op {
+				case pages.DiffAdd:
+					view.Added++
+				case pages.DiffRemove:
+					view.Removed++
+				}
+			}
 			view.Outputs = append(view.Outputs, pages.ToolOutput{Type: pages.OutputDiff, Path: c.Path, Lines: lines, Truncated: cut, NewFile: c.OldText == ""})
 		case session.ContentText, session.ContentTerminal:
 			if c.Text == "" {
@@ -196,7 +203,38 @@ func toolView(t session.ToolCall) pages.ToolView {
 			view.Outputs = append(view.Outputs, pages.ToolOutput{Type: pages.OutputText, Text: clipText(c.Text), Terminal: c.Type == session.ContentTerminal})
 		}
 	}
+	view.Title = toolTitle(t, view)
+	// The line already names the file it shows.
+	kept := view.Locations[:0]
+	for _, path := range view.Locations {
+		if path != view.Title {
+			kept = append(kept, path)
+		}
+	}
+	view.Locations = kept
 	return view
+}
+
+// toolTitle is what a tool call's line shows beside its kind. Harnesses often
+// title a read or an edit with only the tool's name; the file it touches says
+// more, and a command shows itself.
+func toolTitle(t session.ToolCall, view pages.ToolView) string {
+	title := strings.TrimSpace(t.Title)
+	if title != "" && !strings.EqualFold(title, t.Kind) && !strings.EqualFold(title, view.KindLabel) {
+		return title
+	}
+	for _, out := range view.Outputs {
+		if out.Type == pages.OutputDiff && out.Path != "" {
+			return out.Path
+		}
+	}
+	if len(t.Locations) > 0 {
+		return t.Locations[0]
+	}
+	if title != "" {
+		return title
+	}
+	return view.KindLabel
 }
 
 func toolKindLabel(kind string) string {

@@ -207,7 +207,7 @@ templ profileSelect(p SessionPage, id, form string) {
 			<option value="" selected disabled>Unavailable profile</option>
 		}
 		for _, o := range p.Profiles {
-			<option value={ o.ID } selected?={ o.ID == p.ProfileID }>{ o.Label }</option>
+			<option value={ o.ID } selected?={ o.ID == p.ProfileID } data-name={ o.Name } data-detail={ o.Model }>{ o.Label }</option>
 		}
 	</select>
 }
@@ -289,76 +289,90 @@ templ sessionChat(p SessionPage) {
 				<p class="chat-error" role="alert" data-chat-notice>{ p.Chat.Notice }</p>
 			}
 			<p class="chat-error" role="alert" x-show="error" x-text="error" x-cloak></p>
-			<label class="sr-only" for="chat-input">Message</label>
-			<textarea
-				id="chat-input"
-				class="textarea chat-input"
-				name="text"
-				rows="3"
-				maxlength="16000"
-				required
-				placeholder="Ask the agent to change, explain or test something…"
-				x-ref="input"
-				x-on:keydown.enter="submitOnEnter"
-				if !p.Chat.Enabled {
-					disabled
-				}
-			></textarea>
-			<div class="chat-composer-footer">
-				if len(p.Profiles) > 0 {
-					<label class="sr-only" for="chat-profile">LLM profile</label>
-					<div class="chat-profile" title="The LLM profile the next message runs on" x-on:change="changeSetting">
-						@profileSelect(p, "chat-profile", "chat-profile-form")
-						<noscript>
-							<button class="btn" data-variant="ghost" data-size="sm" type="submit" form="chat-profile-form">Switch</button>
-						</noscript>
-					</div>
-				}
-				<label class="sr-only" for="chat-approval">Approvals</label>
-				<div class="chat-profile" title="Whether the agent asks before running commands or editing files" x-on:change="changeSetting">
-					<select
-						id="chat-approval"
-						class="select session-profile-select"
-						name="approval"
-						form="chat-approval-form"
-						data-current={ p.Approval }
-						x-bind:disabled="running || switching"
-					>
-						<option value="auto" selected?={ p.Approval != "ask" }>Run without asking</option>
-						<option value="ask" selected?={ p.Approval == "ask" }>Ask before acting</option>
-					</select>
-					<noscript>
-						<button class="btn" data-variant="ghost" data-size="sm" type="submit" form="chat-approval-form">Set</button>
-					</noscript>
-				</div>
-				<p class="chat-hint" x-text="hint">Enter sends · Shift+Enter adds a line</p>
-				<button
-					class="btn"
-					data-size="sm"
-					type="submit"
-					x-show="idle"
-					x-bind:disabled="sending"
-					if p.Chat.Running {
-						x-cloak
-					}
+			<div class="chat-box">
+				<label class="sr-only" for="chat-input">Message</label>
+				<textarea
+					id="chat-input"
+					class="chat-input"
+					name="text"
+					rows="1"
+					maxlength="16000"
+					required
+					placeholder="Ask the agent anything…"
+					x-ref="input"
+					x-on:keydown.enter="submitOnEnter"
+					x-on:input="autosize"
 					if !p.Chat.Enabled {
 						disabled
 					}
-				>Send</button>
-				<button
-					class="btn"
-					data-variant="outline"
-					data-size="sm"
-					type="submit"
-					formaction={ sessionPath(p, "/cancel") }
-					formnovalidate
-					x-show="running"
-					x-on:click.prevent="stop"
-					if !p.Chat.Running {
-						x-cloak
+				></textarea>
+				<div class="chat-toolbar">
+					if len(p.Profiles) > 0 {
+						<label class="sr-only" for="chat-profile">LLM profile</label>
+						<div class="chat-chip" data-chip="model" data-picker data-searchable title="The LLM profile the next message runs on" x-on:change="changeSetting">
+							<svg class="chat-chip-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2z"></path><path d="M19 17v4M17 19h4"></path></svg>
+							@profileSelect(p, "chat-profile", "chat-profile-form")
+							@chatPicker("Search profiles", "LLM profile")
+							<noscript>
+								<button class="btn" data-variant="ghost" data-size="sm" type="submit" form="chat-profile-form">Switch</button>
+							</noscript>
+						</div>
 					}
-				>Stop</button>
+					<label class="sr-only" for="chat-approval">Approvals</label>
+					<div class="chat-chip" data-chip="approval" data-picker title="Whether the agent asks before running commands or editing files" x-on:change="changeSetting">
+						<svg class="chat-chip-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.4-3 7.9-7 9-4-1.1-7-4.6-7-9V6z"></path></svg>
+						<select
+							id="chat-approval"
+							class="select session-profile-select"
+							name="approval"
+							form="chat-approval-form"
+							data-current={ p.Approval }
+							x-bind:disabled="running || switching"
+						>
+							<option value="auto" selected?={ p.Approval != "ask" } data-detail="Runs commands and edits files on its own" data-tone="queued">Run without asking</option>
+							<option value="ask" selected?={ p.Approval == "ask" } data-detail="Asks you before each command or file edit" data-tone="ready">Ask before acting</option>
+						</select>
+						@chatPicker("", "Approvals")
+						<noscript>
+							<button class="btn" data-variant="ghost" data-size="sm" type="submit" form="chat-approval-form">Set</button>
+						</noscript>
+					</div>
+					<button
+						class="btn chat-send"
+						data-size="icon"
+						type="submit"
+						aria-label="Send"
+						title="Send"
+						x-show="idle"
+						x-bind:disabled="sending"
+						if p.Chat.Running {
+							x-cloak
+						}
+						if !p.Chat.Enabled {
+							disabled
+						}
+					>
+						<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"></path></svg>
+					</button>
+					<button
+						class="btn chat-send"
+						data-size="icon"
+						type="submit"
+						aria-label="Stop"
+						title="Stop"
+						formaction={ sessionPath(p, "/cancel") }
+						formnovalidate
+						x-show="running"
+						x-on:click.prevent="stop"
+						if !p.Chat.Running {
+							x-cloak
+						}
+					>
+						<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="3"></rect></svg>
+					</button>
+				</div>
 			</div>
+			<p class="chat-hint" x-text="hint">Enter sends · Shift+Enter adds a line</p>
 		</form>
 		<form id="chat-profile-form" method="post" action={ sessionPath(p, "/profile") }></form>
 		<form id="chat-approval-form" method="post" action={ sessionPath(p, "/approval") }></form>
@@ -379,4 +393,34 @@ templ sessionChat(p SessionPage) {
 	</section>
 	<script src="/web/assets/session.js" defer></script>
 	<script src="/web/assets/alpine.min.js" defer></script>
+}
+
+// chatPicker is the composer's menu for a setting chip. Without scripts the
+// chip's native select shows instead; session.js builds the options from that
+// select, sets it when the user chooses and lets its change event save the
+// setting. search names the search box's placeholder; empty leaves it out.
+templ chatPicker(search, label string) {
+	<button
+		class="chat-picker-trigger"
+		type="button"
+		aria-haspopup="listbox"
+		aria-expanded="false"
+		aria-label={ label }
+		x-bind:disabled="running || switching"
+		data-picker-trigger
+		hidden
+	>
+		<span class="chat-picker-value" data-picker-value></span>
+		<svg class="chat-picker-chevron" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+	</button>
+	<div class="chat-picker-panel" data-picker-panel hidden>
+		if search != "" {
+			<div class="chat-picker-search">
+				<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+				<input type="text" role="combobox" aria-autocomplete="list" aria-expanded="true" autocomplete="off" spellcheck="false" placeholder={ search } aria-label={ search } data-picker-search/>
+			</div>
+		}
+		<ul class="chat-picker-list" role="listbox" aria-label={ label } tabindex="-1" data-picker-list></ul>
+		<p class="chat-picker-empty" data-picker-empty hidden>No matches</p>
+	</div>
 }

@@ -43,6 +43,7 @@ document.addEventListener('alpine:init', () => {
           this.detached = log.scrollHeight - log.scrollTop - log.clientHeight > followSlack;
         }, { passive: true });
         this.scrollToEnd();
+        root.querySelectorAll('[data-picker]').forEach(setUpPicker);
         if (root.dataset.stream) {
           this.connect(root.dataset.stream);
         }
@@ -150,6 +151,14 @@ document.addEventListener('alpine:init', () => {
         this.$refs.input.focus();
       },
 
+      // autosize grows the message box with its text, up to the CSS
+      // max-height, after which it scrolls.
+      autosize() {
+        const input = this.$refs.input;
+        input.style.height = 'auto';
+        input.style.height = `${input.scrollHeight}px`;
+      },
+
       submitOnEnter(event) {
         if (event.shiftKey || event.isComposing) {
           return;
@@ -176,6 +185,7 @@ document.addEventListener('alpine:init', () => {
           if (response.ok) {
             // The message comes back on the stream as a stored event.
             input.value = '';
+            this.autosize();
             this.running = true;
             this.scrollToEnd();
           } else {
@@ -199,7 +209,7 @@ document.addEventListener('alpine:init', () => {
           return;
         }
         if (this.running) {
-          select.value = select.dataset.current;
+          restoreSetting(select);
           return;
         }
         this.switching = true;
@@ -213,11 +223,11 @@ document.addEventListener('alpine:init', () => {
           if (response.ok) {
             select.dataset.current = select.value;
           } else {
-            select.value = select.dataset.current;
+            restoreSetting(select);
             this.error = settingProblem(select.name, response.status);
           }
         } catch {
-          select.value = select.dataset.current;
+          restoreSetting(select);
           this.error = 'The change could not be saved. Check your connection and try again.';
         } finally {
           this.switching = false;
@@ -267,6 +277,234 @@ document.addEventListener('alpine:init', () => {
       },
     };
   });
+
+  // restoreSetting puts a setting's select back to its saved value and tells
+  // its picker, which a programmatic change doesn't reach otherwise.
+  function restoreSetting(select) {
+    select.value = select.dataset.current;
+    select.dispatchEvent(new Event('picker:sync'));
+  }
+
+  // setUpPicker replaces a setting chip's native select with a menu: a pill
+  // that opens a list above the composer, searchable when the chip asks for
+  // it. The select stays the source of truth: choosing an option sets it and
+  // fires its change event, which saves the setting as before. Options are
+  // built from the select's own, with textContent only.
+  let pickerCount = 0;
+  function setUpPicker(chip) {
+    const select = chip.querySelector('select');
+    const trigger = chip.querySelector('[data-picker-trigger]');
+    const panel = chip.querySelector('[data-picker-panel]');
+    const list = chip.querySelector('[data-picker-list]');
+    const empty = chip.querySelector('[data-picker-empty]');
+    const search = chip.querySelector('[data-picker-search]');
+    const valueLabel = chip.querySelector('[data-picker-value]');
+    if (!select || !trigger || !panel || !list) {
+      return;
+    }
+    const prefix = `chat-picker-${++pickerCount}`;
+    list.id = `${prefix}-list`;
+    trigger.setAttribute('aria-controls', list.id);
+    if (search) {
+      search.setAttribute('aria-controls', list.id);
+    }
+    const keys = search || list;
+    let shown = [];
+    let active = -1;
+
+    const options = () => Array.from(select.options).filter(o => !o.disabled);
+    const nameOf = o => o.dataset.name || o.textContent.trim();
+
+    function renderValue() {
+      const current = select.selectedOptions[0];
+      valueLabel.replaceChildren();
+      if (!current || current.disabled) {
+        valueLabel.textContent = current ? current.textContent.trim() : 'Choose';
+        return;
+      }
+      const name = document.createElement('span');
+      name.textContent = nameOf(current);
+      valueLabel.append(name);
+      if (current.dataset.name && current.dataset.detail) {
+        const detail = document.createElement('span');
+        detail.className = 'chat-picker-value-detail';
+        detail.textContent = current.dataset.detail;
+        valueLabel.append(detail);
+      }
+    }
+
+    function renderList() {
+      const query = search ? search.value.trim().toLowerCase() : '';
+      shown = options().filter(o => !query || `${nameOf(o)} ${o.dataset.detail || ''}`.toLowerCase().includes(query));
+      list.replaceChildren(...shown.map((o, i) => {
+        const row = document.createElement('li');
+        row.id = `${prefix}-option-${i}`;
+        row.className = 'chat-picker-option';
+        row.setAttribute('role', 'option');
+        row.setAttribute('aria-selected', String(o.value === select.value));
+        if (o.dataset.tone) {
+          const dot = document.createElement('span');
+          dot.className = 'chat-picker-dot';
+          dot.dataset.tone = o.dataset.tone;
+          row.append(dot);
+        }
+        const text = document.createElement('span');
+        text.className = 'chat-picker-option-text';
+        const name = document.createElement('span');
+        name.className = 'chat-picker-option-name';
+        name.textContent = nameOf(o);
+        text.append(name);
+        if (o.dataset.detail) {
+          const detail = document.createElement('span');
+          detail.className = 'chat-picker-option-detail';
+          detail.textContent = o.dataset.detail;
+          text.append(detail);
+        }
+        row.append(text, checkIcon());
+        row.addEventListener('pointermove', () => highlight(i));
+        row.addEventListener('click', () => choose(o));
+        return row;
+      }));
+      if (empty) {
+        empty.hidden = shown.length > 0;
+      }
+      highlight(Math.max(0, shown.findIndex(o => o.value === select.value)));
+    }
+
+    function highlight(index) {
+      list.children[active]?.removeAttribute('data-active');
+      active = shown.length ? Math.min(Math.max(index, 0), shown.length - 1) : -1;
+      const row = list.children[active];
+      if (row) {
+        row.dataset.active = '';
+        keys.setAttribute('aria-activedescendant', row.id);
+        row.scrollIntoView({ block: 'nearest' });
+      } else {
+        keys.removeAttribute('aria-activedescendant');
+      }
+    }
+
+    function open() {
+      if (trigger.disabled || !panel.hidden) {
+        return;
+      }
+      panel.hidden = false;
+      panel.removeAttribute('data-align');
+      trigger.setAttribute('aria-expanded', 'true');
+      if (search) {
+        search.value = '';
+      }
+      renderList();
+      // Keep the panel on screen when the chip sits near the right edge.
+      if (panel.getBoundingClientRect().right > window.innerWidth - 8) {
+        panel.dataset.align = 'end';
+      }
+      keys.focus();
+      document.addEventListener('pointerdown', outside, true);
+    }
+
+    function close(focusTrigger) {
+      if (panel.hidden) {
+        return;
+      }
+      panel.hidden = true;
+      trigger.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('pointerdown', outside, true);
+      if (focusTrigger) {
+        trigger.focus();
+      }
+    }
+
+    function outside(event) {
+      if (!chip.contains(event.target)) {
+        close(false);
+      }
+    }
+
+    function choose(option) {
+      close(true);
+      if (option.value === select.value) {
+        return;
+      }
+      select.value = option.value;
+      renderValue();
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    trigger.addEventListener('click', () => (panel.hidden ? open() : close(true)));
+    trigger.addEventListener('keydown', event => {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        open();
+      }
+    });
+    keys.addEventListener('keydown', event => {
+      switch (event.key) {
+        case 'ArrowDown':
+          highlight(active + 1);
+          break;
+        case 'ArrowUp':
+          highlight(active - 1);
+          break;
+        case 'Home':
+          if (search) return;
+          highlight(0);
+          break;
+        case 'End':
+          if (search) return;
+          highlight(shown.length - 1);
+          break;
+        case 'Enter':
+        case ' ':
+          if (event.key === ' ' && search) return;
+          if (shown[active]) choose(shown[active]);
+          break;
+        case 'Escape':
+          close(true);
+          break;
+        case 'Tab':
+          close(false);
+          return;
+        default:
+          return;
+      }
+      event.preventDefault();
+      // Enter in the search box must not reach the composer's form.
+      event.stopPropagation();
+    });
+    if (search) {
+      search.addEventListener('input', renderList);
+    }
+    select.addEventListener('picker:sync', renderValue);
+
+    // The chip's tooltip belongs to the pill, not to the open list.
+    if (chip.title) {
+      trigger.title = chip.title;
+      chip.removeAttribute('title');
+    }
+    renderValue();
+    trigger.hidden = false;
+    chip.dataset.enhanced = '';
+  }
+
+  function checkIcon() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'chat-picker-check');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('width', '14');
+    svg.setAttribute('height', '14');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2.25');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', 'M5 12.5l4.5 4.5L19 7.5');
+    svg.append(path);
+    return svg;
+  }
 
   function settingProblem(name, status) {
     if (status === 409) {

@@ -357,7 +357,7 @@
   }
 
   .session-page {
-    @apply mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-4 lg:h-[calc(100dvh-6.5rem)];
+    @apply mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-4 lg:h-[calc(100dvh-6.5rem)];
   }
 
   .session-header {
@@ -404,17 +404,19 @@
     @apply flex justify-end;
   }
 
+  /* The conversation sits on the page itself: no card around it, only the
+     transcript and a floating pill composer below. */
   .chat {
-    @apply relative flex min-h-[32rem] min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card;
+    @apply relative flex min-h-[32rem] min-w-0 flex-1 flex-col;
   }
 
   .chat-log {
-    @apply min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6;
+    @apply min-h-0 flex-1 overflow-y-auto px-1 py-5 sm:px-2;
     overscroll-behavior: contain;
   }
 
   .chat-items {
-    @apply mx-auto grid max-w-3xl min-w-0 gap-4;
+    @apply mx-auto grid max-w-5xl min-w-0 gap-4;
   }
 
   .chat-empty {
@@ -423,6 +425,11 @@
 
   .chat-item {
     @apply grid min-w-0;
+  }
+
+  /* Consecutive tool calls read as one compact list. */
+  .chat-item[data-kind="tool"] + .chat-item[data-kind="tool"] {
+    @apply -mt-3;
   }
 
   .chat-text {
@@ -446,40 +453,142 @@
     animation: status-pulse 1s ease-in-out infinite;
   }
 
+  /* Rendered Markdown from the agent. */
+  .chat-markdown {
+    @apply min-w-0 text-sm leading-6 break-words;
+  }
+
+  .chat-markdown > * + * {
+    @apply mt-3;
+  }
+
+  .chat-markdown :where(h1, h2, h3, h4, h5, h6) {
+    @apply font-semibold tracking-tight text-foreground;
+  }
+
+  .chat-markdown > :where(h1, h2, h3, h4, h5, h6):not(:first-child) {
+    @apply mt-5;
+  }
+
+  .chat-markdown h1 {
+    @apply text-xl;
+  }
+
+  .chat-markdown h2 {
+    @apply text-lg;
+  }
+
+  .chat-markdown h3 {
+    @apply text-base;
+  }
+
+  .chat-markdown :where(ul, ol) {
+    @apply grid gap-1 ps-5;
+  }
+
+  .chat-markdown ul {
+    @apply list-disc;
+  }
+
+  .chat-markdown ol {
+    @apply list-decimal;
+  }
+
+  .chat-markdown li::marker {
+    @apply text-muted-foreground;
+  }
+
+  .chat-markdown li > :where(ul, ol) {
+    @apply mt-1;
+  }
+
+  .chat-markdown li:has(> input[type="checkbox"]) {
+    @apply -ms-5 list-none;
+  }
+
+  .chat-markdown input[type="checkbox"] {
+    @apply me-1.5 align-middle accent-primary;
+  }
+
+  .chat-markdown a {
+    @apply font-medium underline decoration-muted-foreground underline-offset-4 hover:decoration-foreground;
+  }
+
+  .chat-markdown strong {
+    @apply font-semibold text-foreground;
+  }
+
+  .chat-markdown :not(pre) > code {
+    @apply rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.8125rem];
+  }
+
+  .chat-markdown pre {
+    @apply overflow-x-auto rounded-lg border border-border bg-muted/40 px-4 py-3 font-mono text-xs leading-5;
+  }
+
+  .chat-markdown blockquote {
+    @apply border-l-2 border-border ps-3 text-muted-foreground;
+  }
+
+  .chat-markdown hr {
+    @apply border-border;
+  }
+
+  .chat-markdown table {
+    @apply block w-max max-w-full overflow-x-auto text-sm;
+    border-collapse: collapse;
+  }
+
+  .chat-markdown :where(th, td) {
+    @apply border border-border px-3 py-1.5 text-start align-top;
+  }
+
+  .chat-markdown th {
+    @apply bg-muted/50 font-medium;
+  }
+
+  .chat-markdown img {
+    @apply max-w-full rounded-lg;
+  }
+
+  /* Thoughts and tool calls are quiet lines: no boxes, a chevron that turns
+     when opened, and the body set off by a rule on its left. */
   .chat-thought > summary,
-  .chat-tool > summary {
-    @apply flex cursor-pointer list-none items-center gap-2 text-sm select-none;
+  .chat-tool-line {
+    @apply flex w-fit max-w-full min-w-0 list-none items-center gap-2 py-0.5 text-sm text-muted-foreground select-none;
+  }
+
+  .chat-thought > summary,
+  summary.chat-tool-line {
+    @apply cursor-pointer hover:text-foreground;
   }
 
   .chat-thought > summary::-webkit-details-marker,
-  .chat-tool > summary::-webkit-details-marker {
+  .chat-tool-line::-webkit-details-marker {
     display: none;
   }
 
-  .chat-thought > summary {
-    @apply w-fit text-muted-foreground hover:text-foreground;
+  .chat-thought > summary::after,
+  summary.chat-tool-line::after {
+    @apply ms-0.5 size-1.5 shrink-0 -translate-y-px -rotate-45 border-r-[1.5px] border-b-[1.5px] border-current opacity-60 transition-transform content-[''];
   }
 
-  .chat-thought > summary::before,
-  .chat-tool > summary::before {
-    @apply inline-block size-0 border-y-4 border-l-[6px] border-y-transparent border-l-current transition-transform content-[''];
+  .chat-thought[open] > summary::after,
+  .chat-tool[open] > summary.chat-tool-line::after {
+    @apply translate-y-[-3px] rotate-45;
   }
 
-  .chat-thought[open] > summary::before,
-  .chat-tool[open] > summary::before {
-    @apply rotate-90;
-  }
-
-  .chat-thought .chat-text {
-    @apply mt-2 border-l-2 border-border pl-3 text-muted-foreground;
+  .chat-thought .chat-text,
+  .chat-thought-body {
+    @apply mt-1.5 ms-1 border-l border-border ps-3 text-muted-foreground;
   }
 
   .chat-tool {
-    @apply min-w-0 rounded-lg border border-border bg-background;
+    @apply min-w-0;
   }
 
   .chat-permission {
-    @apply grid min-w-0 gap-2 rounded-lg border border-border p-3;
+    @apply grid min-w-0 gap-2 rounded-xl border border-border p-3;
   }
 
   .chat-permission[data-pending] {
@@ -498,12 +607,8 @@
     @apply text-xs text-muted-foreground;
   }
 
-  .chat-tool > summary {
-    @apply min-w-0 px-3 py-2 text-muted-foreground hover:text-foreground;
-  }
-
   .chat-tool-status {
-    @apply size-2 shrink-0 rounded-full bg-muted-foreground;
+    @apply size-1.5 shrink-0 rounded-full bg-muted-foreground;
   }
 
   .chat-tool-status[data-status="pending"],
@@ -512,8 +617,9 @@
     animation: status-pulse 1.6s ease-in-out infinite;
   }
 
+  /* A finished call needs no marker; only work in progress and failures do. */
   .chat-tool-status[data-status="completed"] {
-    background: var(--status-ready);
+    display: none;
   }
 
   .chat-tool-status[data-status="failed"] {
@@ -521,15 +627,31 @@
   }
 
   .chat-tool-kind {
-    @apply shrink-0 font-medium text-foreground;
+    @apply shrink-0 font-medium text-foreground/90;
   }
 
   .chat-tool-title {
-    @apply min-w-0 flex-1 truncate font-mono text-xs;
+    @apply min-w-0 truncate font-mono text-xs;
+  }
+
+  .chat-tool-stat {
+    @apply flex shrink-0 gap-1.5 font-mono text-xs;
+  }
+
+  .chat-tool-stat [data-op="add"] {
+    color: var(--status-ready);
+  }
+
+  .chat-tool-stat [data-op="remove"] {
+    color: var(--destructive);
   }
 
   .chat-tool-state {
     @apply shrink-0 text-xs;
+  }
+
+  .chat-tool[data-status="completed"] .chat-tool-state {
+    @apply sr-only;
   }
 
   .chat-tool[data-status="failed"] .chat-tool-state {
@@ -537,7 +659,20 @@
   }
 
   .chat-tool-body {
-    @apply grid min-w-0 gap-3 border-t border-border p-3;
+    @apply mt-1.5 ms-1 grid min-w-0 gap-2 border-l border-border pb-1 ps-3;
+  }
+
+  /* An edit's diff is the point: it shows in full, without the rule. */
+  .chat-tool[data-diff] .chat-tool-body {
+    @apply ms-0 border-l-0 ps-0;
+  }
+
+  .chat-command {
+    @apply overflow-x-auto rounded-md bg-muted/50 px-3 py-2 font-mono text-xs leading-5 break-all whitespace-pre-wrap;
+  }
+
+  .chat-command-prompt {
+    @apply text-muted-foreground select-none;
   }
 
   .chat-tool-locations {
@@ -554,7 +689,7 @@
 
   .chat-output,
   .chat-diff pre {
-    @apply max-h-96 overflow-auto rounded-md bg-muted/50 p-3 font-mono text-xs leading-5;
+    @apply max-h-96 overflow-auto rounded-lg bg-muted/40 p-3 font-mono text-xs leading-5;
   }
 
   .chat-output {
@@ -645,35 +780,204 @@
   }
 
   .chat-working {
-    @apply mx-auto mt-4 flex max-w-3xl items-center gap-2 text-sm text-muted-foreground;
+    @apply mx-auto mt-4 flex max-w-5xl items-center gap-2 text-sm text-muted-foreground;
   }
 
   .chat-jump {
-    @apply absolute bottom-36 left-1/2 z-10 -translate-x-1/2 shadow-md;
+    @apply absolute bottom-40 left-1/2 z-10 -translate-x-1/2 rounded-full shadow-md;
   }
 
   .chat-composer {
-    @apply grid gap-2 border-t border-border p-3 sm:p-4;
+    @apply mx-auto grid w-full max-w-5xl gap-2 pt-2;
+  }
+
+  /* The pill: message box on top, settings and send inside along the bottom. */
+  .chat-box {
+    @apply grid gap-1 rounded-[1.75rem] border border-border bg-card px-2 pt-2 pb-2 shadow-sm transition-[border-color,box-shadow];
+  }
+
+  .chat-box:focus-within {
+    @apply border-ring/60 ring-3 ring-ring/20;
   }
 
   .chat-input {
-    @apply max-h-60 min-h-16 resize-y;
+    @apply block max-h-60 min-h-11 w-full resize-none overflow-y-auto border-0 bg-transparent px-3 py-2.5 text-base leading-6 outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 md:text-sm;
   }
 
-  .chat-composer-footer {
-    @apply flex items-center justify-end gap-2;
+  .chat-toolbar {
+    @apply flex min-w-0 items-center gap-1.5;
   }
 
   .chat-hint {
-    @apply mr-auto text-xs text-muted-foreground;
+    @apply text-center text-xs text-muted-foreground;
   }
 
-  .chat-profile {
-    @apply flex min-w-0 items-center gap-1;
+  /* Settings chips. Each carries its own color so the model and the approval
+     policy read at a glance: the model in blue, approvals green when the agent
+     asks first and amber when it runs without asking. */
+  .chat-chip {
+    --chip: var(--muted-foreground);
+    @apply relative flex min-w-0 items-center;
+    color: var(--chip);
   }
 
-  .chat-profile .session-profile-select {
-    @apply h-8 max-w-56 truncate text-xs;
+  .chat-chip[data-chip="model"] {
+    --chip: var(--status-building);
+  }
+
+  .chat-chip[data-chip="approval"] {
+    --chip: var(--status-queued);
+  }
+
+  .chat-chip[data-chip="approval"]:has(option[value="ask"]:checked) {
+    --chip: var(--status-ready);
+  }
+
+  .chat-chip-icon {
+    @apply pointer-events-none absolute left-2.5 z-10 shrink-0;
+  }
+
+  .chat-composer select.session-profile-select {
+    @apply h-8 w-full max-w-44 truncate rounded-full border-transparent ps-7 pe-7 text-xs font-medium shadow-none sm:max-w-56;
+    color: inherit;
+    background-color: color-mix(in oklch, var(--chip) 14%, transparent);
+    background-position: center right 0.5rem;
+    background-size: 0.875rem;
+  }
+
+  .chat-composer select.session-profile-select:hover:not(:disabled) {
+    background-color: color-mix(in oklch, var(--chip) 22%, transparent);
+  }
+
+  .chat-composer select.session-profile-select:focus-visible {
+    border-color: color-mix(in oklch, var(--chip) 60%, transparent);
+  }
+
+  /* The pickers that replace the chips' native selects once scripts run. */
+  .chat-chip[data-enhanced] > select {
+    display: none;
+  }
+
+  .chat-picker-trigger {
+    @apply inline-flex h-8 max-w-48 min-w-0 cursor-pointer items-center gap-1.5 rounded-full ps-7 pe-2.5 text-xs font-medium outline-none transition-colors sm:max-w-64;
+    background-color: color-mix(in oklch, var(--chip) 14%, transparent);
+  }
+
+  .chat-picker-trigger:hover:not(:disabled),
+  .chat-picker-trigger[aria-expanded="true"] {
+    background-color: color-mix(in oklch, var(--chip) 22%, transparent);
+  }
+
+  .chat-picker-trigger:focus-visible {
+    box-shadow: 0 0 0 2px color-mix(in oklch, var(--chip) 55%, transparent);
+  }
+
+  .chat-picker-trigger:disabled {
+    @apply cursor-not-allowed opacity-50;
+  }
+
+  .chat-picker-value {
+    @apply flex min-w-0 items-baseline gap-1.5 truncate;
+  }
+
+  .chat-picker-value > span {
+    @apply truncate;
+  }
+
+  .chat-picker-value-detail {
+    @apply font-mono font-normal opacity-70;
+  }
+
+  .chat-picker-chevron {
+    @apply shrink-0 opacity-70 transition-transform;
+  }
+
+  .chat-picker-trigger[aria-expanded="true"] .chat-picker-chevron {
+    @apply rotate-180;
+  }
+
+  .chat-picker-panel {
+    @apply absolute bottom-full left-0 z-30 mb-2 grid w-72 max-w-[calc(100vw-2rem)] origin-bottom-left gap-1 overflow-hidden rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-xl;
+  }
+
+  .chat-chip[data-chip="approval"] .chat-picker-panel {
+    @apply w-80;
+  }
+
+  .chat-picker-panel[hidden] {
+    display: none;
+  }
+
+  .chat-picker-panel:not([hidden]) {
+    animation: picker-in 120ms ease-out;
+  }
+
+  .chat-picker-panel[data-align="end"] {
+    @apply right-0 left-auto origin-bottom-right;
+  }
+
+  .chat-picker-search {
+    @apply flex items-center gap-2 border-b border-border px-2.5 pb-2 pt-1 text-muted-foreground;
+  }
+
+  .chat-picker-search input {
+    @apply h-7 min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground;
+  }
+
+  .chat-picker-list {
+    @apply grid max-h-64 gap-0.5 overflow-y-auto overscroll-contain outline-none;
+  }
+
+  .chat-picker-option {
+    @apply flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm;
+  }
+
+  .chat-picker-option[data-active] {
+    @apply bg-accent text-accent-foreground;
+  }
+
+  .chat-picker-option-text {
+    @apply grid min-w-0 flex-1;
+  }
+
+  .chat-picker-option-name {
+    @apply truncate font-medium;
+  }
+
+  .chat-picker-option-detail {
+    @apply text-xs leading-5 text-muted-foreground;
+  }
+
+  .chat-chip[data-chip="model"] .chat-picker-option-detail {
+    @apply truncate font-mono;
+  }
+
+  .chat-picker-dot {
+    @apply size-2 shrink-0 rounded-full;
+  }
+
+  .chat-picker-dot[data-tone="ready"] {
+    background: var(--status-ready);
+  }
+
+  .chat-picker-dot[data-tone="queued"] {
+    background: var(--status-queued);
+  }
+
+  .chat-picker-check {
+    @apply invisible shrink-0 text-foreground;
+  }
+
+  .chat-picker-option[aria-selected="true"] .chat-picker-check {
+    @apply visible;
+  }
+
+  .chat-picker-empty {
+    @apply px-2.5 py-3 text-center text-sm text-muted-foreground;
+  }
+
+  .chat-send {
+    @apply ml-auto size-9 shrink-0 rounded-full;
   }
 
   .session-profile-form {
@@ -681,7 +985,7 @@
   }
 
   .chat-error {
-    @apply text-sm;
+    @apply px-4 text-sm;
     color: var(--destructive);
   }
 
@@ -1309,6 +1613,13 @@
   }
 }
 
+@keyframes picker-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+
 @keyframes status-ping {
   75%,
   100% {
@@ -1327,6 +1638,7 @@
   .live-dot,
   .live-dot::after,
   .chat-tool-status,
+  .chat-picker-panel,
   .chat-item[data-streaming] .chat-text::after {
     animation: none !important;
   }
