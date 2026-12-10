@@ -239,7 +239,7 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Delete a session, its worktree and its conversation
+         * Delete a session, its sandbox and its conversation
          * @description The session's branch stays in the project repository.
          */
         delete: operations["deleteSession"];

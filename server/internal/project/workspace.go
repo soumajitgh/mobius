@@ -28,9 +28,6 @@ func (w Workspace) WorkspacePath(projectID string) string {
 func (w Workspace) RepositoryPath(projectID string) string {
 	return w.path(projectID, "workspace", "repository")
 }
-func (w Workspace) WorktreesPath(projectID string) string {
-	return w.path(projectID, "workspace", "worktrees")
-}
 
 func (w Workspace) SessionsPath(projectID string) string {
 	return w.path(projectID, "sessions")
@@ -141,13 +138,11 @@ func (w Workspace) check(id string) error {
 		return err
 	}
 	defer workspace.Close()
-	for _, name := range [...]string{"repository", "worktrees"} {
-		dir, err := openDirectory(workspace, name)
-		if err != nil {
-			return err
-		}
-		dir.Close()
+	dir, err := openDirectory(workspace, "repository")
+	if err != nil {
+		return err
 	}
+	dir.Close()
 	return nil
 }
 
@@ -166,9 +161,6 @@ func populate(root *os.Root, id string) error {
 	}
 	defer workspace.Close()
 	if err := workspace.Mkdir("repository", 0o700); err != nil {
-		return err
-	}
-	if err := workspace.Mkdir("worktrees", 0o700); err != nil {
 		return err
 	}
 	return project.Mkdir("logs", 0o700)
@@ -202,10 +194,8 @@ func pruneEmpty(parent *os.Root, name string) error {
 	workspace, err := openDirectory(project, "workspace")
 	if err == nil {
 		defer workspace.Close()
-		for _, name := range [...]string{"repository", "worktrees"} {
-			if err := removeDirectory(workspace, name); err != nil {
-				return err
-			}
+		if err := removeDirectory(workspace, "repository"); err != nil {
+			return err
 		}
 		if err := removeDirectory(project, "workspace"); err != nil {
 			return err
@@ -255,7 +245,7 @@ func emptyWorkspace(project *os.Root) (bool, error) {
 		return false, err
 	}
 	for _, entry := range entries {
-		if !entry.IsDir() || (entry.Name() != "repository" && entry.Name() != "worktrees") {
+		if !entry.IsDir() || entry.Name() != "repository" {
 			return false, nil
 		}
 		if empty, err := emptyDirectory(workspace, entry.Name()); err != nil || !empty {

@@ -349,7 +349,7 @@ paths:
     delete:
       operationId: deleteSession
       tags: [Sessions]
-      summary: Delete a session, its worktree and its conversation
+      summary: Delete a session, its sandbox and its conversation
       description: The session's branch stays in the project repository.
       security: [{ Bearer: [] }]
       responses:

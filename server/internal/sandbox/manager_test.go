@@ -164,7 +164,6 @@ func TestMigrateProjectImagePins(t *testing.T) {
 		execSQL(t, db, `INSERT INTO projects(id,name,description,repository_url,default_branch,environment_id,environment_version_id,image_id,created_at,updated_at,deleted_at)
 			VALUES(?, 'Legacy','Description','git@example.com:org/repo.git','main',?,?,?,?,?,?)`, id, group, version, imageID, now, now, deletedAt)
 		check(t, os.MkdirAll(workspace.RepositoryPath(id), 0o700))
-		check(t, os.MkdirAll(workspace.WorktreesPath(id), 0o700))
 		check(t, os.WriteFile(filepath.Join(workspace.RepositoryPath(id), "local.txt"), []byte("local changes"), 0o600))
 	}
 	execSQL(t, db, "INSERT INTO environment_projects(owner_id,project_id,version_id) VALUES(?,?,?)", owner, ids[0], latest)

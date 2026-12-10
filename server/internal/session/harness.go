@@ -22,7 +22,7 @@ type LaunchOptions struct {
 }
 
 // OpenCode runs sessions as the "mobius" OpenCode agent. Tools outside the
-// agent's list are denied, including directories outside the worktree.
+// agent's list are denied, including directories outside the session workspace.
 type OpenCode struct{}
 
 func (OpenCode) Launch(profile llm.ResolvedProfile, opts LaunchOptions) (protocol.StartRequest, error) {
