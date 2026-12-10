@@ -13,6 +13,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/containerd/errdefs"
@@ -156,6 +157,59 @@ func (m *Lifecycle) SessionContainer(ctx context.Context, projectID, sessionID s
 	return m.find(ctx, sessionLabels(projectID, sessionID))
 }
 
+// ownedContainers returns every Mobius-managed container whose workspace lies
+// in this server's projects directory, so servers sharing a Docker engine
+// leave each other's containers alone.
+func (m *Lifecycle) ownedContainers(ctx context.Context) ([]docker.Container, error) {
+	root, err := filepath.EvalSymlinks(m.workspace.Root())
+	if err != nil {
+		return nil, fmt.Errorf("resolve projects directory: %w", err)
+	}
+	found, err := m.engine.Find(ctx, map[string]string{docker.ManagedLabel: "true"})
+	if err != nil {
+		return nil, err
+	}
+	var owned []docker.Container
+	for _, c := range found {
+		if rel, err := filepath.Rel(root, c.Workspace); c.Workspace == "" || err != nil || !filepath.IsLocal(rel) {
+			continue
+		}
+		owned = append(owned, c)
+	}
+	return owned, nil
+}
+
+// StopAll stops every running Mobius container belonging to this server while
+// keeping the containers for the next server start.
+func (m *Lifecycle) StopAll(ctx context.Context) error {
+	owned, err := m.ownedContainers(ctx)
+	if err != nil {
+		return err
+	}
+	var running []docker.Container
+	for _, c := range owned {
+		if c.Running {
+			running = append(running, c)
+		}
+	}
+	if len(running) == 0 {
+		return nil
+	}
+	errs := make([]error, len(running))
+	var wg sync.WaitGroup
+	for i, c := range running {
+		wg.Add(1)
+		go func(idx int, id string) {
+			defer wg.Done()
+			if err := m.engine.Stop(ctx, id); err != nil {
+				errs[idx] = fmt.Errorf("stop container %s: %w", id, err)
+			}
+		}(i, c.ID)
+	}
+	wg.Wait()
+	return errors.Join(errs...)
+}
+
 // Recover removes every Mobius container of this server that is not a live
 // session's container: those of deleted sessions or projects, and any left by
 // older versions. A container belongs to this server when its workspace lies
@@ -163,19 +217,12 @@ func (m *Lifecycle) SessionContainer(ctx context.Context, projectID, sessionID s
 // leave each other's containers alone. It runs on server startup and never
 // starts a container.
 func (m *Lifecycle) Recover(ctx context.Context) error {
-	root, err := filepath.EvalSymlinks(m.workspace.Root())
-	if err != nil {
-		return fmt.Errorf("resolve projects directory: %w", err)
-	}
-	found, err := m.engine.Find(ctx, map[string]string{docker.ManagedLabel: "true"})
+	owned, err := m.ownedContainers(ctx)
 	if err != nil {
 		return err
 	}
 	var result error
-	for _, c := range found {
-		if rel, err := filepath.Rel(root, c.Workspace); c.Workspace == "" || err != nil || !filepath.IsLocal(rel) {
-			continue
-		}
+	for _, c := range owned {
 		exists := false
 		if c.Labels[resourceLabel] == "session" {
 			err = m.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM project_sessions s JOIN projects p ON p.id = s.project_id
