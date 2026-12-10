@@ -584,7 +584,7 @@ templ projectSessions(page ProjectPage) {
 			<ul class="project-session-list">
 				for _, s := range page.Sessions {
 					<li>
-						<a class="project-session-link" href={ templ.SafeURL("/web/sessions/" + s.ID) }>
+						<a class="project-session-link" href={ templ.SafeURL("/web/projects/" + page.ID + "/sessions/" + s.ID) }>
 							<span class="min-w-0 truncate">{ s.Title }</span>
 							@sessionBadge(s.Status, s.StatusLabel)
 						</a>

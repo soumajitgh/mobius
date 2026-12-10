@@ -20,7 +20,7 @@ import (
 type scriptedRunner struct{}
 
 func (scriptedRunner) Exec(_ context.Context, _ string, argv []string, stdin io.Reader, stdout, _ io.Writer) (int, error) {
-	if argv[1] != protocol.StartCommand {
+	if argv[1] != protocol.HostCommand {
 		return 0, nil
 	}
 	var req protocol.StartRequest
@@ -75,27 +75,40 @@ func TestAdminSessions(t *testing.T) {
 	// The sidebar button posts no profile: the sandbox's build profile is used.
 	w = f.request("POST", newSession, f.first, nil, false)
 	location := w.Header().Get("Location")
-	if w.Code != 303 || !strings.HasPrefix(location, "/web/sessions/") {
+	if w.Code != 303 || !strings.HasPrefix(location, projectPage+"/sessions/") {
 		t.Fatalf("create session returned %d %q", w.Code, location)
 	}
-	id := strings.TrimPrefix(location, "/web/sessions/")
+	id := strings.TrimPrefix(location, projectPage+"/sessions/")
 	ready := f.waitFor(t, location+"/status", "Session ready")
 	expect(t, ready, 200, "OpenCode 2.4.5")
-	expect(t, ready, 200, "/workspace/worktrees/"+id)
-	expect(t, ready, 200, "Builder · gpt-5")
 	if strings.Contains(ready.Body.String(), "hx-trigger") {
 		t.Fatal("a ready session still polls")
 	}
+	// The start page's poll reloads the page once the start ends.
+	if w := f.request("GET", location+"/status", f.first, nil, true); w.Header().Get("HX-Refresh") != "true" {
+		t.Fatal("the status poll did not reload a ready session's page")
+	}
 	page = f.request("GET", location, f.first, nil, false)
 	expect(t, page, 200, "mobius/session/"+id)
+	expect(t, page, 200, "/workspace/worktrees/"+id)
+	expect(t, page, 200, "Builder · gpt-5")
+	expect(t, page, 200, `x-data="sessionChat"`)
+	expect(t, page, 200, `data-stream="`+location+`/stream"`)
+	expect(t, page, 200, "Ask the agent to work on this project")
 	expect(t, page, 200, `class="admin-nav-session" aria-current="page">Session 1</a>`)
-	expect(t, f.request("GET", projectPage, f.first, nil, false), 200, `href="/web/sessions/`+id+`"`)
+	expect(t, f.request("GET", projectPage, f.first, nil, false), 200, `href="`+location+`"`)
+
+	// The old address redirects, and another project's path does not find it.
+	if w := f.request("GET", "/web/sessions/"+id, f.first, nil, false); w.Code != 301 || w.Header().Get("Location") != location {
+		t.Fatalf("old session address returned %d %q", w.Code, w.Header().Get("Location"))
+	}
+	expect(t, f.request("GET", "/web/projects/"+uuid.NewString()+"/sessions/"+id, f.first, nil, false), 404, "")
 	expect(t, f.request("POST", newSession, f.first, url.Values{"profile": {"other"}}, false), 303, "")
 
 	expect(t, f.request("POST", location+"/start", f.first, nil, false), 303, "")
 	f.waitFor(t, location+"/status", "Session ready")
 
-	expect(t, f.request("GET", "/web/sessions/"+uuid.NewString(), f.first, nil, false), 404, "")
+	expect(t, f.request("GET", projectPage+"/sessions/"+uuid.NewString(), f.first, nil, false), 404, "")
 	w = f.request("POST", location+"/delete", f.first, nil, false)
 	if w.Code != 303 || w.Header().Get("Location") != projectPage {
 		t.Fatalf("delete returned %d %q", w.Code, w.Header().Get("Location"))

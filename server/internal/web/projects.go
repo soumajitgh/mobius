@@ -53,6 +53,9 @@ type Projects struct {
 	Jobs      BuildQueue
 	// Sessions is optional; without it the session pages are not mounted.
 	Sessions SessionManager
+	// Conversations is optional; without it session pages show no transcript
+	// and cannot send messages.
+	Conversations SessionConversation
 }
 
 const (
@@ -63,9 +66,11 @@ const (
 
 type projectAdmin struct {
 	Projects
-	git    *gitprovider.Service
-	llm    *llm.Service
-	logger *zap.SugaredLogger
+	git *gitprovider.Service
+	llm *llm.Service
+	// stopping ends when the server shuts down; long-lived streams end with it.
+	stopping context.Context
+	logger   *zap.SugaredLogger
 }
 
 func (a projectAdmin) routes(r chi.Router, limit func(http.Handler) http.Handler) {

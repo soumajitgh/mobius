@@ -25,6 +25,8 @@ type Agent struct {
 	Steps                     int
 	// Allow lists the permitted tool actions; everything else is denied.
 	Allow []string
+	// Ask lists allowed actions the harness asks about before running.
+	Ask []string
 }
 
 // Config is mounted read-only. The API key is passed only to the OpenCode child.
@@ -113,6 +115,9 @@ func AgentConfig(r llm.ResolvedProfile, agent Agent) ([]byte, string, error) {
 	permissions := []map[string]string{{"action": "*", "resource": "*", "effect": "deny"}}
 	for _, action := range agent.Allow {
 		permissions = append(permissions, map[string]string{"action": action, "resource": "*", "effect": "allow"})
+	}
+	for _, action := range agent.Ask {
+		permissions = append(permissions, map[string]string{"action": action, "resource": "*", "effect": "ask"})
 	}
 	data, err := json.Marshal(map[string]any{"providers": map[string]any{provider: spec}, "agents": map[string]any{agent.Name: map[string]any{"description": agent.Description, "mode": "primary", "system": agent.System, "steps": agent.Steps, "permissions": permissions}}})
 	return data, provider, err

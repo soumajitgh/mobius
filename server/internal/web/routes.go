@@ -7,9 +7,11 @@ import (
 	_ "embed"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	"github.com/soumajitgh/mobius/server/internal/llm"
@@ -48,6 +50,12 @@ var projectsJS []byte
 //go:embed assets/monitoring.js
 var monitoringJS []byte
 
+//go:embed assets/session.js
+var sessionJS []byte
+
+//go:embed assets/alpine.min.js
+var alpineJS []byte
+
 //go:embed assets/uplot.min.js
 var uplotJS []byte
 
@@ -66,6 +74,8 @@ var assets = map[string]struct {
 	"profiles.js":      {"application/javascript", profilesJS},
 	"projects.js":      {"application/javascript", projectsJS},
 	"monitoring.js":    {"application/javascript", monitoringJS},
+	"session.js":       {"application/javascript", sessionJS},
+	"alpine.min.js":    {"application/javascript", alpineJS},
 	"uplot.min.js":     {"application/javascript", uplotJS},
 	"app.css":          {"text/css; charset=utf-8", css},
 	"htmx.min.js":      {"text/javascript; charset=utf-8", htmx},
@@ -75,8 +85,8 @@ var assets = map[string]struct {
 
 func Routes(ctx context.Context, service *system.Service, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects Projects, monitor Monitor, limit func(http.Handler) http.Handler, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
-	r.Use(Security)
-	projectPages := projectAdmin{Projects: projects, git: gitService, llm: llmService, logger: logger}
+	r.Use(Security, requestTimeout)
+	projectPages := projectAdmin{Projects: projects, git: gitService, llm: llmService, stopping: ctx, logger: logger}
 	if projects.Manager != nil {
 		r.Use(projectPages.withNavigation)
 	}
@@ -120,6 +130,19 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 		r.Head("/assets/"+name, h)
 	}
 	return r
+}
+
+// requestTimeout bounds every dashboard request except a session's event
+// stream, which stays open while the page does.
+func requestTimeout(next http.Handler) http.Handler {
+	timed := middleware.Timeout(10 * time.Second)(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, projectsPath+"/") && strings.HasSuffix(r.URL.Path, "/stream") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		timed.ServeHTTP(w, r)
+	})
 }
 
 func Error(w http.ResponseWriter, r *http.Request, status int) {

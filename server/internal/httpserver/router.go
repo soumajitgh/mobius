@@ -21,7 +21,7 @@ import (
 	"go.uber.org/zap"
 )
 
-func Router(ctx context.Context, service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects web.Projects, monitor web.Monitor, cfg config.Config, logger *zap.SugaredLogger) http.Handler {
+func Router(ctx context.Context, service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects web.Projects, monitor web.Monitor, devices api.PushDevices, cfg config.Config, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -64,6 +64,12 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 
 	limit := identitymw.Limit()
 	r.Use(identitymw.Transport(cfg))
+	bearer := func(next http.Handler) http.Handler {
+		return identitymw.Initialized(identityService)(identitymw.Bearer(identityService)(next))
+	}
+	// The session manager behind the dashboard's conversations also serves
+	// the API, so web and mobile clients share one conversation core.
+	sessions, hasSessions := projects.Conversations.(api.Sessions)
 	r.Group(func(ordinary chi.Router) {
 		ordinary.Use(middleware.Timeout(10 * time.Second))
 		redirect := func(w http.ResponseWriter, req *http.Request) {
@@ -73,16 +79,26 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 		ordinary.Get("/settings", func(w http.ResponseWriter, req *http.Request) {
 			http.Redirect(w, req, "/web/settings", http.StatusTemporaryRedirect)
 		})
-		ordinary.Mount("/web", web.Routes(ctx, service, identityService, llmService, gitService, projects, monitor, limit, logger))
 		api.Identity(ordinary, identityService, limit)
 		if llmService != nil {
 			api.AgentCredentials(ordinary, llmService, identityService, limit)
+		}
+		if hasSessions {
+			api.SessionRoutes(ordinary, sessions, bearer, limit)
+		}
+		if devices != nil {
+			api.PushRoutes(ordinary, devices, bearer)
 		}
 		api.HandlerWithOptions(api.New(service, journal), api.ChiServerOptions{
 			BaseRouter: ordinary, ErrorHandlerFunc: api.InvalidParams,
 		})
 	})
+	// The dashboard bounds its own requests: session event streams stay open.
+	r.Mount("/web", web.Routes(ctx, service, identityService, llmService, gitService, projects, monitor, limit, logger))
 	r.Get("/api/v1/system/stream", stream.ServeHTTP)
+	if hasSessions {
+		api.SessionStream(ctx, r, sessions, bearer)
+	}
 	return r
 }
 

@@ -14,8 +14,10 @@ import (
 var (
 	ErrNotFound = errors.New("session not found")
 	ErrInvalid  = errors.New("invalid session request")
-	// ErrBusy reports a session that is already starting.
-	ErrBusy = errors.New("session is starting")
+	// ErrBusy reports a session that is starting or running a turn.
+	ErrBusy = errors.New("session is busy")
+	// ErrNotReady reports a session whose harness has not started.
+	ErrNotReady = errors.New("session is not ready")
 )
 
 type Status string
@@ -39,11 +41,26 @@ type Session struct {
 	Harness string
 	// HarnessSessionID is the harness's own ID for this session's conversation.
 	HarnessSessionID string
+	// Approval says when the harness asks before acting.
+	Approval Approval
 	// StartedAt is when the harness last started; zero if it never has.
 	StartedAt time.Time
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
+
+// Approval is a session's approval policy, after OpenHands' confirmation
+// policy: when the harness must ask before it acts.
+type Approval string
+
+const (
+	// ApprovalAuto runs the session's allowed tools without asking.
+	ApprovalAuto Approval = "auto"
+	// ApprovalAsk asks before shell commands and edits; reads run freely.
+	ApprovalAsk Approval = "ask"
+)
+
+func (a Approval) valid() bool { return a == ApprovalAuto || a == ApprovalAsk }
 
 type CreateRequest struct {
 	ProjectID string

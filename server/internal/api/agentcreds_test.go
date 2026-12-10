@@ -80,7 +80,7 @@ func TestOpenAIProviderConnection(t *testing.T) {
 		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader("example-upstream-detail"))}, nil
 	}))
 	journal := event.New(100)
-	router := httpserver.Router(ctx, system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), users, llm.NewService(store, validator, nil), nil, webpages.Projects{}, nil, config.Config{}, log)
+	router := httpserver.Router(ctx, system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), users, llm.NewService(store, validator, nil), nil, webpages.Projects{}, nil, nil, config.Config{}, log)
 
 	const route = "/api/v1/agent-credentials"
 	check := func(method, path, input, token string, status int, body string) {

@@ -137,3 +137,23 @@ func TestLoadDevRootUser(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadPush(t *testing.T) {
+	load := func(push string) (Config, error) {
+		values := map[string]string{
+			"MOBIUS_SECRET_TOKEN": base64.StdEncoding.EncodeToString(make([]byte, 32)),
+			"MOBIUS_DATA_DIR":     t.TempDir(),
+			"MOBIUS_PUSH":         push,
+		}
+		return Load(func(k string) (string, bool) { v, ok := values[k]; return v, ok })
+	}
+	if cfg, err := load(""); err != nil || cfg.ExpoPush {
+		t.Fatalf("default = %v, %v", cfg.ExpoPush, err)
+	}
+	if cfg, err := load("expo"); err != nil || !cfg.ExpoPush {
+		t.Fatalf("expo = %v, %v", cfg.ExpoPush, err)
+	}
+	if _, err := load("fcm"); err == nil || !strings.Contains(err.Error(), "MOBIUS_PUSH") {
+		t.Fatalf("unknown provider = %v", err)
+	}
+}

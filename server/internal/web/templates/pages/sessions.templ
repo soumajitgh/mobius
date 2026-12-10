@@ -1,6 +1,10 @@
 package pages
 
-import "github.com/soumajitgh/mobius/server/internal/web/templates/components"
+import (
+	"strconv"
+
+	"github.com/soumajitgh/mobius/server/internal/web/templates/components"
+)
 
 // Session states, matching session.Status.
 const (
@@ -10,9 +14,11 @@ const (
 )
 
 type SessionPage struct {
-	ID             string
-	ProjectID      string
-	ProjectName    string
+	ID          string
+	ProjectID   string
+	ProjectName string
+	// URL is the session's page; its other routes extend it.
+	URL            string
 	Title          string
 	Status         string
 	StatusLabel    string
@@ -21,51 +27,114 @@ type SessionPage struct {
 	Worktree       string
 	Harness        string
 	HarnessSession string
-	Profile        string
-	Created        string
-	Started        string
+	// Profile labels the session's LLM profile; ProfileID is its ID and
+	// Profiles the ones the session can switch to.
+	Profile   string
+	ProfileID string
+	Profiles  []ProfileOption
+	// Approval is when the harness asks before acting: auto or ask.
+	Approval string
+	Created  string
+	Started  string
+	Chat     ChatView
 }
 
-func sessionPath(id, suffix string) templ.SafeURL {
-	return templ.SafeURL("/web/sessions/" + id + suffix)
+func sessionPath(p SessionPage, suffix string) templ.SafeURL {
+	return templ.SafeURL(p.URL + suffix)
 }
 
 templ SessionDetail(p SessionPage) {
-	@components.AdminLayout(p.Title, "session/"+p.ID) {
-		<div class="session-page">
+	@components.AdminAsideLayout(p.Title, "session/"+p.ID, sessionRail(p)) {
+		<div class="session-page" data-state={ p.Status }>
 			<header class="session-header">
 				<p class="flex min-w-0 flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
 					<a class="truncate underline-offset-4 hover:underline" href={ templ.SafeURL("/web/projects/" + p.ProjectID) }>{ p.ProjectName }</a>
 					<span aria-hidden="true">·</span>
-					<code class="font-mono" title="This session's Git branch">{ p.Branch }</code>
+					<code class="min-w-0 truncate font-mono" title="This session's Git branch">{ p.Branch }</code>
 				</p>
-				<form method="post" action={ sessionPath(p.ID, "/delete") }>
-					<button class="btn" data-variant="outline" type="submit">Delete session</button>
-				</form>
+				<div class="flex items-center gap-2">
+					@sessionBadge(p.Status, p.StatusLabel)
+					<details class="session-info-toggle">
+						<summary class="btn" data-variant="outline" data-size="sm">Details</summary>
+						<div class="session-info-popover">
+							@sessionInfo(p)
+						</div>
+					</details>
+				</div>
 			</header>
-			@SessionStatus(p)
+			if p.Status == SessionReady {
+				@sessionChat(p)
+			} else {
+				@SessionStatus(p)
+			}
 		</div>
 	}
 }
 
-// SessionStatus is the session's state card. While the session starts it
-// polls for updates and replaces itself.
+// sessionRail shows the session's details beside the conversation on wide
+// screens. Narrow screens open them from the header instead.
+templ sessionRail(p SessionPage) {
+	<div class="session-rail">
+		<h2 class="text-sm font-semibold">Session</h2>
+		@sessionInfo(p)
+	</div>
+}
+
+templ sessionInfo(p SessionPage) {
+	<dl class="session-details">
+		<dt>Branch</dt>
+		<dd>{ p.Branch }</dd>
+		<dt>Worktree</dt>
+		<dd>{ p.Worktree }</dd>
+		<dt>Harness</dt>
+		<dd>
+			if p.Harness != "" {
+				{ p.Harness }
+			} else {
+				Not started
+			}
+		</dd>
+		if p.HarnessSession != "" {
+			<dt>Harness session</dt>
+			<dd>{ p.HarnessSession }</dd>
+		}
+		<dt>LLM profile</dt>
+		<dd>{ p.Profile }</dd>
+		<dt>Created</dt>
+		<dd>{ p.Created }</dd>
+		if p.Started != "" {
+			<dt>Last started</dt>
+			<dd>{ p.Started }</dd>
+		}
+	</dl>
+	<div class="session-actions">
+		if p.Status == SessionReady {
+			<form method="post" action={ sessionPath(p, "/start") }>
+				<button class="btn" data-variant="outline" data-size="sm" type="submit">Restart harness</button>
+			</form>
+		}
+		<form method="post" action={ sessionPath(p, "/delete") }>
+			<button class="btn" data-variant="destructive" data-size="sm" type="submit">Delete session</button>
+		</form>
+	</div>
+}
+
+// SessionStatus is the session's state card while it starts or after a start
+// failed. While the session starts it polls, and the page reloads once the
+// start ends.
 templ SessionStatus(p SessionPage) {
 	<section
 		id="session-status"
-		class="provision-card"
+		class="provision-card session-status"
 		data-state={ p.Status }
 		aria-labelledby="session-headline"
 		if p.Status == SessionStarting {
-			hx-get={ string(sessionPath(p.ID, "/status")) }
+			hx-get={ string(sessionPath(p, "/status")) }
 			hx-trigger="every 1s"
 			hx-swap="outerHTML"
 		}
 	>
 		<header class="grid min-w-0 gap-1">
-			<div class="flex flex-wrap items-center gap-2">
-				@sessionBadge(p.Status, p.StatusLabel)
-			</div>
 			<h3 id="session-headline" class="text-lg font-semibold tracking-tight">
 				switch p.Status {
 					case SessionStarting:
@@ -81,7 +150,7 @@ templ SessionStatus(p SessionPage) {
 					case SessionStarting:
 						Creating the worktree and starting the harness in the project's sandbox.
 					case SessionReady:
-						The harness started in this session's worktree. Conversations come in a later update.
+						The harness started in this session's worktree.
 					default:
 						Fix the problem below, then start the session again.
 				}
@@ -92,6 +161,7 @@ templ SessionStatus(p SessionPage) {
 				<span class="provision-pulse" aria-hidden="true"></span>
 				<span class="min-w-0 truncate">Preparing { p.Branch }</span>
 			</p>
+			<noscript><a class="w-fit text-sm underline" href={ sessionPath(p, "") }>Refresh status</a></noscript>
 		}
 		if p.Error != "" && p.Status == SessionFailed {
 			<div class="alert" data-variant="destructive" role="alert">
@@ -99,44 +169,56 @@ templ SessionStatus(p SessionPage) {
 				<section><p>{ p.Error }</p></section>
 			</div>
 		}
-		<dl class="session-details">
-			<dt>Branch</dt>
-			<dd>{ p.Branch }</dd>
-			<dt>Worktree</dt>
-			<dd>{ p.Worktree }</dd>
-			<dt>Harness</dt>
-			<dd>
-				if p.Harness != "" {
-					{ p.Harness }
-				} else {
-					Not started
-				}
-			</dd>
-			if p.HarnessSession != "" {
-				<dt>Harness session</dt>
-				<dd>{ p.HarnessSession }</dd>
+		if p.Harness != "" {
+			<p class="text-sm text-muted-foreground">Harness: { p.Harness }</p>
+		}
+		if p.Status == SessionFailed {
+			if len(p.Profiles) > 1 {
+				<form class="session-profile-form" method="post" action={ sessionPath(p, "/profile") }>
+					<label class="label" for="session-failed-profile">LLM profile</label>
+					<div class="flex flex-wrap items-center gap-2">
+						@profileSelect(p, "session-failed-profile", "")
+						<button class="btn" data-variant="outline" type="submit">Switch profile</button>
+					</div>
+				</form>
 			}
-			<dt>LLM profile</dt>
-			<dd>{ p.Profile }</dd>
-			<dt>Created</dt>
-			<dd>{ p.Created }</dd>
-			if p.Started != "" {
-				<dt>Last started</dt>
-				<dd>{ p.Started }</dd>
-			}
-		</dl>
-		if p.Status != SessionStarting {
-			<form class="session-actions" method="post" action={ sessionPath(p.ID, "/start") }>
-				if p.Status == SessionFailed {
-					<button class="btn" type="submit">Start again</button>
-				} else {
-					<button class="btn" data-variant="outline" type="submit">Restart harness</button>
-				}
+			<form class="session-start" method="post" action={ sessionPath(p, "/start") }>
+				<button class="btn" type="submit">Start again</button>
 			</form>
-		} else {
-			<noscript><a class="w-fit text-sm underline" href={ sessionPath(p.ID, "") }>Refresh status</a></noscript>
 		}
 	</section>
+}
+
+// profileSelect lists the LLM profiles the session can run on, with the
+// current one selected. form names the form it submits with, if not its own;
+// the composer's select is then disabled while the agent works.
+templ profileSelect(p SessionPage, id, form string) {
+	<select
+		id={ id }
+		class="select session-profile-select"
+		name="profile"
+		if form != "" {
+			form={ form }
+			data-current={ p.ProfileID }
+			x-bind:disabled="running || switching"
+		}
+	>
+		if !hasProfile(p.Profiles, p.ProfileID) {
+			<option value="" selected disabled>Unavailable profile</option>
+		}
+		for _, o := range p.Profiles {
+			<option value={ o.ID } selected?={ o.ID == p.ProfileID }>{ o.Label }</option>
+		}
+	</select>
+}
+
+func hasProfile(options []ProfileOption, id string) bool {
+	for _, o := range options {
+		if o.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 // sessionBadge maps session states onto the shared status pill colors.
@@ -149,4 +231,152 @@ templ sessionBadge(status, label string) {
 		default:
 			@statusBadge(ProvisionFailed, label)
 	}
+}
+
+// sessionChat is the conversation with the session's harness. The page
+// renders the stored transcript; session.js then follows the session's event
+// stream and keeps the composer in step with the running turn.
+templ sessionChat(p SessionPage) {
+	<section
+		class="chat"
+		aria-label="Conversation"
+		x-data="sessionChat"
+		if p.Chat.Enabled {
+			data-stream={ string(sessionPath(p, "/stream")) }
+		}
+		data-after={ strconv.FormatInt(p.Chat.After, 10) }
+		data-running={ strconv.FormatBool(p.Chat.Running) }
+	>
+		<div class="chat-log" x-ref="log">
+			<ol class="chat-items" x-ref="items" role="log" aria-label="Transcript" aria-live="polite">
+				if len(p.Chat.Items) == 0 {
+					<li class="chat-empty" data-chat-empty>
+						<p class="font-medium">
+							if p.Chat.Enabled {
+								Ask the agent to work on this project
+							} else {
+								Conversations are coming
+							}
+						</p>
+						<p class="text-sm text-muted-foreground">
+							if p.Chat.Enabled {
+								It works in its own worktree on { p.Branch }. Its messages, tool calls and edits show up here as it works.
+							} else {
+								This server can't hold conversations yet. Once it can, the harness's messages, tool calls and edits show up here.
+							}
+						</p>
+					</li>
+				}
+				for _, item := range p.Chat.Items {
+					@ChatEntry(item)
+				}
+			</ol>
+			<p
+				class="chat-working"
+				role="status"
+				x-show="running"
+				if !p.Chat.Running {
+					x-cloak
+				}
+			>
+				<span class="provision-pulse" aria-hidden="true"></span>
+				The agent is working…
+			</p>
+		</div>
+		<button class="btn chat-jump" data-variant="secondary" data-size="sm" type="button" x-show="detached" x-cloak x-on:click="jumpToEnd">Jump to latest</button>
+		<form class="chat-composer" method="post" action={ sessionPath(p, "/messages") } x-on:submit.prevent="send">
+			if p.Chat.Notice != "" {
+				<p class="chat-error" role="alert" data-chat-notice>{ p.Chat.Notice }</p>
+			}
+			<p class="chat-error" role="alert" x-show="error" x-text="error" x-cloak></p>
+			<label class="sr-only" for="chat-input">Message</label>
+			<textarea
+				id="chat-input"
+				class="textarea chat-input"
+				name="text"
+				rows="3"
+				maxlength="16000"
+				required
+				placeholder="Ask the agent to change, explain or test something…"
+				x-ref="input"
+				x-on:keydown.enter="submitOnEnter"
+				if !p.Chat.Enabled {
+					disabled
+				}
+			></textarea>
+			<div class="chat-composer-footer">
+				if len(p.Profiles) > 0 {
+					<label class="sr-only" for="chat-profile">LLM profile</label>
+					<div class="chat-profile" title="The LLM profile the next message runs on" x-on:change="changeSetting">
+						@profileSelect(p, "chat-profile", "chat-profile-form")
+						<noscript>
+							<button class="btn" data-variant="ghost" data-size="sm" type="submit" form="chat-profile-form">Switch</button>
+						</noscript>
+					</div>
+				}
+				<label class="sr-only" for="chat-approval">Approvals</label>
+				<div class="chat-profile" title="Whether the agent asks before running commands or editing files" x-on:change="changeSetting">
+					<select
+						id="chat-approval"
+						class="select session-profile-select"
+						name="approval"
+						form="chat-approval-form"
+						data-current={ p.Approval }
+						x-bind:disabled="running || switching"
+					>
+						<option value="auto" selected?={ p.Approval != "ask" }>Run without asking</option>
+						<option value="ask" selected?={ p.Approval == "ask" }>Ask before acting</option>
+					</select>
+					<noscript>
+						<button class="btn" data-variant="ghost" data-size="sm" type="submit" form="chat-approval-form">Set</button>
+					</noscript>
+				</div>
+				<p class="chat-hint" x-text="hint">Enter sends · Shift+Enter adds a line</p>
+				<button
+					class="btn"
+					data-size="sm"
+					type="submit"
+					x-show="idle"
+					x-bind:disabled="sending"
+					if p.Chat.Running {
+						x-cloak
+					}
+					if !p.Chat.Enabled {
+						disabled
+					}
+				>Send</button>
+				<button
+					class="btn"
+					data-variant="outline"
+					data-size="sm"
+					type="submit"
+					formaction={ sessionPath(p, "/cancel") }
+					formnovalidate
+					x-show="running"
+					x-on:click.prevent="stop"
+					if !p.Chat.Running {
+						x-cloak
+					}
+				>Stop</button>
+			</div>
+		</form>
+		<form id="chat-profile-form" method="post" action={ sessionPath(p, "/profile") }></form>
+		<form id="chat-approval-form" method="post" action={ sessionPath(p, "/approval") }></form>
+		<form id="chat-permission-form" method="post" action={ sessionPath(p, "/permission") } x-on:submit.prevent="answer"></form>
+		<template data-chat-stream={ ChatAgent }>
+			<li class="chat-item" data-kind={ ChatAgent } data-streaming>
+				<div class="chat-message"><p class="chat-text"></p></div>
+			</li>
+		</template>
+		<template data-chat-stream={ ChatThought }>
+			<li class="chat-item" data-kind={ ChatThought } data-streaming>
+				<details class="chat-thought" open>
+					<summary>Thinking</summary>
+					<p class="chat-text"></p>
+				</details>
+			</li>
+		</template>
+	</section>
+	<script src="/web/assets/session.js" defer></script>
+	<script src="/web/assets/alpine.min.js" defer></script>
 }

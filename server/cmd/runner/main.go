@@ -31,14 +31,14 @@ func run(ctx context.Context, args []string) error {
 	if len(args) == 1 && strings.HasPrefix(args[0], "builder-") {
 		return runner.Builder(ctx, args[0])
 	}
-	if len(args) == 1 && args[0] == protocol.StartCommand {
-		return runner.SessionStart(ctx, os.Stdin, os.Stdout)
+	if len(args) == 1 && args[0] == protocol.HostCommand {
+		return runner.SessionHost(ctx, os.Stdin, os.Stdout)
 	}
 	if len(args) == 2 && args[0] == protocol.DeleteCommand {
 		return runner.SessionDelete(ctx, args[1])
 	}
 	if len(args) != 0 {
-		return fmt.Errorf("usage: mobius-runner [healthcheck | %s | %s SESSION]", protocol.StartCommand, protocol.DeleteCommand)
+		return fmt.Errorf("usage: mobius-runner [healthcheck | %s | %s SESSION]", protocol.HostCommand, protocol.DeleteCommand)
 	}
 	return runner.Run(ctx)
 }

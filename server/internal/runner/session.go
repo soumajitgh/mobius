@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -42,101 +41,114 @@ func pathsFor(id string) (sessionPaths, error) {
 func (p sessionPaths) home() string      { return filepath.Join(p.State, "home") }
 func (p sessionPaths) harnessID() string { return filepath.Join(p.State, "harness-session") }
 
-// SessionStart prepares a session: it reads a StartRequest line from stdin,
-// creates the session's worktree, starts the harness, opens or resumes the
-// harness session with the requested model and agent, and writes one Event
-// line to stdout. The harness stops when the command exits.
-func SessionStart(ctx context.Context, stdin io.Reader, stdout io.Writer) error {
-	adoptOrphans()
-	out := json.NewEncoder(stdout)
-	ready, err := sessionStart(ctx, stdin)
-	reapDescendants()
-	if err != nil {
-		_ = out.Encode(protocol.Event{Type: protocol.EventError, Error: err.Error()})
-		return err
-	}
-	return out.Encode(ready)
+// harnessHooks receive what the harness sends during its session: updates
+// gets session/update notifications, and permission answers
+// session/request_permission. A nil permission refuses every request.
+type harnessHooks struct {
+	updates    func(json.RawMessage)
+	permission func(context.Context, json.RawMessage) any
 }
 
-func sessionStart(ctx context.Context, stdin io.Reader) (protocol.Event, error) {
-	var req protocol.StartRequest
-	if err := readRequest(bufio.NewReaderSize(stdin, 64<<10), &req); err != nil {
-		return protocol.Event{}, err
-	}
+// harness is a session's harness process with its harness session open and
+// the requested model and agent selected.
+type harness struct {
+	process *acpProcess
+	session string
+	ready   protocol.Event
+	close   func()
+}
+
+// openHarness locks the session for the harness's lifetime, creates its worktree, starts the harness and
+// opens or resumes the harness session. updates receives the session/update
+// notifications of that harness session; updates the harness replays while
+// loading the session arrive before openHarness returns.
+func openHarness(ctx context.Context, req protocol.StartRequest, hooks harnessHooks) (_ *harness, err error) {
 	paths, err := pathsFor(req.Session)
 	if err != nil {
-		return protocol.Event{}, err
+		return nil, err
 	}
 	if req.Model == "" || len(req.Config) == 0 {
-		return protocol.Event{}, errors.New("start request needs a model and a harness configuration")
+		return nil, errors.New("start request needs a model and a harness configuration")
 	}
 	if err := os.MkdirAll(paths.home(), 0o700); err != nil {
-		return protocol.Event{}, fmt.Errorf("prepare session state: %w", err)
+		return nil, fmt.Errorf("prepare session state: %w", err)
 	}
+	var cleanup []func()
+	closeAll := func() {
+		for i := len(cleanup) - 1; i >= 0; i-- {
+			cleanup[i]()
+		}
+	}
+	defer func() {
+		if err != nil {
+			closeAll()
+		}
+	}()
 	unlock, err := lockSession(paths)
 	if err != nil {
-		return protocol.Event{}, err
+		return nil, err
 	}
-	defer unlock()
+	cleanup = append(cleanup, unlock)
 	if err := ensureWorktree(ctx, paths); err != nil {
-		return protocol.Event{}, err
+		return nil, err
 	}
 
+	adapter, err := harnessFor(req.Harness)
+	if err != nil {
+		return nil, err
+	}
 	// The configuration and the key live only in container-local storage.
 	scratch, err := os.MkdirTemp("", "mobius-session-")
 	if err != nil {
-		return protocol.Event{}, err
+		return nil, err
 	}
-	defer os.RemoveAll(scratch)
-	configPath := filepath.Join(scratch, "opencode.json")
-	if err := os.WriteFile(configPath, req.Config, 0o600); err != nil {
-		return protocol.Event{}, err
+	cleanup = append(cleanup, func() { os.RemoveAll(scratch) })
+	argv, env, err := adapter.launch(req, paths, scratch)
+	if err != nil {
+		return nil, err
 	}
-	path := os.Getenv("PATH")
-	if path == "" {
-		path = defaultPath
-	}
-	env := []string{
-		"HOME=" + paths.home(),
-		"TMPDIR=" + scratch,
-		"PATH=" + path,
-		"OPENCODE_CONFIG=" + configPath,
-		"MOBIUS_MODEL_KEY=" + req.Key,
-		"BUN_RUNTIME_TRANSPILER_CACHE_PATH=0",
-	}
-	// Loading a session replays its history as updates; nothing is forwarded yet.
-	handler := func(_ context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
+	handler := func(reqCtx context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
 		switch method {
 		case acp.ClientMethodSessionUpdate:
+			hooks.updates(params)
 			return nil, nil
 		case acp.ClientMethodSessionRequestPermission:
-			return refusePermission(params), nil
+			if hooks.permission == nil {
+				return refusePermission(params), nil
+			}
+			return hooks.permission(reqCtx, params), nil
 		}
 		return nil, acp.NewMethodNotFound(method)
 	}
-	process, err := startACP(ctx, paths.Worktree, env, handler)
+	process, err := startACP(ctx, argv, paths.Worktree, env, handler)
 	if err != nil {
-		return protocol.Event{}, err
+		return nil, err
 	}
-	defer process.stop()
+	cleanup = append(cleanup, process.stop)
 
 	harnessSession, resumed, err := openHarnessSession(ctx, process.conn, paths)
 	if err != nil {
-		return protocol.Event{}, err
+		return nil, err
 	}
-	if err := setOption(ctx, process.conn, harnessSession, "model", req.Model); err != nil {
-		return protocol.Event{}, err
+	// A resumed session does not keep its model; select it every time.
+	if err := selectModel(ctx, process.conn, harnessSession, req.Model); err != nil {
+		return nil, err
 	}
 	if req.Agent != "" {
 		if err := setOption(ctx, process.conn, harnessSession, "mode", req.Agent); err != nil {
-			return protocol.Event{}, err
+			return nil, err
 		}
 	}
-	return protocol.Event{
-		Type: protocol.EventReady, Worktree: paths.Worktree, Branch: protocol.Branch(paths.ID),
-		Harness: process.agent, HarnessSession: harnessSession, Resumed: resumed,
+	return &harness{
+		process: process, session: harnessSession, close: closeAll,
+		ready: protocol.Event{
+			Type: protocol.EventReady, Worktree: paths.Worktree, Branch: protocol.Branch(paths.ID),
+			Harness: process.agent, HarnessSession: harnessSession, Resumed: resumed,
+		},
 	}, nil
 }
+
+var errTooLarge = errors.New("request is too large")
 
 // readRequest decodes the first line of input into req.
 func readRequest(input *bufio.Reader, req any) error {
@@ -148,7 +160,7 @@ func readRequest(input *bufio.Reader, req any) error {
 		}
 		line = append(line, chunk...)
 		if len(line) > protocol.MaxRequestBytes {
-			return errors.New("request is too large")
+			return errTooLarge
 		}
 		if !more {
 			break
@@ -206,6 +218,22 @@ func openHarnessSession(ctx context.Context, conn *acp.Connection, paths session
 		return "", false, err
 	}
 	return created.SessionID, false, nil
+}
+
+// selectModel selects the session's model through the model config option,
+// or through session/set_model for harnesses that offer only that.
+func selectModel(ctx context.Context, conn *acp.Connection, session, model string) error {
+	err := setOption(ctx, conn, session, "model", model)
+	if err == nil {
+		return nil
+	}
+	_, fallback := acp.SendRequest[json.RawMessage](conn, ctx, "session/set_model", map[string]string{
+		"sessionId": session, "modelId": model,
+	})
+	if fallback == nil {
+		return nil
+	}
+	return err
 }
 
 func setOption(ctx context.Context, conn *acp.Connection, session, option, value string) error {
