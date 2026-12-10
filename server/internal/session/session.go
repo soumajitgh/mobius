@@ -14,8 +14,10 @@ import (
 var (
 	ErrNotFound = errors.New("session not found")
 	ErrInvalid  = errors.New("invalid session request")
-	// ErrBusy reports a session that is already starting.
-	ErrBusy = errors.New("session is starting")
+	// ErrBusy reports a session that is starting or running a turn.
+	ErrBusy = errors.New("session is busy")
+	// ErrNotReady reports a session whose harness has not started.
+	ErrNotReady = errors.New("session is not ready")
 )
 
 type Status string

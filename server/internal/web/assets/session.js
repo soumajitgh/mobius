@@ -14,10 +14,13 @@ document.addEventListener('alpine:init', () => {
     // Browser objects stay outside Alpine's reactive proxy.
     let source = null;
     let after = '0';
+    // The profile the session runs on, to restore after a refused switch.
+    let profile = '';
 
     return {
       running: false,
       sending: false,
+      switching: false,
       connected: false,
       detached: false,
       error: '',
@@ -37,6 +40,9 @@ document.addEventListener('alpine:init', () => {
         const root = this.$root;
         this.running = root.dataset.running === 'true';
         after = root.dataset.after || '0';
+        if (this.$refs.profile) {
+          profile = this.$refs.profile.value;
+        }
         this.$refs.log.addEventListener('scroll', () => {
           const log = this.$refs.log;
           this.detached = log.scrollHeight - log.scrollTop - log.clientHeight > followSlack;
@@ -68,6 +74,7 @@ document.addEventListener('alpine:init', () => {
           this.connected = false;
         });
         source.addEventListener('item', event => {
+          // Transient entries carry no ID; the last event ID then stays put.
           after = event.lastEventId || after;
           this.upsert(event.data);
         });
@@ -159,7 +166,7 @@ document.addEventListener('alpine:init', () => {
       async send(event) {
         const form = event.target;
         const input = this.$refs.input;
-        if (this.sending || this.running || input.disabled || !input.value.trim()) {
+        if (this.sending || this.running || this.switching || input.disabled || !input.value.trim()) {
           return;
         }
         this.sending = true;
@@ -186,6 +193,39 @@ document.addEventListener('alpine:init', () => {
         }
       },
 
+      // switchProfile moves the session to the chosen LLM profile. The change
+      // comes back on the stream as a note in the transcript.
+      async switchProfile() {
+        const select = this.$refs.profile;
+        if (!select || this.switching || select.value === profile) {
+          return;
+        }
+        if (this.running) {
+          select.value = profile;
+          return;
+        }
+        this.switching = true;
+        this.error = '';
+        try {
+          const response = await fetch(this.$refs.profileForm.action, {
+            method: 'POST',
+            headers: { 'Mobius-Chat': '1' },
+            body: new URLSearchParams(new FormData(this.$refs.profileForm)),
+          });
+          if (response.ok) {
+            profile = select.value;
+          } else {
+            select.value = profile;
+            this.error = profileProblem(response.status);
+          }
+        } catch {
+          select.value = profile;
+          this.error = 'The profile could not be switched. Check your connection and try again.';
+        } finally {
+          this.switching = false;
+        }
+      },
+
       async stop(event) {
         const button = event.currentTarget;
         this.error = '';
@@ -200,6 +240,16 @@ document.addEventListener('alpine:init', () => {
       },
     };
   });
+
+  function profileProblem(status) {
+    switch (status) {
+      case 400:
+        return "That LLM profile can't run this session. Choose another one.";
+      case 409:
+        return 'Wait for the agent to finish, or stop it, before switching profiles.';
+    }
+    return 'The profile could not be switched. Try again.';
+  }
 
   function sendProblem(status) {
     switch (status) {

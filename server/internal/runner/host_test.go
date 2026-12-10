@@ -1,0 +1,158 @@
+package runner
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	acp "github.com/coder/acp-go-sdk"
+	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
+)
+
+// fakeAgent is an in-memory ACP agent. A prompt "slow" waits for a cancel;
+// any other prompt streams one message chunk and ends the turn.
+func fakeAgent(t *testing.T) opener {
+	return func(ctx context.Context, req protocol.StartRequest, updates func(json.RawMessage)) (*harness, error) {
+		clientIn, agentOut := io.Pipe()
+		agentIn, clientOut := io.Pipe()
+		var agent *acp.Connection
+		cancelled := make(chan struct{}, 1)
+		agent = acp.NewConnection(func(ctx context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
+			switch method {
+			case acp.AgentMethodSessionPrompt:
+				var p struct {
+					Prompt []struct{ Text string } `json:"prompt"`
+				}
+				_ = json.Unmarshal(params, &p)
+				if p.Prompt[0].Text == "slow" {
+					<-cancelled
+					return map[string]string{"stopReason": "cancelled"}, nil
+				}
+				_ = agent.SendNotification(ctx, acp.ClientMethodSessionUpdate, map[string]any{
+					"sessionId": "ses_1",
+					"update":    map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "echo: " + p.Prompt[0].Text}},
+				})
+				return map[string]string{"stopReason": "end_turn"}, nil
+			case acp.AgentMethodSessionCancel:
+				cancelled <- struct{}{}
+				return nil, nil
+			case acp.AgentMethodSessionSetConfigOption:
+				return map[string]any{}, nil
+			}
+			return nil, acp.NewMethodNotFound(method)
+		}, agentOut, agentIn)
+		agent.SetLogger(slog.New(slog.DiscardHandler))
+		client := acp.NewConnection(func(_ context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
+			if method == acp.ClientMethodSessionUpdate {
+				updates(params)
+				return nil, nil
+			}
+			return nil, acp.NewMethodNotFound(method)
+		}, clientOut, clientIn)
+		client.SetLogger(slog.New(slog.DiscardHandler))
+		exited := make(chan struct{})
+		stop := func() {
+			_ = clientOut.Close()
+			_ = agentOut.Close()
+		}
+		return &harness{
+			process: &acpProcess{conn: client, agent: "Fake 1.0", exited: exited, stop: stop},
+			session: "ses_1",
+			close:   stop,
+			ready:   protocol.Event{Type: protocol.EventReady, Harness: "Fake 1.0", HarnessSession: "ses_1"},
+		}, nil
+	}
+}
+
+// hostRun starts a host on in-memory pipes and returns its command writer
+// and event reader.
+func hostRun(t *testing.T) (func(protocol.Command), func() protocol.Event, chan error) {
+	t.Helper()
+	stdin, stdinW := io.Pipe()
+	stdoutR, stdout := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		out := &emitter{enc: json.NewEncoder(stdout)}
+		done <- sessionHost(t.Context(), bufio.NewReader(stdin), out, fakeAgent(t))
+		_ = stdout.Close()
+	}()
+	start, _ := json.Marshal(protocol.StartRequest{Session: "6f1c7a52-6a55-4d8e-9a39-1ea1d7d6f4b8", Model: "m", Config: json.RawMessage(`{}`)})
+	go func() { _, _ = stdinW.Write(append(start, '\n')) }()
+	events := make(chan protocol.Event, 16)
+	go func() {
+		defer close(events)
+		dec := json.NewDecoder(stdoutR)
+		for {
+			var e protocol.Event
+			if dec.Decode(&e) != nil {
+				return
+			}
+			events <- e
+		}
+	}()
+	send := func(c protocol.Command) {
+		line, _ := json.Marshal(c)
+		if _, err := stdinW.Write(append(line, '\n')); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { _ = stdinW.Close() })
+	next := func() protocol.Event {
+		select {
+		case e := <-events:
+			return e
+		case <-time.After(5 * time.Second):
+			t.Fatal("no event")
+		}
+		return protocol.Event{}
+	}
+	return send, next, done
+}
+
+func TestSessionHostRunsTurns(t *testing.T) {
+	send, next, done := hostRun(t)
+	if e := next(); e.Type != protocol.EventReady || e.HarnessSession != "ses_1" {
+		t.Fatalf("ready = %+v", e)
+	}
+	send(protocol.Command{Type: protocol.CommandPrompt, Text: "hi"})
+	if e := next(); e.Type != protocol.EventChunk || e.Text != "echo: hi" || e.Kind != protocol.ChunkMessage {
+		t.Fatalf("chunk = %+v", e)
+	}
+	if e := next(); e.Type != protocol.EventTurnEnded || e.StopReason != "end_turn" {
+		t.Fatalf("end = %+v", e)
+	}
+
+	send(protocol.Command{Type: protocol.CommandSetModel, Model: "other"})
+	if e := next(); e.Type != protocol.EventModelSet || e.Model != "other" || e.Error != "" {
+		t.Fatalf("model_set = %+v", e)
+	}
+
+	send(protocol.Command{Type: protocol.CommandPrompt, Text: "slow"})
+	send(protocol.Command{Type: protocol.CommandSetModel, Model: "busy"})
+	if e := next(); e.Type != protocol.EventModelSet || !strings.Contains(e.Error, "turn is running") {
+		t.Fatalf("model_set during a turn = %+v", e)
+	}
+	send(protocol.Command{Type: protocol.CommandPrompt, Text: "second"})
+	if e := next(); e.Type != protocol.EventTurnEnded || e.Error == "" {
+		t.Fatalf("second prompt during a turn = %+v", e)
+	}
+	send(protocol.Command{Type: protocol.CommandCancel})
+	if e := next(); e.Type != protocol.EventTurnEnded || e.StopReason != "cancelled" {
+		t.Fatalf("cancelled end = %+v", e)
+	}
+
+	send(protocol.Command{Type: protocol.CommandShutdown})
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("host = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("host did not shut down")
+	}
+}

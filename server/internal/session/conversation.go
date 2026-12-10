@@ -1,0 +1,540 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/server/internal/llm"
+	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
+)
+
+// A conversation follows the shape of an agent server such as OpenHands':
+// the harness runs in the sandbox, kept open between turns by a session host,
+// and the server keeps the authoritative, ordered event log. Clients replay
+// that log and then follow live events, so the transcript never depends on
+// the sandbox, and every client (the web dashboard now, the API later) sees
+// the same events.
+//
+// The session's LLM profile is Mobius's, not the harness's: each turn builds
+// the harness launch from the profile the session has now. A profile switch
+// between turns changes the model in place when the harness allows it, and
+// otherwise starts the harness again, which resumes the same conversation.
+
+const (
+	// turnTimeout bounds one turn, however many steps the agent takes.
+	turnTimeout = time.Hour
+	// cancelTimeout is how long a cancelled turn may take before the server
+	// stops the harness.
+	cancelTimeout = 30 * time.Second
+	// maxEventLine bounds one line of runner output.
+	maxEventLine = 8 << 20
+	// maxStoredText bounds one stored message or thought.
+	maxStoredText = 1 << 20
+	// subscriberBuffer is how far a subscriber may fall behind before it is
+	// dropped; it reconnects and catches up from the log.
+	subscriberBuffer = 1024
+)
+
+// turn is a running turn of one session.
+type turn struct {
+	kill context.CancelFunc
+	done chan struct{}
+
+	mu        sync.Mutex
+	host      *host
+	cancelled bool
+}
+
+// cancel asks the harness to stop the turn, and stops the harness if it has
+// not after cancelTimeout.
+func (t *turn) cancel() {
+	t.mu.Lock()
+	if t.cancelled {
+		t.mu.Unlock()
+		return
+	}
+	t.cancelled = true
+	h := t.host
+	t.mu.Unlock()
+	if h != nil {
+		go func() { _ = h.send(protocol.Command{Type: protocol.CommandCancel}) }()
+	}
+	time.AfterFunc(cancelTimeout, t.kill)
+}
+
+// attach records the host the turn runs on. It returns false when the turn
+// was cancelled before it reached the harness.
+func (t *turn) attach(h *host) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.host = h
+	return !t.cancelled
+}
+
+func (t *turn) wasCancelled() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.cancelled
+}
+
+// Transcript returns the session's stored events and whether a turn runs.
+func (m *Manager) Transcript(ctx context.Context, id string) (Transcript, error) {
+	if !validID(id) {
+		return Transcript{}, ErrNotFound
+	}
+	events, err := loadEvents(ctx, m.db, id, 0)
+	if err != nil {
+		return Transcript{}, err
+	}
+	// A turn runs from its turn_started to its turn_ended, so the log itself
+	// says whether one runs, consistently with the events returned.
+	running := false
+	for _, e := range events {
+		switch e.Type {
+		case EventTurnStarted:
+			running = true
+		case EventTurnEnded:
+			running = false
+		}
+	}
+	return Transcript{Events: events, Running: running}, nil
+}
+
+// busy reports whether the session is starting, running a turn or switching
+// profiles. Callers hold m.mu.
+func (m *Manager) busy(id string) bool {
+	_, starting := m.starts[id]
+	_, running := m.turns[id]
+	return starting || running || m.switching[id]
+}
+
+// Send records the user's message and starts a turn with it. It returns
+// ErrBusy while the session starts, runs a turn or switches profiles.
+func (m *Manager) Send(ctx context.Context, id, text string) error {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return fmt.Errorf("%w: the message is empty", ErrInvalid)
+	}
+	s, err := m.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if s.Status != Ready {
+		return ErrNotReady
+	}
+	launch, ref, problem := m.harnessLaunch(ctx, *s)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.ctx.Err() != nil {
+		return errors.New("sessions are shutting down")
+	}
+	if m.busy(id) {
+		return ErrBusy
+	}
+	if _, err := m.record(ctx, id, Event{Type: EventUserMessage, ItemID: "user-" + uuid.NewString(), Text: text}); err != nil {
+		return err
+	}
+	if _, err := m.record(ctx, id, Event{Type: EventTurnStarted, Profile: ref}); err != nil {
+		return err
+	}
+	turnCtx, kill := context.WithTimeout(m.ctx, turnTimeout)
+	t := &turn{kill: kill, done: make(chan struct{})}
+	m.turns[id] = t
+	m.holdHost(m.hosts[id])
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		defer close(t.done)
+		defer kill()
+		state := &turnState{m: m, session: *s, prefix: "t" + uuid.NewString()[:8] + "-", tools: map[string]*toolState{}}
+		defer m.finishTurn(id, state)
+		if problem != "" {
+			state.problem = problem
+			return
+		}
+		m.runTurn(turnCtx, *s, t, state, launch, text)
+	}()
+	return nil
+}
+
+// Cancel stops the session's running turn, if there is one.
+func (m *Manager) Cancel(_ context.Context, id string) error {
+	m.mu.Lock()
+	t := m.turns[id]
+	m.mu.Unlock()
+	if t != nil {
+		t.cancel()
+	}
+	return nil
+}
+
+// SetProfile switches the session to another LLM profile of its owner. The
+// next turn runs on it. It returns ErrBusy while the session starts, runs a
+// turn or switches, and ErrInvalid for a profile the harness cannot run.
+func (m *Manager) SetProfile(ctx context.Context, id, profileID string) error {
+	if !llm.ValidID(profileID) {
+		return fmt.Errorf("%w: choose an LLM profile", ErrInvalid)
+	}
+	s, err := m.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if s.ProfileID == profileID {
+		return nil
+	}
+	resolved, err := m.profiles.ResolveProfile(ctx, s.OwnerID, profileID)
+	if err != nil {
+		return fmt.Errorf("%w: the LLM profile is unavailable", ErrInvalid)
+	}
+	launch, err := m.harness.Launch(resolved)
+	if err != nil {
+		return fmt.Errorf("%w: the LLM profile cannot run in a sandbox: %s", ErrInvalid, err.Error())
+	}
+	launch.Session = id
+
+	m.mu.Lock()
+	if m.ctx.Err() != nil {
+		m.mu.Unlock()
+		return errors.New("sessions are shutting down")
+	}
+	if m.busy(id) {
+		m.mu.Unlock()
+		return ErrBusy
+	}
+	m.switching[id] = true
+	h := m.liveHost(id)
+	m.holdHost(h)
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		delete(m.switching, id)
+		if current := m.liveHost(id); current != nil {
+			m.armIdle(id, current)
+		}
+		m.mu.Unlock()
+	}()
+
+	_, err = m.db.ExecContext(ctx, "UPDATE project_sessions SET profile_id=?, updated_at=? WHERE id=?",
+		profileID, formatTime(time.Now()), id)
+	if err != nil {
+		return err
+	}
+	if _, err := m.record(ctx, id, Event{Type: EventProfileChanged, Profile: profileRef(resolved)}); err != nil {
+		return err
+	}
+	if h == nil {
+		return nil
+	}
+	m.mu.Lock()
+	from := h.launch
+	m.mu.Unlock()
+	switch {
+	case liveSwitch(from, launch) && from.Model != launch.Model:
+		m.setModel(id, h, launch)
+	case !liveSwitch(from, launch):
+		// The harness reads its configuration and key when it starts; the
+		// next turn starts it again on the new profile.
+		if m.dropHostIf(id, h) {
+			m.wg.Add(1)
+			go func() {
+				defer m.wg.Done()
+				h.stop()
+			}()
+		}
+	}
+	return nil
+}
+
+// harnessLaunch resolves the session's LLM profile into the harness launch, or
+// returns the problem to show.
+func (m *Manager) harnessLaunch(ctx context.Context, s Session) (protocol.StartRequest, *ProfileRef, string) {
+	profile, err := m.profiles.ResolveProfile(ctx, s.OwnerID, s.ProfileID)
+	if err != nil {
+		m.logger.Warnw("resolve session profile", "session", s.ID, "error", err)
+		return protocol.StartRequest{}, &ProfileRef{ID: s.ProfileID}, "The session's LLM profile is unavailable. Choose another profile or check it under Settings."
+	}
+	launch, err := m.harness.Launch(profile)
+	if err != nil {
+		return protocol.StartRequest{}, profileRef(profile), "The session's LLM profile cannot run in a sandbox: " + err.Error() + "."
+	}
+	launch.Session = s.ID
+	return launch, profileRef(profile), ""
+}
+
+func profileRef(p llm.ResolvedProfile) *ProfileRef {
+	return &ProfileRef{ID: p.Profile.ID, Name: p.Profile.Name, Model: p.Profile.Model}
+}
+
+// turnHost returns a host running launch for the session, starting one when
+// there is none or the profile changed since it started.
+func (m *Manager) turnHost(ctx context.Context, s Session, launch protocol.StartRequest) (*host, string) {
+	m.mu.Lock()
+	h := m.liveHost(s.ID)
+	var from protocol.StartRequest
+	if h != nil {
+		from = h.launch
+	}
+	m.mu.Unlock()
+	if h != nil {
+		switch {
+		case liveSwitch(from, launch) && from.Model == launch.Model:
+			return h, ""
+		case liveSwitch(from, launch):
+			m.setModel(s.ID, h, launch)
+			m.mu.Lock()
+			current := m.liveHost(s.ID)
+			m.mu.Unlock()
+			if current == h {
+				return h, ""
+			}
+		default:
+			// The profile was edited since the harness started.
+			if m.dropHostIf(s.ID, h) {
+				h.stop()
+			}
+		}
+	}
+	start, cancel := context.WithTimeout(ctx, startTimeout)
+	defer cancel()
+	h, ready, problem := m.startHost(start, s, launch)
+	if problem != "" {
+		return nil, problem
+	}
+	if ready.Harness != s.Harness || ready.HarnessSession != s.HarnessSessionID {
+		m.noteHarness(context.WithoutCancel(ctx), s.ID, ready.Harness, ready.HarnessSession)
+	}
+	m.mu.Lock()
+	m.adoptHost(s.ID, h)
+	m.holdHost(h)
+	m.mu.Unlock()
+	return h, ""
+}
+
+// runTurn sends the message to the session's harness and records what it
+// reports until the turn ends.
+func (m *Manager) runTurn(ctx context.Context, s Session, t *turn, state *turnState, launch protocol.StartRequest, text string) {
+	h, problem := m.turnHost(ctx, s, launch)
+	if problem != "" {
+		if t.wasCancelled() {
+			state.ended, state.stopReason = true, "cancelled"
+			return
+		}
+		state.problem = problem
+		return
+	}
+	if !t.attach(h) {
+		state.ended, state.stopReason = true, "cancelled"
+		return
+	}
+	ended := make(chan struct{})
+	h.setSink(func(e protocol.Event) {
+		if state.ended {
+			return
+		}
+		state.handle(e)
+		if state.ended {
+			close(ended)
+		}
+	})
+	// Clearing the sink waits for an event being handled, so the turn's
+	// state is settled before it is recorded.
+	defer h.setSink(nil)
+	if err := h.send(protocol.Command{Type: protocol.CommandPrompt, Text: text}); err != nil {
+		h.setSink(nil)
+		<-h.done
+		state.problem = m.hostProblem(ctx, s, h.exit, "turn")
+		return
+	}
+	select {
+	case <-ended:
+	case <-h.done:
+		h.setSink(nil)
+		if !state.ended {
+			state.problem = m.hostProblem(ctx, s, h.exit, "turn")
+		}
+	case <-ctx.Done():
+		h.setSink(nil)
+		// The harness did not end the turn in time; start it afresh next time.
+		if m.dropHostIf(s.ID, h) {
+			h.kill()
+		}
+		switch {
+		case state.ended:
+		case t.wasCancelled():
+			state.ended, state.stopReason = true, "cancelled"
+		case m.ctx.Err() != nil:
+			state.problem = "The server stopped during this turn."
+		default:
+			state.problem = fmt.Sprintf("The turn did not finish within %s.", turnTimeout)
+		}
+	}
+}
+
+// finishTurn records how the turn ended and frees the session for the next
+// one. It holds m.mu while it records, so a new turn's events never come
+// before this one's end.
+func (m *Manager) finishTurn(id string, state *turnState) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(m.ctx), 10*time.Second)
+	defer cancel()
+	state.flush()
+	state.settleTools()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.turns, id)
+	if h := m.liveHost(id); h != nil {
+		m.armIdle(id, h)
+	}
+	if state.problem != "" {
+		m.recordOrLog(ctx, id, Event{Type: EventError, Text: state.problem})
+		state.stopReason = "error"
+	}
+	m.recordOrLog(ctx, id, Event{Type: EventTurnEnded, StopReason: state.stopReason})
+}
+
+// turnState folds a turn's runner events into transcript events.
+type turnState struct {
+	m       *Manager
+	session Session
+	// prefix keeps the turn's item IDs apart from other turns'.
+	prefix string
+
+	// The message or thought that chunks currently extend.
+	item     string
+	itemType EventType
+	text     strings.Builder
+
+	tools map[string]*toolState
+
+	ended      bool
+	stopReason string
+	problem    string
+}
+
+// toolState is what the log holds of one tool call. Like OpenHands, the log
+// keeps a call's first state and its final one; the progress between them
+// reaches clients as transient events only, since each repeats the whole
+// output so far.
+type toolState struct {
+	last   ToolCall
+	stored bool
+	final  bool
+	// dirty marks progress the log does not hold.
+	dirty bool
+}
+
+func (st *turnState) handle(e protocol.Event) {
+	ctx := context.WithoutCancel(st.m.ctx)
+	id := st.session.ID
+	switch e.Type {
+	case protocol.EventChunk:
+		typ := EventAgentMessage
+		if e.Kind == protocol.ChunkThought {
+			typ = EventAgentThought
+		}
+		item := st.prefix + e.Item
+		if item != st.item || typ != st.itemType {
+			st.flush()
+			st.item, st.itemType = item, typ
+		}
+		if st.text.Len() < maxStoredText {
+			st.text.WriteString(e.Text)
+		}
+		st.m.publish(id, Event{Type: typ, ItemID: item, Text: e.Text, Delta: true, Time: time.Now().UTC()})
+	case protocol.EventToolCall:
+		st.flush()
+		if e.Tool == nil {
+			return
+		}
+		item, call := st.prefix+e.Item, toolCall(*e.Tool)
+		ts := st.tools[item]
+		if ts == nil {
+			ts = &toolState{}
+			st.tools[item] = ts
+		}
+		if ts.final {
+			return
+		}
+		ts.last = *call
+		if !ts.stored || toolFinished(call.Status) {
+			ts.stored, ts.final, ts.dirty = true, toolFinished(call.Status), false
+			st.m.recordOrLog(ctx, id, Event{Type: EventToolCall, ItemID: item, Tool: call})
+			return
+		}
+		ts.dirty = true
+		st.m.publish(id, Event{Type: EventToolCall, ItemID: item, Tool: call, Transient: true, Time: time.Now().UTC()})
+	case protocol.EventPlan:
+		st.flush()
+		plan := make([]PlanEntry, 0, len(e.Plan))
+		for _, p := range e.Plan {
+			plan = append(plan, PlanEntry{Content: p.Content, Status: p.Status, Priority: p.Priority})
+		}
+		st.m.recordOrLog(ctx, id, Event{Type: EventPlan, ItemID: st.prefix + e.Item, Plan: plan})
+	case protocol.EventTurnEnded:
+		st.flush()
+		st.ended = true
+		if e.Error != "" {
+			st.problem = "The turn failed: " + e.Error
+		} else {
+			st.stopReason = e.StopReason
+		}
+	}
+}
+
+// flush stores the message or thought the chunks built, which replaces its
+// streamed copy on every page.
+func (st *turnState) flush() {
+	if st.item == "" {
+		return
+	}
+	text := strings.ToValidUTF8(st.text.String(), "�")
+	if len(text) > maxStoredText {
+		cut := maxStoredText
+		for cut > 0 && !utf8.RuneStart(text[cut]) {
+			cut--
+		}
+		text = text[:cut]
+	}
+	st.m.recordOrLog(context.WithoutCancel(st.m.ctx), st.session.ID, Event{Type: st.itemType, ItemID: st.item, Text: text})
+	st.item, st.itemType = "", ""
+	st.text.Reset()
+}
+
+// settleTools stores the last state of tool calls that never finished. A turn
+// that did not end normally leaves them failed.
+func (st *turnState) settleTools() {
+	normal := st.ended && st.problem == "" && st.stopReason != "cancelled"
+	for item, ts := range st.tools {
+		if ts.final {
+			continue
+		}
+		call := ts.last
+		if !normal {
+			call.Status = ToolFailed
+		} else if !ts.dirty {
+			continue
+		}
+		st.m.recordOrLog(context.WithoutCancel(st.m.ctx), st.session.ID, Event{Type: EventToolCall, ItemID: item, Tool: &call})
+	}
+}
+
+func toolCall(t protocol.ToolCall) *ToolCall {
+	out := &ToolCall{Title: t.Title, Kind: t.Kind, Status: t.Status, Locations: t.Locations}
+	for _, c := range t.Content {
+		out.Content = append(out.Content, ToolContent{Type: c.Type, Text: c.Text, Path: c.Path, OldText: c.OldText, NewText: c.NewText})
+	}
+	return out
+}
+
+func (m *Manager) noteHarness(ctx context.Context, id, harness, harnessSession string) {
+	_, err := m.db.ExecContext(ctx, "UPDATE project_sessions SET harness=?, harness_session_id=?, updated_at=? WHERE id=?",
+		harness, harnessSession, formatTime(time.Now()), id)
+	if err != nil {
+		m.logger.Warnw("record session harness", "session", id, "error", err)
+	}
+}

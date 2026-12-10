@@ -20,7 +20,7 @@ import (
 type scriptedRunner struct{}
 
 func (scriptedRunner) Exec(_ context.Context, _ string, argv []string, stdin io.Reader, stdout, _ io.Writer) (int, error) {
-	if argv[1] != protocol.StartCommand {
+	if argv[1] != protocol.HostCommand {
 		return 0, nil
 	}
 	var req protocol.StartRequest

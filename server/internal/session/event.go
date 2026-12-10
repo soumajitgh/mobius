@@ -23,15 +23,22 @@ const (
 	EventTurnEnded   EventType = "turn_ended"
 	// EventError reports a turn that failed.
 	EventError EventType = "error"
+	// EventProfileChanged reports the session switching to another LLM
+	// profile; Profile names the new one. The next turn runs on it.
+	EventProfileChanged EventType = "profile_changed"
 )
 
 // Event is one entry of a session's transcript: what the user sent and what
 // the harness reported back.
 //
-// A stored event has a positive Seq, increasing within the session. A
-// streaming increment has Delta set and no Seq: it is never stored or
-// replayed. Its Text extends the message or thought named by ItemID until a
-// stored event with the same ItemID replaces it.
+// A stored event has a positive Seq, increasing within the session. Two kinds
+// of event are never stored or replayed and have no Seq:
+//
+//   - A delta has Delta set. Its Text extends the message or thought named by
+//     ItemID until a stored event with the same ItemID replaces it.
+//   - A transient event has Transient set. It is an item's whole current
+//     state, such as a tool call's progress, and is replaced by the next
+//     event for that item.
 type Event struct {
 	Seq  int64
 	Type EventType
@@ -39,13 +46,24 @@ type Event struct {
 	// to. A later event with the same ItemID replaces the earlier one.
 	ItemID string
 	// Text is the message or thought text, or the increment of a delta.
-	Text  string
-	Delta bool
-	Tool  *ToolCall
-	Plan  []PlanEntry
+	Text      string
+	Delta     bool
+	Transient bool
+	Tool      *ToolCall
+	Plan      []PlanEntry
+	// Profile is the LLM profile a turn runs on, on turn_started, or the one
+	// the session switched to, on profile_changed.
+	Profile *ProfileRef
 	// StopReason says why a turn ended, such as "end_turn" or "cancelled".
 	StopReason string
 	Time       time.Time
+}
+
+// ProfileRef names an LLM profile as it was when an event was recorded.
+type ProfileRef struct {
+	ID    string `json:"id"`
+	Name  string `json:"name,omitempty"`
+	Model string `json:"model,omitempty"`
 }
 
 // Tool call kinds, matching ACP's ToolKind.
@@ -69,13 +87,16 @@ const (
 	ToolFailed     = "failed"
 )
 
+// toolFinished reports a tool call status that no later update changes.
+func toolFinished(status string) bool { return status == ToolCompleted || status == ToolFailed }
+
 type ToolCall struct {
-	Title  string
-	Kind   string
-	Status string
+	Title  string `json:"title,omitempty"`
+	Kind   string `json:"kind,omitempty"`
+	Status string `json:"status,omitempty"`
 	// Locations lists the files the call touches.
-	Locations []string
-	Content   []ToolContent
+	Locations []string      `json:"locations,omitempty"`
+	Content   []ToolContent `json:"content,omitempty"`
 }
 
 // Tool content types.
@@ -88,11 +109,11 @@ const (
 // ToolContent is part of a tool call's output. Text and terminal content use
 // Text; a diff uses Path, OldText and NewText, with no OldText for a new file.
 type ToolContent struct {
-	Type    string
-	Text    string
-	Path    string
-	OldText string
-	NewText string
+	Type    string `json:"type"`
+	Text    string `json:"text,omitempty"`
+	Path    string `json:"path,omitempty"`
+	OldText string `json:"old_text,omitempty"`
+	NewText string `json:"new_text,omitempty"`
 }
 
 // Plan entry states, matching ACP's PlanEntryStatus.
@@ -103,9 +124,9 @@ const (
 )
 
 type PlanEntry struct {
-	Content  string
-	Status   string
-	Priority string
+	Content  string `json:"content"`
+	Status   string `json:"status,omitempty"`
+	Priority string `json:"priority,omitempty"`
 }
 
 // Transcript is a session's stored events in order, and whether a turn is

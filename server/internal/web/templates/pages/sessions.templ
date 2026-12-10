@@ -27,7 +27,11 @@ type SessionPage struct {
 	Worktree       string
 	Harness        string
 	HarnessSession string
-	Profile        string
+	// Profile labels the session's LLM profile; ProfileID is its ID and
+	// Profiles the ones the session can switch to.
+	Profile   string
+	ProfileID string
+	Profiles  []ProfileOption
 	Created        string
 	Started        string
 	Chat           ChatView
@@ -167,11 +171,52 @@ templ SessionStatus(p SessionPage) {
 			<p class="text-sm text-muted-foreground">Harness: { p.Harness }</p>
 		}
 		if p.Status == SessionFailed {
+			if len(p.Profiles) > 1 {
+				<form class="session-profile-form" method="post" action={ sessionPath(p, "/profile") }>
+					<label class="label" for="session-failed-profile">LLM profile</label>
+					<div class="flex flex-wrap items-center gap-2">
+						@profileSelect(p, "session-failed-profile", "")
+						<button class="btn" data-variant="outline" type="submit">Switch profile</button>
+					</div>
+				</form>
+			}
 			<form class="session-start" method="post" action={ sessionPath(p, "/start") }>
 				<button class="btn" type="submit">Start again</button>
 			</form>
 		}
 	</section>
+}
+
+// profileSelect lists the LLM profiles the session can run on, with the
+// current one selected. form names the form it submits with, if not its own;
+// the composer's select is then disabled while the agent works.
+templ profileSelect(p SessionPage, id, form string) {
+	<select
+		id={ id }
+		class="select session-profile-select"
+		name="profile"
+		if form != "" {
+			form={ form }
+			x-ref="profile"
+			x-bind:disabled="running || switching"
+		}
+	>
+		if !hasProfile(p.Profiles, p.ProfileID) {
+			<option value="" selected disabled>Unavailable profile</option>
+		}
+		for _, o := range p.Profiles {
+			<option value={ o.ID } selected?={ o.ID == p.ProfileID }>{ o.Label }</option>
+		}
+	</select>
+}
+
+func hasProfile(options []ProfileOption, id string) bool {
+	for _, o := range options {
+		if o.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 // sessionBadge maps session states onto the shared status pill colors.
@@ -258,6 +303,15 @@ templ sessionChat(p SessionPage) {
 				}
 			></textarea>
 			<div class="chat-composer-footer">
+				if len(p.Profiles) > 0 {
+					<label class="sr-only" for="chat-profile">LLM profile</label>
+					<div class="chat-profile" title="The LLM profile the next message runs on" x-on:change="switchProfile">
+						@profileSelect(p, "chat-profile", "chat-profile-form")
+						<noscript>
+							<button class="btn" data-variant="ghost" data-size="sm" type="submit" form="chat-profile-form">Switch</button>
+						</noscript>
+					</div>
+				}
 				<p class="chat-hint" x-text="hint">Enter sends · Shift+Enter adds a line</p>
 				<button
 					class="btn"
@@ -287,6 +341,7 @@ templ sessionChat(p SessionPage) {
 				>Stop</button>
 			</div>
 		</form>
+		<form id="chat-profile-form" method="post" action={ sessionPath(p, "/profile") } x-ref="profileForm"></form>
 		<template data-chat-stream={ ChatAgent }>
 			<li class="chat-item" data-kind={ ChatAgent } data-streaming>
 				<div class="chat-message"><p class="chat-text"></p></div>

@@ -128,6 +128,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	// Closing cancels running turns and records them before the database closes.
 	defer sessions.Close()
 	projectServices.Sessions = sessions
+	projectServices.Conversations = sessions
 
 	// The collector only reads host counters and Docker stats; it never runs commands.
 	collector := metrics.New(metrics.Options{

@@ -1,11 +1,9 @@
 package session
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	_ "embed"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,7 +14,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
-	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/sandbox/builder"
 	"go.uber.org/zap"
 )
@@ -24,7 +21,7 @@ import (
 //go:embed prompts/system.md
 var systemPrompt string
 
-// agent is the OpenCode agent sessions run as. Tools outside the list are
+// agent is the OpenCode agent sessions run as, see OpenCode. Tools outside the list are
 // denied, including directories outside the session's worktree.
 var agent = builder.Agent{
 	Name: "mobius", Description: "Mobius session", System: systemPrompt, Steps: 100,
@@ -44,13 +41,16 @@ type Runtime interface {
 type Options struct {
 	Runtime  Runtime
 	Profiles llm.ProfileResolver
-	Logger   *zap.SugaredLogger
+	// Harness builds harness launches from profiles; nil means OpenCode.
+	Harness Harness
+	Logger  *zap.SugaredLogger
 }
 
 type Manager struct {
 	db       *sql.DB
 	runtime  Runtime
 	profiles llm.ProfileResolver
+	harness  Harness
 	logger   *zap.SugaredLogger
 
 	ctx  context.Context
@@ -59,9 +59,17 @@ type Manager struct {
 
 	mu     sync.Mutex
 	starts map[string]chan struct{}
+	// turns holds each session's running turn.
+	turns map[string]*turn
+	// hosts holds each session's live session host.
+	hosts map[string]*host
+	// switching marks sessions switching profiles.
+	switching map[string]bool
+	log       eventLog
 }
 
-// New marks starts a previous server process left unfinished as failed.
+// New marks starts a previous server process left unfinished as failed, and
+// ends its unfinished turns.
 // Use the migrated pool from database.OpenSQLite.
 func New(ctx context.Context, db *sql.DB, opts Options) (*Manager, error) {
 	if opts.Runtime == nil || opts.Profiles == nil {
@@ -70,19 +78,29 @@ func New(ctx context.Context, db *sql.DB, opts Options) (*Manager, error) {
 	if opts.Logger == nil {
 		opts.Logger = zap.NewNop().Sugar()
 	}
+	if opts.Harness == nil {
+		opts.Harness = OpenCode{}
+	}
 	_, err := db.ExecContext(ctx, "UPDATE project_sessions SET status=?, last_error=?, updated_at=? WHERE status=?",
 		Failed, "The server stopped while the session was starting.", formatTime(time.Now()), Starting)
 	if err != nil {
 		return nil, fmt.Errorf("recover sessions: %w", err)
 	}
 	base, stop := context.WithCancel(context.WithoutCancel(ctx))
-	return &Manager{
-		db: db, runtime: opts.Runtime, profiles: opts.Profiles, logger: opts.Logger,
-		ctx: base, stop: stop, starts: map[string]chan struct{}{},
-	}, nil
+	m := &Manager{
+		db: db, runtime: opts.Runtime, profiles: opts.Profiles, harness: opts.Harness, logger: opts.Logger,
+		ctx: base, stop: stop, starts: map[string]chan struct{}{}, turns: map[string]*turn{},
+		hosts: map[string]*host{}, switching: map[string]bool{},
+	}
+	if err := m.recoverTurns(ctx); err != nil {
+		stop()
+		return nil, fmt.Errorf("recover session turns: %w", err)
+	}
+	return m, nil
 }
 
-// Close cancels running starts and waits for them to record their state.
+// Close cancels running starts and turns and waits for them to record their
+// state.
 func (m *Manager) Close() {
 	m.stop()
 	m.wg.Wait()
@@ -135,7 +153,7 @@ func (m *Manager) Start(ctx context.Context, id string) error {
 	if m.ctx.Err() != nil {
 		return errors.New("sessions are shutting down")
 	}
-	if _, running := m.starts[id]; running {
+	if m.busy(id) {
 		return ErrBusy
 	}
 	s, err := getSession(ctx, m.db, id)
@@ -183,6 +201,7 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 	}
 	m.mu.Lock()
 	done, starting := m.starts[id]
+	t := m.turns[id]
 	m.mu.Unlock()
 	if starting {
 		select {
@@ -190,6 +209,20 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		}
+	}
+	if t != nil {
+		// The session is going away; stop the runner now.
+		t.cancel()
+		t.kill()
+		select {
+		case <-t.done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	// The host holds the session's runner lock until it exits.
+	if h := m.dropHost(id); h != nil {
+		h.stop()
 	}
 	cleanup, cancel := context.WithTimeout(m.ctx, deleteTimeout)
 	defer cancel()
@@ -234,89 +267,26 @@ func (m *Manager) run(s Session) {
 	}
 }
 
-// exec runs the runner's start command. It returns the ready event, or the
-// problem to show.
+// exec starts the session's host, replacing a running one, and leaves it
+// running. It returns the ready event, or the problem to show.
 func (m *Manager) exec(s Session) (protocol.Event, string) {
 	ctx, cancel := context.WithTimeout(m.ctx, startTimeout)
 	defer cancel()
-	profile, err := m.profiles.ResolveProfile(ctx, s.OwnerID, s.ProfileID)
-	if err != nil {
-		m.logger.Warnw("resolve session profile", "session", s.ID, "error", err)
-		return protocol.Event{}, "The session's LLM profile is unavailable. Check it under Settings, then start the session again."
+	if h := m.dropHost(s.ID); h != nil {
+		h.stop()
 	}
-	config, provider, err := builder.AgentConfig(profile, agent)
-	if err != nil {
-		return protocol.Event{}, "The session's LLM profile cannot run in a sandbox: " + err.Error() + "."
+	launch, _, problem := m.harnessLaunch(ctx, s)
+	if problem != "" {
+		return protocol.Event{}, problem
 	}
-	line, err := json.Marshal(protocol.StartRequest{
-		Session: s.ID, Model: provider + "/" + profile.Profile.Model, Agent: agent.Name,
-		Config: config, Key: profile.Connection.APIKey,
-	})
-	if err != nil {
-		return protocol.Event{}, "The session could not be prepared."
+	h, ready, problem := m.startHost(ctx, s, launch)
+	if problem != "" {
+		return protocol.Event{}, problem
 	}
-
-	var stdout bytes.Buffer
-	var stderr tail
-	code, err := m.runtime.Exec(ctx, s.ProjectID, []string{"/mobius-runner", protocol.StartCommand},
-		bytes.NewReader(append(line, '\n')), &limited{w: &stdout, n: 1 << 20}, &stderr)
-	ready, failure := parseEvents(stdout.Bytes())
-	switch {
-	case ready != nil:
-		return *ready, ""
-	case failure != "":
-		return protocol.Event{}, "The harness could not start: " + failure
-	case errors.Is(err, sandbox.ErrUnprovisioned), errors.Is(err, sandbox.ErrNotFound):
-		return protocol.Event{}, "Build the project's sandbox before starting a session."
-	case err != nil && strings.Contains(err.Error(), "provisioning is active"):
-		return protocol.Event{}, "The project's sandbox is building. Start the session again when the build finishes."
-	case m.ctx.Err() != nil:
-		return protocol.Event{}, "The server stopped while the session was starting."
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return protocol.Event{}, fmt.Sprintf("The harness did not start within %s.", startTimeout)
-	case err != nil:
-		m.logger.Warnw("start session", "session", s.ID, "project", s.ProjectID, "error", err)
-		return protocol.Event{}, "The sandbox could not start the session. Check the project's sandbox and try again."
-	case code != 0 && strings.Contains(stderr.String(), "usage: mobius-runner"):
-		return protocol.Event{}, "This project's sandbox image predates sessions. Pull the current base image and rebuild the sandbox."
-	case code != 0:
-		return protocol.Event{}, fmt.Sprintf("The runner exited with code %d. %s", code, stderr.String())
-	}
-	return protocol.Event{}, "The runner ended without reporting the session."
-}
-
-// parseEvents returns the first ready event, or the last error message.
-func parseEvents(out []byte) (*protocol.Event, string) {
-	var failure string
-	for _, line := range bytes.Split(out, []byte{'\n'}) {
-		var e protocol.Event
-		if json.Unmarshal(line, &e) != nil {
-			continue
-		}
-		switch e.Type {
-		case protocol.EventReady:
-			return &e, ""
-		case protocol.EventError:
-			failure = e.Error
-		}
-	}
-	return nil, failure
-}
-
-// limited stops copying after n bytes.
-type limited struct {
-	w io.Writer
-	n int
-}
-
-func (l *limited) Write(p []byte) (int, error) {
-	if len(p) > l.n {
-		_, _ = l.w.Write(p[:l.n])
-		l.n = 0
-		return len(p), nil
-	}
-	l.n -= len(p)
-	return l.w.Write(p)
+	m.mu.Lock()
+	m.adoptHost(s.ID, h)
+	m.mu.Unlock()
+	return ready, ""
 }
 
 // tail keeps the last bytes written to it, for error reports.

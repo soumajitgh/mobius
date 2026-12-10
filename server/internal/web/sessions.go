@@ -40,6 +40,10 @@ type SessionConversation interface {
 	Send(ctx context.Context, id, text string) error
 	// Cancel stops the running turn, if there is one.
 	Cancel(ctx context.Context, id string) error
+	// SetProfile switches the session to another LLM profile between turns.
+	// It returns session.ErrBusy during a turn and session.ErrInvalid for a
+	// profile the harness cannot run.
+	SetProfile(ctx context.Context, id, profileID string) error
 }
 
 // sessionURL is a session's page; other session routes extend it.
@@ -55,6 +59,7 @@ func (a projectAdmin) sessionRoutes(r chi.Router, limit func(http.Handler) http.
 	r.Get(base+"/stream", a.sessionStream)
 	r.With(limit).Post(base+"/messages", a.sendMessage)
 	r.Post(base+"/cancel", a.cancelTurn)
+	r.Post(base+"/profile", a.setProfile)
 	r.With(limit).Post(base+"/start", a.startSession)
 	r.Post(base+"/delete", a.deleteSession)
 	// Session pages used to live outside their project.
@@ -217,9 +222,13 @@ func (a projectAdmin) sessionView(r *http.Request, s *session.Session) (pages.Se
 	default:
 		view.ProjectName = p.Name
 	}
+	view.ProfileID = s.ProfileID
 	if profiles, err := a.profiles(r.Context(), s.OwnerID); err == nil {
+		view.Profiles = profiles
 		if i := slices.IndexFunc(profiles, func(o pages.ProfileOption) bool { return o.ID == s.ProfileID }); i >= 0 {
 			view.Profile = profiles[i].Label
+		} else {
+			view.Profile = "Unavailable"
 		}
 	}
 	return view, nil

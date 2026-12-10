@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -105,6 +106,12 @@ func chatItem(e session.Event) (pages.ChatItem, bool) {
 		}
 		item.Kind = pages.ChatTool
 		item.Tool = toolView(*e.Tool)
+	case session.EventProfileChanged:
+		item.Kind = pages.ChatTurn
+		item.Text = "Switched to another LLM profile. The next message runs on it."
+		if p := e.Profile; p != nil && p.Name != "" {
+			item.Text = "Switched to " + p.Name + " · " + p.Model + ". The next message runs on it."
+		}
 	case session.EventTurnEnded:
 		item.Kind = pages.ChatTurn
 		item.Text = turnNote(e.StopReason)
@@ -201,7 +208,8 @@ func planStatusLabel(status string) string {
 // turnNote explains a turn that ended for a reason other than finishing.
 func turnNote(reason string) string {
 	switch reason {
-	case "", "end_turn":
+	case "", "end_turn", "error":
+		// An error entry already explains a failed turn.
 		return ""
 	case "cancelled":
 		return "Stopped."
@@ -239,9 +247,13 @@ func chatNotice(code string) string {
 	case "busy":
 		return "The agent is still working. Stop it or wait for it to finish."
 	case "unavailable":
-		return "This server can't hold conversations yet."
+		return "This session can't take messages right now."
 	case "failed":
 		return "The message could not be sent. Try again."
+	case "profile":
+		return "That LLM profile can't run this session. Choose another one."
+	case "profile-busy":
+		return "Wait for the agent to finish, or stop it, before switching profiles."
 	}
 	return ""
 }
@@ -282,6 +294,10 @@ func (a projectAdmin) sendMessage(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, session.ErrBusy):
 		chatReply(w, r, s, http.StatusConflict, "busy")
+	case errors.Is(err, session.ErrInvalid):
+		chatReply(w, r, s, http.StatusBadRequest, "empty")
+	case errors.Is(err, session.ErrNotReady):
+		chatReply(w, r, s, http.StatusServiceUnavailable, "unavailable")
 	case err != nil:
 		a.logger.Errorw("send session message", "session", s.ID, "error", err)
 		chatReply(w, r, s, http.StatusServiceUnavailable, "failed")
@@ -307,6 +323,41 @@ func (a projectAdmin) cancelTurn(w http.ResponseWriter, r *http.Request) {
 	chatReply(w, r, s, http.StatusNoContent, "")
 }
 
+func (a projectAdmin) setProfile(w http.ResponseWriter, r *http.Request) {
+	s, ok := a.loadSession(w, r)
+	if !ok || !parseForm(w, r) {
+		return
+	}
+	if a.Conversations == nil {
+		chatReply(w, r, s, http.StatusServiceUnavailable, "unavailable")
+		return
+	}
+	// Only the owner's own profiles that can run in a sandbox are offered.
+	id := r.PostForm.Get("profile")
+	profiles, err := a.profiles(r.Context(), s.OwnerID)
+	if err != nil {
+		a.logger.Errorw("list profiles", "session", s.ID, "error", err)
+		chatReply(w, r, s, http.StatusServiceUnavailable, "failed")
+		return
+	}
+	if !slices.ContainsFunc(profiles, func(o pages.ProfileOption) bool { return o.ID == id }) {
+		chatReply(w, r, s, http.StatusBadRequest, "profile")
+		return
+	}
+	err = a.Conversations.SetProfile(r.Context(), s.ID, id)
+	switch {
+	case errors.Is(err, session.ErrBusy):
+		chatReply(w, r, s, http.StatusConflict, "profile-busy")
+	case errors.Is(err, session.ErrInvalid):
+		chatReply(w, r, s, http.StatusBadRequest, "profile")
+	case err != nil:
+		a.logger.Errorw("switch session profile", "session", s.ID, "error", err)
+		chatReply(w, r, s, http.StatusServiceUnavailable, "failed")
+	default:
+		chatReply(w, r, s, http.StatusNoContent, "")
+	}
+}
+
 // streamCursor is the last stored event the browser has: the EventSource's
 // Last-Event-ID after a reconnect, else the page's ?after.
 func streamCursor(r *http.Request) int64 {
@@ -325,6 +376,8 @@ func streamCursor(r *http.Request) int64 {
 //
 //   - item: a stored event, with its sequence number as the event ID and the
 //     item's HTML as data. An element with the same ID replaces the old one.
+//   - item without an ID: a transient state, such as a tool call's progress,
+//     which the next entry with its ID replaces. It does not move the cursor.
 //   - delta: JSON {"item", "kind", "text"} extending a streaming message.
 //   - state: "running" or "idle" as turns start and end.
 //
@@ -420,9 +473,12 @@ func streamFrame(ctx context.Context, e session.Event) ([]byte, error) {
 			return nil, err
 		}
 	}
-	if e.Seq > 0 {
+	switch {
+	case e.Seq > 0:
 		// Every stored event moves the cursor, even one the page doesn't show.
 		writeSSE(&out, "item", strconv.FormatInt(e.Seq, 10), html.String())
+	case e.Transient && html.Len() > 0:
+		writeSSE(&out, "item", "", html.String())
 	}
 	return out.Bytes(), nil
 }

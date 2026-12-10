@@ -30,7 +30,7 @@ func Run(ctx context.Context) error {
 	}
 	defer os.RemoveAll(state)
 
-	process, err := startACP(ctx, "/workspace", []string{
+	process, err := startACP(ctx, []string{openCodeBinary, "acp"}, "/workspace", []string{
 		"HOME=" + state,
 		"TMPDIR=" + state,
 		"PATH=" + harnessPath,
@@ -71,7 +71,7 @@ func Run(ctx context.Context) error {
 
 const harnessPath = "/usr/local/bin:/usr/bin:/bin"
 
-// acpProcess is an OpenCode ACP server child with an initialized connection.
+// acpProcess is an ACP server child with an initialized connection.
 type acpProcess struct {
 	conn *acp.Connection
 	// agent names the harness, such as "OpenCode 2.4.5".
@@ -81,11 +81,11 @@ type acpProcess struct {
 	stop func()
 }
 
-// startACP starts OpenCode's ACP server in dir and initializes it. handler
+// startACP starts an ACP server with argv in dir and initializes it. handler
 // answers the agent's requests and notifications; nil refuses them all.
-func startACP(ctx context.Context, dir string, env []string, handler acp.MethodHandler) (*acpProcess, error) {
+func startACP(ctx context.Context, argv []string, dir string, env []string, handler acp.MethodHandler) (*acpProcess, error) {
 	processCtx, stopProcess := context.WithCancel(ctx)
-	cmd := exec.CommandContext(processCtx, "/usr/local/bin/opencode", "acp")
+	cmd := exec.CommandContext(processCtx, argv[0], argv[1:]...)
 	cmd.Dir = dir
 	cmd.Env = env
 	cmd.Stderr = os.Stderr

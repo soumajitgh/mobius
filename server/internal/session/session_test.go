@@ -62,14 +62,28 @@ func ready(req protocol.StartRequest, out *json.Encoder) (int, error) {
 
 type profiles struct{}
 
+// ResolveProfile resolves "profile" to test-model and any other ID to a model
+// named after it; "missing" does not exist.
 func (profiles) ResolveProfile(_ context.Context, _ uuid.UUID, id string) (llm.ResolvedProfile, error) {
+	if id == "missing" {
+		return llm.ResolvedProfile{}, errors.New("profile not found")
+	}
+	model := "test-model"
+	if id != "profile" {
+		model = id + "-model"
+	}
 	return llm.ResolvedProfile{
-		Profile:    llm.Profile{ID: id, Name: "Test", ConnectionID: "conn", Model: "test-model"},
+		Profile:    llm.Profile{ID: id, Name: "Test " + id, ConnectionID: "conn", Model: model},
 		Connection: llm.Connection{Metadata: llm.ConnectionMetadata{Provider: "anthropic", AuthType: llm.AuthAPIKey}, APIKey: "sk-test"},
 	}, nil
 }
 
 func setup(t *testing.T, runtime *fakeRuntime) (*session.Manager, *sql.DB, string) {
+	t.Helper()
+	return setupWith(t, runtime)
+}
+
+func setupWith(t *testing.T, runtime session.Runtime, opts ...func(*session.Options)) (*session.Manager, *sql.DB, string) {
 	t.Helper()
 	data, err := config.NewDataDir(t.TempDir())
 	if err != nil {
@@ -98,7 +112,11 @@ func setup(t *testing.T, runtime *fakeRuntime) (*session.Manager, *sql.DB, strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := session.New(t.Context(), db.Pool, session.Options{Runtime: runtime, Profiles: profiles{}})
+	options := session.Options{Runtime: runtime, Profiles: profiles{}}
+	for _, opt := range opts {
+		opt(&options)
+	}
+	m, err := session.New(t.Context(), db.Pool, options)
 	if err != nil {
 		t.Fatal(err)
 	}

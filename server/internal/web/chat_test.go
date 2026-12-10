@@ -17,14 +17,15 @@ import (
 
 // fakeConversation keeps transcripts in memory and lets a test push events.
 type fakeConversation struct {
-	mu      sync.Mutex
-	events  map[string][]session.Event
-	running map[string]bool
-	live    chan session.Event
+	mu       sync.Mutex
+	events   map[string][]session.Event
+	running  map[string]bool
+	profiles map[string]string
+	live     chan session.Event
 }
 
 func newFakeConversation() *fakeConversation {
-	return &fakeConversation{events: map[string][]session.Event{}, running: map[string]bool{}, live: make(chan session.Event, 16)}
+	return &fakeConversation{events: map[string][]session.Event{}, running: map[string]bool{}, profiles: map[string]string{}, live: make(chan session.Event, 16)}
 }
 
 func (f *fakeConversation) record(id string, events ...session.Event) {
@@ -93,6 +94,20 @@ func (f *fakeConversation) Cancel(_ context.Context, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.running[id] = false
+	return nil
+}
+
+func (f *fakeConversation) SetProfile(_ context.Context, id, profileID string) error {
+	f.mu.Lock()
+	running := f.running[id]
+	if !running {
+		f.profiles[id] = profileID
+	}
+	f.mu.Unlock()
+	if running {
+		return session.ErrBusy
+	}
+	f.record(id, session.Event{Type: session.EventProfileChanged, Profile: &session.ProfileRef{ID: profileID, Name: "Builder", Model: "gpt-5"}})
 	return nil
 }
 
@@ -190,6 +205,25 @@ func TestSessionTranscript(t *testing.T) {
 	if code := chatPost(location+"/messages", url.Values{"text": {"next"}}); code != http.StatusAccepted {
 		t.Fatalf("send returned %d", code)
 	}
+
+	// The profile switches only between turns, and only to the owner's own
+	// profiles.
+	if code := chatPost(location+"/profile", url.Values{"profile": {"builder"}}); code != http.StatusConflict {
+		t.Fatalf("switch during a turn returned %d", code)
+	}
+	chatPost(location+"/cancel", nil)
+	if code := chatPost(location+"/profile", url.Values{"profile": {"someone-elses"}}); code != http.StatusBadRequest {
+		t.Fatalf("switch to an unknown profile returned %d", code)
+	}
+	if code := chatPost(location+"/profile", url.Values{"profile": {"builder"}}); code != http.StatusNoContent {
+		t.Fatalf("switch returned %d", code)
+	}
+	if chat.profiles[id] != "builder" {
+		t.Fatalf("profile = %q", chat.profiles[id])
+	}
+	page = f.request("GET", location, f.first, nil, false)
+	expect(t, page, 200, `<p class="chat-turn">Switched to Builder · gpt-5. The next message runs on it.</p>`)
+	expect(t, page, 200, `<select id="chat-profile" class="select session-profile-select" name="profile" form="chat-profile-form"`)
 }
 
 func TestSessionStream(t *testing.T) {
@@ -203,6 +237,7 @@ func TestSessionStream(t *testing.T) {
 	chat.live <- session.Event{Type: session.EventTurnStarted, Seq: 3}
 	chat.live <- session.Event{Type: session.EventAgentMessage, ItemID: "m1", Delta: true, Text: "Hel"}
 	chat.live <- session.Event{Type: session.EventAgentMessage, ItemID: "m1", Seq: 4, Text: "Hello"}
+	chat.live <- session.Event{Type: session.EventToolCall, ItemID: "c1", Transient: true, Tool: &session.ToolCall{Title: "go test", Kind: session.ToolExecute, Status: session.ToolInProgress}}
 
 	// The stream outlives the dashboard's request timeout; the test ends it.
 	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
@@ -225,6 +260,8 @@ func TestSessionStream(t *testing.T) {
 		"event: state\ndata: running\n\nid: 3\nevent: item\ndata: \n\n",
 		`event: delta` + "\n" + `data: {"item":"chat-m1","kind":"agent","text":"Hel"}`,
 		"id: 4\nevent: item\ndata: <li id=\"chat-m1\"",
+		// A transient entry has no ID, so it does not move the cursor.
+		"\n\nevent: item\ndata: <li id=\"chat-c1\"",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("stream lacks %q in:\n%s", want, body)

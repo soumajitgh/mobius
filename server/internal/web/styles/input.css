@@ -648,6 +648,18 @@
     @apply mr-auto text-xs text-muted-foreground;
   }
 
+  .chat-profile {
+    @apply flex min-w-0 items-center gap-1;
+  }
+
+  .chat-profile .session-profile-select {
+    @apply h-8 max-w-56 truncate text-xs;
+  }
+
+  .session-profile-form {
+    @apply grid gap-2;
+  }
+
   .chat-error {
     @apply text-sm;
     color: var(--destructive);
