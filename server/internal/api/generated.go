@@ -65,6 +65,51 @@ func (e HealthStatus) Valid() bool {
 	}
 }
 
+// Defines values for MonitoringEventKind.
+const (
+	Started MonitoringEventKind = "started"
+	Stopped MonitoringEventKind = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the MonitoringEventKind enum.
+func (e MonitoringEventKind) Valid() bool {
+	switch e {
+	case Started:
+		return true
+	case Stopped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MonitoringRange.
+const (
+	N15m MonitoringRange = "15m"
+	N1h  MonitoringRange = "1h"
+	N24h MonitoringRange = "24h"
+	N6h  MonitoringRange = "6h"
+	N7d  MonitoringRange = "7d"
+)
+
+// Valid indicates whether the value is a known member of the MonitoringRange enum.
+func (e MonitoringRange) Valid() bool {
+	switch e {
+	case N15m:
+		return true
+	case N1h:
+		return true
+	case N24h:
+		return true
+	case N6h:
+		return true
+	case N7d:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PushDeviceInputPlatform.
 const (
 	Android PushDeviceInputPlatform = "android"
@@ -383,6 +428,125 @@ type InstanceStatus struct {
 type LoginInput struct {
 	Email    openapi_types.Email `json:"email"`
 	Password string              `json:"password"`
+}
+
+// MonitoringEvent defines model for MonitoringEvent.
+type MonitoringEvent struct {
+	Kind        MonitoringEventKind `json:"kind"`
+	SessionId   string              `json:"session_id"`
+	TimestampMs int64               `json:"timestamp_ms"`
+}
+
+// MonitoringEventKind defines model for MonitoringEvent.Kind.
+type MonitoringEventKind string
+
+// MonitoringHost defines model for MonitoringHost.
+type MonitoringHost struct {
+	CpuPercent     float32 `json:"cpu_percent"`
+	DiskTotalBytes int64   `json:"disk_total_bytes"`
+	DiskUsedBytes  int64   `json:"disk_used_bytes"`
+	Load1          float32 `json:"load_1"`
+	Load15         float32 `json:"load_15"`
+	Load5          float32 `json:"load_5"`
+	MemCacheBytes  int64   `json:"mem_cache_bytes"`
+	MemTotalBytes  int64   `json:"mem_total_bytes"`
+	MemUsedBytes   int64   `json:"mem_used_bytes"`
+	OtherPercent   float32 `json:"other_percent"`
+	Source         string  `json:"source"`
+	SwapTotalBytes int64   `json:"swap_total_bytes"`
+	SwapUsedBytes  int64   `json:"swap_used_bytes"`
+	SystemPercent  float32 `json:"system_percent"`
+	UserPercent    float32 `json:"user_percent"`
+}
+
+// MonitoringHostSeries defines model for MonitoringHostSeries.
+type MonitoringHostSeries struct {
+	Cpu      MonitoringSeriesColumn  `json:"cpu"`
+	MemCache MonitoringSeriesColumn  `json:"mem_cache"`
+	MemUsed  MonitoringSeriesColumn  `json:"mem_used"`
+	Other    MonitoringSeriesColumn  `json:"other"`
+	Peak     *MonitoringSeriesColumn `json:"peak,omitempty"`
+	System   MonitoringSeriesColumn  `json:"system"`
+	User     MonitoringSeriesColumn  `json:"user"`
+}
+
+// MonitoringRange defines model for MonitoringRange.
+type MonitoringRange string
+
+// MonitoringRangeOption defines model for MonitoringRangeOption.
+type MonitoringRangeOption struct {
+	Label  string          `json:"label"`
+	Live   bool            `json:"live"`
+	Name   MonitoringRange `json:"name"`
+	PollMs int64           `json:"poll_ms"`
+	SpanMs int64           `json:"span_ms"`
+}
+
+// MonitoringSandbox defines model for MonitoringSandbox.
+type MonitoringSandbox struct {
+	Cores                float32 `json:"cores"`
+	CpuLimit             float32 `json:"cpu_limit"`
+	CpuPercent           float32 `json:"cpu_percent"`
+	DiskReadBytesPerSec  float32 `json:"disk_read_bytes_per_sec"`
+	DiskWriteBytesPerSec float32 `json:"disk_write_bytes_per_sec"`
+	MemLimitBytes        int64   `json:"mem_limit_bytes"`
+	MemUsedBytes         int64   `json:"mem_used_bytes"`
+	Name                 string  `json:"name"`
+	NetRxBytesPerSec     float32 `json:"net_rx_bytes_per_sec"`
+	NetTxBytesPerSec     float32 `json:"net_tx_bytes_per_sec"`
+	PidLimit             int64   `json:"pid_limit"`
+	Pids                 int64   `json:"pids"`
+	ProjectId            *string `json:"project_id,omitempty"`
+	ProjectName          *string `json:"project_name,omitempty"`
+	Running              bool    `json:"running"`
+	SessionId            string  `json:"session_id"`
+	Slot                 int     `json:"slot"`
+	Status               string  `json:"status"`
+	Warm                 bool    `json:"warm"`
+}
+
+// MonitoringSandboxSeries defines model for MonitoringSandboxSeries.
+type MonitoringSandboxSeries struct {
+	Cpu           MonitoringSeriesColumn `json:"cpu"`
+	Mem           MonitoringSeriesColumn `json:"mem"`
+	MemLimitBytes int64                  `json:"mem_limit_bytes"`
+	Name          string                 `json:"name"`
+	SessionId     string                 `json:"session_id"`
+	Slot          int                    `json:"slot"`
+}
+
+// MonitoringSeries defines model for MonitoringSeries.
+type MonitoringSeries struct {
+	Events        []MonitoringEvent         `json:"events"`
+	GapMs         int64                     `json:"gap_ms"`
+	Host          MonitoringHostSeries      `json:"host"`
+	Live          bool                      `json:"live"`
+	MemTotalBytes int64                     `json:"mem_total_bytes"`
+	NowMs         int64                     `json:"now_ms"`
+	PollMs        int64                     `json:"poll_ms"`
+	Range         MonitoringRange           `json:"range"`
+	Sandboxes     []MonitoringSandboxSeries `json:"sandboxes"`
+	SpanMs        int64                     `json:"span_ms"`
+	Timestamps    []int64                   `json:"timestamps"`
+}
+
+// MonitoringSeriesColumn defines model for MonitoringSeriesColumn.
+type MonitoringSeriesColumn = []*float32
+
+// MonitoringSummary defines model for MonitoringSummary.
+type MonitoringSummary struct {
+	Available           bool                    `json:"available"`
+	DockerError         bool                    `json:"docker_error"`
+	Host                *MonitoringHost         `json:"host,omitempty"`
+	Ranges              []MonitoringRangeOption `json:"ranges"`
+	RunningSandboxes    int                     `json:"running_sandboxes"`
+	Sampled             bool                    `json:"sampled"`
+	SampledAt           *time.Time              `json:"sampled_at,omitempty"`
+	SandboxCoresUsed    float32                 `json:"sandbox_cores_used"`
+	SandboxMemUsedBytes int64                   `json:"sandbox_mem_used_bytes"`
+	Sandboxes           []MonitoringSandbox     `json:"sandboxes"`
+	Server              SystemStatus            `json:"server"`
+	TotalSandboxes      int                     `json:"total_sandboxes"`
 }
 
 // NanoId A record ID; 12 random characters from a-z and 0-9.

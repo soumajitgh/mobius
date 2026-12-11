@@ -5,7 +5,9 @@ import { tva } from '@gluestack-ui/utils/nativewind-utils';
 import { styled } from 'nativewind';
 
 
-const StyledActivityIndicator = ActivityIndicator;
+const StyledActivityIndicator = styled(ActivityIndicator, {
+  className: { target: 'style', nativeStyleToProp: { color: true } },
+});
 const spinnerStyle = tva({});
 
 const Spinner = React.forwardRef<

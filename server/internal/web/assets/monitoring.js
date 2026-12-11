@@ -58,16 +58,57 @@
     failures: 0,
     timer: 0,
     hovered: null,
+    selectedSandbox: null,
+    sandboxFilter: 'running',
+    sandboxQuery: '',
+    sandboxSort: 'cpu',
   };
 
   // ---- Data ---------------------------------------------------------------
 
   const columnsOf = data => {
     const out = new Map(Object.entries(data.host));
+    const n = data.t.length;
+    const cpuPeak = new Array(n).fill(null);
+    const cpuAvg = new Array(n).fill(null);
+    const memTotal = new Array(n).fill(null);
+
     for (const s of data.sandboxes) {
       out.set(`cpu:${s.id}`, s.cpu);
       out.set(`mem:${s.id}`, s.mem);
     }
+
+    for (let i = 0; i < n; i++) {
+      let peak = null;
+      let cpuSum = 0;
+      let cpuCount = 0;
+      let memSum = 0;
+      let memCount = 0;
+      for (const s of data.sandboxes) {
+        const c = s.cpu?.[i];
+        if (c != null) {
+          peak = peak == null ? c : Math.max(peak, c);
+          cpuSum += c;
+          cpuCount++;
+        }
+        const m = s.mem?.[i];
+        if (m != null) {
+          memSum += m;
+          memCount++;
+        }
+      }
+      if (cpuCount > 0) {
+        cpuPeak[i] = peak;
+        cpuAvg[i] = Math.round((cpuSum / cpuCount) * 100) / 100;
+      }
+      if (memCount > 0) {
+        memTotal[i] = memSum;
+      }
+    }
+
+    out.set('sandbox:cpu:peak', cpuPeak);
+    out.set('sandbox:cpu:avg', cpuAvg);
+    out.set('sandbox:mem:total', memTotal);
     return out;
   };
 
@@ -176,27 +217,64 @@
       empty: 'Collecting the first samples…',
     },
     'sandbox-cpu': {
-      series: () => sandboxes().map(s => ({ key: `cpu:${s.id}`, label: s.name, slot: s.slot })),
+      series: () => {
+        const list = sandboxes();
+        if (!list.length) return [];
+        const focused = state.selectedSandbox ? list.find(s => s.id === state.selectedSandbox) : null;
+        if (focused) {
+          return [{ key: `cpu:${focused.id}`, label: focused.name, slot: focused.slot }];
+        }
+        return [
+          { key: 'sandbox:cpu:avg', label: 'Average', slot: 1 },
+          { key: 'sandbox:cpu:peak', label: 'Busiest', slot: 2, dash: true },
+        ];
+      },
       events: true,
       max: () => 100,
       format: pct,
       axis: v => `${v}%`,
       readout: () => {
-        const values = sandboxes().map(s => latest(`cpu:${s.id}`)).filter(v => v != null);
-        return values.length ? [pct(Math.max(...values)), 'busiest'] : null;
+        const list = sandboxes();
+        const focused = state.selectedSandbox ? list.find(s => s.id === state.selectedSandbox) : null;
+        if (focused) {
+          const val = latest(`cpu:${focused.id}`);
+          return val != null ? [pct(val), focused.name] : null;
+        }
+        const val = latest('sandbox:cpu:peak');
+        return val != null ? [pct(val), 'busiest'] : null;
       },
       empty: 'No sandbox ran in this range.',
     },
     'sandbox-mem': {
-      series: () => sandboxes().map(s => ({ key: `mem:${s.id}`, label: s.name, slot: s.slot })),
+      series: () => {
+        const list = sandboxes();
+        if (!list.length) return [];
+        const focused = state.selectedSandbox ? list.find(s => s.id === state.selectedSandbox) : null;
+        if (focused) {
+          return [{ key: `mem:${focused.id}`, label: focused.name, slot: focused.slot }];
+        }
+        return [{ key: 'sandbox:mem:total', label: 'Total across sandboxes', slot: 1 }];
+      },
       events: true,
-      max: () => Math.max(0, ...sandboxes().map(s => s.memLimit)),
+      max: () => {
+        const list = sandboxes();
+        const focused = state.selectedSandbox ? list.find(s => s.id === state.selectedSandbox) : null;
+        if (focused) return focused.memLimit || 0;
+        const totalLimit = list.reduce((sum, s) => sum + (s.memLimit || 0), 0);
+        return Math.min(state.meta?.memTotal || totalLimit, totalLimit);
+      },
       format: bytes,
       axis: bytes,
       incrs: binarySteps,
       readout: () => {
-        const values = sandboxes().map(s => latest(`mem:${s.id}`)).filter(v => v != null);
-        return values.length ? [bytes(values.reduce((a, b) => a + b, 0)), 'total'] : null;
+        const list = sandboxes();
+        const focused = state.selectedSandbox ? list.find(s => s.id === state.selectedSandbox) : null;
+        if (focused) {
+          const val = latest(`mem:${focused.id}`);
+          return val != null ? [bytes(val), `of ${bytes(focused.memLimit)}`] : null;
+        }
+        const val = latest('sandbox:mem:total');
+        return val != null ? [bytes(val), 'total'] : null;
       },
       empty: 'No sandbox ran in this range.',
     },
@@ -417,9 +495,7 @@
 
   const indicator = root.querySelector('[data-live-indicator]');
   const indicatorLabel = root.querySelector('[data-live-label]');
-  const pause = root.querySelector('[data-pause]');
-  const pauseLabel = root.querySelector('[data-pause-label]');
-  const labels = { live: 'Live', auto: 'Auto-refresh', paused: 'Paused', offline: 'Reconnecting', connecting: 'Connecting' };
+  const labels = { live: 'Live', auto: 'Auto-refresh', offline: 'Reconnecting', connecting: 'Connecting' };
   const setIndicator = mode => {
     indicator.hidden = false;
     indicator.dataset.state = mode;
@@ -458,26 +534,112 @@
 
   // Server-rendered figures refresh every five seconds while visible.
   setInterval(() => {
-    if (!document.hidden && !state.paused && window.htmx) window.htmx.trigger(document.body, 'monitor-refresh');
+    if (!document.hidden && window.htmx) window.htmx.trigger(document.body, 'monitor-refresh');
   }, 5000);
-
-  pause.hidden = false;
-  pause.addEventListener('click', () => {
-    state.paused = !state.paused;
-    pause.setAttribute('aria-pressed', String(state.paused));
-    pauseLabel.textContent = state.paused ? 'Resume' : 'Pause';
-    if (state.paused) {
-      clearTimeout(state.timer);
-      setIndicator('paused');
-    } else {
-      tick();
-    }
-  });
 
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) tick();
   });
 
+  // ---- Sandbox table filter, sort & focus inspector -----------------------
+
+  const focusBar = root.querySelector('[data-sandbox-focus-bar]');
+  const focusName = root.querySelector('[data-sandbox-focus-name]');
+  const focusSwatch = root.querySelector('[data-sandbox-focus-swatch]');
+  const focusClear = root.querySelector('[data-sandbox-focus-clear]');
+  const filterButtons = Array.from(root.querySelectorAll('[data-sandbox-filter]'));
+  const searchInput = root.querySelector('[data-sandbox-search]');
+  const sortSelect = root.querySelector('[data-sandbox-sort]');
+
+  const syncSandboxTable = () => {
+    const tbody = root.querySelector('#monitor-sandboxes tbody');
+    if (!tbody) return;
+    const rows = Array.from(tbody.querySelectorAll('tr[data-sandbox-id]'));
+    const runningCount = rows.filter(r => r.hasAttribute('data-running')).length;
+
+    // Default to "all" when nothing is running so the table isn't empty.
+    const effectiveFilter = state.sandboxFilter === 'running' && runningCount === 0 ? 'all' : state.sandboxFilter;
+    filterButtons.forEach(btn => {
+      const mode = btn.dataset.sandboxFilter;
+      btn.setAttribute('aria-pressed', String(mode === effectiveFilter));
+      if (mode === 'running') btn.textContent = `Running (${runningCount})`;
+      if (mode === 'all') btn.textContent = `All (${rows.length})`;
+    });
+
+    const q = state.sandboxQuery.trim().toLowerCase();
+    rows.sort((a, b) => {
+      const aRun = a.hasAttribute('data-running') ? 1 : 0;
+      const bRun = b.hasAttribute('data-running') ? 1 : 0;
+      if (aRun !== bRun) return bRun - aRun;
+      if (state.sandboxSort === 'mem') {
+        return Number(b.dataset.sandboxMem || 0) - Number(a.dataset.sandboxMem || 0);
+      }
+      if (state.sandboxSort === 'name') {
+        return (a.dataset.sandboxName || '').localeCompare(b.dataset.sandboxName || '');
+      }
+      return Number(b.dataset.sandboxCpu || 0) - Number(a.dataset.sandboxCpu || 0);
+    });
+    rows.forEach(r => tbody.appendChild(r));
+
+    for (const row of rows) {
+      const isRunning = row.hasAttribute('data-running');
+      const matchesFilter = effectiveFilter === 'all' || isRunning;
+      const hay = `${row.dataset.sandboxName || ''} ${row.dataset.sandboxProject || ''}`.toLowerCase();
+      const matchesQuery = !q || hay.includes(q);
+      row.hidden = !(matchesFilter && matchesQuery);
+      row.dataset.selected = row.dataset.sandboxId === state.selectedSandbox ? 'true' : 'false';
+    }
+
+    if (focusBar) {
+      const selectedRow = state.selectedSandbox
+        ? rows.find(r => r.dataset.sandboxId === state.selectedSandbox)
+        : null;
+      if (selectedRow) {
+        focusBar.hidden = false;
+        if (focusName) focusName.textContent = selectedRow.dataset.sandboxName || state.selectedSandbox;
+        if (focusSwatch) focusSwatch.dataset.slot = selectedRow.dataset.sandboxSlot || '0';
+      } else {
+        focusBar.hidden = true;
+      }
+    }
+  };
+
+  root.addEventListener('click', event => {
+    if (event.target.closest('a, button, input, select')) return;
+    const row = event.target.closest('#monitor-sandboxes tbody tr[data-sandbox-id]');
+    if (!row) return;
+    const id = row.dataset.sandboxId;
+    state.selectedSandbox = state.selectedSandbox === id ? null : id;
+    syncSandboxTable();
+    render();
+  });
+
+  filterButtons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.sandboxFilter = btn.dataset.sandboxFilter;
+      syncSandboxTable();
+    });
+  });
+
+  searchInput?.addEventListener('input', () => {
+    state.sandboxQuery = searchInput.value;
+    syncSandboxTable();
+  });
+
+  sortSelect?.addEventListener('change', () => {
+    state.sandboxSort = sortSelect.value;
+    syncSandboxTable();
+  });
+
+  focusClear?.addEventListener('click', () => {
+    state.selectedSandbox = null;
+    syncSandboxTable();
+    render();
+  });
+
+  document.body.addEventListener('htmx:oobAfterSwap', syncSandboxTable);
+
+  syncSandboxTable();
   setIndicator('connecting');
   tick();
 })();

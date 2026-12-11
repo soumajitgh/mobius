@@ -123,7 +123,7 @@ func (s *Service) Authenticate(c context.Context, raw string) (Principal, error)
 	if e != nil {
 		return Principal{}, e
 	}
-	if u.ID.String() != claims.Subject || u.Role != claims.Role {
+	if !u.IsActive || u.ID.String() != claims.Subject || u.Role != claims.Role {
 		return Principal{}, ErrDenied
 	}
 	return Principal{u, claims.Session}, nil

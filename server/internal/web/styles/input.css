@@ -2353,28 +2353,20 @@
     @apply block overflow-visible;
   }
 
-  .meter-track,
-  .core-track {
+  .meter-track {
     fill: var(--muted);
   }
 
-  .meter-fill,
-  .core-fill {
+  .meter-fill {
     fill: var(--series-1);
   }
 
-  .meter[data-level="warning"] .meter-fill,
-  .core-fill[data-level="warning"] {
+  .meter[data-level="warning"] .meter-fill {
     fill: var(--level-warning);
   }
 
-  .meter[data-level="critical"] .meter-fill,
-  .core-fill[data-level="critical"] {
+  .meter[data-level="critical"] .meter-fill {
     fill: var(--level-critical);
-  }
-
-  .core-strip {
-    @apply mt-0.5 block;
   }
 
   .monitor-grid {
@@ -2482,6 +2474,53 @@
     @apply font-mono font-medium;
   }
 
+  .sandbox-toolbar {
+    @apply flex flex-wrap items-center gap-2 sm:flex-nowrap;
+  }
+
+  .sandbox-filter {
+    @apply inline-flex shrink-0 items-center rounded-full border border-border bg-card p-0.5;
+  }
+
+  .sandbox-filter-btn {
+    @apply cursor-pointer rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap text-muted-foreground transition-colors;
+  }
+
+  .sandbox-filter-btn[aria-pressed="true"] {
+    @apply bg-secondary text-foreground;
+  }
+
+  .sandbox-search.input {
+    width: 12rem;
+    height: 2rem;
+    flex: 0 0 auto;
+    font-size: 0.75rem;
+  }
+
+  .sandbox-sort.select {
+    width: auto;
+    min-width: 7.5rem;
+    height: 2rem;
+    flex: 0 0 auto;
+    font-size: 0.75rem;
+  }
+
+  .sandbox-focus-bar {
+    @apply flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs;
+  }
+
+  .sandbox-focus-bar[hidden] {
+    display: none;
+  }
+
+  .sandbox-focus-label {
+    @apply inline-flex items-center gap-2 text-muted-foreground;
+  }
+
+  .sandbox-focus-label strong {
+    @apply font-medium text-foreground;
+  }
+
   .sandbox-table {
     @apply grid gap-3;
   }
@@ -2497,6 +2536,18 @@
 
   .sandbox-table thead th {
     @apply h-9 text-xs font-medium text-muted-foreground;
+  }
+
+  .sandbox-table tbody tr[data-sandbox-id] {
+    @apply cursor-pointer transition-colors;
+  }
+
+  .sandbox-table tbody tr[data-sandbox-id]:hover {
+    background: color-mix(in oklch, var(--accent) 55%, transparent);
+  }
+
+  .sandbox-table tbody tr[data-selected="true"] {
+    background: color-mix(in oklch, var(--series-1) 12%, transparent);
   }
 
   .sandbox-table tbody tr:not([data-running]) {

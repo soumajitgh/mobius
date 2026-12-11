@@ -42,6 +42,8 @@ type AuthContextValue = {
     password: string,
   ) => Promise<void>;
   triggerDevAutolink: () => Promise<void>;
+  updateSession: (next: PairedSession) => Promise<void>;
+  handleSessionRevoked: () => Promise<void>;
   unpair: () => Promise<void>;
 };
 
@@ -175,6 +177,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus("paired");
   }, [devAutolinkServerUrl]);
 
+  const updateSession = useCallback(async (next: PairedSession) => {
+    await savePairedSession(next);
+    setSession(next);
+  }, []);
+
+  const handleSessionRevoked = useCallback(async () => {
+    setDevAutolinkPaused(true);
+    await clearPairedSession();
+    setSession(null);
+    setAccount(null);
+    setStatus("unpaired");
+  }, []);
+
   const unpair = useCallback(async () => {
     const current = session;
     setDevAutolinkPaused(true);
@@ -198,6 +213,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       pairWithCode,
       signInWithPassword,
       triggerDevAutolink,
+      updateSession,
+      handleSessionRevoked,
       unpair,
     }),
     [
@@ -210,6 +227,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       pairWithCode,
       signInWithPassword,
       triggerDevAutolink,
+      updateSession,
+      handleSessionRevoked,
       unpair,
     ],
   );

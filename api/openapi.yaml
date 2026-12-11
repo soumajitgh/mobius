@@ -583,6 +583,70 @@ paths:
         "101": {description: Switching to the WebSocket protocol.}
         default:
           $ref: "#/components/responses/Problem"
+  /api/v1/monitoring/summary:
+    get:
+      operationId: getMonitoringSummary
+      tags: [Monitoring]
+      summary: Read current host, server, and sandbox resource usage
+      description: >-
+        Returns the latest collected host and sandbox metrics along with
+        server status and available time ranges. Supports conditional requests
+        via ETag / If-None-Match to avoid transferring unchanged payloads.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Latest monitoring snapshot.
+          headers:
+            ETag:
+              description: Entity tag representing the current snapshot state.
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonitoringSummary"
+        "304":
+          description: Snapshot unchanged since the client's ETag.
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/monitoring/series:
+    get:
+      operationId: getMonitoringSeries
+      tags: [Monitoring]
+      summary: Read time-series metrics for host and sandboxes
+      description: >-
+        Returns aligned time-series columns for the selected window. Pass
+        after (Unix ms) to fetch only new points incrementally, and max_points
+        to downsample large windows for bandwidth- and battery-constrained
+        mobile clients.
+      security: [{ Bearer: [] }]
+      parameters:
+        - name: range
+          in: query
+          schema:
+            $ref: "#/components/schemas/MonitoringRange"
+        - name: after
+          in: query
+          description: Inclusive lower timestamp bound in Unix milliseconds for incremental updates.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+        - name: max_points
+          in: query
+          description: Optional maximum number of points to return; server downsamples when exceeded.
+          schema:
+            type: integer
+            minimum: 16
+            maximum: 500
+      responses:
+        "200":
+          description: Aligned time-series metrics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonitoringSeries"
+        default:
+          $ref: "#/components/responses/Problem"
 
 components:
   securitySchemes:
@@ -1024,3 +1088,205 @@ components:
         payload:
           type: object
           additionalProperties: true
+    MonitoringRange:
+      type: string
+      enum: ["15m", "1h", "6h", "24h", "7d"]
+      default: "15m"
+    MonitoringRangeOption:
+      type: object
+      required: [name, label, span_ms, poll_ms, live]
+      properties:
+        name:
+          $ref: "#/components/schemas/MonitoringRange"
+        label: { type: string }
+        span_ms: { type: integer, format: int64 }
+        poll_ms: { type: integer, format: int64 }
+        live: { type: boolean }
+    MonitoringHost:
+      type: object
+      required:
+        - source
+        - cpu_percent
+        - user_percent
+        - system_percent
+        - other_percent
+        - load_1
+        - load_5
+        - load_15
+        - mem_total_bytes
+        - mem_used_bytes
+        - mem_cache_bytes
+        - swap_total_bytes
+        - swap_used_bytes
+        - disk_total_bytes
+        - disk_used_bytes
+      properties:
+        source: { type: string }
+        cpu_percent: { type: number }
+        user_percent: { type: number }
+        system_percent: { type: number }
+        other_percent: { type: number }
+        load_1: { type: number }
+        load_5: { type: number }
+        load_15: { type: number }
+        mem_total_bytes: { type: integer, format: int64 }
+        mem_used_bytes: { type: integer, format: int64 }
+        mem_cache_bytes: { type: integer, format: int64 }
+        swap_total_bytes: { type: integer, format: int64 }
+        swap_used_bytes: { type: integer, format: int64 }
+        disk_total_bytes: { type: integer, format: int64 }
+        disk_used_bytes: { type: integer, format: int64 }
+    MonitoringSandbox:
+      type: object
+      required:
+        - session_id
+        - name
+        - slot
+        - running
+        - status
+        - warm
+        - cpu_percent
+        - cores
+        - cpu_limit
+        - mem_used_bytes
+        - mem_limit_bytes
+        - pids
+        - pid_limit
+        - net_rx_bytes_per_sec
+        - net_tx_bytes_per_sec
+        - disk_read_bytes_per_sec
+        - disk_write_bytes_per_sec
+      properties:
+        session_id: { type: string }
+        project_id: { type: string }
+        name: { type: string }
+        project_name: { type: string }
+        slot: { type: integer }
+        running: { type: boolean }
+        status: { type: string }
+        warm: { type: boolean }
+        cpu_percent: { type: number }
+        cores: { type: number }
+        cpu_limit: { type: number }
+        mem_used_bytes: { type: integer, format: int64 }
+        mem_limit_bytes: { type: integer, format: int64 }
+        pids: { type: integer, format: int64 }
+        pid_limit: { type: integer, format: int64 }
+        net_rx_bytes_per_sec: { type: number }
+        net_tx_bytes_per_sec: { type: number }
+        disk_read_bytes_per_sec: { type: number }
+        disk_write_bytes_per_sec: { type: number }
+    MonitoringSummary:
+      type: object
+      required:
+        - server
+        - available
+        - sampled
+        - docker_error
+        - running_sandboxes
+        - total_sandboxes
+        - sandbox_cores_used
+        - sandbox_mem_used_bytes
+        - sandboxes
+        - ranges
+      properties:
+        server:
+          $ref: "#/components/schemas/SystemStatus"
+        available: { type: boolean }
+        sampled: { type: boolean }
+        sampled_at: { type: string, format: date-time }
+        docker_error: { type: boolean }
+        host:
+          $ref: "#/components/schemas/MonitoringHost"
+        running_sandboxes: { type: integer }
+        total_sandboxes: { type: integer }
+        sandbox_cores_used: { type: number }
+        sandbox_mem_used_bytes: { type: integer, format: int64 }
+        sandboxes:
+          type: array
+          items:
+            $ref: "#/components/schemas/MonitoringSandbox"
+        ranges:
+          type: array
+          items:
+            $ref: "#/components/schemas/MonitoringRangeOption"
+    MonitoringSeriesColumn:
+      type: array
+      items:
+        type: number
+        nullable: true
+    MonitoringHostSeries:
+      type: object
+      required: [cpu, user, system, other, mem_used, mem_cache]
+      properties:
+        cpu:
+          $ref: "#/components/schemas/MonitoringSeriesColumn"
+        user:
+          $ref: "#/components/schemas/MonitoringSeriesColumn"
+        system:
+          $ref: "#/components/schemas/MonitoringSeriesColumn"
+        other:
+          $ref: "#/components/schemas/MonitoringSeriesColumn"
+        mem_used:
+          $ref: "#/components/schemas/MonitoringSeriesColumn"
+        mem_cache:
+          $ref: "#/components/schemas/MonitoringSeriesColumn"
+        peak:
+          $ref: "#/components/schemas/MonitoringSeriesColumn"
+    MonitoringSandboxSeries:
+      type: object
+      required: [session_id, name, slot, cpu, mem, mem_limit_bytes]
+      properties:
+        session_id: { type: string }
+        name: { type: string }
+        slot: { type: integer }
+        cpu:
+          $ref: "#/components/schemas/MonitoringSeriesColumn"
+        mem:
+          $ref: "#/components/schemas/MonitoringSeriesColumn"
+        mem_limit_bytes: { type: integer, format: int64 }
+    MonitoringEvent:
+      type: object
+      required: [timestamp_ms, session_id, kind]
+      properties:
+        timestamp_ms: { type: integer, format: int64 }
+        session_id: { type: string }
+        kind:
+          type: string
+          enum: [started, stopped]
+    MonitoringSeries:
+      type: object
+      required:
+        - range
+        - live
+        - poll_ms
+        - gap_ms
+        - span_ms
+        - now_ms
+        - timestamps
+        - mem_total_bytes
+        - host
+        - sandboxes
+        - events
+      properties:
+        range:
+          $ref: "#/components/schemas/MonitoringRange"
+        live: { type: boolean }
+        poll_ms: { type: integer, format: int64 }
+        gap_ms: { type: integer, format: int64 }
+        span_ms: { type: integer, format: int64 }
+        now_ms: { type: integer, format: int64 }
+        timestamps:
+          type: array
+          items: { type: integer, format: int64 }
+        mem_total_bytes: { type: integer, format: int64 }
+        host:
+          $ref: "#/components/schemas/MonitoringHostSeries"
+        sandboxes:
+          type: array
+          items:
+            $ref: "#/components/schemas/MonitoringSandboxSeries"
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/MonitoringEvent"

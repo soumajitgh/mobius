@@ -309,7 +309,7 @@ func TestHostReaderReadsThisMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(host.Cores) == 0 || host.CPU < 0 || host.CPU > 100 || host.User+host.System+host.Other > host.CPU+1e-6 {
+	if host.CPU < 0 || host.CPU > 100 || host.User+host.System+host.Other > host.CPU+1e-6 {
 		t.Fatalf("cpu = %+v", host)
 	}
 	if host.MemTotal == 0 || host.MemUsed > host.MemTotal || host.MemUsed+host.MemCache > host.MemTotal || host.DiskTotal == 0 {

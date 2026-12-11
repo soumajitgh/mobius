@@ -75,7 +75,7 @@ func monitoringFixture(t *testing.T) (*fakeMonitor, http.Handler) {
 		snap: metrics.Snapshot{
 			At: now,
 			Host: &metrics.Host{
-				Source: "Linux host", CPU: 42.4, Cores: []float64{10, 85, 97, 0},
+				Source: "Linux host", CPU: 42.4,
 				MemTotal: 16 << 30, MemUsed: 4 << 30, MemCache: 2 << 30, DiskTotal: 100 << 30, DiskUsed: 90 << 30,
 				Load1: 1.5,
 			},
@@ -136,7 +136,7 @@ func TestMonitoringPage(t *testing.T) {
 	for _, want := range []string{
 		`data-series-url="/web/monitoring/series?range=1h"`,
 		`href="/web/?range=1h" aria-current="page"`,
-		`Linux host · 4 cores · 16 GiB`,
+		`Linux host · 16 GiB`,
 		`42<span class="kpi-unit">%`,
 		`<span class="kpi-unit">of 2 running`,
 		`data-level="warning"`, // storage at 90%

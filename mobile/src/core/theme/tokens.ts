@@ -32,6 +32,29 @@ export const themeColors = {
   statusQueued: "#e4b340",
 } as const;
 
+/**
+ * Chart series colors aligned with server/internal/web/styles/input.css
+ * (--series-0 through --series-8).
+ */
+export const seriesColors = [
+  "#737373",
+  "#338ced",
+  "#e76624",
+  "#00a888",
+  "#d28e05",
+  "#e24d8b",
+  "#0aac23",
+  "#9887ef",
+  "#eb6263",
+] as const;
+
+export function seriesColorForSlot(slot: number): string {
+  if (slot >= 0 && slot < seriesColors.length) {
+    return seriesColors[slot];
+  }
+  return seriesColors[0];
+}
+
 export const fontFamilies = {
   sans: "Geist_400Regular",
   sansMedium: "Geist_500Medium",
