@@ -539,19 +539,24 @@
   }
 
   .git-panel-rail {
-    @apply hidden flex-col items-center gap-1 py-2;
+    @apply hidden flex-col items-stretch;
   }
 
   .git-panel[data-collapsed="true"] .git-panel-rail {
     @apply flex;
   }
 
+  .git-panel-rail .git-panel-icon-btn {
+    @apply h-10 w-full rounded-none;
+  }
+
   .git-panel-rail-divider {
-    @apply my-1 h-px w-5 bg-border;
+    @apply h-px w-full bg-border;
   }
 
   .git-panel-section-icon[data-active="true"] {
-    @apply bg-accent/70 text-foreground;
+    @apply bg-accent/50 text-foreground;
+    box-shadow: inset 2px 0 0 var(--foreground);
   }
 
   .git-panel-inner {
@@ -563,19 +568,20 @@
   }
 
   .git-panel-header {
-    @apply flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border px-2.5;
+    @apply flex h-10 shrink-0 items-stretch justify-between border-b border-border pr-1.5 pl-0;
   }
 
   .git-panel-sections {
-    @apply flex min-w-0 items-center gap-1;
+    @apply flex h-full min-w-0 items-stretch;
   }
 
   .git-panel-section-tab {
-    @apply inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground;
+    @apply relative inline-flex h-full items-center gap-1.5 border-r border-border px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground;
   }
 
   .git-panel-section-tab[data-active="true"] {
-    @apply bg-accent/60 text-foreground;
+    @apply bg-muted/25 text-foreground;
+    box-shadow: inset 0 -2px 0 var(--foreground);
   }
 
   .git-panel-section-tab svg {
