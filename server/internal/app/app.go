@@ -109,6 +109,15 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if err != nil {
 		return err
 	}
+	// Stop every running session container owned by this server on shutdown,
+	// after sessions.Close finishes active turns and before engine.Close.
+	defer func() {
+		stopCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := sandboxes.StopAll(stopCtx); err != nil {
+			logger.Warnw("stop session containers on shutdown", "error", err)
+		}
+	}()
 	recovery, cancel := context.WithTimeout(ctx, 30*time.Second)
 	err = sandboxes.Recover(recovery)
 	cancel()
