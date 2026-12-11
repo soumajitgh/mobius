@@ -2,6 +2,7 @@ import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Config, Plugin } from '@docusaurus/types'
 import type * as Preset from '@docusaurus/preset-classic'
+import type * as OpenApiPlugin from 'docusaurus-plugin-openapi-docs'
 import { themes as prismThemes } from 'prism-react-renderer'
 
 // GitHub Pages passes the project path (for example `/mobius`) through PAGES_BASE_PATH.
@@ -10,6 +11,8 @@ const pagesBasePath = process.env.PAGES_BASE_PATH?.replace(/\/$/, '') ?? ''
 const siteUrl = 'https://soumajitgh.github.io'
 const baseUrl = `${pagesBasePath}/`
 const repoUrl = 'https://github.com/soumajitgh/mobius'
+// The REST contract lives at the repository root and is shared with the server and the mobile app.
+const specPath = '../api/openapi.yaml'
 const description =
   'Mobius is a self-hosted control plane for project sandboxes, with a Go server, a web dashboard and an Expo mobile app.'
 
@@ -53,8 +56,11 @@ const config: Config = {
         docs: {
           routeBasePath: 'docs',
           sidebarPath: './sidebars.ts',
-          editUrl: `${repoUrl}/edit/main/docs/`,
+          // Generated API reference pages set no edit URL; change api/openapi.yaml instead.
+          editUrl: `${repoUrl}/edit/main/website/`,
           showLastUpdateTime: true,
+          // Renders generated `.api.mdx` and schema pages; other docs fall back to the default layout.
+          docItemComponent: '@theme/ApiItem',
         },
         blog: false,
         theme: { customCss: './src/css/custom.css' },
@@ -67,14 +73,40 @@ const config: Config = {
       } satisfies Preset.Options,
     ],
   ],
-  plugins: [robotsTxt],
+  plugins: [
+    robotsTxt,
+    [
+      'docusaurus-plugin-openapi-docs',
+      {
+        id: 'openapi',
+        docsPluginId: 'classic',
+        config: {
+          mobius: {
+            specPath,
+            // Generated on every dev, build and typecheck run and ignored by Git; see website/.gitignore.
+            outputDir: 'docs/reference',
+            downloadUrl: `${repoUrl}/raw/main/api/openapi.yaml`,
+            // Mobius servers do not send CORS headers, so a browser on this site cannot call them.
+            hideSendButton: true,
+            showSchemas: true,
+            // The plugin's default page template with operation paths as sidebar labels;
+            // the page keeps the operation's summary as its title.
+            template: 'openapi/api.mustache',
+            sidebarOptions: { groupPathsBy: 'tag', categoryLinkSource: 'tag' },
+          } satisfies OpenApiPlugin.Options,
+        },
+      },
+    ],
+  ],
+  themes: ['docusaurus-theme-openapi-docs'],
   themeConfig: {
     image: 'img/social-card.png',
     metadata: [
       { name: 'description', content: description },
       {
         name: 'keywords',
-        content: 'mobius, self-hosted, control plane, sandboxes, docker, go, htmx, templ, expo, react native, documentation',
+        content:
+          'mobius, self-hosted, control plane, sandboxes, docker, go, htmx, templ, expo, react native, documentation, rest api, openapi, websocket',
       },
       { name: 'theme-color', content: '#0a0a0a' },
       { name: 'color-scheme', content: 'dark light' },
@@ -93,6 +125,7 @@ const config: Config = {
       title: 'mobius',
       items: [
         { type: 'docSidebar', sidebarId: 'docs', position: 'left', label: 'Docs' },
+        { type: 'docSidebar', sidebarId: 'api', position: 'left', label: 'API reference' },
         {
           href: repoUrl,
           position: 'right',
@@ -102,13 +135,45 @@ const config: Config = {
       ],
     },
     footer: {
+      links: [
+        {
+          title: 'Docs',
+          items: [
+            { label: 'Introduction', to: '/docs' },
+            { label: 'API overview', to: '/docs/api' },
+            { label: 'Authentication', to: '/docs/api/authentication' },
+          ],
+        },
+        {
+          title: 'Reference',
+          items: [
+            { label: 'API reference', to: '/docs/reference/mobius-api' },
+            { label: 'OpenAPI document', href: `${repoUrl}/blob/main/api/openapi.yaml` },
+            { label: 'Event schema', href: `${repoUrl}/blob/main/api/events/event.schema.json` },
+          ],
+        },
+        {
+          title: 'Project',
+          items: [{ label: 'GitHub', href: repoUrl }],
+        },
+      ],
       copyright: `© ${new Date().getFullYear()} Mobius`,
     },
     docs: { sidebar: { hideable: true } },
+    // Code sample tabs on API reference pages, in this order.
+    languageTabs: [
+      { highlight: 'bash', language: 'curl', logoClass: 'curl' },
+      { highlight: 'javascript', language: 'javascript', logoClass: 'javascript' },
+      { highlight: 'python', language: 'python', logoClass: 'python', variant: 'requests' },
+      { highlight: 'go', language: 'go', logoClass: 'go' },
+      { highlight: 'swift', language: 'swift', logoClass: 'swift' },
+      { highlight: 'java', language: 'java', logoClass: 'java', variant: 'okhttp' },
+    ],
+    api: { authPersistence: false },
     prism: {
       theme: prismThemes.github,
       darkTheme: prismThemes.vsDark,
-      additionalLanguages: ['bash', 'go'],
+      additionalLanguages: ['bash', 'go', 'json', 'http'],
     },
   } satisfies Preset.ThemeConfig,
 }

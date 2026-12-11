@@ -385,7 +385,7 @@ func document(title string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "</title><link rel=\"stylesheet\" href=\"/web/assets/app.css\"><script src=\"/web/assets/htmx.min.js\" defer></script></head><body class=\"min-h-screen bg-background text-foreground antialiased\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "</title><link rel=\"icon\" href=\"/web/assets/favicon.svg\" type=\"image/svg+xml\"><link rel=\"stylesheet\" href=\"/web/assets/app.css\"><script src=\"/web/assets/htmx.min.js\" defer></script></head><body class=\"min-h-screen bg-background text-foreground antialiased\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

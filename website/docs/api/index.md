@@ -1,0 +1,89 @@
+---
+title: API overview
+sidebar_label: Overview
+description: Base URL, versioning, request format and conventions of the Mobius REST and WebSocket API.
+---
+
+# API overview
+
+The Mobius API is the interface the Mobius mobile app and your own tools use to talk to a Mobius server. It is a JSON REST API with a WebSocket stream for live system events. The contract is the OpenAPI 3 document [`api/openapi.yaml`](https://github.com/soumajitgh/mobius/blob/main/api/openapi.yaml); the server's handlers and the mobile app's typed client are both generated from it.
+
+Browse every operation in the [API reference](/docs/reference/mobius-api). These guides cover what the reference does not: how the pieces fit together.
+
+## Base URL
+
+Every Mobius installation serves its own API, so there is no shared host. The base URL is your server's origin:
+
+| Setup | Example base URL |
+| --- | --- |
+| Local development | `http://127.0.0.1:8080` |
+| Phone or emulator on a trusted LAN | `http://192.168.1.10:8080` |
+| Production behind a TLS proxy | `https://mobius.example.com` |
+
+Production servers accept only HTTPS. Plain HTTP is enabled only when the server runs with `APP_ENV=development`.
+
+Check that a client can reach the server before it signs in:
+
+```bash
+curl http://127.0.0.1:8080/api/v1/system/status
+```
+
+```json
+{
+  "status": "ok",
+  "ready": true,
+  "version": "0.1.0",
+  "started_at": "2026-12-11T08:00:00Z",
+  "uptime_seconds": 3600
+}
+```
+
+## Versioning
+
+Operations live under `/api/v1`. Within version 1, changes are additive: new operations, new optional request fields, new response fields and new enum values. Build clients that:
+
+- ignore response fields they do not know,
+- skip event types they do not know, and
+- treat unknown enum values as a generic case.
+
+A breaking change ships under a new prefix such as `/api/v2`. `/healthz` and `/readyz` sit outside the version prefix for infrastructure probes.
+
+## Requests and responses
+
+- Send request bodies as `application/json`. Request objects reject unknown fields, so do not send extra properties.
+- Successful responses are `application/json`. Operations with nothing to return answer `204 No Content`.
+- Errors are `application/problem+json`. See [Errors](./errors.md).
+- Timestamps are UTC RFC 3339 strings, such as `2026-12-11T08:00:00Z`.
+- Every response carries an `X-Request-ID` header. Include it when you report a problem; the server logs the same ID.
+- API responses send `Cache-Control: no-store`. The monitoring summary supports [conditional requests](./monitoring.md#conditional-requests) instead.
+
+## Authentication
+
+Most operations need an access token in an `Authorization: Bearer` header. Get one by signing in with email and password or by pairing a device with a code from the dashboard. See [Authentication](./authentication.md).
+
+Public operations need no token: `/healthz`, `/readyz`, system status, system events and the system stream, and the onboarding and sign-in operations themselves.
+
+## Operation groups
+
+| Group | What it covers |
+| --- | --- |
+| [System](/docs/reference/system) | Liveness, readiness, process status and the system event journal |
+| [Identity](/docs/reference/identity) | Onboarding, sign-in, pairing, token refresh and the account |
+| [Agent Credentials](/docs/reference/agent-credentials) | LLM provider API keys |
+| [Monitoring](/docs/reference/monitoring) | Host, server and sandbox resource usage |
+
+## Generated clients
+
+Because the contract is OpenAPI, you can generate a client for most languages. The mobile app generates TypeScript types with [openapi-typescript](https://openapi-ts.dev/) and calls the API through `openapi-fetch`:
+
+```bash
+npx openapi-typescript api/openapi.yaml -o src/api/generated.ts
+```
+
+```ts
+import createClient from 'openapi-fetch'
+import type { paths } from './api/generated'
+
+const api = createClient<paths>({ baseUrl: 'http://127.0.0.1:8080' })
+const { data, error } = await api.GET('/api/v1/system/status')
+```

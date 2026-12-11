@@ -43,7 +43,7 @@ func TestIdentityLifecycle(t *testing.T) {
 	repo := identitysqlite.New(db.DB)
 	s := identity.New(repo, make([]byte, 32), zap.NewNop().Sugar())
 	journal := event.New(100)
-	router := httpserver.Router(t.Context(), system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), s, nil, nil, web.Projects{}, nil, nil, config.Config{}, zap.NewNop().Sugar())
+	router := httpserver.Router(t.Context(), system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), s, nil, nil, web.Projects{}, nil, config.Config{}, zap.NewNop().Sugar())
 	request := func(method, path, body, token string, cookies []*http.Cookie) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "http://example.org"+path, strings.NewReader(body))
 		if strings.HasPrefix(path, "/web") {
@@ -62,7 +62,7 @@ func TestIdentityLifecycle(t *testing.T) {
 		router.ServeHTTP(w, r)
 		return w
 	}
-	for _, asset := range []string{"app.css", "htmx.min.js", "form.js"} {
+	for _, asset := range []string{"app.css", "htmx.min.js", "form.js", "favicon.svg"} {
 		w := request("GET", "/web/assets/"+asset, "", "", nil)
 		if w.Code != http.StatusOK || w.Body.Len() == 0 || w.Header().Get("ETag") == "" {
 			t.Errorf("embedded dashboard asset %s returned status %d", asset, w.Code)

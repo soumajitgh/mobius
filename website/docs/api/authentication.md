@@ -1,0 +1,107 @@
+---
+title: Authentication
+description: Sign in or pair a device, send access tokens, and rotate refresh tokens safely.
+---
+
+# Authentication
+
+Mobius uses short-lived bearer access tokens and rotating refresh tokens. A client gets its first token pair by signing in or by pairing, sends the access token on every request, and exchanges the refresh token for a new pair when the access token expires.
+
+## The installation account
+
+A Mobius installation has one account. Until it exists, [`GET /api/v1/onboarding/status`](/docs/reference/onboarding-status) returns `{"initialized": false}` and authenticated operations answer `409 onboarding_required`. Create the account once with [`POST /api/v1/onboarding`](/docs/reference/complete-onboarding), or in the dashboard at `/web/onboarding`. Restrict network access to the server until you do.
+
+## Get a token pair
+
+### Sign in with email and password
+
+```bash
+curl -X POST http://127.0.0.1:8080/api/v1/auth/signin \
+  -H 'Content-Type: application/json' \
+  -d '{"email": "you@example.com", "password": "correct horse battery staple"}'
+```
+
+```json
+{
+  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "refresh_token": "3q2-7wE..."
+}
+```
+
+Wrong credentials answer `401 invalid_credentials`. See [`POST /api/v1/auth/signin`](/docs/reference/sign-in).
+
+### Pair a device
+
+The mobile app pairs instead of asking for a password. The dashboard shows a short pairing code and a QR code that encodes it with the server URL:
+
+```text
+mobius://pair?url=http%3A%2F%2F192.168.1.10%3A8080&code=ABCD-EFGH
+```
+
+The app reads the `url`, then exchanges the `code` for a token pair:
+
+```bash
+curl -X POST http://192.168.1.10:8080/api/v1/auth/pair \
+  -H 'Content-Type: application/json' \
+  -d '{"code": "ABCD-EFGH"}'
+```
+
+Pairing codes expire after five minutes. The response has the same shape as sign-in. See [`POST /api/v1/auth/pair`](/docs/reference/pair-device).
+
+After either flow, call [`GET /api/v1/auth/me`](/docs/reference/get-me) to confirm the tokens work and to read the account.
+
+## Send the access token
+
+Send the access token in the `Authorization` header:
+
+```bash
+curl http://127.0.0.1:8080/api/v1/auth/me \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+Access tokens are JWTs that expire 15 minutes after they are issued. Treat them as opaque: do not parse them or depend on their claims. A missing, expired or revoked token answers `401 invalid_credentials` with a `WWW-Authenticate: Bearer realm="mobius"` header.
+
+## Refresh tokens
+
+When a request answers `401`, exchange the refresh token for a new pair and retry the request once:
+
+```bash
+curl -X POST http://127.0.0.1:8080/api/v1/auth/refresh \
+  -H 'Content-Type: application/json' \
+  -d "{\"refresh_token\": \"$REFRESH_TOKEN\"}"
+```
+
+Refresh tokens rotate. Each successful refresh returns a new refresh token and invalidates the one you sent. **Reusing an old refresh token revokes the whole session**, which signs the device out. To avoid that:
+
+1. Run at most one refresh per session at a time. If several requests fail with `401` together, let one refresh and have the others wait for its result.
+2. Store both new tokens before you send any other request.
+3. If refresh answers `401`, the session is gone. Discard the tokens and sign in or pair again.
+
+The mobile app follows this pattern: a single-flight refresh on `401`, then one retry of the original request.
+
+```ts
+let inflight: Promise<TokenPair | null> | null = null
+
+function refreshOnce(refreshToken: string) {
+  inflight ??= fetch(`${baseUrl}/api/v1/auth/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refresh_token: refreshToken }),
+  })
+    .then(async (res) => (res.ok ? ((await res.json()) as TokenPair) : null))
+    .finally(() => {
+      inflight = null
+    })
+  return inflight
+}
+```
+
+## Store tokens securely
+
+Keep both tokens in the platform's secure storage, such as the iOS Keychain or Android Keystore (the mobile app uses `expo-secure-store`). Never log them or put them in URLs.
+
+## Sign out
+
+[`POST /api/v1/auth/logout`](/docs/reference/logout) revokes the session of the access token, including its refresh token. Discard both tokens afterwards.
+
+Changing the account's password with [`PATCH /api/v1/auth/me`](/docs/reference/update-account) revokes every existing session.
