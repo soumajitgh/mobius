@@ -2,7 +2,7 @@
 
 Mobius is a Go and Expo foundation with a generic server connectivity demo. The Go server serves an embedded templ and HTMX dashboard, a versioned REST API, and a WebSocket system event stream. The existing Expo home screen reads status and reconnects to the stream.
 
-Read the [Mobius documentation](https://soumajitgh.github.io/mobius/docs). To work on the documentation locally, run `make docs-setup` and `make docs`. Use `make docs-build` to check the static site before pushing.
+Read the [Mobius documentation](https://soumajitgh.github.io/mobius/docs) and the [API reference](https://soumajitgh.github.io/mobius/docs/reference/mobius-api). The Docusaurus website lives in `website/`; it generates the API reference from `api/openapi.yaml` on every build. To work on it locally, run `make docs-setup` and `make docs`. Use `make docs-build` to check the static site before pushing.
 
 ## Quick start
 
@@ -35,7 +35,7 @@ The public connectivity demo exposes process status and events. Administrator pa
 
 Use `make help` for targets, `make check` for full verification, `make build-backend` for `server/bin/mobius`, and `make backend-image` for the local container build. The binary serves its embedded assets and applies SQLite migrations before listening.
 
-[REST contract](api/openapi.yaml) · [Event schema](api/events/event.schema.json)
+[REST contract](api/openapi.yaml) · [Event schema](api/events/event.schema.json) · [API reference](https://soumajitgh.github.io/mobius/docs/reference/mobius-api)
 
 ## Instance administration
 

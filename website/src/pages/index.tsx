@@ -9,7 +9,7 @@ import styles from './index.module.css'
 const features = [
   {
     title: 'Go control plane',
-    body: 'One Chi listener serves a versioned REST API, a WebSocket event stream and the web dashboard.',
+    body: 'One Chi listener serves a versioned, OpenAPI-described REST API, WebSocket event streams and the web dashboard.',
   },
   {
     title: 'Project sandboxes',
@@ -24,6 +24,7 @@ const features = [
 export default function Home(): ReactNode {
   const { siteConfig } = useDocusaurusContext()
   const docsUrl = useBaseUrl('/docs')
+  const apiUrl = useBaseUrl('/docs/reference/mobius-api')
   const siteUrl = `${siteConfig.url}${useBaseUrl('/')}`
   const pageTitle = 'Mobius: self-hosted control plane for project sandboxes'
 
@@ -68,6 +69,9 @@ export default function Home(): ReactNode {
           <div className={styles.actions}>
             <Link className="button button--primary button--lg" to={docsUrl}>
               View docs
+            </Link>
+            <Link className="button button--secondary button--outline button--lg" to={apiUrl}>
+              API reference
             </Link>
             <Link className="button button--secondary button--outline button--lg" href="https://github.com/soumajitgh/mobius">
               GitHub

@@ -823,21 +823,23 @@ type GetSystemEventsParams struct {
 
 	// After Exclusive cursor. Omit to start at the oldest retained event.
 	After *int64 `form:"after,omitempty" json:"after,omitempty"`
-	Limit *int   `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Limit Maximum number of events to return.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
-
+	// GetSystemEvents Replay system events
 	// (GET /api/v1/system/events)
 	GetSystemEvents(w http.ResponseWriter, r *http.Request, params GetSystemEventsParams)
-
+	// GetSystemStatus Read process status
 	// (GET /api/v1/system/status)
 	GetSystemStatus(w http.ResponseWriter, r *http.Request)
 	// GetHealth Check server liveness
 	// (GET /healthz)
 	GetHealth(w http.ResponseWriter, r *http.Request)
-
+	// GetReadiness Check server readiness
 	// (GET /readyz)
 	GetReadiness(w http.ResponseWriter, r *http.Request)
 }
@@ -845,11 +847,13 @@ type ServerInterface interface {
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
 type Unimplemented struct{}
 
+// GetSystemEvents Replay system events
 // (GET /api/v1/system/events)
 func (_ Unimplemented) GetSystemEvents(w http.ResponseWriter, r *http.Request, params GetSystemEventsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetSystemStatus Read process status
 // (GET /api/v1/system/status)
 func (_ Unimplemented) GetSystemStatus(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -861,6 +865,7 @@ func (_ Unimplemented) GetHealth(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetReadiness Check server readiness
 // (GET /readyz)
 func (_ Unimplemented) GetReadiness(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)

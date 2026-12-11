@@ -11,7 +11,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Check server liveness */
+        /**
+         * Check server liveness
+         * @description Legacy liveness check. Returns 200 while the HTTP server accepts connections, even during initialization.
+         */
         get: operations["getHealth"];
         put?: never;
         post?: never;
@@ -28,6 +31,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * Check server readiness
+         * @description Returns 200 once initialization has completed and 503 during initialization or shutdown. Use it for load balancer and orchestrator health checks.
+         */
         get: operations["getReadiness"];
         put?: never;
         post?: never;
@@ -44,6 +51,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * Read process status
+         * @description Reports readiness, version and uptime. Clients call it to check that the server is reachable before they sign in.
+         */
         get: operations["getSystemStatus"];
         put?: never;
         post?: never;
@@ -60,6 +71,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * Replay system events
+         * @description Returns retained system events in ascending sequence, after an exclusive cursor. Pass the stream_id of a previous page with after; if the server restarted, the stream_id changed and the request fails with 409 stream_reset, so start again without a cursor. Follow live events on the system WebSocket at /api/v1/system/stream.
+         */
         get: operations["getSystemEvents"];
         put?: never;
         post?: never;
@@ -76,6 +91,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * Read onboarding status
+         * @description Reports whether the installation already has its account. Clients send the user to onboarding while initialized is false.
+         */
         get: operations["onboardingStatus"];
         put?: never;
         post?: never;
@@ -94,6 +113,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Create the installation account
+         * @description Creates the single account of the installation during initial setup. Fails once the installation is initialized. Restrict network access to the server until onboarding completes.
+         */
         post: operations["completeOnboarding"];
         delete?: never;
         options?: never;
@@ -110,6 +133,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Sign in with email and password
+         * @description Exchanges the account's credentials for an access token and a refresh token.
+         */
         post: operations["signIn"];
         delete?: never;
         options?: never;
@@ -126,6 +153,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Pair a device with a pairing code
+         * @description Exchanges a short-lived pairing code shown in the web dashboard for an access token and a refresh token. The mobile app reads the code from a QR code of the form mobius://pair?url=...&code=.... Codes expire after five minutes.
+         */
         post: operations["pairDevice"];
         delete?: never;
         options?: never;
@@ -142,6 +173,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Refresh the access token
+         * @description Exchanges a refresh token for a new token pair and invalidates the old refresh token. Serialize refresh requests per session and store both new tokens. Reusing a previous refresh token revokes the session.
+         */
         post: operations["refreshSession"];
         delete?: never;
         options?: never;
@@ -158,6 +193,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Sign out
+         * @description Revokes the session of the access token, including its refresh token.
+         */
         post: operations["logout"];
         delete?: never;
         options?: never;
@@ -172,6 +211,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * Read the signed-in account
+         * @description Returns the account of the access token. Clients call it after sign-in or pairing to verify the tokens.
+         */
         get: operations["getMe"];
         put?: never;
         post?: never;
@@ -963,6 +1006,7 @@ export interface operations {
                 stream_id?: string;
                 /** @description Exclusive cursor. Omit to start at the oldest retained event. */
                 after?: number;
+                /** @description Maximum number of events to return. */
                 limit?: number;
             };
             header?: never;

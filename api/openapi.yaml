@@ -2,11 +2,59 @@ openapi: 3.0.3
 info:
   title: Mobius API
   version: 0.1.0
+  description: >-
+    The Mobius API is the versioned REST and WebSocket interface of a Mobius
+    server. The Mobius mobile app and other clients use it to sign in, run
+    coding sessions in project sandboxes, follow their conversations live,
+    and watch host and sandbox resource usage.
+
+
+    Every Mobius installation hosts its own API, so the base URL is the
+    origin of your server, such as `http://192.168.1.10:8080` on a trusted
+    network or `https://mobius.example.com` behind a TLS proxy. Paths under
+    `/api/v1` are stable within major version 1.
+
+
+    Requests and responses use JSON. Errors use RFC 9457 Problem Details
+    with a machine-readable `code`. Authenticated operations take a
+    short-lived access token in an `Authorization: Bearer` header.
+servers:
+  - url: "{origin}"
+    description: Your Mobius server
+    variables:
+      origin:
+        default: http://127.0.0.1:8080
+        description: Scheme, host and port of the Mobius server, with no trailing slash.
+tags:
+  - name: System
+    description: >-
+      Liveness, readiness and process status, and the replayable system event
+      journal. These operations need no authentication.
+  - name: Identity
+    description: >-
+      Onboarding, sign-in, device pairing, token refresh and the signed-in
+      account. Sign-in and pairing return an access token and a refresh token;
+      refresh tokens rotate on every use.
+  - name: Agent Credentials
+    description: >-
+      API keys for the LLM providers that coding sessions run on. Keys are
+      validated with the provider before they are saved and are never returned.
+  - name: Sessions
+    description: >-
+      Coding sessions in a project sandbox: start a harness, send messages,
+      answer permission requests, and follow the conversation over a cursor or
+      a WebSocket. Also registers devices for session push notifications.
+  - name: Monitoring
+    description: >-
+      Host, server and sandbox resource usage, as a current snapshot and as
+      time series sized for mobile clients.
 paths:
   /healthz:
     get:
       operationId: getHealth
+      tags: [System]
       summary: Check server liveness
+      description: Legacy liveness check. Returns 200 while the HTTP server accepts connections, even during initialization.
       responses:
         "200":
           description: The HTTP server is alive.
@@ -17,6 +65,9 @@ paths:
   /readyz:
     get:
       operationId: getReadiness
+      tags: [System]
+      summary: Check server readiness
+      description: Returns 200 once initialization has completed and 503 during initialization or shutdown. Use it for load balancer and orchestrator health checks.
       responses:
         "200":
           description: Initialization has completed.
@@ -29,6 +80,9 @@ paths:
   /api/v1/system/status:
     get:
       operationId: getSystemStatus
+      tags: [System]
+      summary: Read process status
+      description: Reports readiness, version and uptime. Clients call it to check that the server is reachable before they sign in.
       responses:
         "200":
           description: Current process status, including readiness.
@@ -39,6 +93,14 @@ paths:
   /api/v1/system/events:
     get:
       operationId: getSystemEvents
+      tags: [System]
+      summary: Replay system events
+      description: >-
+        Returns retained system events in ascending sequence, after an
+        exclusive cursor. Pass the stream_id of a previous page with after; if
+        the server restarted, the stream_id changed and the request fails with
+        409 stream_reset, so start again without a cursor. Follow live events
+        on the system WebSocket at /api/v1/system/stream.
       parameters:
         - name: stream_id
           in: query
@@ -61,6 +123,7 @@ paths:
             minimum: 1
             maximum: 256
             default: 100
+          description: Maximum number of events to return.
       responses:
         "200":
           description: Replay page in ascending sequence.
@@ -76,6 +139,8 @@ paths:
     get:
       {
         "operationId": "onboardingStatus",
+        "summary": "Read onboarding status",
+        "description": "Reports whether the installation already has its account. Clients send the user to onboarding while initialized is false.",
         "tags": ["Identity"],
         "responses":
           {
@@ -99,6 +164,8 @@ paths:
     post:
       {
         "operationId": "completeOnboarding",
+        "summary": "Create the installation account",
+        "description": "Creates the single account of the installation during initial setup. Fails once the installation is initialized. Restrict network access to the server until onboarding completes.",
         "tags": ["Identity"],
         "requestBody":
           {
@@ -120,6 +187,8 @@ paths:
     post:
       {
         "operationId": "signIn",
+        "summary": "Sign in with email and password",
+        "description": "Exchanges the account's credentials for an access token and a refresh token.",
         "tags": ["Identity"],
         "requestBody":
           {
@@ -151,6 +220,8 @@ paths:
     post:
       {
         "operationId": "pairDevice",
+        "summary": "Pair a device with a pairing code",
+        "description": "Exchanges a short-lived pairing code shown in the web dashboard for an access token and a refresh token. The mobile app reads the code from a QR code of the form mobius://pair?url=...&code=.... Codes expire after five minutes.",
         "tags": ["Identity"],
         "requestBody":
           {
@@ -182,6 +253,8 @@ paths:
     post:
       {
         "operationId": "refreshSession",
+        "summary": "Refresh the access token",
+        "description": "Exchanges a refresh token for a new token pair and invalidates the old refresh token. Serialize refresh requests per session and store both new tokens. Reusing a previous refresh token revokes the session.",
         "tags": ["Identity"],
         "requestBody":
           {
@@ -213,6 +286,8 @@ paths:
     post:
       {
         "operationId": "logout",
+        "summary": "Sign out",
+        "description": "Revokes the session of the access token, including its refresh token.",
         "tags": ["Identity"],
         "security": [{ "Bearer": [] }],
         "responses":
@@ -226,6 +301,8 @@ paths:
     get:
       {
         "operationId": "getMe",
+        "summary": "Read the signed-in account",
+        "description": "Returns the account of the access token. Clients call it after sign-in or pairing to verify the tokens.",
         "tags": ["Identity"],
         "security": [{ "Bearer": [] }],
         "responses":

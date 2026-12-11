@@ -7,3 +7,6 @@
 # Generated files
 .docusaurus
 .cache-loader
+
+# API reference pages generated from ../api/openapi.yaml by `npm run gen-api`
+/docs/reference

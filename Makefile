@@ -73,18 +73,18 @@ sandbox-base-pull: ## Pull the published sandbox base image and tag it for the s
 sandbox-base-version: ## Print the sandbox base image version
 	@echo $(SANDBOX_BASE_VERSION)
 
-docs-setup: ## Install locked documentation dependencies
-	npm --prefix docs ci
+docs-setup: ## Install locked website dependencies
+	npm --prefix website ci
 
-docs: ## Start the Docusaurus documentation server
-	npm --prefix docs run dev
+docs: ## Start the Docusaurus website, including docs and the API reference
+	npm --prefix website run dev
 
-docs-build: ## Typecheck and build the static documentation site, failing on broken links
-	npm --prefix docs run typecheck
-	npm --prefix docs run build
+docs-build: ## Typecheck and build the static website, failing on broken links
+	npm --prefix website run typecheck
+	npm --prefix website run build
 
-docs-preview: ## Serve the built documentation site locally
-	npm --prefix docs run preview
+docs-preview: ## Serve the built website locally
+	npm --prefix website run preview
 
 lint: ## Run Go vet and Expo ESLint
 	+$(MAKE) -C server lint
@@ -127,7 +127,7 @@ migrate-up migrate-status migrate-down:
 clean: ## Remove binaries, bundle exports, coverage and documentation output
 	+$(MAKE) -C server clean
 	+$(MAKE) -C mobile clean
-	rm -rf docs/build docs/.docusaurus
+	rm -rf website/build website/.docusaurus website/docs/reference
 
 .PHONY: test test-integration test-sandbox vuln
 test: ## Run Go tests with the race detector
