@@ -45,7 +45,7 @@ func TestSessionPRUIAndWorkflow(t *testing.T) {
 	expect(t, dialog, http.StatusOK, `name="draft"`)
 	expect(t, dialog, http.StatusOK, "Push branch")
 	expect(t, dialog, http.StatusOK, "Create pull request")
-	expect(t, dialog, http.StatusOK, "GitHub is not connected")
+	expect(t, dialog, http.StatusOK, "Connect a GitHub token")
 
 	// Submitting an empty PR title returns 422 with inline validation error.
 	bad := f.request(http.MethodPost, location+"/pr", f.first, url.Values{"title": {"   "}}, true)

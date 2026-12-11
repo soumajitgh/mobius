@@ -2,6 +2,7 @@ package pages
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/soumajitgh/mobius/server/internal/web/templates/components"
 )
@@ -56,39 +57,45 @@ func prStateLabel(state string) string {
 	}
 }
 
-// sessionGitPanel sits flush on the right side of the Chat tab with all Git
-// and PR workflows inline, collapsible down to an icon-only rail.
+func shortBranch(branch string) string {
+	return strings.TrimPrefix(branch, "mobius/session/")
+}
+
+// sessionGitPanel is a multi-section right sidebar flush with the Chat tab,
+// collapsible down to an icon-only rail. Currently houses the Git section.
 templ sessionGitPanel(p SessionPage) {
 	<aside
 		id="session-git-panel"
 		class="git-panel"
 		data-git-panel
 		data-collapsed="false"
-		aria-label="Git and Pull Request"
+		aria-label="Session sidebar"
 	>
-		<div class="git-panel-rail" aria-label="Git panel quick actions">
+		<div class="git-panel-rail" aria-label="Sidebar sections">
 			<button
 				type="button"
 				class="git-panel-icon-btn"
 				data-git-panel-toggle
 				aria-expanded="false"
 				aria-controls="session-git-panel-body"
-				aria-label="Expand Git panel"
-				title="Expand Git & PR panel"
+				aria-label="Expand sidebar"
+				title="Expand sidebar"
 			>
 				<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M15 3v18"></path><path d="m10 9-3 3 3 3"></path></svg>
 			</button>
+			<span class="git-panel-rail-divider" aria-hidden="true"></span>
 			<button
 				type="button"
-				class="git-panel-icon-btn git-panel-pr-icon"
+				class="git-panel-icon-btn git-panel-section-icon"
+				data-active="true"
 				data-git-panel-expand
 				if p.PR != nil && p.PR.Number > 0 {
 					data-pr-state={ p.PR.State }
-					title={ "PR #" + strconv.Itoa(p.PR.Number) + " · " + prStateLabel(p.PR.State) }
-					aria-label={ "Open PR #" + strconv.Itoa(p.PR.Number) }
+					title={ "Git · PR #" + strconv.Itoa(p.PR.Number) + " (" + prStateLabel(p.PR.State) + ")" }
+					aria-label={ "Git · PR #" + strconv.Itoa(p.PR.Number) }
 				} else {
-					title="Create pull request"
-					aria-label="Create pull request"
+					title="Git & Pull Request"
+					aria-label="Git & Pull Request"
 				}
 			>
 				@prIcon()
@@ -103,8 +110,8 @@ templ sessionGitPanel(p SessionPage) {
 				hx-get={ p.PRURL }
 				hx-target="#session-git-panel-body"
 				hx-swap="innerHTML"
-				aria-label="Refresh Git & PR status"
-				title="Refresh Git & PR status"
+				aria-label="Refresh Git status"
+				title="Refresh Git status"
 			>
 				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"></path><path d="M21 3v5h-5"></path></svg>
 			</button>
@@ -121,13 +128,15 @@ templ sessionGitPanel(p SessionPage) {
 		</div>
 		<div class="git-panel-inner">
 			<header class="git-panel-header">
-				<div class="git-panel-title">
-					@prIcon()
-					<h2>Git &amp; PR</h2>
-					if p.PR != nil && p.PR.Number > 0 {
-						<span class="pr-state-badge" data-pr-state={ p.PR.State }>#{ strconv.Itoa(p.PR.Number) }</span>
-					}
-				</div>
+				<nav class="git-panel-sections" aria-label="Sidebar sections">
+					<span class="git-panel-section-tab" data-active="true">
+						@prIcon()
+						<span>Git</span>
+						if p.PR != nil && p.PR.Number > 0 {
+							<span class="pr-state-badge" data-pr-state={ p.PR.State }>#{ strconv.Itoa(p.PR.Number) }</span>
+						}
+					</span>
+				</nav>
 				<div class="git-panel-header-actions">
 					<button
 						type="button"
@@ -135,7 +144,7 @@ templ sessionGitPanel(p SessionPage) {
 						hx-get={ p.PRURL }
 						hx-target="#session-git-panel-body"
 						hx-swap="innerHTML"
-						aria-label="Reload Git & PR panel"
+						aria-label="Reload Git section"
 						title="Reload"
 					>
 						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"></path><path d="M21 3v5h-5"></path></svg>
@@ -146,7 +155,7 @@ templ sessionGitPanel(p SessionPage) {
 						data-git-panel-toggle
 						aria-expanded="true"
 						aria-controls="session-git-panel-body"
-						aria-label="Collapse Git panel"
+						aria-label="Collapse sidebar"
 						title="Collapse to icon rail"
 					>
 						<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M15 3v18"></path><path d="m8 9 3 3-3 3"></path></svg>
@@ -166,10 +175,10 @@ templ sessionGitPanel(p SessionPage) {
 				if p.PRDialog != nil {
 					@PRDialogBody(*p.PRDialog)
 				} else {
-					<p class="changes-loading">
+					<div class="git-panel-loading">
 						<span class="changes-spinner" aria-hidden="true"></span>
-						Loading Git &amp; PR draft…
-					</p>
+						<span>Loading Git status…</span>
+					</div>
 				}
 			</div>
 		</div>
@@ -216,16 +225,32 @@ templ prIcon() {
 	<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M13 6h3a2 2 0 0 1 2 2v7"></path><line x1="6" y1="9" x2="6" y2="21"></line></svg>
 }
 
+templ branchIcon() {
+	<svg viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="3" x2="6" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg>
+}
+
+templ pushIcon() {
+	<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5"></path><path d="m5 12 7-7 7 7"></path></svg>
+}
+
+templ sparklesIcon() {
+	<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2z"></path><path d="M19 17v4M17 19h4"></path></svg>
+}
+
+templ externalLinkIcon() {
+	<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg>
+}
+
 templ sessionPRDialog(p SessionPage) {
 	@components.SettingsDialog("session-pr-dialog", "Pull request", p.URL, p.PRDialog != nil) {
 		<div id="session-pr-dialog-body" class="pr-dialog-body" data-pr-container>
 			if p.PRDialog != nil {
 				@PRDialogBody(*p.PRDialog)
 			} else {
-				<p class="changes-loading">
+				<div class="git-panel-loading">
 					<span class="changes-spinner" aria-hidden="true"></span>
-					Preparing pull request draft…
-				</p>
+					<span>Preparing pull request draft…</span>
+				</div>
 			}
 		</div>
 	}
@@ -239,145 +264,158 @@ templ SessionPRPage(p SessionPage) {
 }
 
 templ PRDialogBody(v PRDialogView) {
-	<div class="pr-dialog-content">
-		<div class="pr-meta-row">
-			<span class="pr-branch-pill">
-				<code class="truncate">{ v.Branch }</code>
-				<span aria-hidden="true">→</span>
+	<div class="pr-panel-shell">
+		<div class="pr-strip" title={ v.Branch + " → " + v.Base }>
+			<span class="pr-branch-inline">
+				@branchIcon()
+				<code class="truncate">{ shortBranch(v.Branch) }</code>
+				<span class="pr-arrow" aria-hidden="true">→</span>
 				<code>{ v.Base }</code>
 			</span>
 			if v.Files > 0 {
 				<span class="pr-diff-stats">
-					{ plural(v.Files, "file", "files") }
+					<span>{ plural(v.Files, "file", "files") }</span>
 					<span class="changes-count" data-op="add">+{ strconv.Itoa(v.Additions) }</span>
 					<span class="changes-count" data-op="remove">−{ strconv.Itoa(v.Deletions) }</span>
 				</span>
 			}
 		</div>
-		if !v.GitConnected {
-			<div class="alert" data-variant="destructive" role="alert">
-				<h4>GitHub is not connected</h4>
-				<section>
-					<p>
-						Connect a GitHub token with the <code>repo</code> scope in
-						<a class="underline" href={ templ.SafeURL(v.GitSettings) }>Settings</a>
-						so the agent can push branches and open pull requests.
-					</p>
-				</section>
-			</div>
-		}
-		if v.Problem != "" {
-			<div class="alert" data-variant="destructive" role="alert">
-				<section><p>{ v.Problem }</p></section>
-			</div>
-		}
 		if v.PR != nil && v.PR.Number > 0 {
-			<div class="pr-existing-card">
-				<div class="pr-existing-header">
-					<span class="pr-state-badge" data-pr-state={ v.PR.State }>{ prStateLabel(v.PR.State) }</span>
-					<strong class="min-w-0 flex-1 truncate">#{ strconv.Itoa(v.PR.Number) } { v.PR.Title }</strong>
-				</div>
-				<div class="pr-existing-actions">
+			<div class="pr-existing-strip">
+				<span class="pr-state-badge" data-pr-state={ v.PR.State }>{ prStateLabel(v.PR.State) }</span>
+				<span class="pr-existing-title" title={ v.PR.Title }>#{ strconv.Itoa(v.PR.Number) } { v.PR.Title }</span>
+				<div class="pr-existing-icons">
 					if v.PR.URL != "" {
-						<a class="btn" data-variant="outline" data-size="sm" href={ templ.SafeURL(v.PR.URL) } target="_blank" rel="noopener noreferrer">Open on GitHub</a>
+						<a
+							class="git-panel-icon-btn"
+							href={ templ.SafeURL(v.PR.URL) }
+							target="_blank"
+							rel="noopener noreferrer"
+							aria-label="Open on GitHub"
+							title="Open on GitHub"
+						>
+							@externalLinkIcon()
+						</a>
 					}
 					<button
 						type="button"
-						class="btn"
-						data-variant="ghost"
-						data-size="sm"
+						class="git-panel-icon-btn"
 						hx-post={ v.RefreshAction }
 						hx-target="closest [data-pr-container]"
 						hx-swap="innerHTML"
+						aria-label="Refresh PR status"
+						title="Refresh status"
 					>
-						Refresh status
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"></path><path d="M21 3v5h-5"></path></svg>
 					</button>
 				</div>
+			</div>
+		}
+		if !v.GitConnected {
+			<div class="pr-notice" role="alert">
+				<p>
+					Connect a GitHub token with the <code>repo</code> scope in
+					<a class="underline" href={ templ.SafeURL(v.GitSettings) }>Settings</a>
+					to push branches and open PRs.
+				</p>
+			</div>
+		}
+		if v.Problem != "" {
+			<div class="pr-notice" role="alert">
+				<p>{ v.Problem }</p>
 			</div>
 		}
 		<form method="post" action={ templ.SafeURL(v.SubmitAction) } class="pr-form">
 			<input type="hidden" name="base" value={ v.Base }/>
-			<div class="field">
-				<div class="pr-field-header">
-					<label class="label" for="pr-title">Title</label>
-					if v.AutoGenerated {
-						<span class="pr-auto-badge">Auto-generated</span>
-					}
-					<button
-						type="button"
-						class="btn"
-						data-variant="ghost"
-						data-size="sm"
-						hx-post={ v.DraftAction }
-						hx-target="closest [data-pr-container]"
-						hx-swap="innerHTML"
-						hx-disabled-elt="this"
-					>
-						Regenerate
-					</button>
-				</div>
-				<input
-					id="pr-title"
-					class="input"
-					type="text"
-					name="title"
-					value={ v.Title }
-					maxlength="120"
-					required
-					placeholder="Short pull request title"
-				/>
-			</div>
-			<div class="field">
-				<label class="label" for="pr-body">Description</label>
-				<textarea
-					id="pr-body"
-					class="textarea pr-textarea"
-					name="body"
-					rows="6"
-					placeholder="Summarize what changed and how it was tested…"
-				>{ v.Body }</textarea>
-			</div>
-			if v.HasUncommitted || v.CommitMessage != "" {
-				<div class="field">
-					<label class="label" for="pr-commit">Commit message</label>
+			<div class="pr-form-fields">
+				<div class="pr-field">
+					<div class="pr-field-header">
+						<label class="pr-label" for="pr-title">Title</label>
+						<div class="pr-field-tools">
+							if v.AutoGenerated {
+								<span class="pr-auto-tag" title="Auto-generated from diff">
+									@sparklesIcon()
+									<span>Auto</span>
+								</span>
+							}
+							<button
+								type="button"
+								class="git-panel-icon-btn pr-regen-btn"
+								hx-post={ v.DraftAction }
+								hx-target="closest [data-pr-container]"
+								hx-swap="innerHTML"
+								hx-disabled-elt="this"
+								aria-label="Regenerate PR draft"
+								title="Regenerate PR title &amp; description"
+							>
+								@sparklesIcon()
+							</button>
+						</div>
+					</div>
 					<input
-						id="pr-commit"
-						class="input"
+						id="pr-title"
+						class="pr-input"
 						type="text"
-						name="commit_message"
-						value={ v.CommitMessage }
+						name="title"
+						value={ v.Title }
 						maxlength="120"
-						placeholder="Commit message for uncommitted changes"
+						required
+						placeholder="Pull request title"
 					/>
 				</div>
-			}
-			if v.PR == nil || v.PR.Number == 0 {
-				<label class="pr-checkbox">
-					<input type="checkbox" name="draft" checked?={ v.Draft }/>
-					<span>Open as draft pull request</span>
-				</label>
-			}
-			<div class="pr-actions-row">
+				<div class="pr-field">
+					<label class="pr-label" for="pr-body">Description</label>
+					<textarea
+						id="pr-body"
+						class="pr-textarea"
+						name="body"
+						rows="6"
+						placeholder="Summarize changes and testing…"
+					>{ v.Body }</textarea>
+				</div>
+				if v.HasUncommitted || v.CommitMessage != "" {
+					<div class="pr-field">
+						<label class="pr-label" for="pr-commit">Commit</label>
+						<input
+							id="pr-commit"
+							class="pr-input pr-input-mono"
+							type="text"
+							name="commit_message"
+							value={ v.CommitMessage }
+							maxlength="120"
+							placeholder="Commit message"
+						/>
+					</div>
+				}
+				if v.PR == nil || v.PR.Number == 0 {
+					<label class="pr-checkbox">
+						<input type="checkbox" name="draft" checked?={ v.Draft }/>
+						<span>Open as draft</span>
+					</label>
+				}
+			</div>
+			<div class="pr-actions-bar">
 				<button
 					type="submit"
-					class="btn"
-					data-variant="outline"
+					class="pr-action-btn pr-action-secondary"
 					formaction={ templ.SafeURL(v.PushAction) }
 					formnovalidate
 					disabled?={ v.Busy || !v.GitConnected }
 					title="Commit and push branch without creating a PR"
 				>
-					Push branch
+					@pushIcon()
+					<span>Push branch</span>
 				</button>
 				<button
 					type="submit"
-					class="btn"
+					class="pr-action-btn pr-action-primary"
 					disabled?={ v.Busy || !v.GitConnected }
 				>
+					@prIcon()
 					if v.PR != nil && v.PR.Number > 0 {
-						Update PR &amp; push
+						<span>Update PR</span>
 					} else {
-						Create pull request
+						<span>Create pull request</span>
 					}
 				</button>
 			</div>
