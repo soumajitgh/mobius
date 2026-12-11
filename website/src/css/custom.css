@@ -273,3 +273,47 @@ pre code,
 .header-github-link:hover::before {
   background-color: var(--ifm-navbar-link-hover-color);
 }
+
+/*
+ * API reference sidebar: an HTTP method badge before each operation. The
+ * OpenAPI theme tags items `api-method <verb>` but ships no badge styles.
+ */
+.api-method > .menu__link {
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.api-method > .menu__link::before {
+  flex: none;
+  width: 2.75rem;
+  padding: 0.05rem 0;
+  border-radius: 0.25rem;
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.625rem;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+  letter-spacing: 0.02em;
+  color: var(--mb-method, var(--mb-muted-foreground));
+  background: color-mix(in srgb, var(--mb-method, var(--mb-muted-foreground)) 14%, transparent);
+}
+
+.api-method.get > .menu__link::before { content: 'GET'; --mb-method: #16a34a; }
+.api-method.post > .menu__link::before { content: 'POST'; --mb-method: #2563eb; }
+.api-method.put > .menu__link::before { content: 'PUT'; --mb-method: #d97706; }
+.api-method.patch > .menu__link::before { content: 'PATCH'; --mb-method: #9333ea; }
+.api-method.delete > .menu__link::before { content: 'DEL'; --mb-method: #dc2626; }
+.api-method.head > .menu__link::before { content: 'HEAD'; --mb-method: #737373; }
+
+html[data-theme='dark'] .api-method.get > .menu__link::before { --mb-method: #4ade80; }
+html[data-theme='dark'] .api-method.post > .menu__link::before { --mb-method: #60a5fa; }
+html[data-theme='dark'] .api-method.put > .menu__link::before { --mb-method: #fbbf24; }
+html[data-theme='dark'] .api-method.patch > .menu__link::before { --mb-method: #c084fc; }
+html[data-theme='dark'] .api-method.delete > .menu__link::before { --mb-method: #f87171; }
+
+/* Operation labels are API paths. */
+.api-method > .menu__link {
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}

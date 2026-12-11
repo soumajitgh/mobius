@@ -4,9 +4,9 @@ info:
   version: 0.1.0
   description: >-
     The Mobius API is the versioned REST and WebSocket interface of a Mobius
-    server. The Mobius mobile app and other clients use it to sign in, run
-    coding sessions in project sandboxes, follow their conversations live,
-    and watch host and sandbox resource usage.
+    server. The Mobius mobile app and other clients use it to sign in,
+    manage LLM provider credentials, follow system events live, and watch
+    host and sandbox resource usage.
 
 
     Every Mobius installation hosts its own API, so the base URL is the
@@ -39,11 +39,6 @@ tags:
     description: >-
       API keys for the LLM providers that coding sessions run on. Keys are
       validated with the provider before they are saved and are never returned.
-  - name: Sessions
-    description: >-
-      Coding sessions in a project sandbox: start a harness, send messages,
-      answer permission requests, and follow the conversation over a cursor or
-      a WebSocket. Also registers devices for session push notifications.
   - name: Monitoring
     description: >-
       Host, server and sandbox resource usage, as a current snapshot and as
@@ -53,7 +48,7 @@ paths:
     get:
       operationId: getHealth
       tags: [System]
-      summary: Check server liveness
+      summary: Check liveness
       description: Legacy liveness check. Returns 200 while the HTTP server accepts connections, even during initialization.
       responses:
         "200":
@@ -66,7 +61,7 @@ paths:
     get:
       operationId: getReadiness
       tags: [System]
-      summary: Check server readiness
+      summary: Check readiness
       description: Returns 200 once initialization has completed and 503 during initialization or shutdown. Use it for load balancer and orchestrator health checks.
       responses:
         "200":
@@ -81,7 +76,7 @@ paths:
     get:
       operationId: getSystemStatus
       tags: [System]
-      summary: Read process status
+      summary: Get system status
       description: Reports readiness, version and uptime. Clients call it to check that the server is reachable before they sign in.
       responses:
         "200":
@@ -94,7 +89,7 @@ paths:
     get:
       operationId: getSystemEvents
       tags: [System]
-      summary: Replay system events
+      summary: List system events
       description: >-
         Returns retained system events in ascending sequence, after an
         exclusive cursor. Pass the stream_id of a previous page with after; if
@@ -139,7 +134,7 @@ paths:
     get:
       {
         "operationId": "onboardingStatus",
-        "summary": "Read onboarding status",
+        "summary": "Get onboarding status",
         "description": "Reports whether the installation already has its account. Clients send the user to onboarding while initialized is false.",
         "tags": ["Identity"],
         "responses":
@@ -164,7 +159,7 @@ paths:
     post:
       {
         "operationId": "completeOnboarding",
-        "summary": "Create the installation account",
+        "summary": "Complete onboarding",
         "description": "Creates the single account of the installation during initial setup. Fails once the installation is initialized. Restrict network access to the server until onboarding completes.",
         "tags": ["Identity"],
         "requestBody":
@@ -187,7 +182,7 @@ paths:
     post:
       {
         "operationId": "signIn",
-        "summary": "Sign in with email and password",
+        "summary": "Sign in",
         "description": "Exchanges the account's credentials for an access token and a refresh token.",
         "tags": ["Identity"],
         "requestBody":
@@ -220,7 +215,7 @@ paths:
     post:
       {
         "operationId": "pairDevice",
-        "summary": "Pair a device with a pairing code",
+        "summary": "Pair device",
         "description": "Exchanges a short-lived pairing code shown in the web dashboard for an access token and a refresh token. The mobile app reads the code from a QR code of the form mobius://pair?url=...&code=.... Codes expire after five minutes.",
         "tags": ["Identity"],
         "requestBody":
@@ -253,7 +248,7 @@ paths:
     post:
       {
         "operationId": "refreshSession",
-        "summary": "Refresh the access token",
+        "summary": "Refresh tokens",
         "description": "Exchanges a refresh token for a new token pair and invalidates the old refresh token. Serialize refresh requests per session and store both new tokens. Reusing a previous refresh token revokes the session.",
         "tags": ["Identity"],
         "requestBody":
@@ -301,7 +296,7 @@ paths:
     get:
       {
         "operationId": "getMe",
-        "summary": "Read the signed-in account",
+        "summary": "Get account",
         "description": "Returns the account of the access token. Clients call it after sign-in or pairing to verify the tokens.",
         "tags": ["Identity"],
         "security": [{ "Bearer": [] }],
@@ -324,7 +319,8 @@ paths:
       operationId: updateAccount
       tags: [Identity]
       security: [{Bearer: []}]
-      summary: Update the signed-in Mobius account.
+      summary: Update account
+      description: Changes the account's name, email or password. A password change revokes every existing session.
       requestBody:
         required: true
         content:
@@ -338,7 +334,8 @@ paths:
     get:
       operationId: listAgentCredentials
       tags: [Agent Credentials]
-      summary: List the signed-in account's provider connections
+      summary: List credentials
+      description: Lists the signed-in account's provider connections. API keys are never returned.
       security: [{ Bearer: [] }]
       responses:
         "200":
@@ -354,7 +351,8 @@ paths:
     post:
       operationId: saveAgentCredential
       tags: [Agent Credentials]
-      summary: Validate and save a provider API key
+      summary: Save credential
+      description: Validates a provider API key with the provider and saves it. Saving an existing ID replaces its key.
       security: [{ Bearer: [] }]
       requestBody:
         required: true
@@ -379,7 +377,8 @@ paths:
     delete:
       operationId: deleteAgentCredential
       tags: [Agent Credentials]
-      summary: Delete a connection owned by the signed-in account
+      summary: Delete credential
+      description: Deletes a provider connection owned by the signed-in account.
       security: [{ Bearer: [] }]
       parameters:
         - name: id
@@ -396,275 +395,11 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
 
-  /api/v1/projects/{projectId}/sessions:
-    parameters:
-      - $ref: "#/components/parameters/ProjectId"
-    get:
-      operationId: listSessions
-      tags: [Sessions]
-      summary: List the signed-in account's sessions in a project
-      security: [{ Bearer: [] }]
-      responses:
-        "200":
-          description: Sessions, oldest first.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/Session"
-        default:
-          $ref: "#/components/responses/Problem"
-    post:
-      operationId: createSession
-      tags: [Sessions]
-      summary: Create a session and start its harness
-      description: The session starts in the background; follow its status until it is ready or failed.
-      security: [{ Bearer: [] }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateSessionInput"
-      responses:
-        "202":
-          description: The session, starting.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Session"
-        default:
-          $ref: "#/components/responses/Problem"
-  /api/v1/projects/{projectId}/sessions/{sessionId}:
-    parameters:
-      - $ref: "#/components/parameters/ProjectId"
-      - $ref: "#/components/parameters/SessionId"
-    get:
-      operationId: getSession
-      tags: [Sessions]
-      summary: Read a session
-      security: [{ Bearer: [] }]
-      responses:
-        "200":
-          description: The session.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Session"
-        default:
-          $ref: "#/components/responses/Problem"
-    delete:
-      operationId: deleteSession
-      tags: [Sessions]
-      summary: Delete a session, its sandbox and its conversation
-      description: The session's branch stays in the project repository.
-      security: [{ Bearer: [] }]
-      responses:
-        "204": {description: Deleted.}
-        default:
-          $ref: "#/components/responses/Problem"
-  /api/v1/projects/{projectId}/sessions/{sessionId}/start:
-    parameters:
-      - $ref: "#/components/parameters/ProjectId"
-      - $ref: "#/components/parameters/SessionId"
-    post:
-      operationId: startSession
-      tags: [Sessions]
-      summary: Start the session's harness again
-      description: Retries a failed start, or restarts a ready session's harness, which resumes its conversation. Refused with session_busy while a turn runs.
-      security: [{ Bearer: [] }]
-      responses:
-        "202": {description: Starting.}
-        default:
-          $ref: "#/components/responses/Problem"
-  /api/v1/projects/{projectId}/sessions/{sessionId}/messages:
-    parameters:
-      - $ref: "#/components/parameters/ProjectId"
-      - $ref: "#/components/parameters/SessionId"
-    post:
-      operationId: sendSessionMessage
-      tags: [Sessions]
-      summary: Send a message, starting a turn
-      description: The message and the turn arrive on the session's events. Refused with session_busy while a turn runs and session_not_ready before the session is ready.
-      security: [{ Bearer: [] }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/SendMessageInput"
-      responses:
-        "202": {description: The turn started.}
-        default:
-          $ref: "#/components/responses/Problem"
-  /api/v1/projects/{projectId}/sessions/{sessionId}/cancel:
-    parameters:
-      - $ref: "#/components/parameters/ProjectId"
-      - $ref: "#/components/parameters/SessionId"
-    post:
-      operationId: cancelSessionTurn
-      tags: [Sessions]
-      summary: Stop the running turn, if there is one
-      security: [{ Bearer: [] }]
-      responses:
-        "204": {description: The harness was asked to stop.}
-        default:
-          $ref: "#/components/responses/Problem"
-  /api/v1/projects/{projectId}/sessions/{sessionId}/profile:
-    parameters:
-      - $ref: "#/components/parameters/ProjectId"
-      - $ref: "#/components/parameters/SessionId"
-    put:
-      operationId: setSessionProfile
-      tags: [Sessions]
-      summary: Switch the session to another LLM profile
-      description: The next turn runs on the profile. Refused with session_busy while a turn runs, and with invalid_profile for a profile the harness cannot run.
-      security: [{ Bearer: [] }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/SetSessionProfileInput"
-      responses:
-        "204": {description: Switched.}
-        default:
-          $ref: "#/components/responses/Problem"
-  /api/v1/push-devices:
-    put:
-      operationId: registerPushDevice
-      tags: [Sessions]
-      summary: Receive push notifications for the account's sessions on this device
-      description: >-
-        Notifications say that a session waits for an approval or finished a
-        turn; they carry the project and session IDs but no conversation
-        content. Registering a token again refreshes it.
-      security: [{ Bearer: [] }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/PushDeviceInput"
-      responses:
-        "204": {description: Registered.}
-        default:
-          $ref: "#/components/responses/Problem"
-    delete:
-      operationId: unregisterPushDevice
-      tags: [Sessions]
-      summary: Stop push notifications on a device
-      security: [{ Bearer: [] }]
-      parameters:
-        - name: token
-          in: query
-          required: true
-          schema: {type: string, minLength: 1, maxLength: 512}
-      responses:
-        "204": {description: "Unregistered, or was not registered."}
-        default:
-          $ref: "#/components/responses/Problem"
-  /api/v1/projects/{projectId}/sessions/{sessionId}/approval:
-    parameters:
-      - $ref: "#/components/parameters/ProjectId"
-      - $ref: "#/components/parameters/SessionId"
-    put:
-      operationId: setSessionApproval
-      tags: [Sessions]
-      summary: Change when the harness asks before acting
-      description: The next turn runs with the policy. Refused with session_busy while a turn runs.
-      security: [{ Bearer: [] }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/SetSessionApprovalInput"
-      responses:
-        "204": {description: Changed.}
-        default:
-          $ref: "#/components/responses/Problem"
-  /api/v1/projects/{projectId}/sessions/{sessionId}/permissions/{itemId}:
-    parameters:
-      - $ref: "#/components/parameters/ProjectId"
-      - $ref: "#/components/parameters/SessionId"
-      - name: itemId
-        in: path
-        required: true
-        description: The item_id of the permission_requested event.
-        schema: {type: string, minLength: 1, maxLength: 256}
-    post:
-      operationId: answerSessionPermission
-      tags: [Sessions]
-      summary: Answer a permission request of the running turn
-      description: >-
-        The answer arrives as a permission_resolved event with the same
-        item_id. Refused with permission_not_pending when the request was
-        already answered, the turn ended, or the option is not offered.
-      security: [{ Bearer: [] }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/AnswerPermissionInput"
-      responses:
-        "202": {description: The answer was passed to the harness.}
-        default:
-          $ref: "#/components/responses/Problem"
-  /api/v1/projects/{projectId}/sessions/{sessionId}/events:
-    parameters:
-      - $ref: "#/components/parameters/ProjectId"
-      - $ref: "#/components/parameters/SessionId"
-    get:
-      operationId: listSessionEvents
-      tags: [Sessions]
-      summary: Read the session's stored events after a cursor
-      security: [{ Bearer: [] }]
-      parameters:
-        - name: after
-          in: query
-          description: The last seq the client holds; 0 or absent reads from the start.
-          schema: {type: integer, format: int64, minimum: 0}
-      responses:
-        "200":
-          description: Stored events in order.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/SessionEventPage"
-        default:
-          $ref: "#/components/responses/Problem"
-  /api/v1/projects/{projectId}/sessions/{sessionId}/stream:
-    parameters:
-      - $ref: "#/components/parameters/ProjectId"
-      - $ref: "#/components/parameters/SessionId"
-    get:
-      operationId: streamSessionEvents
-      tags: [Sessions]
-      summary: Follow the session's events over WebSocket
-      description: >-
-        Upgrades to a WebSocket that sends SessionFrame JSON messages: a sync
-        frame first, then the stored events after the cursor as event frames,
-        then live event, transient and delta frames. Clients keep the last
-        event seq and reconnect with ?after to resume without gaps or
-        repeats. A client that falls too far behind is closed with code 1013
-        and resumes the same way. The socket accepts no messages.
-      security: [{ Bearer: [] }]
-      parameters:
-        - name: after
-          in: query
-          schema: {type: integer, format: int64, minimum: 0}
-      responses:
-        "101": {description: Switching to the WebSocket protocol.}
-        default:
-          $ref: "#/components/responses/Problem"
   /api/v1/monitoring/summary:
     get:
       operationId: getMonitoringSummary
       tags: [Monitoring]
-      summary: Read current host, server, and sandbox resource usage
+      summary: Get monitoring summary
       description: >-
         Returns the latest collected host and sandbox metrics along with
         server status and available time ranges. Supports conditional requests
@@ -689,7 +424,7 @@ paths:
     get:
       operationId: getMonitoringSeries
       tags: [Monitoring]
-      summary: Read time-series metrics for host and sandboxes
+      summary: Get monitoring series
       description: >-
         Returns aligned time-series columns for the selected window. Pass
         after (Unix ms) to fetch only new points incrementally, and max_points
@@ -728,250 +463,14 @@ paths:
 components:
   securitySchemes:
     Bearer: { type: http, scheme: bearer, bearerFormat: JWT }
-  parameters:
-    ProjectId:
-      name: projectId
-      in: path
-      required: true
-      schema: {$ref: "#/components/schemas/NanoId"}
-    SessionId:
-      name: sessionId
-      in: path
-      required: true
-      schema: {$ref: "#/components/schemas/NanoId"}
   responses:
     Problem:
-      description: Request error. Codes include invalid_cursor, stream_reset, not_ready, session_busy, session_not_ready, invalid_profile, invalid_approval, permission_not_pending and invalid_push_device.
+      description: Request error. Codes include invalid_cursor, stream_reset, not_ready, invalid_input, invalid_credentials and rate_limited.
       content:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
   schemas:
-    NanoId:
-      type: string
-      pattern: "^[0-9a-z]{12}$"
-      description: A record ID; 12 random characters from a-z and 0-9.
-      example: k3x9q2m7tz1a
-    Session:
-      type: object
-      required: [id, project_id, title, status, profile_id, approval, branch, running, created_at]
-      properties:
-        id: {$ref: "#/components/schemas/NanoId"}
-        project_id: {$ref: "#/components/schemas/NanoId"}
-        title: {type: string}
-        status:
-          type: string
-          enum: [starting, ready, failed]
-        last_error:
-          type: string
-          description: Why the latest start failed.
-        profile_id:
-          type: string
-          description: The LLM profile the next turn runs on.
-        approval:
-          $ref: "#/components/schemas/SessionApproval"
-        branch: {type: string}
-        harness:
-          type: string
-          description: The harness that last started, such as "OpenCode 2.4.5".
-        harness_session_id: {type: string}
-        running:
-          type: boolean
-          description: Whether a turn is running.
-        started_at: {type: string, format: date-time}
-        created_at: {type: string, format: date-time}
-    CreateSessionInput:
-      type: object
-      additionalProperties: false
-      required: [profile_id]
-      properties:
-        profile_id:
-          type: string
-          pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$'
-    SendMessageInput:
-      type: object
-      additionalProperties: false
-      required: [text]
-      properties:
-        text: {type: string, minLength: 1, maxLength: 16384}
-    SetSessionProfileInput:
-      type: object
-      additionalProperties: false
-      required: [profile_id]
-      properties:
-        profile_id:
-          type: string
-          pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$'
-    PushDeviceInput:
-      type: object
-      additionalProperties: false
-      required: [token, platform]
-      properties:
-        token:
-          type: string
-          minLength: 1
-          maxLength: 512
-          description: The device's Expo push token.
-        platform:
-          type: string
-          enum: [ios, android]
-    SessionApproval:
-      type: string
-      description: >-
-        When the harness asks before acting. auto runs the session's allowed
-        tools without asking; ask asks before shell commands and edits.
-      enum: [auto, ask]
-    SetSessionApprovalInput:
-      type: object
-      additionalProperties: false
-      required: [approval]
-      properties:
-        approval:
-          $ref: "#/components/schemas/SessionApproval"
-    AnswerPermissionInput:
-      type: object
-      additionalProperties: false
-      required: [option_id]
-      properties:
-        option_id:
-          type: string
-          minLength: 1
-          maxLength: 256
-          description: One of the request's options.
-    SessionEventPage:
-      type: object
-      required: [events, running]
-      properties:
-        events:
-          type: array
-          items:
-            $ref: "#/components/schemas/SessionEvent"
-        running:
-          type: boolean
-          description: Whether a turn is running after these events.
-    SessionEvent:
-      type: object
-      description: >-
-        One entry of a session's conversation. A stored event has a seq that
-        increases within the session; transient events have none. A later
-        event with the same item_id replaces the earlier one. Clients skip
-        types they do not know.
-      required: [type, time]
-      properties:
-        seq: {type: integer, format: int64}
-        type:
-          type: string
-          enum: [user_message, agent_message, agent_thought, tool_call, plan, turn_started, turn_ended, error, profile_changed, approval_changed, permission_requested, permission_resolved]
-        item_id: {type: string}
-        time: {type: string, format: date-time}
-        text: {type: string}
-        tool:
-          $ref: "#/components/schemas/SessionToolCall"
-        plan:
-          type: array
-          items:
-            $ref: "#/components/schemas/SessionPlanEntry"
-        stop_reason:
-          type: string
-          description: Why a turn ended, such as end_turn, cancelled or error.
-        profile:
-          $ref: "#/components/schemas/SessionProfileRef"
-        permission:
-          $ref: "#/components/schemas/SessionPermission"
-    SessionPermission:
-      type: object
-      description: >-
-        A permission request's options; once resolved, the chosen option or
-        cancelled when the turn ended first. The tool field of the event
-        describes what the harness asks to run.
-      required: [options]
-      properties:
-        options:
-          type: array
-          items:
-            $ref: "#/components/schemas/SessionPermissionOption"
-        selected: {type: string}
-        cancelled: {type: boolean}
-    SessionPermissionOption:
-      type: object
-      required: [id, name, kind]
-      properties:
-        id: {type: string}
-        name: {type: string}
-        kind:
-          type: string
-          description: ACP option kind, such as allow_once, allow_always, reject_once or reject_always.
-    SessionToolCall:
-      type: object
-      required: [kind, status]
-      properties:
-        title: {type: string}
-        kind:
-          type: string
-          description: ACP tool kind, such as read, edit, execute or search.
-        status:
-          type: string
-          enum: [pending, in_progress, completed, failed]
-        locations:
-          type: array
-          items: {type: string}
-        content:
-          type: array
-          items:
-            $ref: "#/components/schemas/SessionToolContent"
-    SessionToolContent:
-      type: object
-      required: [type]
-      properties:
-        type:
-          type: string
-          enum: [text, terminal, diff]
-        text: {type: string}
-        path: {type: string}
-        old_text:
-          type: string
-          description: Absent for a new file.
-        new_text: {type: string}
-    SessionPlanEntry:
-      type: object
-      required: [content]
-      properties:
-        content: {type: string}
-        status:
-          type: string
-          enum: [pending, in_progress, completed]
-        priority: {type: string}
-    SessionProfileRef:
-      type: object
-      required: [id]
-      properties:
-        id: {type: string}
-        name: {type: string}
-        model: {type: string}
-    SessionFrame:
-      type: object
-      description: >-
-        A session stream message. sync comes first with the cursor the
-        stream resumes after and whether a turn runs. event carries a stored
-        event; transient carries an item's state that is not stored, such as
-        a tool call's progress; delta extends the message or thought item_id
-        names with text until an event with that item_id replaces it.
-      required: [type]
-      properties:
-        type:
-          type: string
-          enum: [sync, event, transient, delta]
-        after:
-          type: integer
-          format: int64
-        running: {type: boolean}
-        event:
-          $ref: "#/components/schemas/SessionEvent"
-        item_id: {type: string}
-        kind:
-          type: string
-          enum: [message, thought]
-        text: {type: string}
     AgentCredential:
       type: object
       required: [id, provider, auth_type]

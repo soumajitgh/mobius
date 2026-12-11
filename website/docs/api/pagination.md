@@ -5,7 +5,7 @@ description: How the Mobius API pages through events with sequence cursors inste
 
 # Cursors and replay
 
-Mobius events are append-only logs. Instead of page numbers, clients keep the sequence number of the last event they applied and ask for what came after it. The same cursor works for the REST replay endpoint and for reconnecting a WebSocket, so a client never misses or repeats an event.
+Mobius events are append-only logs. Instead of page numbers, clients keep the sequence number of the last event they applied and ask for what came after it. The same cursor works for the REST replay endpoint and for reconnecting the system WebSocket, so a client never misses or repeats an event.
 
 ## System events
 
@@ -50,18 +50,3 @@ curl 'http://127.0.0.1:8080/api/v1/system/events?stream_id=f6048800-520f-4a52-9b
 - Events past `oldest_sequence` are no longer retained. Read again without a cursor if your cursor is older than that.
 
 The event envelope and each known payload are described by the JSON Schema [`api/events/event.schema.json`](https://github.com/soumajitgh/mobius/blob/main/api/events/event.schema.json). Skip event types and versions you do not know.
-
-## Session events
-
-A session's conversation is a log of [`SessionEvent`](/docs/reference/schemas/sessionevent) records with a `seq` that increases within the session.
-
-```bash
-curl "http://127.0.0.1:8080/api/v1/projects/$PROJECT/sessions/$SESSION/events?after=0" \
-  -H "Authorization: Bearer $ACCESS_TOKEN"
-```
-
-- `after` is the last `seq` you hold; `0` or no value reads from the start.
-- The response's `running` says whether a turn is running after these events.
-- A later event with the same `item_id` replaces an earlier one, for example when a tool call completes. Apply events in order and key your view by `item_id`.
-
-To follow a session live, open its [WebSocket stream](./realtime.md#session-stream) with the same cursor.

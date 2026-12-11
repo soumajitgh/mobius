@@ -28,7 +28,7 @@ var htmx []byte
 
 func Security(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("X-Frame-Options", "DENY")
 		next.ServeHTTP(w, r)
@@ -83,6 +83,9 @@ var alpineJS []byte
 //go:embed assets/uplot.min.js
 var uplotJS []byte
 
+//go:embed assets/favicon.svg
+var faviconSVG []byte
+
 //go:embed assets/geist.woff2
 var geist []byte
 
@@ -111,6 +114,7 @@ var assets = map[string]struct {
 	"uplot.min.js":         {"application/javascript", uplotJS},
 	"app.css":              {"text/css; charset=utf-8", css},
 	"htmx.min.js":          {"text/javascript; charset=utf-8", htmx},
+	"favicon.svg":          {"image/svg+xml", faviconSVG},
 	"geist.woff2":          {"font/woff2", geist},
 	"geist-mono.woff2":     {"font/woff2", geistMono},
 }

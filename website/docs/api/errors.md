@@ -12,7 +12,7 @@ Errors use [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457) wi
   "type": "about:blank",
   "title": "Conflict",
   "status": 409,
-  "code": "session_busy"
+  "code": "stream_reset"
 }
 ```
 
@@ -41,7 +41,6 @@ Validation errors name the fields that failed:
 | Status | Meaning |
 | --- | --- |
 | `200 OK`, `201 Created` | Success with a body, or a created resource. |
-| `202 Accepted` | Work started in the background. Follow the session's events for the result. |
 | `204 No Content` | Success with nothing to return. |
 | `304 Not Modified` | The monitoring snapshot matches your `If-None-Match`. |
 | `400 Bad Request` | Malformed request, invalid query parameter or cursor. |
@@ -81,18 +80,6 @@ Validation errors name the fields that failed:
 | `stream_reset` | 409 | The server restarted and the `stream_id` changed. Start again without a cursor. |
 | `stream_unavailable` | 503 | The stream cannot accept another subscriber right now. |
 | `origin_forbidden` | 403 | A browser opened the system stream from another origin. |
-
-### Sessions
-
-| Code | Status | Meaning |
-| --- | --- | --- |
-| `session_busy` | 409 | A turn is running. Wait for `turn_ended` or cancel the turn. |
-| `session_not_ready` | 409 | The session has not finished starting. |
-| `invalid_profile` | 422 | The harness cannot run the requested LLM profile. |
-| `invalid_approval` | 422 | Unknown approval policy. |
-| `permission_not_pending` | 409 | The permission request was already answered, the turn ended, or the option is not offered. |
-| `message_too_large` | 413 | The message is longer than the server accepts. |
-| `invalid_push_device` | 422 | The push token or platform is not valid. |
 
 ### Agent credentials
 

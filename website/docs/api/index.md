@@ -6,7 +6,7 @@ description: Base URL, versioning, request format and conventions of the Mobius 
 
 # API overview
 
-The Mobius API is the interface the Mobius mobile app, the web dashboard and your own tools use to talk to a Mobius server. It is a JSON REST API with two WebSocket streams for live updates. The contract is the OpenAPI 3 document [`api/openapi.yaml`](https://github.com/soumajitgh/mobius/blob/main/api/openapi.yaml); the server's handlers and the mobile app's typed client are both generated from it.
+The Mobius API is the interface the Mobius mobile app and your own tools use to talk to a Mobius server. It is a JSON REST API with a WebSocket stream for live system events. The contract is the OpenAPI 3 document [`api/openapi.yaml`](https://github.com/soumajitgh/mobius/blob/main/api/openapi.yaml); the server's handlers and the mobile app's typed client are both generated from it.
 
 Browse every operation in the [API reference](/docs/reference/mobius-api). These guides cover what the reference does not: how the pieces fit together.
 
@@ -52,10 +52,8 @@ A breaking change ships under a new prefix such as `/api/v2`. `/healthz` and `/r
 
 - Send request bodies as `application/json`. Request objects reject unknown fields, so do not send extra properties.
 - Successful responses are `application/json`. Operations with nothing to return answer `204 No Content`.
-- Long-running work, such as starting a session, answers `202 Accepted`; follow the result on the session's events.
 - Errors are `application/problem+json`. See [Errors](./errors.md).
 - Timestamps are UTC RFC 3339 strings, such as `2026-12-11T08:00:00Z`.
-- Record IDs, such as project and session IDs, are 12 characters from `a-z` and `0-9`.
 - Every response carries an `X-Request-ID` header. Include it when you report a problem; the server logs the same ID.
 - API responses send `Cache-Control: no-store`. The monitoring summary supports [conditional requests](./monitoring.md#conditional-requests) instead.
 
@@ -71,8 +69,7 @@ Public operations need no token: `/healthz`, `/readyz`, system status, system ev
 | --- | --- |
 | [System](/docs/reference/system) | Liveness, readiness, process status and the system event journal |
 | [Identity](/docs/reference/identity) | Onboarding, sign-in, pairing, token refresh and the account |
-| [Agent Credentials](/docs/reference/agent-credentials) | LLM provider API keys for sessions |
-| [Sessions](/docs/reference/sessions) | Coding sessions, their conversations, approvals and push notifications |
+| [Agent Credentials](/docs/reference/agent-credentials) | LLM provider API keys |
 | [Monitoring](/docs/reference/monitoring) | Host, server and sandbox resource usage |
 
 ## Generated clients

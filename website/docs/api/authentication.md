@@ -61,8 +61,6 @@ curl http://127.0.0.1:8080/api/v1/auth/me \
 
 Access tokens are JWTs that expire 15 minutes after they are issued. Treat them as opaque: do not parse them or depend on their claims. A missing, expired or revoked token answers `401 invalid_credentials` with a `WWW-Authenticate: Bearer realm="mobius"` header.
 
-The WebSocket session stream takes the same header on its upgrade request. See [Real-time streams](./realtime.md).
-
 ## Refresh tokens
 
 When a request answers `401`, exchange the refresh token for a new pair and retry the request once:

@@ -290,7 +290,7 @@ func TestMonitoringAuthLifecycle(t *testing.T) {
 		snap:   metrics.Snapshot{At: time.Now(), Host: &metrics.Host{Source: "test-host", CPU: 12}},
 		series: metrics.Series{Now: time.Now(), MemTotal: 8 << 30},
 	}
-	router := httpserver.Router(ctx, svc, journal, httpserver.NewStream(journal, api.WriteProblem), users, nil, nil, web.Projects{}, mon, nil, config.Config{}, log)
+	router := httpserver.Router(ctx, svc, journal, httpserver.NewStream(journal, api.WriteProblem), users, nil, nil, web.Projects{}, mon, config.Config{}, log)
 
 	do := func(method, path, token, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))

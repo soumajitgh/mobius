@@ -110,24 +110,6 @@ func (e MonitoringRange) Valid() bool {
 	}
 }
 
-// Defines values for PushDeviceInputPlatform.
-const (
-	Android PushDeviceInputPlatform = "android"
-	Ios     PushDeviceInputPlatform = "ios"
-)
-
-// Valid indicates whether the value is a known member of the PushDeviceInputPlatform enum.
-func (e PushDeviceInputPlatform) Valid() bool {
-	switch e {
-	case Android:
-		return true
-	case Ios:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for SaveAgentCredentialInputProvider.
 const (
 	Anthropic  SaveAgentCredentialInputProvider = "anthropic"
@@ -146,201 +128,6 @@ func (e SaveAgentCredentialInputProvider) Valid() bool {
 	case Openai:
 		return true
 	case Openrouter:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for SessionStatus.
-const (
-	SessionStatusFailed   SessionStatus = "failed"
-	SessionStatusReady    SessionStatus = "ready"
-	SessionStatusStarting SessionStatus = "starting"
-)
-
-// Valid indicates whether the value is a known member of the SessionStatus enum.
-func (e SessionStatus) Valid() bool {
-	switch e {
-	case SessionStatusFailed:
-		return true
-	case SessionStatusReady:
-		return true
-	case SessionStatusStarting:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for SessionApproval.
-const (
-	Ask  SessionApproval = "ask"
-	Auto SessionApproval = "auto"
-)
-
-// Valid indicates whether the value is a known member of the SessionApproval enum.
-func (e SessionApproval) Valid() bool {
-	switch e {
-	case Ask:
-		return true
-	case Auto:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for SessionEventType.
-const (
-	AgentMessage        SessionEventType = "agent_message"
-	AgentThought        SessionEventType = "agent_thought"
-	ApprovalChanged     SessionEventType = "approval_changed"
-	Error               SessionEventType = "error"
-	PermissionRequested SessionEventType = "permission_requested"
-	PermissionResolved  SessionEventType = "permission_resolved"
-	Plan                SessionEventType = "plan"
-	ProfileChanged      SessionEventType = "profile_changed"
-	ToolCall            SessionEventType = "tool_call"
-	TurnEnded           SessionEventType = "turn_ended"
-	TurnStarted         SessionEventType = "turn_started"
-	UserMessage         SessionEventType = "user_message"
-)
-
-// Valid indicates whether the value is a known member of the SessionEventType enum.
-func (e SessionEventType) Valid() bool {
-	switch e {
-	case AgentMessage:
-		return true
-	case AgentThought:
-		return true
-	case ApprovalChanged:
-		return true
-	case Error:
-		return true
-	case PermissionRequested:
-		return true
-	case PermissionResolved:
-		return true
-	case Plan:
-		return true
-	case ProfileChanged:
-		return true
-	case ToolCall:
-		return true
-	case TurnEnded:
-		return true
-	case TurnStarted:
-		return true
-	case UserMessage:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for SessionFrameKind.
-const (
-	Message SessionFrameKind = "message"
-	Thought SessionFrameKind = "thought"
-)
-
-// Valid indicates whether the value is a known member of the SessionFrameKind enum.
-func (e SessionFrameKind) Valid() bool {
-	switch e {
-	case Message:
-		return true
-	case Thought:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for SessionFrameType.
-const (
-	Delta     SessionFrameType = "delta"
-	Event     SessionFrameType = "event"
-	Sync      SessionFrameType = "sync"
-	Transient SessionFrameType = "transient"
-)
-
-// Valid indicates whether the value is a known member of the SessionFrameType enum.
-func (e SessionFrameType) Valid() bool {
-	switch e {
-	case Delta:
-		return true
-	case Event:
-		return true
-	case Sync:
-		return true
-	case Transient:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for SessionPlanEntryStatus.
-const (
-	SessionPlanEntryStatusCompleted  SessionPlanEntryStatus = "completed"
-	SessionPlanEntryStatusInProgress SessionPlanEntryStatus = "in_progress"
-	SessionPlanEntryStatusPending    SessionPlanEntryStatus = "pending"
-)
-
-// Valid indicates whether the value is a known member of the SessionPlanEntryStatus enum.
-func (e SessionPlanEntryStatus) Valid() bool {
-	switch e {
-	case SessionPlanEntryStatusCompleted:
-		return true
-	case SessionPlanEntryStatusInProgress:
-		return true
-	case SessionPlanEntryStatusPending:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for SessionToolCallStatus.
-const (
-	SessionToolCallStatusCompleted  SessionToolCallStatus = "completed"
-	SessionToolCallStatusFailed     SessionToolCallStatus = "failed"
-	SessionToolCallStatusInProgress SessionToolCallStatus = "in_progress"
-	SessionToolCallStatusPending    SessionToolCallStatus = "pending"
-)
-
-// Valid indicates whether the value is a known member of the SessionToolCallStatus enum.
-func (e SessionToolCallStatus) Valid() bool {
-	switch e {
-	case SessionToolCallStatusCompleted:
-		return true
-	case SessionToolCallStatusFailed:
-		return true
-	case SessionToolCallStatusInProgress:
-		return true
-	case SessionToolCallStatusPending:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for SessionToolContentType.
-const (
-	Diff     SessionToolContentType = "diff"
-	Terminal SessionToolContentType = "terminal"
-	Text     SessionToolContentType = "text"
-)
-
-// Valid indicates whether the value is a known member of the SessionToolContentType enum.
-func (e SessionToolContentType) Valid() bool {
-	switch e {
-	case Diff:
-		return true
-	case Terminal:
-		return true
-	case Text:
 		return true
 	default:
 		return false
@@ -386,17 +173,6 @@ type AgentCredential struct {
 
 // AgentCredentialAuthType defines model for AgentCredential.AuthType.
 type AgentCredentialAuthType string
-
-// AnswerPermissionInput defines model for AnswerPermissionInput.
-type AnswerPermissionInput struct {
-	// OptionId One of the request's options.
-	OptionId string `json:"option_id"`
-}
-
-// CreateSessionInput defines model for CreateSessionInput.
-type CreateSessionInput struct {
-	ProfileId string `json:"profile_id"`
-}
 
 // EventPage defines model for EventPage.
 type EventPage struct {
@@ -549,11 +325,6 @@ type MonitoringSummary struct {
 	TotalSandboxes      int                     `json:"total_sandboxes"`
 }
 
-// NanoId A record ID; 12 random characters from a-z and 0-9.
-//
-// Example: k3x9q2m7tz1a
-type NanoId = string
-
 // PairInput defines model for PairInput.
 type PairInput struct {
 	Code string `json:"code"`
@@ -567,17 +338,6 @@ type Problem struct {
 	Title  string             `json:"title"`
 	Type   string             `json:"type"`
 }
-
-// PushDeviceInput defines model for PushDeviceInput.
-type PushDeviceInput struct {
-	Platform PushDeviceInputPlatform `json:"platform"`
-
-	// Token The device's Expo push token.
-	Token string `json:"token"`
-}
-
-// PushDeviceInputPlatform defines model for PushDeviceInput.Platform.
-type PushDeviceInputPlatform string
 
 // RefreshInput defines model for RefreshInput.
 type RefreshInput struct {
@@ -593,171 +353,6 @@ type SaveAgentCredentialInput struct {
 
 // SaveAgentCredentialInputProvider defines model for SaveAgentCredentialInput.Provider.
 type SaveAgentCredentialInputProvider string
-
-// SendMessageInput defines model for SendMessageInput.
-type SendMessageInput struct {
-	Text string `json:"text"`
-}
-
-// Session defines model for Session.
-type Session struct {
-	// Approval When the harness asks before acting. auto runs the session's allowed tools without asking; ask asks before shell commands and edits.
-	Approval  SessionApproval `json:"approval"`
-	Branch    string          `json:"branch"`
-	CreatedAt time.Time       `json:"created_at"`
-
-	// Harness The harness that last started, such as "OpenCode 2.4.5".
-	Harness          *string `json:"harness,omitempty"`
-	HarnessSessionId *string `json:"harness_session_id,omitempty"`
-
-	// Id A record ID; 12 random characters from a-z and 0-9.
-	//
-	// Example: k3x9q2m7tz1a
-	Id NanoId `json:"id"`
-
-	// LastError Why the latest start failed.
-	LastError *string `json:"last_error,omitempty"`
-
-	// ProfileId The LLM profile the next turn runs on.
-	ProfileId string `json:"profile_id"`
-
-	// ProjectId A record ID; 12 random characters from a-z and 0-9.
-	//
-	// Example: k3x9q2m7tz1a
-	ProjectId NanoId `json:"project_id"`
-
-	// Running Whether a turn is running.
-	Running   bool          `json:"running"`
-	StartedAt *time.Time    `json:"started_at,omitempty"`
-	Status    SessionStatus `json:"status"`
-	Title     string        `json:"title"`
-}
-
-// SessionStatus defines model for Session.Status.
-type SessionStatus string
-
-// SessionApproval When the harness asks before acting. auto runs the session's allowed tools without asking; ask asks before shell commands and edits.
-type SessionApproval string
-
-// SessionEvent One entry of a session's conversation. A stored event has a seq that increases within the session; transient events have none. A later event with the same item_id replaces the earlier one. Clients skip types they do not know.
-type SessionEvent struct {
-	ItemId *string `json:"item_id,omitempty"`
-
-	// Permission A permission request's options; once resolved, the chosen option or cancelled when the turn ended first. The tool field of the event describes what the harness asks to run.
-	Permission *SessionPermission  `json:"permission,omitempty"`
-	Plan       *[]SessionPlanEntry `json:"plan,omitempty"`
-	Profile    *SessionProfileRef  `json:"profile,omitempty"`
-	Seq        *int64              `json:"seq,omitempty"`
-
-	// StopReason Why a turn ended, such as end_turn, cancelled or error.
-	StopReason *string          `json:"stop_reason,omitempty"`
-	Text       *string          `json:"text,omitempty"`
-	Time       time.Time        `json:"time"`
-	Tool       *SessionToolCall `json:"tool,omitempty"`
-	Type       SessionEventType `json:"type"`
-}
-
-// SessionEventType defines model for SessionEvent.Type.
-type SessionEventType string
-
-// SessionEventPage defines model for SessionEventPage.
-type SessionEventPage struct {
-	Events []SessionEvent `json:"events"`
-
-	// Running Whether a turn is running after these events.
-	Running bool `json:"running"`
-}
-
-// SessionFrame A session stream message. sync comes first with the cursor the stream resumes after and whether a turn runs. event carries a stored event; transient carries an item's state that is not stored, such as a tool call's progress; delta extends the message or thought item_id names with text until an event with that item_id replaces it.
-type SessionFrame struct {
-	After *int64 `json:"after,omitempty"`
-
-	// Event One entry of a session's conversation. A stored event has a seq that increases within the session; transient events have none. A later event with the same item_id replaces the earlier one. Clients skip types they do not know.
-	Event   *SessionEvent     `json:"event,omitempty"`
-	ItemId  *string           `json:"item_id,omitempty"`
-	Kind    *SessionFrameKind `json:"kind,omitempty"`
-	Running *bool             `json:"running,omitempty"`
-	Text    *string           `json:"text,omitempty"`
-	Type    SessionFrameType  `json:"type"`
-}
-
-// SessionFrameKind defines model for SessionFrame.Kind.
-type SessionFrameKind string
-
-// SessionFrameType defines model for SessionFrame.Type.
-type SessionFrameType string
-
-// SessionPermission A permission request's options; once resolved, the chosen option or cancelled when the turn ended first. The tool field of the event describes what the harness asks to run.
-type SessionPermission struct {
-	Cancelled *bool                     `json:"cancelled,omitempty"`
-	Options   []SessionPermissionOption `json:"options"`
-	Selected  *string                   `json:"selected,omitempty"`
-}
-
-// SessionPermissionOption defines model for SessionPermissionOption.
-type SessionPermissionOption struct {
-	Id string `json:"id"`
-
-	// Kind ACP option kind, such as allow_once, allow_always, reject_once or reject_always.
-	Kind string `json:"kind"`
-	Name string `json:"name"`
-}
-
-// SessionPlanEntry defines model for SessionPlanEntry.
-type SessionPlanEntry struct {
-	Content  string                  `json:"content"`
-	Priority *string                 `json:"priority,omitempty"`
-	Status   *SessionPlanEntryStatus `json:"status,omitempty"`
-}
-
-// SessionPlanEntryStatus defines model for SessionPlanEntry.Status.
-type SessionPlanEntryStatus string
-
-// SessionProfileRef defines model for SessionProfileRef.
-type SessionProfileRef struct {
-	Id    string  `json:"id"`
-	Model *string `json:"model,omitempty"`
-	Name  *string `json:"name,omitempty"`
-}
-
-// SessionToolCall defines model for SessionToolCall.
-type SessionToolCall struct {
-	Content *[]SessionToolContent `json:"content,omitempty"`
-
-	// Kind ACP tool kind, such as read, edit, execute or search.
-	Kind      string                `json:"kind"`
-	Locations *[]string             `json:"locations,omitempty"`
-	Status    SessionToolCallStatus `json:"status"`
-	Title     *string               `json:"title,omitempty"`
-}
-
-// SessionToolCallStatus defines model for SessionToolCall.Status.
-type SessionToolCallStatus string
-
-// SessionToolContent defines model for SessionToolContent.
-type SessionToolContent struct {
-	NewText *string `json:"new_text,omitempty"`
-
-	// OldText Absent for a new file.
-	OldText *string                `json:"old_text,omitempty"`
-	Path    *string                `json:"path,omitempty"`
-	Text    *string                `json:"text,omitempty"`
-	Type    SessionToolContentType `json:"type"`
-}
-
-// SessionToolContentType defines model for SessionToolContent.Type.
-type SessionToolContentType string
-
-// SetSessionApprovalInput defines model for SetSessionApprovalInput.
-type SetSessionApprovalInput struct {
-	// Approval When the harness asks before acting. auto runs the session's allowed tools without asking; ask asks before shell commands and edits.
-	Approval SessionApproval `json:"approval"`
-}
-
-// SetSessionProfileInput defines model for SetSessionProfileInput.
-type SetSessionProfileInput struct {
-	ProfileId string `json:"profile_id"`
-}
 
 // SetupInput defines model for SetupInput.
 type SetupInput struct {
@@ -806,16 +401,6 @@ type UpdateAccountInput struct {
 	Password *string              `json:"password,omitempty"`
 }
 
-// ProjectId A record ID; 12 random characters from a-z and 0-9.
-//
-// Example: k3x9q2m7tz1a
-type ProjectId = NanoId
-
-// SessionId A record ID; 12 random characters from a-z and 0-9.
-//
-// Example: k3x9q2m7tz1a
-type SessionId = NanoId
-
 // GetSystemEventsParams defines parameters for GetSystemEvents.
 type GetSystemEventsParams struct {
 	// StreamId Process epoch returned by a previous replay.
@@ -830,16 +415,16 @@ type GetSystemEventsParams struct {
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
-	// GetSystemEvents Replay system events
+	// GetSystemEvents List system events
 	// (GET /api/v1/system/events)
 	GetSystemEvents(w http.ResponseWriter, r *http.Request, params GetSystemEventsParams)
-	// GetSystemStatus Read process status
+	// GetSystemStatus Get system status
 	// (GET /api/v1/system/status)
 	GetSystemStatus(w http.ResponseWriter, r *http.Request)
-	// GetHealth Check server liveness
+	// GetHealth Check liveness
 	// (GET /healthz)
 	GetHealth(w http.ResponseWriter, r *http.Request)
-	// GetReadiness Check server readiness
+	// GetReadiness Check readiness
 	// (GET /readyz)
 	GetReadiness(w http.ResponseWriter, r *http.Request)
 }
@@ -847,25 +432,25 @@ type ServerInterface interface {
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
 type Unimplemented struct{}
 
-// GetSystemEvents Replay system events
+// GetSystemEvents List system events
 // (GET /api/v1/system/events)
 func (_ Unimplemented) GetSystemEvents(w http.ResponseWriter, r *http.Request, params GetSystemEventsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetSystemStatus Read process status
+// GetSystemStatus Get system status
 // (GET /api/v1/system/status)
 func (_ Unimplemented) GetSystemStatus(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetHealth Check server liveness
+// GetHealth Check liveness
 // (GET /healthz)
 func (_ Unimplemented) GetHealth(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetReadiness Check server readiness
+// GetReadiness Check readiness
 // (GET /readyz)
 func (_ Unimplemented) GetReadiness(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)

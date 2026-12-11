@@ -21,6 +21,7 @@
 !docker/base/
 !docker/base/mobius-prompt.sh
 !server/internal/web/assets/form.js
+!server/internal/web/assets/favicon.svg
 !server/internal/web/templates/**/*.templ
 !server/internal/web/package.json
 !server/internal/web/package-lock.json

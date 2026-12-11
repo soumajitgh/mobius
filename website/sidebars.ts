@@ -16,7 +16,6 @@ const sidebars: SidebarsConfig = {
         'api/rate-limits',
         'api/pagination',
         'api/realtime',
-        'api/sessions',
         'api/monitoring',
       ],
     },

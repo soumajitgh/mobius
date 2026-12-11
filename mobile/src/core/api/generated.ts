@@ -12,7 +12,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Check server liveness
+         * Check liveness
          * @description Legacy liveness check. Returns 200 while the HTTP server accepts connections, even during initialization.
          */
         get: operations["getHealth"];
@@ -32,7 +32,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Check server readiness
+         * Check readiness
          * @description Returns 200 once initialization has completed and 503 during initialization or shutdown. Use it for load balancer and orchestrator health checks.
          */
         get: operations["getReadiness"];
@@ -52,7 +52,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read process status
+         * Get system status
          * @description Reports readiness, version and uptime. Clients call it to check that the server is reachable before they sign in.
          */
         get: operations["getSystemStatus"];
@@ -72,7 +72,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Replay system events
+         * List system events
          * @description Returns retained system events in ascending sequence, after an exclusive cursor. Pass the stream_id of a previous page with after; if the server restarted, the stream_id changed and the request fails with 409 stream_reset, so start again without a cursor. Follow live events on the system WebSocket at /api/v1/system/stream.
          */
         get: operations["getSystemEvents"];
@@ -92,7 +92,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read onboarding status
+         * Get onboarding status
          * @description Reports whether the installation already has its account. Clients send the user to onboarding while initialized is false.
          */
         get: operations["onboardingStatus"];
@@ -114,7 +114,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Create the installation account
+         * Complete onboarding
          * @description Creates the single account of the installation during initial setup. Fails once the installation is initialized. Restrict network access to the server until onboarding completes.
          */
         post: operations["completeOnboarding"];
@@ -134,7 +134,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Sign in with email and password
+         * Sign in
          * @description Exchanges the account's credentials for an access token and a refresh token.
          */
         post: operations["signIn"];
@@ -154,7 +154,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Pair a device with a pairing code
+         * Pair device
          * @description Exchanges a short-lived pairing code shown in the web dashboard for an access token and a refresh token. The mobile app reads the code from a QR code of the form mobius://pair?url=...&code=.... Codes expire after five minutes.
          */
         post: operations["pairDevice"];
@@ -174,7 +174,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Refresh the access token
+         * Refresh tokens
          * @description Exchanges a refresh token for a new token pair and invalidates the old refresh token. Serialize refresh requests per session and store both new tokens. Reusing a previous refresh token revokes the session.
          */
         post: operations["refreshSession"];
@@ -212,7 +212,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read the signed-in account
+         * Get account
          * @description Returns the account of the access token. Clients call it after sign-in or pairing to verify the tokens.
          */
         get: operations["getMe"];
@@ -221,7 +221,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Update the signed-in Mobius account. */
+        /**
+         * Update account
+         * @description Changes the account's name, email or password. A password change revokes every existing session.
+         */
         patch: operations["updateAccount"];
         trace?: never;
     };
@@ -232,10 +235,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the signed-in account's provider connections */
+        /**
+         * List credentials
+         * @description Lists the signed-in account's provider connections. API keys are never returned.
+         */
         get: operations["listAgentCredentials"];
         put?: never;
-        /** Validate and save a provider API key */
+        /**
+         * Save credential
+         * @description Validates a provider API key with the provider and saves it. Saving an existing ID replaces its key.
+         */
         post: operations["saveAgentCredential"];
         delete?: never;
         options?: never;
@@ -253,256 +262,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete a connection owned by the signed-in account */
+        /**
+         * Delete credential
+         * @description Deletes a provider connection owned by the signed-in account.
+         */
         delete: operations["deleteAgentCredential"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{projectId}/sessions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: components["parameters"]["ProjectId"];
-            };
-            cookie?: never;
-        };
-        /** List the signed-in account's sessions in a project */
-        get: operations["listSessions"];
-        put?: never;
-        /**
-         * Create a session and start its harness
-         * @description The session starts in the background; follow its status until it is ready or failed.
-         */
-        post: operations["createSession"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{projectId}/sessions/{sessionId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: components["parameters"]["ProjectId"];
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        /** Read a session */
-        get: operations["getSession"];
-        put?: never;
-        post?: never;
-        /**
-         * Delete a session, its sandbox and its conversation
-         * @description The session's branch stays in the project repository.
-         */
-        delete: operations["deleteSession"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{projectId}/sessions/{sessionId}/start": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: components["parameters"]["ProjectId"];
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Start the session's harness again
-         * @description Retries a failed start, or restarts a ready session's harness, which resumes its conversation. Refused with session_busy while a turn runs.
-         */
-        post: operations["startSession"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{projectId}/sessions/{sessionId}/messages": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: components["parameters"]["ProjectId"];
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Send a message, starting a turn
-         * @description The message and the turn arrive on the session's events. Refused with session_busy while a turn runs and session_not_ready before the session is ready.
-         */
-        post: operations["sendSessionMessage"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{projectId}/sessions/{sessionId}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: components["parameters"]["ProjectId"];
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Stop the running turn, if there is one */
-        post: operations["cancelSessionTurn"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{projectId}/sessions/{sessionId}/profile": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: components["parameters"]["ProjectId"];
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Switch the session to another LLM profile
-         * @description The next turn runs on the profile. Refused with session_busy while a turn runs, and with invalid_profile for a profile the harness cannot run.
-         */
-        put: operations["setSessionProfile"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/push-devices": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Receive push notifications for the account's sessions on this device
-         * @description Notifications say that a session waits for an approval or finished a turn; they carry the project and session IDs but no conversation content. Registering a token again refreshes it.
-         */
-        put: operations["registerPushDevice"];
-        post?: never;
-        /** Stop push notifications on a device */
-        delete: operations["unregisterPushDevice"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{projectId}/sessions/{sessionId}/approval": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: components["parameters"]["ProjectId"];
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Change when the harness asks before acting
-         * @description The next turn runs with the policy. Refused with session_busy while a turn runs.
-         */
-        put: operations["setSessionApproval"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{projectId}/sessions/{sessionId}/permissions/{itemId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: components["parameters"]["ProjectId"];
-                sessionId: components["parameters"]["SessionId"];
-                /** @description The item_id of the permission_requested event. */
-                itemId: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Answer a permission request of the running turn
-         * @description The answer arrives as a permission_resolved event with the same item_id. Refused with permission_not_pending when the request was already answered, the turn ended, or the option is not offered.
-         */
-        post: operations["answerSessionPermission"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{projectId}/sessions/{sessionId}/events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: components["parameters"]["ProjectId"];
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        /** Read the session's stored events after a cursor */
-        get: operations["listSessionEvents"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{projectId}/sessions/{sessionId}/stream": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: components["parameters"]["ProjectId"];
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        /**
-         * Follow the session's events over WebSocket
-         * @description Upgrades to a WebSocket that sends SessionFrame JSON messages: a sync frame first, then the stored events after the cursor as event frames, then live event, transient and delta frames. Clients keep the last event seq and reconnect with ?after to resume without gaps or repeats. A client that falls too far behind is closed with code 1013 and resumes the same way. The socket accepts no messages.
-         */
-        get: operations["streamSessionEvents"];
-        put?: never;
-        post?: never;
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -516,7 +280,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read current host, server, and sandbox resource usage
+         * Get monitoring summary
          * @description Returns the latest collected host and sandbox metrics along with server status and available time ranges. Supports conditional requests via ETag / If-None-Match to avoid transferring unchanged payloads.
          */
         get: operations["getMonitoringSummary"];
@@ -536,7 +300,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read time-series metrics for host and sandboxes
+         * Get monitoring series
          * @description Returns aligned time-series columns for the selected window. Pass after (Unix ms) to fetch only new points incrementally, and max_points to downsample large windows for bandwidth- and battery-constrained mobile clients.
          */
         get: operations["getMonitoringSeries"];
@@ -552,136 +316,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /**
-         * @description A record ID; 12 random characters from a-z and 0-9.
-         * @example k3x9q2m7tz1a
-         */
-        NanoId: string;
-        Session: {
-            id: components["schemas"]["NanoId"];
-            project_id: components["schemas"]["NanoId"];
-            title: string;
-            /** @enum {string} */
-            status: "starting" | "ready" | "failed";
-            /** @description Why the latest start failed. */
-            last_error?: string;
-            /** @description The LLM profile the next turn runs on. */
-            profile_id: string;
-            approval: components["schemas"]["SessionApproval"];
-            branch: string;
-            /** @description The harness that last started, such as "OpenCode 2.4.5". */
-            harness?: string;
-            harness_session_id?: string;
-            /** @description Whether a turn is running. */
-            running: boolean;
-            /** Format: date-time */
-            started_at?: string;
-            /** Format: date-time */
-            created_at: string;
-        };
-        CreateSessionInput: {
-            profile_id: string;
-        };
-        SendMessageInput: {
-            text: string;
-        };
-        SetSessionProfileInput: {
-            profile_id: string;
-        };
-        PushDeviceInput: {
-            /** @description The device's Expo push token. */
-            token: string;
-            /** @enum {string} */
-            platform: "ios" | "android";
-        };
-        /**
-         * @description When the harness asks before acting. auto runs the session's allowed tools without asking; ask asks before shell commands and edits.
-         * @enum {string}
-         */
-        SessionApproval: "auto" | "ask";
-        SetSessionApprovalInput: {
-            approval: components["schemas"]["SessionApproval"];
-        };
-        AnswerPermissionInput: {
-            /** @description One of the request's options. */
-            option_id: string;
-        };
-        SessionEventPage: {
-            events: components["schemas"]["SessionEvent"][];
-            /** @description Whether a turn is running after these events. */
-            running: boolean;
-        };
-        /** @description One entry of a session's conversation. A stored event has a seq that increases within the session; transient events have none. A later event with the same item_id replaces the earlier one. Clients skip types they do not know. */
-        SessionEvent: {
-            /** Format: int64 */
-            seq?: number;
-            /** @enum {string} */
-            type: "user_message" | "agent_message" | "agent_thought" | "tool_call" | "plan" | "turn_started" | "turn_ended" | "error" | "profile_changed" | "approval_changed" | "permission_requested" | "permission_resolved";
-            item_id?: string;
-            /** Format: date-time */
-            time: string;
-            text?: string;
-            tool?: components["schemas"]["SessionToolCall"];
-            plan?: components["schemas"]["SessionPlanEntry"][];
-            /** @description Why a turn ended, such as end_turn, cancelled or error. */
-            stop_reason?: string;
-            profile?: components["schemas"]["SessionProfileRef"];
-            permission?: components["schemas"]["SessionPermission"];
-        };
-        /** @description A permission request's options; once resolved, the chosen option or cancelled when the turn ended first. The tool field of the event describes what the harness asks to run. */
-        SessionPermission: {
-            options: components["schemas"]["SessionPermissionOption"][];
-            selected?: string;
-            cancelled?: boolean;
-        };
-        SessionPermissionOption: {
-            id: string;
-            name: string;
-            /** @description ACP option kind, such as allow_once, allow_always, reject_once or reject_always. */
-            kind: string;
-        };
-        SessionToolCall: {
-            title?: string;
-            /** @description ACP tool kind, such as read, edit, execute or search. */
-            kind: string;
-            /** @enum {string} */
-            status: "pending" | "in_progress" | "completed" | "failed";
-            locations?: string[];
-            content?: components["schemas"]["SessionToolContent"][];
-        };
-        SessionToolContent: {
-            /** @enum {string} */
-            type: "text" | "terminal" | "diff";
-            text?: string;
-            path?: string;
-            /** @description Absent for a new file. */
-            old_text?: string;
-            new_text?: string;
-        };
-        SessionPlanEntry: {
-            content: string;
-            /** @enum {string} */
-            status?: "pending" | "in_progress" | "completed";
-            priority?: string;
-        };
-        SessionProfileRef: {
-            id: string;
-            name?: string;
-            model?: string;
-        };
-        /** @description A session stream message. sync comes first with the cursor the stream resumes after and whether a turn runs. event carries a stored event; transient carries an item's state that is not stored, such as a tool call's progress; delta extends the message or thought item_id names with text until an event with that item_id replaces it. */
-        SessionFrame: {
-            /** @enum {string} */
-            type: "sync" | "event" | "transient" | "delta";
-            /** Format: int64 */
-            after?: number;
-            running?: boolean;
-            event?: components["schemas"]["SessionEvent"];
-            item_id?: string;
-            /** @enum {string} */
-            kind?: "message" | "thought";
-            text?: string;
-        };
         AgentCredential: {
             id: string;
             provider: string;
@@ -918,7 +552,7 @@ export interface components {
         };
     };
     responses: {
-        /** @description Request error. Codes include invalid_cursor, stream_reset, not_ready, session_busy, session_not_ready, invalid_profile, invalid_approval, permission_not_pending and invalid_push_device. */
+        /** @description Request error. Codes include invalid_cursor, stream_reset, not_ready, invalid_input, invalid_credentials and rate_limited. */
         Problem: {
             headers: {
                 [name: string]: unknown;
@@ -928,10 +562,7 @@ export interface components {
             };
         };
     };
-    parameters: {
-        ProjectId: components["schemas"]["NanoId"];
-        SessionId: components["schemas"]["NanoId"];
-    };
+    parameters: never;
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -1277,347 +908,6 @@ export interface operations {
                 content?: never;
             };
             404: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    listSessions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: components["parameters"]["ProjectId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Sessions, oldest first. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Session"][];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    createSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: components["parameters"]["ProjectId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateSessionInput"];
-            };
-        };
-        responses: {
-            /** @description The session, starting. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Session"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: components["parameters"]["ProjectId"];
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The session. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Session"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    deleteSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: components["parameters"]["ProjectId"];
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Deleted. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    startSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: components["parameters"]["ProjectId"];
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Starting. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    sendSessionMessage: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: components["parameters"]["ProjectId"];
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SendMessageInput"];
-            };
-        };
-        responses: {
-            /** @description The turn started. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    cancelSessionTurn: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: components["parameters"]["ProjectId"];
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The harness was asked to stop. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    setSessionProfile: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: components["parameters"]["ProjectId"];
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SetSessionProfileInput"];
-            };
-        };
-        responses: {
-            /** @description Switched. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    registerPushDevice: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PushDeviceInput"];
-            };
-        };
-        responses: {
-            /** @description Registered. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    unregisterPushDevice: {
-        parameters: {
-            query: {
-                token: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Unregistered, or was not registered. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    setSessionApproval: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: components["parameters"]["ProjectId"];
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SetSessionApprovalInput"];
-            };
-        };
-        responses: {
-            /** @description Changed. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    answerSessionPermission: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectId: components["parameters"]["ProjectId"];
-                sessionId: components["parameters"]["SessionId"];
-                /** @description The item_id of the permission_requested event. */
-                itemId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AnswerPermissionInput"];
-            };
-        };
-        responses: {
-            /** @description The answer was passed to the harness. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listSessionEvents: {
-        parameters: {
-            query?: {
-                /** @description The last seq the client holds; 0 or absent reads from the start. */
-                after?: number;
-            };
-            header?: never;
-            path: {
-                projectId: components["parameters"]["ProjectId"];
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Stored events in order. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionEventPage"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    streamSessionEvents: {
-        parameters: {
-            query?: {
-                after?: number;
-            };
-            header?: never;
-            path: {
-                projectId: components["parameters"]["ProjectId"];
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Switching to the WebSocket protocol. */
-            101: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             default: components["responses"]["Problem"];
         };
     };
