@@ -36,6 +36,15 @@ type PRDraftInput struct {
 	DiffSummary  string
 }
 
+// GitCommit is one commit shown in the session's Git history timeline.
+type GitCommit struct {
+	Hash         string
+	Subject      string
+	RelativeTime string
+	// Base marks the upstream merge-base commit where the session branched.
+	Base bool
+}
+
 // PRDraft holds the pre-filled fields for the Create / Update PR dialog.
 type PRDraft struct {
 	Title          string
@@ -48,6 +57,7 @@ type PRDraft struct {
 	Deletions      int
 	HasUncommitted bool
 	Generated      bool
+	Commits        []GitCommit
 }
 
 // PRDraftGenerator auto-generates a PR title, body, and commit message from a

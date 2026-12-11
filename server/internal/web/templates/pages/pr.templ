@@ -16,6 +16,14 @@ type PRBadge struct {
 	Base   string
 }
 
+// GitCommitItem is one node in the Git history timeline tree.
+type GitCommitItem struct {
+	Hash         string
+	Subject      string
+	RelativeTime string
+	Base         bool
+}
+
 // PRDialogView holds the state rendered inside the session's Git & PR panel
 // or modal dialog.
 type PRDialogView struct {
@@ -35,6 +43,7 @@ type PRDialogView struct {
 	GitConnected   bool
 	GitSettings    string
 	PR             *PRBadge
+	Commits        []GitCommitItem
 	SubmitAction   string
 	PushAction     string
 	DraftAction    string
@@ -420,5 +429,82 @@ templ PRDialogBody(v PRDialogView) {
 				</button>
 			</div>
 		</form>
+		if v.HasUncommitted || len(v.Commits) > 0 {
+			@gitHistoryTimeline(v)
+		}
 	</div>
+}
+
+func branchCommitCount(commits []GitCommitItem) int {
+	n := 0
+	for _, c := range commits {
+		if !c.Base {
+			n++
+		}
+	}
+	return n
+}
+
+templ gitHistoryTimeline(v PRDialogView) {
+	<details class="git-history" open>
+		<summary class="git-history-summary">
+			<svg class="git-history-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>
+			<span class="git-history-label">History</span>
+			if n := branchCommitCount(v.Commits); n > 0 {
+				<span class="git-history-count">{ plural(n, "commit", "commits") }</span>
+			}
+		</summary>
+		<div class="git-history-body">
+			<ol class="git-tree" aria-label="Git commit history">
+				if v.HasUncommitted {
+					<li class="git-tree-item" data-kind="dirty">
+						<span class="git-tree-rail" aria-hidden="true">
+							<span class="git-tree-dot" data-kind="dirty"></span>
+						</span>
+						<div class="git-tree-body">
+							<div class="git-tree-row">
+								<span class="git-tree-subject">Uncommitted changes</span>
+								<span class="git-tree-time">working tree</span>
+							</div>
+						</div>
+					</li>
+				}
+				for _, c := range v.Commits {
+					<li
+						class="git-tree-item"
+						if c.Base {
+							data-kind="base"
+						} else {
+							data-kind="branch"
+						}
+					>
+						<span class="git-tree-rail" aria-hidden="true">
+							<span
+								class="git-tree-dot"
+								if c.Base {
+									data-kind="base"
+								} else {
+									data-kind="branch"
+								}
+							></span>
+						</span>
+						<div class="git-tree-body">
+							<div class="git-tree-row">
+								<span class="git-tree-subject" title={ c.Subject }>{ c.Subject }</span>
+							</div>
+							<div class="git-tree-meta">
+								<code class="git-tree-hash">{ c.Hash }</code>
+								if c.Base && v.Base != "" {
+									<span class="git-tree-ref">{ v.Base }</span>
+								}
+								if c.RelativeTime != "" {
+									<span class="git-tree-time">{ c.RelativeTime }</span>
+								}
+							</div>
+						</div>
+					</li>
+				}
+			</ol>
+		</div>
+	</details>
 }

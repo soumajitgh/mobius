@@ -2563,7 +2563,7 @@
   }
 
   .pr-panel-shell {
-    @apply flex min-h-0 flex-1 flex-col;
+    @apply flex min-h-0 flex-1 flex-col overflow-hidden;
   }
 
   .pr-strip {
@@ -2608,7 +2608,7 @@
   }
 
   .pr-form {
-    @apply flex min-h-0 flex-1 flex-col;
+    @apply flex min-h-0 flex-1 flex-col overflow-hidden;
   }
 
   .pr-form-fields {
@@ -2660,6 +2660,124 @@
 
   .pr-checkbox {
     @apply inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground select-none hover:text-foreground;
+  }
+
+  /* VS Code-style bottom-docked collapsible Git history tree */
+  .git-history {
+    @apply flex shrink-0 flex-col overflow-hidden border-t border-border bg-background;
+  }
+
+  .git-history[open] {
+    max-height: 42%;
+  }
+
+  .git-history-summary {
+    @apply flex h-8 shrink-0 cursor-pointer list-none items-center gap-1.5 px-2.5 text-[0.6875rem] font-semibold tracking-wider text-muted-foreground uppercase select-none transition-colors hover:bg-accent/40 hover:text-foreground;
+  }
+
+  .git-history[open] .git-history-summary {
+    @apply border-b border-border/60;
+  }
+
+  .git-history-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .git-history-label {
+    @apply mr-auto;
+  }
+
+  .git-history-count {
+    @apply font-mono text-[0.6875rem] font-normal tracking-normal text-muted-foreground/80 normal-case tabular-nums;
+  }
+
+  .git-history-chevron {
+    @apply size-3.5 shrink-0 fill-none stroke-current transition-transform;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .git-history[open] .git-history-chevron {
+    transform: rotate(90deg);
+  }
+
+  .git-history-body {
+    @apply min-h-0 flex-1 overflow-y-auto px-3 py-2.5;
+  }
+
+  .git-tree {
+    @apply grid;
+  }
+
+  .git-tree-item {
+    @apply relative flex gap-2.5 pb-2.5;
+  }
+
+  .git-tree-item:last-child {
+    @apply pb-0;
+  }
+
+  .git-tree-rail {
+    @apply relative flex w-3 shrink-0 justify-center;
+  }
+
+  .git-tree-item:not(:last-child) .git-tree-rail::after {
+    content: "";
+    @apply absolute top-3 bottom-[-0.75rem] left-1/2 w-px -translate-x-1/2 bg-border;
+  }
+
+  .git-tree-dot {
+    @apply relative z-10 mt-1 size-2 shrink-0 rounded-full;
+    background: var(--status-ready);
+    box-shadow: 0 0 0 2px var(--background);
+  }
+
+  .git-tree-dot[data-kind="dirty"] {
+    background: var(--background);
+    border: 1.5px solid var(--status-queued);
+  }
+
+  .git-tree-dot[data-kind="base"] {
+    background: var(--background);
+    border: 1.5px solid var(--muted-foreground);
+  }
+
+  .git-tree-body {
+    @apply grid min-w-0 flex-1 gap-0.5;
+  }
+
+  .git-tree-row {
+    @apply flex items-baseline justify-between gap-2;
+  }
+
+  .git-tree-subject {
+    @apply min-w-0 flex-1 truncate text-xs text-foreground;
+  }
+
+  .git-tree-item[data-kind="dirty"] .git-tree-subject {
+    @apply font-medium;
+    color: var(--status-queued);
+  }
+
+  .git-tree-item[data-kind="base"] .git-tree-subject {
+    @apply text-muted-foreground;
+  }
+
+  .git-tree-meta {
+    @apply flex items-center gap-1.5 text-[0.6875rem] text-muted-foreground;
+  }
+
+  .git-tree-hash {
+    @apply font-mono text-[0.6875rem] text-muted-foreground/90;
+  }
+
+  .git-tree-ref {
+    @apply rounded border border-border bg-muted/40 px-1 py-px font-mono text-[0.625rem] leading-tight text-foreground/80;
+  }
+
+  .git-tree-time {
+    @apply ml-auto shrink-0 text-[0.6875rem] text-muted-foreground/80 tabular-nums;
   }
 
   /* Flush full-width bottom action bar */
