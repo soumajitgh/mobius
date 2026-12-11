@@ -76,6 +76,10 @@ func (a projectAdmin) sessionChangesDiff(w http.ResponseWriter, r *http.Request)
 	default:
 		view = changesView(url, s.ID, changes)
 	}
+	if a.prService() != nil {
+		view.PRURL = sessionURL(s.ProjectID, s.ID) + "/pr"
+		view.PR = prBadgeFrom(s.PR)
+	}
 	llmAdmin{logger: a.logger}.render(w, r, http.StatusOK, pages.ChangesPanel(view))
 }
 

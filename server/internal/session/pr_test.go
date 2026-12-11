@@ -186,3 +186,23 @@ func TestSyncPRPersistsMetadata(t *testing.T) {
 		t.Fatalf("expected ErrInvalid for empty PR title, got %v", err)
 	}
 }
+
+func TestParseGitMeta(t *testing.T) {
+	raw := "DIRTY=1\nBRANCH\x1fa1b2c3d\x1fdocs: update README\x1f2 minutes ago\nBASE\x1f969dc8d\x1fMerge PR #53\x1f1 hour ago\n"
+	dirty, commits, log := parseGitMeta(raw)
+	if !dirty {
+		t.Fatal("expected dirty=true")
+	}
+	if len(commits) != 2 {
+		t.Fatalf("commits len = %d, want 2", len(commits))
+	}
+	if commits[0].Hash != "a1b2c3d" || commits[0].Base || commits[0].RelativeTime != "2 minutes ago" {
+		t.Fatalf("unexpected branch commit: %+v", commits[0])
+	}
+	if commits[1].Hash != "969dc8d" || !commits[1].Base {
+		t.Fatalf("unexpected base commit: %+v", commits[1])
+	}
+	if log != "a1b2c3d docs: update README" {
+		t.Fatalf("commitLog = %q", log)
+	}
+}

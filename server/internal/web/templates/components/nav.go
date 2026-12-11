@@ -18,11 +18,13 @@ const (
 
 // NavSession is a session listed under its project in the sidebar.
 type NavSession struct {
-	ID      string
-	Title   string
-	Href    string
-	Status  string
-	Starred bool
+	ID       string
+	Title    string
+	Href     string
+	Status   string
+	Starred  bool
+	PRNumber int
+	PRState  string
 	// DeleteAction is the form action that deletes the session.
 	DeleteAction string
 	// RenameAction is the form action that renames the session; empty when

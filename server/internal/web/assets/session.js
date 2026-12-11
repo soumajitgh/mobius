@@ -629,4 +629,38 @@ document.addEventListener('alpine:init', () => {
     }
     return 'The message could not be sent. Try again.';
   }
+
+  // Right-side flush Git & PR panel on the Chat tab: collapses to an icon-only
+  // rail and remembers the preference in localStorage.
+  const gitPanel = document.querySelector('[data-git-panel]');
+  if (gitPanel) {
+    const storageKey = 'mobius.gitPanel.collapsed';
+    const setCollapsed = collapsed => {
+      gitPanel.dataset.collapsed = collapsed ? 'true' : 'false';
+      for (const btn of gitPanel.querySelectorAll('[data-git-panel-toggle]')) {
+        btn.setAttribute('aria-expanded', String(!collapsed));
+      }
+      try {
+        localStorage.setItem(storageKey, collapsed ? '1' : '0');
+      } catch {
+        // Ignore storage errors in restricted contexts.
+      }
+    };
+    try {
+      if (localStorage.getItem(storageKey) === '1') {
+        setCollapsed(true);
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+    gitPanel.addEventListener('click', event => {
+      if (event.target.closest('[data-git-panel-toggle]')) {
+        setCollapsed(gitPanel.dataset.collapsed !== 'true');
+        return;
+      }
+      if (event.target.closest('[data-git-panel-expand]') && gitPanel.dataset.collapsed === 'true') {
+        setCollapsed(false);
+      }
+    });
+  }
 });

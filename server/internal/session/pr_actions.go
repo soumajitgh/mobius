@@ -35,8 +35,16 @@ dirty=0
 if [ -n "$(git status --porcelain)" ]; then dirty=1; fi
 printf 'DIRTY=%s\n' "$dirty"
 upstream=$(git for-each-ref --format='%(refname)' refs/remotes/origin | grep -v '/HEAD$' | head -n 1 || true)
-if [ -n "$upstream" ] && git rev-parse -q --verify 'HEAD^{commit}' >/dev/null 2>&1; then
-  git log --oneline -n 20 "$upstream..HEAD" 2>/dev/null || true
+if git rev-parse -q --verify 'HEAD^{commit}' >/dev/null 2>&1; then
+  if [ -n "$upstream" ]; then
+    git log -n 15 --format='BRANCH%x1f%h%x1f%s%x1f%cr' "$upstream..HEAD" 2>/dev/null || true
+    base=$(git merge-base HEAD "$upstream" 2>/dev/null || git rev-parse "$upstream^{commit}" 2>/dev/null || true)
+    if [ -n "$base" ]; then
+      git log -n 1 --format='BASE%x1f%h%x1f%s%x1f%cr' "$base" 2>/dev/null || true
+    fi
+  else
+    git log -n 15 --format='BRANCH%x1f%h%x1f%s%x1f%cr' HEAD 2>/dev/null || true
+  fi
 fi`
 
 // DraftPR inspects the session's changes and commit log and auto-generates PR
@@ -54,7 +62,7 @@ func (m *Manager) DraftPR(ctx context.Context, id string) (PRDraft, error) {
 	if err != nil {
 		return PRDraft{}, err
 	}
-	dirty, commitLog := m.gitSummary(ctx, s.ProjectID, s.ID)
+	dirty, commits, commitLog := m.gitSummary(ctx, s.ProjectID, s.ID)
 
 	base := changes.Base
 	if base == "" {
@@ -68,6 +76,7 @@ func (m *Manager) DraftPR(ctx context.Context, id string) (PRDraft, error) {
 	}
 
 	draft := fallbackPRDraft(s.Title, branch, base, changes, additions, deletions, dirty)
+	draft.Commits = commits
 	if m.prDrafter == nil || len(changes.Files) == 0 {
 		return draft, nil
 	}
@@ -92,16 +101,65 @@ func (m *Manager) DraftPR(ctx context.Context, id string) (PRDraft, error) {
 	return draft, nil
 }
 
-func (m *Manager) gitSummary(ctx context.Context, projectID, sessionID string) (dirty bool, commitLog string) {
+// GitHistory returns whether the session workspace has uncommitted changes
+// and the commit timeline on the session's branch plus its base commit.
+func (m *Manager) GitHistory(ctx context.Context, id string) (dirty bool, commits []GitCommit, err error) {
+	s, err := m.Get(ctx, id)
+	if err != nil {
+		return false, nil, err
+	}
+	if s.Status != Ready {
+		return false, nil, ErrNotReady
+	}
+	dirty, commits, _ = m.gitSummary(ctx, s.ProjectID, s.ID)
+	return dirty, commits, nil
+}
+
+func (m *Manager) gitSummary(ctx context.Context, projectID, sessionID string) (dirty bool, commits []GitCommit, commitLog string) {
 	var out, stderr bytes.Buffer
 	metaCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	code, err := m.runtime.ExecSession(metaCtx, projectID, sessionID, []string{"bash", "-c", gitMetaScript}, nil, &out, &stderr)
 	if err != nil || code != 0 {
-		return false, ""
+		return false, nil, ""
 	}
-	first, rest, _ := strings.Cut(out.String(), "\n")
-	return strings.TrimSpace(first) == "DIRTY=1", strings.TrimSpace(rest)
+	return parseGitMeta(out.String())
+}
+
+func parseGitMeta(raw string) (dirty bool, commits []GitCommit, commitLog string) {
+	var logLines []string
+	for _, line := range strings.Split(strings.TrimSpace(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if line == "DIRTY=1" {
+			dirty = true
+			continue
+		}
+		if line == "DIRTY=0" {
+			continue
+		}
+		parts := strings.Split(line, "\x1f")
+		if len(parts) < 4 {
+			continue
+		}
+		kind, hash, subject, rel := parts[0], parts[1], parts[2], parts[3]
+		if hash == "" {
+			continue
+		}
+		isBase := kind == "BASE"
+		commits = append(commits, GitCommit{
+			Hash:         hash,
+			Subject:      subject,
+			RelativeTime: rel,
+			Base:         isBase,
+		})
+		if !isBase {
+			logLines = append(logLines, hash+" "+subject)
+		}
+	}
+	return dirty, commits, strings.Join(logLines, "\n")
 }
 
 func fallbackPRDraft(sessionTitle, branch, base string, changes Changes, additions, deletions int, dirty bool) PRDraft {

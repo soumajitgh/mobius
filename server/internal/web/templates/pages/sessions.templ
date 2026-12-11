@@ -47,6 +47,13 @@ type SessionPage struct {
 	// TerminalURL is the session's Terminal tab; empty when sessions cannot
 	// run shells.
 	TerminalURL string
+	// PRURL opens the session's Pull Request dialog; empty when PR actions are
+	// disabled.
+	PRURL string
+	// PR is the session's tracked pull request, if one exists.
+	PR *PRBadge
+	// PRDialog is set when rendering the non-JS fallback PR page.
+	PRDialog *PRDialogView
 	// View is the tab the page shows: SessionViewChat or SessionViewChanges.
 	View string
 	Chat ChatView
@@ -59,7 +66,12 @@ func sessionPath(p SessionPage, suffix string) templ.SafeURL {
 templ SessionDetail(p SessionPage) {
 	@components.AdminHeaderLayout(p.Title, "session/"+p.ID, sessionTabs(p), sessionHeaderActions(p)) {
 		<div class="session-page" data-state={ p.Status }>
-			if p.Status == SessionReady || p.Status == SessionStarting {
+			if p.Status == SessionReady && p.PRURL != "" {
+				<div class="chat-workspace">
+					@sessionChat(p)
+					@sessionGitPanel(p)
+				</div>
+			} else if p.Status == SessionReady || p.Status == SessionStarting {
 				@sessionChat(p)
 			} else {
 				@SessionStatus(p)
@@ -70,7 +82,12 @@ templ SessionDetail(p SessionPage) {
 
 // sessionHeaderActions sit at the right of the page header: the sandbox's
 // usage while it runs, the star/pin button, and the session's actions menu.
+// On the Chat tab the flush right-side Git panel owns PR controls; other tabs
+// keep a compact PR button in the header.
 templ sessionHeaderActions(p SessionPage) {
+	if p.Status == SessionReady && p.PRURL != "" && p.View != "" && p.View != SessionViewChat {
+		@sessionPRButton(p)
+	}
 	if p.Status == SessionReady && p.MetricsURL != "" {
 		@sessionMetrics(p)
 	}

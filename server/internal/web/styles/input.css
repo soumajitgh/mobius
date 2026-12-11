@@ -507,8 +507,128 @@
     @apply mx-auto flex min-h-0 w-full max-w-6xl min-w-0 flex-1 flex-col gap-4;
   }
 
-  .session-page:not(:has(> .chat, > .changes, > .terminal)) {
+  .session-page:not(:has(> .chat, > .chat-workspace, > .changes, > .terminal)) {
     @apply overflow-y-auto;
+  }
+
+  /* Chat workspace with flush right-side Git & PR panel */
+  .page-content:has(> .session-page > .chat-workspace) {
+    @apply py-0;
+    padding-inline: 0 !important;
+  }
+
+  .session-page:has(> .chat-workspace) {
+    @apply max-w-none gap-0;
+  }
+
+  .chat-workspace {
+    @apply flex min-h-0 flex-1 flex-row overflow-hidden;
+  }
+
+  .chat-workspace > .chat {
+    @apply min-h-0 min-w-0 flex-1 px-4 pb-6 sm:px-6 lg:px-8;
+  }
+
+  .git-panel {
+    @apply flex h-full w-76 shrink-0 flex-col border-l border-border bg-background xl:w-84;
+    transition: width 150ms ease;
+  }
+
+  .git-panel[data-collapsed="true"] {
+    @apply w-11;
+  }
+
+  .git-panel-rail {
+    @apply hidden flex-col items-stretch;
+  }
+
+  .git-panel[data-collapsed="true"] .git-panel-rail {
+    @apply flex;
+  }
+
+  .git-panel-rail .git-panel-icon-btn {
+    @apply h-10 w-full rounded-none;
+  }
+
+  .git-panel-rail-divider {
+    @apply h-px w-full bg-border;
+  }
+
+  .git-panel-section-icon[data-active="true"] {
+    @apply bg-accent/50 text-foreground;
+    box-shadow: inset 2px 0 0 var(--foreground);
+  }
+
+  .git-panel-inner {
+    @apply flex min-h-0 flex-1 flex-col overflow-hidden;
+  }
+
+  .git-panel[data-collapsed="true"] .git-panel-inner {
+    @apply hidden;
+  }
+
+  .git-panel-header {
+    @apply flex h-10 shrink-0 items-stretch justify-between border-b border-border pr-1.5 pl-0;
+  }
+
+  .git-panel-sections {
+    @apply flex h-full min-w-0 items-stretch;
+  }
+
+  .git-panel-section-tab {
+    @apply relative inline-flex h-full items-center gap-1.5 border-r border-border px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground;
+  }
+
+  .git-panel-section-tab[data-active="true"] {
+    @apply bg-muted/25 text-foreground;
+    box-shadow: inset 0 -2px 0 var(--foreground);
+  }
+
+  .git-panel-section-tab svg {
+    @apply size-3.5 shrink-0 fill-none stroke-current;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .git-panel-header-actions {
+    @apply flex shrink-0 items-center gap-0.5;
+  }
+
+  .git-panel-icon-btn {
+    @apply relative grid size-7 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40;
+  }
+
+  .git-panel-icon-btn svg {
+    @apply size-3.5 fill-none stroke-current;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .git-panel-pr-dot {
+    @apply absolute top-1 right-1 size-1.5 rounded-full;
+    background: var(--status-ready);
+  }
+
+  .git-panel-pr-dot[data-pr-state="draft"] {
+    background: var(--muted-foreground);
+  }
+
+  .git-panel-pr-dot[data-pr-state="merged"] {
+    background: oklch(0.76 0.14 295);
+  }
+
+  .git-panel-pr-dot[data-pr-state="closed"] {
+    background: var(--destructive);
+  }
+
+  .git-panel-body {
+    @apply flex min-h-0 flex-1 flex-col overflow-hidden;
+  }
+
+  .git-panel-loading {
+    @apply flex items-center gap-2 px-3 py-4 text-xs text-muted-foreground;
   }
 
   /* Header star button: pins or unpins the session under its project in the
@@ -2377,6 +2497,344 @@
 
   .monitor-alert svg {
     @apply mt-0.5;
+  }
+
+  /* Color-coded PR chip beside the session title in the header */
+  .session-title-pr-chip {
+    @apply inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 font-mono text-[0.7rem] font-medium leading-none transition-opacity hover:opacity-85;
+    border-color: color-mix(in oklch, var(--status-ready) 35%, transparent);
+    background: color-mix(in oklch, var(--status-ready) 14%, transparent);
+    color: var(--status-ready);
+  }
+
+  .session-title-pr-chip svg {
+    @apply size-3 shrink-0 fill-none stroke-current;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .session-title-pr-chip[data-pr-state="draft"] {
+    border-color: color-mix(in oklch, var(--muted-foreground) 35%, transparent);
+    background: color-mix(in oklch, var(--muted-foreground) 14%, transparent);
+    color: var(--muted-foreground);
+  }
+
+  .session-title-pr-chip[data-pr-state="merged"] {
+    border-color: color-mix(in oklch, oklch(0.76 0.14 295) 35%, transparent);
+    background: color-mix(in oklch, oklch(0.7 0.16 295) 16%, transparent);
+    color: oklch(0.76 0.14 295);
+  }
+
+  .session-title-pr-chip[data-pr-state="closed"] {
+    border-color: color-mix(in oklch, var(--destructive) 35%, transparent);
+    background: color-mix(in oklch, var(--destructive) 16%, transparent);
+    color: var(--destructive);
+  }
+
+  /* Pull request header pill, sidebar badge, and dialog */
+  .session-pr-button {
+    @apply inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent;
+  }
+
+  .session-pr-button svg,
+  .changes-pr-tool svg {
+    @apply size-3.5 shrink-0 fill-none stroke-current;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .session-pr-state,
+  .pr-state-badge {
+    @apply inline-flex items-center rounded-full px-1.5 py-0.5 text-[0.6875rem] font-medium leading-none;
+    background: color-mix(in oklch, var(--status-ready) 18%, transparent);
+    color: var(--status-ready);
+  }
+
+  .session-pr-button[data-pr-state="draft"] .session-pr-state,
+  .pr-state-badge[data-pr-state="draft"] {
+    background: color-mix(in oklch, var(--muted-foreground) 18%, transparent);
+    color: var(--muted-foreground);
+  }
+
+  .session-pr-button[data-pr-state="merged"] .session-pr-state,
+  .pr-state-badge[data-pr-state="merged"] {
+    background: color-mix(in oklch, oklch(0.7 0.16 295) 18%, transparent);
+    color: oklch(0.76 0.14 295);
+  }
+
+  .session-pr-button[data-pr-state="closed"] .session-pr-state,
+  .pr-state-badge[data-pr-state="closed"] {
+    background: color-mix(in oklch, var(--destructive) 18%, transparent);
+    color: var(--destructive);
+  }
+
+  .admin-nav-session-pr {
+    @apply shrink-0 rounded px-1 py-0.5 font-mono text-[0.6875rem] leading-none text-muted-foreground;
+    background: color-mix(in oklch, var(--status-ready) 14%, transparent);
+    color: var(--status-ready);
+  }
+
+  .admin-nav-session-pr[data-pr-state="draft"] {
+    background: color-mix(in oklch, var(--muted-foreground) 14%, transparent);
+    color: var(--muted-foreground);
+  }
+
+  .admin-nav-session-pr[data-pr-state="merged"] {
+    background: color-mix(in oklch, oklch(0.7 0.16 295) 16%, transparent);
+    color: oklch(0.76 0.14 295);
+  }
+
+  .admin-nav-session-pr[data-pr-state="closed"] {
+    background: color-mix(in oklch, var(--destructive) 16%, transparent);
+    color: var(--destructive);
+  }
+
+  .pr-dialog-body {
+    @apply flex flex-col;
+  }
+
+  .pr-panel-shell {
+    @apply flex min-h-0 flex-1 flex-col overflow-hidden;
+  }
+
+  .pr-strip {
+    @apply flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2 text-[0.75rem];
+  }
+
+  .pr-branch-inline {
+    @apply flex min-w-0 items-center gap-1.5 font-mono text-[0.75rem] text-foreground;
+  }
+
+  .pr-branch-inline svg {
+    @apply size-3.5 shrink-0 fill-none stroke-current text-muted-foreground;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .pr-arrow {
+    @apply shrink-0 text-muted-foreground;
+  }
+
+  .pr-diff-stats {
+    @apply flex shrink-0 items-center gap-1.5 font-mono text-[0.7rem] text-muted-foreground tabular-nums;
+  }
+
+  .pr-existing-strip {
+    @apply flex shrink-0 items-center gap-2 border-b border-border bg-muted/20 px-3 py-2 text-xs;
+  }
+
+  .pr-existing-title {
+    @apply min-w-0 flex-1 truncate font-medium text-foreground;
+  }
+
+  .pr-existing-icons {
+    @apply flex shrink-0 items-center gap-0.5;
+  }
+
+  .pr-notice {
+    @apply shrink-0 border-b border-border px-3 py-2 text-xs;
+    color: var(--destructive);
+    background: color-mix(in oklch, var(--destructive) 8%, transparent);
+  }
+
+  .pr-form {
+    @apply flex min-h-0 flex-1 flex-col overflow-hidden;
+  }
+
+  .pr-form-fields {
+    @apply flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3;
+  }
+
+  .pr-field {
+    @apply grid gap-1;
+  }
+
+  .pr-field-header {
+    @apply flex items-center justify-between gap-2;
+  }
+
+  .pr-label {
+    @apply text-[0.6875rem] font-medium tracking-wide text-muted-foreground uppercase;
+  }
+
+  .pr-field-tools {
+    @apply flex items-center gap-1;
+  }
+
+  .pr-auto-tag {
+    @apply inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground;
+  }
+
+  .pr-auto-tag svg {
+    @apply size-3 fill-none stroke-current;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .pr-regen-btn {
+    @apply size-6;
+  }
+
+  .pr-input {
+    @apply h-8 w-full rounded-md border border-border/80 bg-muted/20 px-2.5 text-xs text-foreground outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-ring focus:bg-background;
+  }
+
+  .pr-input-mono {
+    @apply font-mono text-[0.75rem];
+  }
+
+  .pr-textarea {
+    @apply min-h-28 w-full resize-y rounded-md border border-border/80 bg-muted/20 px-2.5 py-2 font-mono text-[0.75rem] leading-relaxed text-foreground outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-ring focus:bg-background;
+  }
+
+  .pr-checkbox {
+    @apply inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground select-none hover:text-foreground;
+  }
+
+  /* VS Code-style bottom-docked collapsible Git history tree */
+  .git-history {
+    @apply flex shrink-0 flex-col overflow-hidden border-t border-border bg-background;
+  }
+
+  .git-history[open] {
+    max-height: 42%;
+  }
+
+  .git-history-summary {
+    @apply flex h-8 shrink-0 cursor-pointer list-none items-center gap-1.5 px-2.5 text-[0.6875rem] font-semibold tracking-wider text-muted-foreground uppercase select-none transition-colors hover:bg-accent/40 hover:text-foreground;
+  }
+
+  .git-history[open] .git-history-summary {
+    @apply border-b border-border/60;
+  }
+
+  .git-history-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .git-history-label {
+    @apply mr-auto;
+  }
+
+  .git-history-count {
+    @apply font-mono text-[0.6875rem] font-normal tracking-normal text-muted-foreground/80 normal-case tabular-nums;
+  }
+
+  .git-history-chevron {
+    @apply size-3.5 shrink-0 fill-none stroke-current transition-transform;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .git-history[open] .git-history-chevron {
+    transform: rotate(90deg);
+  }
+
+  .git-history-body {
+    @apply min-h-0 flex-1 overflow-y-auto px-3 py-2.5;
+  }
+
+  .git-tree {
+    @apply grid;
+  }
+
+  .git-tree-item {
+    @apply relative flex gap-2.5 pb-2.5;
+  }
+
+  .git-tree-item:last-child {
+    @apply pb-0;
+  }
+
+  .git-tree-rail {
+    @apply relative flex w-3 shrink-0 justify-center;
+  }
+
+  .git-tree-item:not(:last-child) .git-tree-rail::after {
+    content: "";
+    @apply absolute top-3 bottom-[-0.75rem] left-1/2 w-px -translate-x-1/2 bg-border;
+  }
+
+  .git-tree-dot {
+    @apply relative z-10 mt-1 size-2 shrink-0 rounded-full;
+    background: var(--status-ready);
+    box-shadow: 0 0 0 2px var(--background);
+  }
+
+  .git-tree-dot[data-kind="dirty"] {
+    background: var(--background);
+    border: 1.5px solid var(--status-queued);
+  }
+
+  .git-tree-dot[data-kind="base"] {
+    background: var(--background);
+    border: 1.5px solid var(--muted-foreground);
+  }
+
+  .git-tree-body {
+    @apply grid min-w-0 flex-1 gap-0.5;
+  }
+
+  .git-tree-row {
+    @apply flex items-baseline justify-between gap-2;
+  }
+
+  .git-tree-subject {
+    @apply min-w-0 flex-1 truncate text-xs text-foreground;
+  }
+
+  .git-tree-item[data-kind="dirty"] .git-tree-subject {
+    @apply font-medium;
+    color: var(--status-queued);
+  }
+
+  .git-tree-item[data-kind="base"] .git-tree-subject {
+    @apply text-muted-foreground;
+  }
+
+  .git-tree-meta {
+    @apply flex items-center gap-1.5 text-[0.6875rem] text-muted-foreground;
+  }
+
+  .git-tree-hash {
+    @apply font-mono text-[0.6875rem] text-muted-foreground/90;
+  }
+
+  .git-tree-ref {
+    @apply rounded border border-border bg-muted/40 px-1 py-px font-mono text-[0.625rem] leading-tight text-foreground/80;
+  }
+
+  .git-tree-time {
+    @apply ml-auto shrink-0 text-[0.6875rem] text-muted-foreground/80 tabular-nums;
+  }
+
+  /* Flush full-width bottom action bar */
+  .pr-actions-bar {
+    @apply mt-auto grid shrink-0 grid-cols-1 gap-px border-t border-border bg-border;
+  }
+
+  .pr-action-btn {
+    @apply flex h-9 w-full cursor-pointer items-center justify-center gap-2 px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40;
+  }
+
+  .pr-action-btn svg {
+    @apply size-3.5 shrink-0 fill-none stroke-current;
+    stroke-width: 1.85;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .pr-action-secondary {
+    @apply bg-background text-muted-foreground hover:bg-accent/60 hover:text-foreground;
+  }
+
+  .pr-action-primary {
+    @apply bg-foreground text-background hover:bg-foreground/90;
   }
 }
 
