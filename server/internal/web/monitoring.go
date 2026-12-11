@@ -144,13 +144,10 @@ func (m monitoring) summaryView(ctx context.Context) pages.MonitorSummary {
 	}
 	if h := snap.Host; h != nil {
 		s.Sampled = true
-		s.Source = fmt.Sprintf("%s · %d cores · %s", h.Source, len(h.Cores), formatBytes(h.MemTotal))
+		s.Source = fmt.Sprintf("%s · %s", h.Source, formatBytes(h.MemTotal))
 		s.CPU = formatNumber(h.CPU)
 		s.CPUMeter = meter(h.CPU)
 		s.CPUDetail = fmt.Sprintf("Load %.2f · %.2f · %.2f", h.Load1, h.Load5, h.Load15)
-		for _, core := range h.Cores {
-			s.Cores = append(s.Cores, meter(core))
-		}
 		memShare := share(h.MemUsed, h.MemTotal)
 		s.Memory, s.MemoryUnit = splitBytes(h.MemUsed)
 		s.MemoryMeter = meter(memShare)

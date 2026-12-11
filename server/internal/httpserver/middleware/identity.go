@@ -32,14 +32,25 @@ func Problem(w http.ResponseWriter, code int, msg string) {
 func Bearer(s *identity.Service) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
-			if strings.EqualFold(scheme, "Bearer") {
-				if p, e := s.Authenticate(r.Context(), token); e == nil {
+			if s == nil {
+				Problem(w, http.StatusServiceUnavailable, "unavailable")
+				return
+			}
+			authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
+			scheme, token, found := strings.Cut(authHeader, " ")
+			token = strings.TrimSpace(token)
+			if found && strings.EqualFold(scheme, "Bearer") && token != "" && !strings.ContainsAny(token, " \t") {
+				if p, e := s.Authenticate(r.Context(), token); e == nil && p.User.IsActive {
 					next.ServeHTTP(w, With(r, p))
 					return
 				}
 			}
-			Problem(w, 401, "invalid_credentials")
+			if authHeader != "" {
+				w.Header().Set("WWW-Authenticate", `Bearer realm="mobius", error="invalid_token"`)
+			} else {
+				w.Header().Set("WWW-Authenticate", `Bearer realm="mobius"`)
+			}
+			Problem(w, http.StatusUnauthorized, "invalid_credentials")
 		})
 	}
 }

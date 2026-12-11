@@ -465,6 +465,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/monitoring/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read current host, server, and sandbox resource usage
+         * @description Returns the latest collected host and sandbox metrics along with server status and available time ranges. Supports conditional requests via ETag / If-None-Match to avoid transferring unchanged payloads.
+         */
+        get: operations["getMonitoringSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read time-series metrics for host and sandboxes
+         * @description Returns aligned time-series columns for the selected window. Pass after (Unix ms) to fetch only new points incrementally, and max_points to downsample large windows for bandwidth- and battery-constrained mobile clients.
+         */
+        get: operations["getMonitoringSeries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -709,6 +749,129 @@ export interface components {
             payload: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * @default 15m
+         * @enum {string}
+         */
+        MonitoringRange: "15m" | "1h" | "6h" | "24h" | "7d";
+        MonitoringRangeOption: {
+            name: components["schemas"]["MonitoringRange"];
+            label: string;
+            /** Format: int64 */
+            span_ms: number;
+            /** Format: int64 */
+            poll_ms: number;
+            live: boolean;
+        };
+        MonitoringHost: {
+            source: string;
+            cpu_percent: number;
+            user_percent: number;
+            system_percent: number;
+            other_percent: number;
+            load_1: number;
+            load_5: number;
+            load_15: number;
+            /** Format: int64 */
+            mem_total_bytes: number;
+            /** Format: int64 */
+            mem_used_bytes: number;
+            /** Format: int64 */
+            mem_cache_bytes: number;
+            /** Format: int64 */
+            swap_total_bytes: number;
+            /** Format: int64 */
+            swap_used_bytes: number;
+            /** Format: int64 */
+            disk_total_bytes: number;
+            /** Format: int64 */
+            disk_used_bytes: number;
+        };
+        MonitoringSandbox: {
+            session_id: string;
+            project_id?: string;
+            name: string;
+            project_name?: string;
+            slot: number;
+            running: boolean;
+            status: string;
+            warm: boolean;
+            cpu_percent: number;
+            cores: number;
+            cpu_limit: number;
+            /** Format: int64 */
+            mem_used_bytes: number;
+            /** Format: int64 */
+            mem_limit_bytes: number;
+            /** Format: int64 */
+            pids: number;
+            /** Format: int64 */
+            pid_limit: number;
+            net_rx_bytes_per_sec: number;
+            net_tx_bytes_per_sec: number;
+            disk_read_bytes_per_sec: number;
+            disk_write_bytes_per_sec: number;
+        };
+        MonitoringSummary: {
+            server: components["schemas"]["SystemStatus"];
+            available: boolean;
+            sampled: boolean;
+            /** Format: date-time */
+            sampled_at?: string;
+            docker_error: boolean;
+            host?: components["schemas"]["MonitoringHost"];
+            running_sandboxes: number;
+            total_sandboxes: number;
+            sandbox_cores_used: number;
+            /** Format: int64 */
+            sandbox_mem_used_bytes: number;
+            sandboxes: components["schemas"]["MonitoringSandbox"][];
+            ranges: components["schemas"]["MonitoringRangeOption"][];
+        };
+        MonitoringSeriesColumn: (number | null)[];
+        MonitoringHostSeries: {
+            cpu: components["schemas"]["MonitoringSeriesColumn"];
+            user: components["schemas"]["MonitoringSeriesColumn"];
+            system: components["schemas"]["MonitoringSeriesColumn"];
+            other: components["schemas"]["MonitoringSeriesColumn"];
+            mem_used: components["schemas"]["MonitoringSeriesColumn"];
+            mem_cache: components["schemas"]["MonitoringSeriesColumn"];
+            peak?: components["schemas"]["MonitoringSeriesColumn"];
+        };
+        MonitoringSandboxSeries: {
+            session_id: string;
+            name: string;
+            slot: number;
+            cpu: components["schemas"]["MonitoringSeriesColumn"];
+            mem: components["schemas"]["MonitoringSeriesColumn"];
+            /** Format: int64 */
+            mem_limit_bytes: number;
+        };
+        MonitoringEvent: {
+            /** Format: int64 */
+            timestamp_ms: number;
+            session_id: string;
+            /** @enum {string} */
+            kind: "started" | "stopped";
+        };
+        MonitoringSeries: {
+            range: components["schemas"]["MonitoringRange"];
+            live: boolean;
+            /** Format: int64 */
+            poll_ms: number;
+            /** Format: int64 */
+            gap_ms: number;
+            /** Format: int64 */
+            span_ms: number;
+            /** Format: int64 */
+            now_ms: number;
+            timestamps: number[];
+            /** Format: int64 */
+            mem_total_bytes: number;
+            host: components["schemas"]["MonitoringHostSeries"];
+            sandboxes: components["schemas"]["MonitoringSandboxSeries"][];
+            events: components["schemas"]["MonitoringEvent"][];
         };
     };
     responses: {
@@ -1410,6 +1573,63 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getMonitoringSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Latest monitoring snapshot. */
+            200: {
+                headers: {
+                    /** @description Entity tag representing the current snapshot state. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringSummary"];
+                };
+            };
+            /** @description Snapshot unchanged since the client's ETag. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getMonitoringSeries: {
+        parameters: {
+            query?: {
+                range?: components["schemas"]["MonitoringRange"];
+                /** @description Inclusive lower timestamp bound in Unix milliseconds for incremental updates. */
+                after?: number;
+                /** @description Optional maximum number of points to return; server downsamples when exceeded. */
+                max_points?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Aligned time-series metrics. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringSeries"];
+                };
             };
             default: components["responses"]["Problem"];
         };

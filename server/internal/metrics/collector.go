@@ -339,7 +339,6 @@ func (c *Collector) Latest() Snapshot {
 	snap := c.latest
 	if snap.Host != nil {
 		host := *snap.Host
-		host.Cores = slices.Clone(host.Cores)
 		snap.Host = &host
 	}
 	snap.Sandboxes = slices.Clone(snap.Sandboxes)

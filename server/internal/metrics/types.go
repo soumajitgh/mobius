@@ -17,7 +17,6 @@ type Host struct {
 	System float64
 	// Other is interrupt handling and hypervisor steal time.
 	Other float64
-	Cores []float64
 
 	MemTotal uint64
 	// MemUsed excludes reclaimable cache: Total minus Available.

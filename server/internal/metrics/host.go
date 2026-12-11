@@ -17,7 +17,7 @@ import (
 type hostReader struct {
 	dataDir string
 	source  string
-	prev    []cpu.TimesStat
+	prev    *cpu.TimesStat
 }
 
 func newHostReader(dataDir string) *hostReader {
@@ -49,35 +49,26 @@ func inContainer() bool {
 var errWarming = errors.New("host CPU counters need a second sample")
 
 func (h *hostReader) read(ctx context.Context) (*Host, error) {
-	times, err := cpu.TimesWithContext(ctx, true)
+	times, err := cpu.TimesWithContext(ctx, false)
 	if err != nil {
 		return nil, err
 	}
-	prev := h.prev
-	h.prev = times
-	if len(prev) != len(times) || len(times) == 0 {
+	if len(times) == 0 {
 		return nil, errWarming
 	}
-	out := &Host{Source: h.source, Cores: make([]float64, len(times))}
-	var total, user, system, other, busy float64
-	for i, cur := range times {
-		d := diffTimes(cur, prev[i])
-		t := d.total()
-		if t <= 0 {
-			continue
-		}
-		out.Cores[i] = clampPercent(100 * d.busy() / t)
-		total += t
-		user += d.User + d.Nice
-		system += d.System
-		other += d.Irq + d.Softirq + d.Steal
-		busy += d.busy()
+	cur := times[0]
+	prev := h.prev
+	h.prev = &cur
+	if prev == nil {
+		return nil, errWarming
 	}
-	if total > 0 {
-		out.CPU = clampPercent(100 * busy / total)
-		out.User = clampPercent(100 * user / total)
-		out.System = clampPercent(100 * system / total)
-		out.Other = clampPercent(100 * other / total)
+	out := &Host{Source: h.source}
+	d := diffTimes(cur, *prev)
+	if total := d.total(); total > 0 {
+		out.CPU = clampPercent(100 * d.busy() / total)
+		out.User = clampPercent(100 * (d.User + d.Nice) / total)
+		out.System = clampPercent(100 * d.System / total)
+		out.Other = clampPercent(100 * (d.Irq + d.Softirq + d.Steal) / total)
 	}
 
 	vm, err := mem.VirtualMemoryWithContext(ctx)

@@ -15,7 +15,8 @@
         {
           "cameraPermission": "Allow Mobius to use your camera to scan the server pairing QR code."
         }
-      ]
+      ],
+      "expo-sqlite"
     ],
     "experiments": {
       "typedRoutes": true

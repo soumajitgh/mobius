@@ -63,6 +63,7 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 	})
 
 	limit := identitymw.Limit()
+	readLimit := identitymw.ReadLimit()
 	r.Use(identitymw.Transport(cfg))
 	bearer := func(next http.Handler) http.Handler {
 		return identitymw.Initialized(identityService)(identitymw.Bearer(identityService)(next))
@@ -72,6 +73,8 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 	sessions, hasSessions := projects.Conversations.(api.Sessions)
 	r.Group(func(ordinary chi.Router) {
 		ordinary.Use(middleware.Timeout(10 * time.Second))
+		ordinary.Use(identitymw.APISecurity)
+		ordinary.Use(middleware.Compress(5, "application/json", "application/problem+json"))
 		redirect := func(w http.ResponseWriter, req *http.Request) {
 			http.Redirect(w, req, "/web/", http.StatusTemporaryRedirect)
 		}
@@ -92,6 +95,9 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 		}
 		if devices != nil {
 			api.PushRoutes(ordinary, devices, bearer)
+		}
+		if identityService != nil {
+			api.MonitoringRoutes(ordinary, service, monitor, projects.Manager, projects.Sessions, bearer, readLimit, logger)
 		}
 		api.HandlerWithOptions(api.New(service, journal), api.ChiServerOptions{
 			BaseRouter: ordinary, ErrorHandlerFunc: api.InvalidParams,

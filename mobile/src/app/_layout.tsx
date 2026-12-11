@@ -19,7 +19,9 @@ import { StatusBar } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { GluestackUIProvider } from "@/components/ui/gluestack-ui-provider";
+import { ApiProvider } from "@/core/api";
 import { AuthProvider, useAuth } from "@/core/auth/auth-context";
+import { SettingsProvider } from "@/core/settings";
 import { themeColors } from "@/core/theme/tokens";
 
 void SplashScreen.preventAutoHideAsync();
@@ -73,9 +75,13 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <GluestackUIProvider mode="dark">
         <StatusBar barStyle="light-content" />
-        <AuthProvider>
-          <RootNavigator fontsReady={fontsReady} />
-        </AuthProvider>
+        <SettingsProvider>
+          <AuthProvider>
+            <ApiProvider>
+              <RootNavigator fontsReady={fontsReady} />
+            </ApiProvider>
+          </AuthProvider>
+        </SettingsProvider>
       </GluestackUIProvider>
     </SafeAreaProvider>
   );

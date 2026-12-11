@@ -1,5 +1,5 @@
 import { Tabs } from "expo-router";
-import { Folder, Home, Settings } from "lucide-react-native";
+import { Activity, Folder, Home, Settings } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { fontFamilies, themeColors } from "@/core/theme/tokens";
@@ -45,6 +45,15 @@ export default function TabsLayout() {
           title: "Projects",
           tabBarIcon: ({ color, size }) => (
             <Folder color={color} size={size - 4} strokeWidth={1.75} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="monitoring"
+        options={{
+          title: "Monitoring",
+          tabBarIcon: ({ color, size }) => (
+            <Activity color={color} size={size - 4} strokeWidth={1.75} />
           ),
         }}
       />
