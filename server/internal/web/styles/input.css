@@ -507,8 +507,102 @@
     @apply mx-auto flex min-h-0 w-full max-w-6xl min-w-0 flex-1 flex-col gap-4;
   }
 
-  .session-page:not(:has(> .chat, > .changes, > .terminal)) {
+  .session-page:not(:has(> .chat, > .chat-workspace, > .changes, > .terminal)) {
     @apply overflow-y-auto;
+  }
+
+  /* Chat workspace with flush right-side Git & PR panel */
+  .page-content:has(> .session-page > .chat-workspace) {
+    @apply py-0;
+    padding-inline: 0 !important;
+  }
+
+  .session-page:has(> .chat-workspace) {
+    @apply max-w-none gap-0;
+  }
+
+  .chat-workspace {
+    @apply flex min-h-0 flex-1 flex-row overflow-hidden;
+  }
+
+  .chat-workspace > .chat {
+    @apply min-h-0 min-w-0 flex-1 px-4 pb-6 sm:px-6 lg:px-8;
+  }
+
+  .git-panel {
+    @apply flex h-full w-80 shrink-0 flex-col border-l border-border bg-background xl:w-96;
+    transition: width 150ms ease;
+  }
+
+  .git-panel[data-collapsed="true"] {
+    @apply w-11;
+  }
+
+  .git-panel-rail {
+    @apply hidden flex-col items-center gap-1.5 py-2.5;
+  }
+
+  .git-panel[data-collapsed="true"] .git-panel-rail {
+    @apply flex;
+  }
+
+  .git-panel-inner {
+    @apply flex min-h-0 flex-1 flex-col overflow-hidden;
+  }
+
+  .git-panel[data-collapsed="true"] .git-panel-inner {
+    @apply hidden;
+  }
+
+  .git-panel-header {
+    @apply flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-3;
+  }
+
+  .git-panel-title {
+    @apply flex min-w-0 items-center gap-2 text-xs font-semibold tracking-tight text-foreground;
+  }
+
+  .git-panel-title svg {
+    @apply size-3.5 shrink-0 fill-none stroke-current text-muted-foreground;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .git-panel-header-actions {
+    @apply flex shrink-0 items-center gap-0.5;
+  }
+
+  .git-panel-icon-btn {
+    @apply relative grid size-7 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring;
+  }
+
+  .git-panel-icon-btn svg {
+    @apply size-4 fill-none stroke-current;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .git-panel-pr-dot {
+    @apply absolute top-1 right-1 size-1.5 rounded-full;
+    background: var(--status-ready);
+  }
+
+  .git-panel-pr-dot[data-pr-state="draft"] {
+    background: var(--muted-foreground);
+  }
+
+  .git-panel-pr-dot[data-pr-state="merged"] {
+    background: oklch(0.76 0.14 295);
+  }
+
+  .git-panel-pr-dot[data-pr-state="closed"] {
+    background: var(--destructive);
+  }
+
+  .git-panel-body {
+    @apply min-h-0 flex-1 overflow-y-auto p-3.5;
   }
 
   /* Header star button: pins or unpins the session under its project in the

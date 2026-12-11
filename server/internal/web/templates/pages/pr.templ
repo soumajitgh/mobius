@@ -15,7 +15,8 @@ type PRBadge struct {
 	Base   string
 }
 
-// PRDialogView holds the state rendered inside the session's Pull Request dialog.
+// PRDialogView holds the state rendered inside the session's Git & PR panel
+// or modal dialog.
 type PRDialogView struct {
 	SessionURL     string
 	Branch         string
@@ -55,9 +56,129 @@ func prStateLabel(state string) string {
 	}
 }
 
-// sessionPRButton sits in the session header across Chat, Changes, and
-// Terminal tabs. Clicking opens the PR dialog and loads an auto-generated
-// draft (or existing PR summary) via HTMX.
+// sessionGitPanel sits flush on the right side of the Chat tab with all Git
+// and PR workflows inline, collapsible down to an icon-only rail.
+templ sessionGitPanel(p SessionPage) {
+	<aside
+		id="session-git-panel"
+		class="git-panel"
+		data-git-panel
+		data-collapsed="false"
+		aria-label="Git and Pull Request"
+	>
+		<div class="git-panel-rail" aria-label="Git panel quick actions">
+			<button
+				type="button"
+				class="git-panel-icon-btn"
+				data-git-panel-toggle
+				aria-expanded="false"
+				aria-controls="session-git-panel-body"
+				aria-label="Expand Git panel"
+				title="Expand Git & PR panel"
+			>
+				<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M15 3v18"></path><path d="m10 9-3 3 3 3"></path></svg>
+			</button>
+			<button
+				type="button"
+				class="git-panel-icon-btn git-panel-pr-icon"
+				data-git-panel-expand
+				if p.PR != nil && p.PR.Number > 0 {
+					data-pr-state={ p.PR.State }
+					title={ "PR #" + strconv.Itoa(p.PR.Number) + " · " + prStateLabel(p.PR.State) }
+					aria-label={ "Open PR #" + strconv.Itoa(p.PR.Number) }
+				} else {
+					title="Create pull request"
+					aria-label="Create pull request"
+				}
+			>
+				@prIcon()
+				if p.PR != nil && p.PR.Number > 0 {
+					<span class="git-panel-pr-dot" data-pr-state={ p.PR.State } aria-hidden="true"></span>
+				}
+			</button>
+			<button
+				type="button"
+				class="git-panel-icon-btn"
+				data-git-panel-expand
+				hx-get={ p.PRURL }
+				hx-target="#session-git-panel-body"
+				hx-swap="innerHTML"
+				aria-label="Refresh Git & PR status"
+				title="Refresh Git & PR status"
+			>
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"></path><path d="M21 3v5h-5"></path></svg>
+			</button>
+			if p.ChangesURL != "" {
+				<a
+					href={ templ.SafeURL(p.ChangesURL) }
+					class="git-panel-icon-btn"
+					aria-label="View Changes"
+					title="View Changes"
+				>
+					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v8M8 8h8"></path><path d="M8 18h8"></path><rect x="3.5" y="2.5" width="17" height="19" rx="3"></rect></svg>
+				</a>
+			}
+		</div>
+		<div class="git-panel-inner">
+			<header class="git-panel-header">
+				<div class="git-panel-title">
+					@prIcon()
+					<h2>Git &amp; PR</h2>
+					if p.PR != nil && p.PR.Number > 0 {
+						<span class="pr-state-badge" data-pr-state={ p.PR.State }>#{ strconv.Itoa(p.PR.Number) }</span>
+					}
+				</div>
+				<div class="git-panel-header-actions">
+					<button
+						type="button"
+						class="git-panel-icon-btn"
+						hx-get={ p.PRURL }
+						hx-target="#session-git-panel-body"
+						hx-swap="innerHTML"
+						aria-label="Reload Git & PR panel"
+						title="Reload"
+					>
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"></path><path d="M21 3v5h-5"></path></svg>
+					</button>
+					<button
+						type="button"
+						class="git-panel-icon-btn"
+						data-git-panel-toggle
+						aria-expanded="true"
+						aria-controls="session-git-panel-body"
+						aria-label="Collapse Git panel"
+						title="Collapse to icon rail"
+					>
+						<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M15 3v18"></path><path d="m8 9 3 3-3 3"></path></svg>
+					</button>
+				</div>
+			</header>
+			<div
+				id="session-git-panel-body"
+				class="git-panel-body"
+				data-pr-container
+				if p.PRDialog == nil {
+					hx-get={ p.PRURL }
+					hx-trigger="load"
+					hx-swap="innerHTML"
+				}
+			>
+				if p.PRDialog != nil {
+					@PRDialogBody(*p.PRDialog)
+				} else {
+					<p class="changes-loading">
+						<span class="changes-spinner" aria-hidden="true"></span>
+						Loading Git &amp; PR draft…
+					</p>
+				}
+			</div>
+		</div>
+	</aside>
+}
+
+// sessionPRButton sits in the session header on non-Chat tabs (Changes and
+// Terminal). Clicking opens the PR dialog and loads an auto-generated draft
+// (or existing PR summary) via HTMX.
 templ sessionPRButton(p SessionPage) {
 	if p.PR != nil && p.PR.Number > 0 {
 		<a
@@ -97,7 +218,7 @@ templ prIcon() {
 
 templ sessionPRDialog(p SessionPage) {
 	@components.SettingsDialog("session-pr-dialog", "Pull request", p.URL, p.PRDialog != nil) {
-		<div id="session-pr-dialog-body" class="pr-dialog-body">
+		<div id="session-pr-dialog-body" class="pr-dialog-body" data-pr-container>
 			if p.PRDialog != nil {
 				@PRDialogBody(*p.PRDialog)
 			} else {
@@ -111,25 +232,17 @@ templ sessionPRDialog(p SessionPage) {
 	<script src="/web/assets/dialog.js" defer></script>
 }
 
-// SessionPRPage renders the session page with the PR dialog already open for
-// non-JS navigation or direct links to /pr.
+// SessionPRPage renders the session page with the right-side Git panel
+// pre-populated for non-JS navigation or direct links to /pr.
 templ SessionPRPage(p SessionPage) {
-	@components.AdminHeaderLayout(p.Title, "session/"+p.ID, sessionTabs(p), sessionHeaderActions(p)) {
-		<div class="session-page" data-state={ p.Status }>
-			if p.Status == SessionReady || p.Status == SessionStarting {
-				@sessionChat(p)
-			} else {
-				@SessionStatus(p)
-			}
-		</div>
-	}
+	@SessionDetail(p)
 }
 
 templ PRDialogBody(v PRDialogView) {
 	<div class="pr-dialog-content">
 		<div class="pr-meta-row">
 			<span class="pr-branch-pill">
-				<code>{ v.Branch }</code>
+				<code class="truncate">{ v.Branch }</code>
 				<span aria-hidden="true">→</span>
 				<code>{ v.Base }</code>
 			</span>
@@ -174,7 +287,7 @@ templ PRDialogBody(v PRDialogView) {
 						data-variant="ghost"
 						data-size="sm"
 						hx-post={ v.RefreshAction }
-						hx-target="#session-pr-dialog-body"
+						hx-target="closest [data-pr-container]"
 						hx-swap="innerHTML"
 					>
 						Refresh status
@@ -196,7 +309,7 @@ templ PRDialogBody(v PRDialogView) {
 						data-variant="ghost"
 						data-size="sm"
 						hx-post={ v.DraftAction }
-						hx-target="#session-pr-dialog-body"
+						hx-target="closest [data-pr-container]"
 						hx-swap="innerHTML"
 						hx-disabled-elt="this"
 					>

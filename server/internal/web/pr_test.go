@@ -24,10 +24,13 @@ func TestSessionPRUIAndWorkflow(t *testing.T) {
 	location := w.Header().Get("Location")
 	f.waitFor(t, location+"/status", "Session ready")
 
-	// Session header shows Create PR trigger and modal shell.
+	// Chat tab renders the flush right-side collapsible Git & PR panel with
+	// icon-only rail and HTMX auto-load for the PR draft.
 	page := f.request(http.MethodGet, location, f.first, nil, false)
-	expect(t, page, http.StatusOK, "Create PR")
-	expect(t, page, http.StatusOK, `id="session-pr-dialog"`)
+	expect(t, page, http.StatusOK, `class="chat-workspace"`)
+	expect(t, page, http.StatusOK, `id="session-git-panel"`)
+	expect(t, page, http.StatusOK, `class="git-panel-rail"`)
+	expect(t, page, http.StatusOK, `data-git-panel-toggle`)
 	expect(t, page, http.StatusOK, `hx-get="`+location+`/pr"`)
 
 	// Changes tab toolbar also surfaces Create PR.
