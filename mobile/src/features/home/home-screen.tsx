@@ -16,7 +16,7 @@ export function HomeScreen() {
         <VStack space="xs">
           <PageTitle>mobius</PageTitle>
           <Text className="text-sm text-muted-foreground">
-            Welcome to Mobius.
+            Welcome to mobius.
           </Text>
         </VStack>
       </ScrollView>

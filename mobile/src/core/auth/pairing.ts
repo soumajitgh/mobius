@@ -32,7 +32,7 @@ export class AuthRevokedError extends Error {
 export function normalizeServerUrl(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) {
-    throw new Error("Enter your Mobius server URL.");
+    throw new Error("Enter your mobius server URL.");
   }
 
   let candidate = trimmed;
@@ -219,7 +219,7 @@ export async function pairWithCode(
     );
   }
   if (response.status === 409) {
-    throw new Error("This Mobius server has not completed initial setup yet.");
+    throw new Error("This mobius server has not completed initial setup yet.");
   }
   if (response.status === 429) {
     throw new Error("Too many pairing attempts. Wait a moment and try again.");
@@ -273,7 +273,7 @@ export async function signInWithPassword(
     throw new Error("Invalid email or password.");
   }
   if (response.status === 409) {
-    throw new Error("This Mobius server has not completed initial setup yet.");
+    throw new Error("This mobius server has not completed initial setup yet.");
   }
   if (response.status === 429) {
     throw new Error("Too many sign-in attempts. Wait a moment and try again.");

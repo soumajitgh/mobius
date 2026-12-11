@@ -90,7 +90,7 @@ async function fetchWithDeadline(
       throw error;
     }
     throw new ApiError({
-      message: "Could not reach the Mobius server. Check your network.",
+      message: "Could not reach the mobius server. Check your network.",
       status: 0,
       code: "network_error",
       isNetworkError: true,

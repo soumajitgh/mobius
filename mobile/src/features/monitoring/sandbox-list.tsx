@@ -1,5 +1,10 @@
 import * as Haptics from "expo-haptics";
-import { ArrowUpDown, ChevronRight, Search } from "lucide-react-native";
+import {
+  ArrowDownWideNarrow,
+  ChevronRight,
+  Search,
+  X,
+} from "lucide-react-native";
 import React, { useMemo, useState } from "react";
 import { Pressable, TextInput } from "react-native";
 
@@ -13,14 +18,8 @@ import {
   themeColors,
 } from "@/core/theme/tokens";
 
-import {
-  clampPercent,
-  formatBytes,
-  formatNumber,
-  sharePercent,
-  usageColor,
-  usageLevel,
-} from "./format";
+import { formatBytes, formatNumber, sharePercent } from "./format";
+import { SectionCard, SegmentedControl, UsageBar } from "./primitives";
 import type { MonitoringSandbox } from "./use-monitoring";
 
 type FilterMode = "running" | "all";
@@ -47,7 +46,6 @@ export function SandboxList({
   );
   const stoppedCount = sandboxes.length - runningCount;
 
-  // If user chose "running" but 0 are running, keep compact empty/expand state.
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     const filtered = sandboxes.filter((s) => {
@@ -75,224 +73,194 @@ export function SandboxList({
     setSortBy((prev) => (prev === "cpu" ? "mem" : "cpu"));
   };
 
-  const handleFilter = (next: FilterMode) => {
-    if (next === filter) return;
-    if (hapticsEnabled) {
-      void Haptics.selectionAsync().catch(() => undefined);
-    }
-    setFilter(next);
-  };
-
   if (sandboxes.length === 0) {
     return null;
   }
 
-  return (
-    <VStack className="border-t border-border/70 pt-3" space="sm">
-      {/* Header row: title + sort control */}
-      <HStack className="items-center justify-between gap-2">
-        <Text className="font-sans-medium text-xs tracking-wide text-muted-foreground uppercase">
-          Sandboxes
-        </Text>
+  const showSearch =
+    sandboxes.length > 5 && (filter === "all" || runningCount > 5);
 
-        {runningCount > 1 ? (
+  return (
+    <SectionCard
+      title="Sandboxes"
+      description={`${runningCount} running · ${stoppedCount} stopped`}
+      action={
+        runningCount > 1 ? (
           <Pressable
             onPress={handleToggleSort}
-            className="flex-row items-center gap-1 rounded-full border border-border bg-card px-2.5 py-1 active:opacity-75"
+            accessibilityRole="button"
+            accessibilityLabel={`Sorted by ${sortBy}. Tap to sort by ${
+              sortBy === "cpu" ? "memory" : "CPU"
+            }.`}
+            className="h-8 flex-row items-center gap-1.5 rounded-md border border-border bg-background px-2.5 active:bg-secondary"
           >
-            <ArrowUpDown
-              size={11}
+            <ArrowDownWideNarrow
+              size={13}
               strokeWidth={2}
               color={themeColors.mutedForeground}
             />
-            <Text className="font-mono text-[11px] text-muted-foreground uppercase">
-              {sortBy}
+            <Text className="font-sans-medium text-xs text-foreground">
+              {sortBy === "cpu" ? "CPU" : "Memory"}
             </Text>
           </Pressable>
-        ) : null}
-      </HStack>
+        ) : null
+      }
+    >
+      <SegmentedControl
+        options={[
+          { id: "running", label: "Running", count: runningCount },
+          { id: "all", label: "All", count: sandboxes.length },
+        ]}
+        value={filter}
+        onChange={setFilter}
+        hapticsEnabled={hapticsEnabled}
+      />
 
-      {/* Prominent high-contrast segmented tabs */}
-      <HStack className="rounded-xl border border-border bg-card p-1">
-        {(
-          [
-            { id: "running", label: "Running", count: runningCount },
-            { id: "all", label: "All", count: sandboxes.length },
-          ] as const
-        ).map((tab) => {
-          const active = filter === tab.id;
-          return (
-            <Pressable
-              key={tab.id}
-              onPress={() => handleFilter(tab.id)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              className={`flex-1 flex-row items-center justify-center gap-1.5 rounded-lg py-1.5 ${
-                active ? "bg-primary" : "bg-transparent active:opacity-70"
-              }`}
-            >
-              <Text
-                className={`text-xs ${
-                  active
-                    ? "font-sans-semibold text-primary-foreground"
-                    : "font-sans-medium text-muted-foreground"
-                }`}
-              >
-                {tab.label}
-              </Text>
-              <Box
-                className={`rounded-full px-1.5 py-0.5 ${
-                  active ? "bg-black/15" : "bg-secondary"
-                }`}
-              >
-                <Text
-                  className={`font-mono text-[10px] leading-none ${
-                    active
-                      ? "font-mono-semibold text-primary-foreground"
-                      : "text-muted-foreground"
-                  }`}
-                >
-                  {tab.count}
-                </Text>
-              </Box>
-            </Pressable>
-          );
-        })}
-      </HStack>
-
-      {/* Compact search input when there are many sandboxes */}
-      {sandboxes.length > 5 && (filter === "all" || runningCount > 5) ? (
-        <HStack className="mt-0.5 items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5">
+      {showSearch ? (
+        <HStack className="h-9 items-center gap-2 rounded-md border border-input bg-background px-3">
           <Search
-            size={13}
+            size={14}
             strokeWidth={2}
             color={themeColors.mutedForeground}
           />
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Filter sandboxes…"
+            placeholder="Search sandboxes…"
             placeholderTextColor={themeColors.mutedForeground}
+            autoCapitalize="none"
+            autoCorrect={false}
             style={{
               flex: 1,
               color: themeColors.foreground,
               fontFamily: fontFamilies.sans,
-              fontSize: 12,
+              fontSize: 13,
               padding: 0,
             }}
           />
+          {query ? (
+            <Pressable
+              onPress={() => setQuery("")}
+              accessibilityLabel="Clear search"
+              hitSlop={8}
+            >
+              <X
+                size={14}
+                strokeWidth={2}
+                color={themeColors.mutedForeground}
+              />
+            </Pressable>
+          ) : null}
         </HStack>
       ) : null}
 
-      {/* Compact hairline rows */}
       {visible.length === 0 ? (
-        <HStack className="items-center justify-between py-2.5">
+        <VStack className="items-center gap-2 rounded-lg border border-dashed border-border py-6">
           <Text className="text-xs text-muted-foreground">
             {query.trim() ? "No matching sandboxes." : "No running sandboxes."}
           </Text>
           {filter === "running" && stoppedCount > 0 && !query.trim() ? (
             <Pressable
-              onPress={() => handleFilter("all")}
-              className="active:opacity-70"
+              onPress={() => setFilter("all")}
+              className="h-8 justify-center rounded-md border border-border bg-background px-3 active:bg-secondary"
             >
-              <Text className="font-mono text-xs text-foreground">
+              <Text className="font-sans-medium text-xs text-foreground">
                 Show {stoppedCount} stopped
               </Text>
             </Pressable>
           ) : null}
-        </HStack>
+        </VStack>
       ) : (
-        <VStack className="divide-y divide-border/60">
-          {visible.map((sb) => {
-            const swatch = seriesColorForSlot(sb.slot);
-            const memShare = sharePercent(
-              sb.mem_used_bytes,
-              sb.mem_limit_bytes,
-            );
-            const metricPct = sortBy === "mem" ? memShare : sb.cpu_percent;
-            const barColor = usageColor(usageLevel(metricPct));
-            return (
-              <Pressable
-                key={sb.session_id}
-                onPress={() => {
-                  if (hapticsEnabled) {
-                    void Haptics.selectionAsync().catch(() => undefined);
-                  }
-                  onSelect(sb);
-                }}
-                className="py-2.5 active:opacity-70"
-              >
-                <HStack className="items-center justify-between gap-2">
-                  <HStack className="min-w-0 flex-1 items-center gap-2">
-                    <Box
-                      className="h-2 w-2 rounded-full"
-                      style={{
-                        backgroundColor: sb.running
-                          ? swatch
-                          : "rgba(161,161,161,0.3)",
-                      }}
-                    />
-                    <VStack className="min-w-0 flex-1">
-                      <Text
-                        className="font-sans-medium text-sm text-foreground"
-                        numberOfLines={1}
-                      >
-                        {sb.name}
-                      </Text>
-                      {sb.project_name ? (
-                        <Text
-                          className="text-[11px] text-muted-foreground"
-                          numberOfLines={1}
-                        >
-                          {sb.project_name}
-                        </Text>
-                      ) : null}
-                    </VStack>
-                  </HStack>
-
-                  {sb.running ? (
-                    <HStack className="items-center gap-2.5">
-                      <VStack className="items-end">
-                        <Text className="font-mono-medium text-xs text-foreground">
-                          {sb.warm ? `${formatNumber(sb.cpu_percent)}%` : "—"}
-                        </Text>
-                        <Text className="font-mono text-[10px] text-muted-foreground">
-                          {formatBytes(sb.mem_used_bytes)}
-                        </Text>
-                      </VStack>
-                      <Box className="h-[3px] w-10 overflow-hidden rounded-full bg-secondary">
-                        <Box
-                          className="h-full rounded-full"
-                          style={{
-                            width: `${clampPercent(metricPct)}%`,
-                            backgroundColor: barColor,
-                          }}
-                        />
-                      </Box>
-                      <ChevronRight
-                        size={14}
-                        strokeWidth={2}
-                        color={themeColors.mutedForeground}
-                      />
-                    </HStack>
-                  ) : (
-                    <HStack className="items-center gap-1">
-                      <Text className="font-mono text-[11px] text-muted-foreground">
-                        stopped
-                      </Text>
-                      <ChevronRight
-                        size={13}
-                        strokeWidth={2}
-                        color={themeColors.mutedForeground}
-                      />
-                    </HStack>
-                  )}
-                </HStack>
-              </Pressable>
-            );
-          })}
+        <VStack>
+          {visible.map((sb, idx) => (
+            <SandboxRow
+              key={sb.session_id}
+              sandbox={sb}
+              sortBy={sortBy}
+              isLast={idx === visible.length - 1}
+              onPress={() => {
+                if (hapticsEnabled) {
+                  void Haptics.selectionAsync().catch(() => undefined);
+                }
+                onSelect(sb);
+              }}
+            />
+          ))}
         </VStack>
       )}
-    </VStack>
+    </SectionCard>
+  );
+}
+
+function SandboxRow({
+  sandbox: sb,
+  sortBy,
+  isLast,
+  onPress,
+}: {
+  sandbox: MonitoringSandbox;
+  sortBy: SortMode;
+  isLast: boolean;
+  onPress: () => void;
+}) {
+  const swatch = seriesColorForSlot(sb.slot);
+  const memShare = sharePercent(sb.mem_used_bytes, sb.mem_limit_bytes);
+  const metricPct = sortBy === "mem" ? memShare : sb.cpu_percent;
+
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${sb.name}, ${sb.running ? "running" : "stopped"}. Open details.`}
+      className={`py-2.5 active:opacity-70 ${
+        isLast ? "" : "border-b border-border/60"
+      }`}
+    >
+      <HStack className="items-center gap-2.5">
+        <Box
+          className="h-2 w-2 rounded-full"
+          style={{
+            backgroundColor: sb.running ? swatch : themeColors.mutedForeground,
+            opacity: sb.running ? 1 : 0.4,
+          }}
+        />
+
+        <VStack className="min-w-0 flex-1 gap-0.5">
+          <Text
+            className="font-sans-medium text-sm text-foreground"
+            numberOfLines={1}
+          >
+            {sb.name}
+          </Text>
+          <Text className="text-[11px] text-muted-foreground" numberOfLines={1}>
+            {sb.project_name ?? (sb.running ? sb.status : "Stopped")}
+          </Text>
+        </VStack>
+
+        {sb.running ? (
+          <VStack className="w-[84px] items-end gap-1">
+            <HStack className="items-baseline gap-1.5">
+              <Text className="font-mono-medium text-xs text-foreground">
+                {sb.warm ? `${formatNumber(sb.cpu_percent)}%` : "—"}
+              </Text>
+              <Text className="font-mono text-[10px] text-muted-foreground">
+                {formatBytes(sb.mem_used_bytes)}
+              </Text>
+            </HStack>
+            <UsageBar percent={metricPct} className="h-[3px]" />
+          </VStack>
+        ) : (
+          <Text className="font-mono text-[11px] text-muted-foreground">
+            stopped
+          </Text>
+        )}
+
+        <ChevronRight
+          size={14}
+          strokeWidth={2}
+          color={themeColors.mutedForeground}
+        />
+      </HStack>
+    </Pressable>
   );
 }

@@ -125,12 +125,12 @@ function friendlyMessage(status: number, code: string, title: string): string {
     case "metrics_unavailable":
       return "Resource monitoring is not enabled on this server.";
     case "onboarding_required":
-      return "This Mobius server has not completed initial setup yet.";
+      return "This mobius server has not completed initial setup yet.";
     case "not_ready":
       return "The server is still starting up.";
     default:
       if (status >= 500) {
-        return "The Mobius server encountered an unexpected error.";
+        return "The mobius server encountered an unexpected error.";
       }
       return title || `Request failed (HTTP ${status}).`;
   }

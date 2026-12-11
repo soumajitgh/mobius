@@ -14,6 +14,7 @@ import Svg, {
 } from "react-native-svg";
 
 import { Box } from "@/components/ui/box";
+import { Card } from "@/components/ui/card";
 import { HStack } from "@/components/ui/hstack";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Text } from "@/components/ui/text";
@@ -47,10 +48,10 @@ type MetricChartProps = {
 
 type Point2D = { x: number; y: number };
 
-const PAD_TOP = 6;
-const PAD_BOTTOM = 6;
-const PAD_LEFT = 2;
-const PAD_RIGHT = 2;
+const PAD_TOP = 4;
+const PAD_BOTTOM = 2;
+const PAD_LEFT = 0;
+const PAD_RIGHT = 0;
 
 /**
  * Builds a smooth cubic bezier SVG path per contiguous non-gap segment,
@@ -162,7 +163,7 @@ export const MetricChart = React.memo(function MetricChart({
   formatValue,
   isLoading = false,
   emptyMessage = "Waiting for samples…",
-  height = 148,
+  height = 120,
 }: MetricChartProps) {
   const [plotWidth, setPlotWidth] = useState(0);
   const [scrubIdx, setScrubIdx] = useState<number | null>(null);
@@ -227,30 +228,41 @@ export const MetricChart = React.memo(function MetricChart({
   }, [activeIndex, plotWidth, timestamps]);
 
   const activeReadout = useMemo(() => {
-    if (activeIndex === null) return readout;
+    if (activeIndex === null) {
+      return readout ? { value: readout, time: "now" } : null;
+    }
     const primary = series[0]?.values[activeIndex];
     const timeStr = formatAxisTime(timestamps[activeIndex], spanMs);
-    if (primary == null) return timeStr;
-    return `${formatValue(primary)} · ${timeStr}`;
+    return {
+      value: primary == null ? "—" : formatValue(primary),
+      time: timeStr,
+    };
   }, [activeIndex, readout, series, timestamps, spanMs, formatValue]);
 
   const plotH = Math.max(1, height - PAD_TOP - PAD_BOTTOM);
 
   return (
-    <VStack className="py-2" space="xs">
-      {/* Compact title + inline legend + readout */}
-      <HStack className="items-baseline justify-between gap-2">
-        <Text className="font-sans-medium text-xs tracking-wide text-muted-foreground uppercase">
+    <Card size="sm" className="gap-2 px-3 pt-3 pb-2 shadow-none">
+      {/* Header: title + readout on one line */}
+      <HStack className="items-baseline justify-between gap-3">
+        <Text className="font-sans-medium text-xs text-muted-foreground">
           {title}
         </Text>
         {activeReadout ? (
           <Text className="font-sans-semibold text-sm tracking-tight text-foreground tabular-nums">
-            {activeReadout}
+            {activeReadout.value}
+            {activeReadout.time && activeIndex !== null ? (
+              <Text className="font-mono text-[10px] text-muted-foreground">
+                {"  "}
+                {activeReadout.time}
+              </Text>
+            ) : null}
           </Text>
         ) : null}
       </HStack>
 
-      {series.length > 0 ? (
+      {/* Plain inline legend */}
+      {series.length > 1 ? (
         <HStack className="flex-wrap gap-x-3 gap-y-0.5">
           {series.map((s) => {
             const val =
@@ -274,20 +286,8 @@ export const MetricChart = React.memo(function MetricChart({
         </HStack>
       ) : null}
 
-      {/* Edge-to-edge plot with Y ticks */}
-      <HStack className="mt-0.5 items-stretch gap-1.5">
-        <VStack className="w-10 justify-between py-0.5" style={{ height }}>
-          <Text className="text-right font-mono text-[10px] text-muted-foreground">
-            {formatValue(safeMax)}
-          </Text>
-          <Text className="text-right font-mono text-[10px] text-muted-foreground">
-            {formatValue(safeMax / 2)}
-          </Text>
-          <Text className="text-right font-mono text-[10px] text-muted-foreground">
-            {formatValue(0)}
-          </Text>
-        </VStack>
-
+      {/* Full-width plot; Y ticks overlaid at the right edge */}
+      <View>
         <View
           onLayout={handleLayout}
           onTouchStart={handleTouch}
@@ -300,7 +300,7 @@ export const MetricChart = React.memo(function MetricChart({
           {isLoading ? (
             <Skeleton
               variant="rounded"
-              className="w-full rounded-lg bg-secondary/70"
+              className="w-full rounded-md bg-secondary/60"
               style={{ height: height - 8 }}
             />
           ) : !hasData ? (
@@ -414,20 +414,36 @@ export const MetricChart = React.memo(function MetricChart({
             </Svg>
           ) : null}
         </View>
-      </HStack>
+        {hasData && !isLoading ? (
+          <VStack
+            pointerEvents="none"
+            className="absolute top-0 right-0 justify-between"
+            style={{ height, paddingVertical: 0 }}
+          >
+            {[safeMax, safeMax / 2, 0].map((v, i) => (
+              <Text
+                key={i}
+                className="font-mono text-[9px] text-muted-foreground/70"
+              >
+                {formatValue(v)}
+              </Text>
+            ))}
+          </VStack>
+        ) : null}
+      </View>
 
       {timeLabels ? (
-        <HStack className="justify-between pl-11.5">
+        <HStack className="justify-between">
           {timeLabels.map((label, idx) => (
             <Text
               key={`${label}-${idx}`}
-              className="font-mono text-[10px] text-muted-foreground"
+              className="font-mono text-[9px] text-muted-foreground/70"
             >
               {label}
             </Text>
           ))}
         </HStack>
       ) : null}
-    </VStack>
+    </Card>
   );
 });

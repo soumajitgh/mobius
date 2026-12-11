@@ -114,7 +114,7 @@ export function SetupScreen() {
       const parsed = parsePairingPayload(result.data);
       if (!parsed) {
         setScanLocked(true);
-        setErrorMessage("Invalid Mobius QR code.");
+        setErrorMessage("Invalid mobius QR code.");
         return;
       }
       setScanLocked(true);
