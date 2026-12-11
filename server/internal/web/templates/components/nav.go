@@ -49,9 +49,19 @@ type NavProject struct {
 	Folded bool
 }
 
+// SidebarPairing holds the QR code and manual fallback code rendered at the
+// bottom of the admin sidebar for pairing the mobile app.
+type SidebarPairing struct {
+	Code      string
+	ServerURL string
+	QRSVG     string
+}
+
 type navKey struct{}
 
 type returnKey struct{}
+
+type pairingKey struct{}
 
 // WithProjects attaches the sidebar's project loader to a request context.
 // The sidebar calls it only when a page renders the admin layout.
@@ -82,6 +92,18 @@ func sessionsFolded(p NavProject, section string) bool {
 		}
 	}
 	return true
+}
+
+// WithPairing attaches the sidebar's pairing QR loader to a request context.
+func WithPairing(ctx context.Context, load func(context.Context) *SidebarPairing) context.Context {
+	return context.WithValue(ctx, pairingKey{}, load)
+}
+
+func sidebarPairing(ctx context.Context) *SidebarPairing {
+	if load, ok := ctx.Value(pairingKey{}).(func(context.Context) *SidebarPairing); ok {
+		return load(ctx)
+	}
+	return nil
 }
 
 func sidebarProjects(ctx context.Context) []NavProject {

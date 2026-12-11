@@ -157,3 +157,39 @@ func TestLoadPush(t *testing.T) {
 		t.Fatalf("unknown provider = %v", err)
 	}
 }
+
+func TestLoadDevAutolink(t *testing.T) {
+	load := func(env, autolink string) (Config, error) {
+		values := map[string]string{
+			"MOBIUS_SECRET_TOKEN": base64.StdEncoding.EncodeToString(make([]byte, 32)),
+			"MOBIUS_DATA_DIR":     t.TempDir(),
+		}
+		if env != "" {
+			values["APP_ENV"] = env
+		}
+		if autolink != "" {
+			values["MOBIUS_DEV_AUTOLINK"] = autolink
+		}
+		return Load(func(k string) (string, bool) { v, ok := values[k]; return v, ok })
+	}
+
+	if cfg, err := load("development", ""); err != nil || cfg.DevAutolink {
+		t.Fatalf("development default = %v, %v", cfg.DevAutolink, err)
+	}
+	if cfg, err := load("development", "true"); err != nil || !cfg.DevAutolink {
+		t.Fatalf("development true = %v, %v", cfg.DevAutolink, err)
+	}
+	if cfg, err := load("development", "1"); err != nil || !cfg.DevAutolink {
+		t.Fatalf("development 1 = %v, %v", cfg.DevAutolink, err)
+	}
+	if cfg, err := load("development", "false"); err != nil || cfg.DevAutolink {
+		t.Fatalf("development false = %v, %v", cfg.DevAutolink, err)
+	}
+	if _, err := load("development", "yes"); err == nil || !strings.Contains(err.Error(), "MOBIUS_DEV_AUTOLINK") {
+		t.Fatalf("development invalid = %v", err)
+	}
+	// Production always ignores MOBIUS_DEV_AUTOLINK.
+	if cfg, err := load("production", "true"); err != nil || cfg.DevAutolink {
+		t.Fatalf("production true = %v, %v", cfg.DevAutolink, err)
+	}
+}

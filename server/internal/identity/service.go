@@ -45,6 +45,7 @@ type Service struct {
 	dummy          string
 	v              *validator.Validate
 	log            *zap.SugaredLogger
+	pairing        *pairingStore
 	afterBootstrap func(context.Context) error
 }
 
@@ -57,6 +58,7 @@ func New(r Repository, key []byte, log *zap.SugaredLogger, afterBootstrap ...fun
 		dummy:     passwords.Hash(randomToken()),
 		v:         newValidator(),
 		log:       log,
+		pairing:   newPairingStore(),
 		afterBootstrap: func(ctx context.Context) error {
 			for _, hook := range afterBootstrap {
 				if err := hook(ctx); err != nil {
@@ -139,6 +141,7 @@ func (s *Service) CheckSession(ctx context.Context, p Principal) error {
 	return nil
 }
 func (s *Service) Logout(c context.Context, p Principal) error {
+	s.pairing.revokeSession(p.Session)
 	e := s.repo.Close(c, p.Session)
 	if e == nil {
 		s.log.Infow("logout and session revocation", "user", p.User.ID)

@@ -122,12 +122,19 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 	if projects.Manager != nil {
 		r.Use(projectPages.withNavigation)
 	}
+	pairing := pairingAdmin{identity: identityService, logger: logger}
+	if identityService != nil {
+		r.Use(pairing.withPairing)
+	}
 	settings := llmAdmin{llm: llmService, git: gitService, identity: identityService, logger: logger}
 	forms(r, identityService, limit, func(p identity.Principal) {
 		if settings.oauth != nil {
 			settings.oauth.cancelSession(p)
 		}
 	})
+	if identityService != nil {
+		pairing.routes(r, limit)
+	}
 	r.Get("/settings", func(w http.ResponseWriter, r *http.Request) {
 		settings.renderSettings(w, r, http.StatusOK, pages.SettingsView{}, nil)
 	})

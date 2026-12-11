@@ -83,7 +83,61 @@ templ adminSidebar(section string) {
 			</a>
 			@sidebarProjectList(section, sidebarProjects(ctx))
 		</nav>
+		if pairing := sidebarPairing(ctx); pairing != nil {
+			@SidebarPairingCard(*pairing)
+		}
 	</aside>
+}
+
+// SidebarPairingCard sits at the bottom of the desktop sidebar with a minimal
+// QR code, a manual fallback code, and store badges for the mobile app.
+templ SidebarPairingCard(pairing SidebarPairing) {
+	<section id="sidebar-pairing-card" class="admin-sidebar-pair" aria-labelledby="sidebar-pair-title">
+		<div class="admin-pair-header">
+			<h2 id="sidebar-pair-title" class="admin-pair-title">Pair with your phone</h2>
+			<button
+				type="button"
+				class="admin-nav-action"
+				hx-post="/web/pairing/refresh"
+				hx-target="#sidebar-pairing-card"
+				hx-swap="outerHTML"
+				aria-label="Refresh pairing code"
+				title="Generate new pairing code"
+			>
+				<svg viewBox="0 0 24 24" aria-hidden="true">
+					<path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+					<path d="M21 3v6h-6"></path>
+				</svg>
+			</button>
+		</div>
+		<div class="admin-pair-qr-frame" title={ "Server: " + pairing.ServerURL }>
+			@templ.Raw(pairing.QRSVG)
+		</div>
+		<code class="admin-pair-code-value" title="Manual pairing code">{ pairing.Code }</code>
+		<div class="admin-pair-stores" aria-label="Download mobile app">
+			<a href="#app-store" class="admin-pair-store-badge" aria-label="Download on the App Store" title="App Store (coming soon)">
+				<svg viewBox="0 0 135 40" aria-hidden="true" class="admin-pair-store-svg">
+					<rect x="0.5" y="0.5" width="134" height="39" rx="5.5" fill="#000" stroke="#a6a6a6"></rect>
+					<path fill="#fff" d="M24.77 20.3a4.95 4.95 0 0 1 2.36-4.15 5.07 5.07 0 0 0-3.99-2.16c-1.68-.18-3.31 1.01-4.17 1.01-.87 0-2.19-.99-3.61-.96a5.32 5.32 0 0 0-4.47 2.73c-1.93 3.35-.49 8.27 1.36 10.97.93 1.33 2.01 2.81 3.43 2.76 1.38-.06 1.91-.88 3.58-.88 1.66 0 2.15.88 3.6.85 1.49-.02 2.43-1.33 3.32-2.67a10.96 10.96 0 0 0 1.52-3.09 4.78 4.78 0 0 1-2.93-4.41ZM22.04 12.21a4.87 4.87 0 0 0 1.12-3.49 4.96 4.96 0 0 0-3.21 1.66 4.64 4.64 0 0 0-1.14 3.36 4.1 4.1 0 0 0 3.23-1.53Z"></path>
+					<text x="38" y="15.2" fill="#fff" font-family="Geist, -apple-system, BlinkMacSystemFont, sans-serif" font-size="8.2" font-weight="400" letter-spacing="0.01em">Download on the</text>
+					<text x="37.5" y="28.8" fill="#fff" font-family="Geist, -apple-system, BlinkMacSystemFont, sans-serif" font-size="15.2" font-weight="600" letter-spacing="-0.02em">App Store</text>
+				</svg>
+			</a>
+			<a href="#google-play" class="admin-pair-store-badge" aria-label="Get it on Google Play" title="Google Play (coming soon)">
+				<svg viewBox="0 0 135 40" aria-hidden="true" class="admin-pair-store-svg">
+					<rect x="0.5" y="0.5" width="134" height="39" rx="5.5" fill="#000" stroke="#a6a6a6"></rect>
+					<g transform="translate(10 7.5)">
+						<path fill="#4285F4" d="M1.1 1.25c-.3.32-.47.82-.47 1.47v19.56c0 .65.17 1.15.47 1.47l.08.07 10.95-10.95v-.26L1.18 1.18l-.08.07Z"></path>
+						<path fill="#34A853" d="m15.79 16.53-3.66-3.66v-.26l3.66-3.66.08.05 4.33 2.46c1.24.7 1.24 1.85 0 2.55l-4.33 2.46-.08.06Z"></path>
+						<path fill="#EA4335" d="M15.87 16.47 12.13 12.74 1.1 23.75c.41.43 1.08.48 1.84.05l12.93-7.33Z"></path>
+						<path fill="#FBBC04" d="M15.87 9.01 2.94 1.68c-.76-.43-1.43-.38-1.84.05l11.03 11.01 3.74-3.73Z"></path>
+					</g>
+					<text x="38" y="14.6" fill="#fff" font-family="Geist, -apple-system, BlinkMacSystemFont, sans-serif" font-size="7.6" font-weight="500" letter-spacing="0.06em">GET IT ON</text>
+					<text x="37.5" y="28.8" fill="#fff" font-family="Geist, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14.5" font-weight="600" letter-spacing="-0.02em">Google Play</text>
+				</svg>
+			</a>
+		</div>
+	</section>
 }
 
 // sidebarProjectList shows projects on wide screens, each followed by its

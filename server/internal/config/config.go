@@ -37,6 +37,7 @@ type Config struct {
 	RunnerURL      string
 	SandboxLimits  sandbox.Limits
 	DevRootUser    *DevRootUser
+	DevAutolink    bool
 	LLMEnvironment llm.EnvironmentKeys
 	GitEnvironment gitprovider.EnvironmentTokens
 	// ExpoPush turns on push notifications through Expo's push service.
@@ -118,6 +119,10 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		if err != nil {
 			return Config{}, err
 		}
+		cfg.DevAutolink, err = parseDevBool(value, "MOBIUS_DEV_AUTOLINK")
+		if err != nil {
+			return Config{}, err
+		}
 	}
 	if proxy := value("MOBIUS_TRUSTED_PROXY", ""); proxy != "" {
 		cfg.Proxy, err = netip.ParsePrefix(proxy)
@@ -161,6 +166,17 @@ func withDefaults(lookup func(string) (string, bool)) func(string, string) strin
 type devRootValidation struct {
 	Email    string `validate:"required,email,max=254"`
 	Password string `validate:"required,min=8,max=128"`
+}
+
+func parseDevBool(value func(string, string) string, key string) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(value(key, ""))) {
+	case "", "false", "0":
+		return false, nil
+	case "true", "1":
+		return true, nil
+	default:
+		return false, fmt.Errorf("%s must be true or false", key)
+	}
 }
 
 func loadDevRootUser(value func(string, string) string) (*DevRootUser, error) {

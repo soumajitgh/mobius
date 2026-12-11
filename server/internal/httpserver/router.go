@@ -80,6 +80,10 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 			http.Redirect(w, req, "/web/settings", http.StatusTemporaryRedirect)
 		})
 		api.Identity(ordinary, identityService, limit)
+		if !cfg.Production && cfg.DevAutolink {
+			logger.Warn("MOBIUS_DEV_AUTOLINK is enabled; mobile dev clients can pair automatically without a QR code")
+			api.DevAutolink(ordinary, identityService, limit)
+		}
 		if llmService != nil {
 			api.AgentCredentials(ordinary, llmService, identityService, limit)
 		}
