@@ -145,7 +145,7 @@
   }
 
   .admin-pair-stores {
-    @apply mx-auto grid w-full max-w-[124px] gap-1.5 pt-0.5;
+    @apply grid grid-cols-2 gap-1.5 pt-0.5;
   }
 
   .admin-pair-store-badge {
