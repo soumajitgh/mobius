@@ -8,10 +8,10 @@
     "backgroundColor": "#0a0a0a",
     "platforms": ["android", "ios"],
     "ios": {
-      "bundleIdentifier": "io.github.soumajitgh.mobius"
+      "bundleIdentifier": "dev.soumajit.mobius"
     },
     "android": {
-      "package": "io.github.soumajitgh.mobius"
+      "package": "dev.soumajit.mobius"
     },
     "plugins": [
       "expo-router",
