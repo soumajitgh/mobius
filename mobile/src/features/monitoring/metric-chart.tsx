@@ -14,6 +14,7 @@ import Svg, {
 } from "react-native-svg";
 
 import { Box } from "@/components/ui/box";
+import { Card } from "@/components/ui/card";
 import { HStack } from "@/components/ui/hstack";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Text } from "@/components/ui/text";
@@ -33,6 +34,7 @@ export type ChartSeriesInput = {
 
 type MetricChartProps = {
   title: string;
+  description?: string;
   readout?: string;
   timestamps: number[];
   series: ChartSeriesInput[];
@@ -153,6 +155,7 @@ function buildPaths(
 
 export const MetricChart = React.memo(function MetricChart({
   title,
+  description,
   readout,
   timestamps,
   series,
@@ -227,63 +230,92 @@ export const MetricChart = React.memo(function MetricChart({
   }, [activeIndex, plotWidth, timestamps]);
 
   const activeReadout = useMemo(() => {
-    if (activeIndex === null) return readout;
+    if (activeIndex === null) {
+      return readout ? { value: readout, time: "now" } : null;
+    }
     const primary = series[0]?.values[activeIndex];
     const timeStr = formatAxisTime(timestamps[activeIndex], spanMs);
-    if (primary == null) return timeStr;
-    return `${formatValue(primary)} · ${timeStr}`;
+    return {
+      value: primary == null ? "—" : formatValue(primary),
+      time: timeStr,
+    };
   }, [activeIndex, readout, series, timestamps, spanMs, formatValue]);
 
   const plotH = Math.max(1, height - PAD_TOP - PAD_BOTTOM);
 
   return (
-    <VStack className="py-2" space="xs">
-      {/* Compact title + inline legend + readout */}
-      <HStack className="items-baseline justify-between gap-2">
-        <Text className="font-sans-medium text-xs tracking-wide text-muted-foreground uppercase">
-          {title}
-        </Text>
-        {activeReadout ? (
-          <Text className="font-sans-semibold text-sm tracking-tight text-foreground tabular-nums">
-            {activeReadout}
+    <Card size="sm" className="gap-3 p-4">
+      {/* Card header: title + description, prominent live/scrub readout */}
+      <HStack className="items-start justify-between gap-3">
+        <VStack className="min-w-0 flex-1 gap-0.5">
+          <Text className="font-sans-semibold text-sm text-foreground">
+            {title}
           </Text>
+          {description ? (
+            <Text className="text-xs text-muted-foreground" numberOfLines={1}>
+              {description}
+            </Text>
+          ) : null}
+        </VStack>
+        {activeReadout ? (
+          <VStack className="items-end gap-0.5">
+            <Text className="font-sans-semibold text-lg leading-tight tracking-tight text-foreground tabular-nums">
+              {activeReadout.value}
+            </Text>
+            {activeReadout.time ? (
+              <Text className="font-mono text-[10px] text-muted-foreground">
+                {activeReadout.time}
+              </Text>
+            ) : null}
+          </VStack>
         ) : null}
       </HStack>
 
+      {/* Legend chips */}
       {series.length > 0 ? (
-        <HStack className="flex-wrap gap-x-3 gap-y-0.5">
+        <HStack className="flex-wrap gap-1.5">
           {series.map((s) => {
             const val =
               activeIndex !== null ? s.values[activeIndex] : undefined;
             return (
-              <HStack key={s.id} className="items-center gap-1">
+              <HStack
+                key={s.id}
+                className="items-center gap-1.5 rounded-md border border-border/70 bg-background/40 px-2 py-1"
+              >
                 <Box
-                  className="h-1.5 w-1.5 rounded-full"
-                  style={{ backgroundColor: s.color }}
+                  className="h-2 w-2 rounded-[2px]"
+                  style={{
+                    backgroundColor: s.color,
+                    opacity: s.dashed ? 0.7 : 1,
+                  }}
                 />
                 <Text
-                  className="text-[11px] text-muted-foreground"
+                  className="font-sans-medium text-[11px] text-muted-foreground"
                   numberOfLines={1}
                 >
                   {s.label}
-                  {val != null ? ` ${formatValue(val)}` : ""}
                 </Text>
+                {val != null ? (
+                  <Text className="font-mono-medium text-[11px] text-foreground">
+                    {formatValue(val)}
+                  </Text>
+                ) : null}
               </HStack>
             );
           })}
         </HStack>
       ) : null}
 
-      {/* Edge-to-edge plot with Y ticks */}
-      <HStack className="mt-0.5 items-stretch gap-1.5">
-        <VStack className="w-10 justify-between py-0.5" style={{ height }}>
-          <Text className="text-right font-mono text-[10px] text-muted-foreground">
+      {/* Plot with Y ticks */}
+      <HStack className="items-stretch gap-2">
+        <VStack className="w-9 justify-between" style={{ height }}>
+          <Text className="text-right font-mono text-[10px] text-muted-foreground/80">
             {formatValue(safeMax)}
           </Text>
-          <Text className="text-right font-mono text-[10px] text-muted-foreground">
+          <Text className="text-right font-mono text-[10px] text-muted-foreground/80">
             {formatValue(safeMax / 2)}
           </Text>
-          <Text className="text-right font-mono text-[10px] text-muted-foreground">
+          <Text className="text-right font-mono text-[10px] text-muted-foreground/80">
             {formatValue(0)}
           </Text>
         </VStack>
@@ -300,7 +332,7 @@ export const MetricChart = React.memo(function MetricChart({
           {isLoading ? (
             <Skeleton
               variant="rounded"
-              className="w-full rounded-lg bg-secondary/70"
+              className="w-full rounded-md bg-secondary/60"
               style={{ height: height - 8 }}
             />
           ) : !hasData ? (
@@ -417,7 +449,7 @@ export const MetricChart = React.memo(function MetricChart({
       </HStack>
 
       {timeLabels ? (
-        <HStack className="justify-between pl-11.5">
+        <HStack className="-mt-1 justify-between pl-11">
           {timeLabels.map((label, idx) => (
             <Text
               key={`${label}-${idx}`}
@@ -428,6 +460,6 @@ export const MetricChart = React.memo(function MetricChart({
           ))}
         </HStack>
       ) : null}
-    </VStack>
+    </Card>
   );
 });

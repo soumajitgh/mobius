@@ -1,7 +1,22 @@
-import { X } from "lucide-react-native";
-import React, { useMemo } from "react";
-import { Modal, Pressable, ScrollView, View } from "react-native";
+import {
+  Activity,
+  ArrowDownUp,
+  Cpu,
+  HardDrive,
+  MemoryStick,
+  X,
+} from "lucide-react-native";
+import React, { useMemo, useState } from "react";
+import { Pressable } from "react-native";
 
+import {
+  Actionsheet,
+  ActionsheetBackdrop,
+  ActionsheetContent,
+  ActionsheetDragIndicator,
+  ActionsheetDragIndicatorWrapper,
+  ActionsheetScrollView,
+} from "@/components/ui/actionsheet";
 import { Box } from "@/components/ui/box";
 import { HStack } from "@/components/ui/hstack";
 import { Text } from "@/components/ui/text";
@@ -9,16 +24,15 @@ import { VStack } from "@/components/ui/vstack";
 import { seriesColorForSlot, themeColors } from "@/core/theme/tokens";
 
 import {
-  clampPercent,
   formatBytes,
   formatNumber,
   formatPercent,
   formatRate,
   sharePercent,
-  usageColor,
-  usageLevel,
+  splitBytes,
 } from "./format";
 import { MetricChart, type ChartSeriesInput } from "./metric-chart";
+import { KeyValue, StatCard, StatusBadge } from "./primitives";
 import type { MonitoringSandbox, SeriesBuffer } from "./use-monitoring";
 
 type SandboxInspectorModalProps = {
@@ -27,23 +41,19 @@ type SandboxInspectorModalProps = {
   onClose: () => void;
 };
 
-function HairlineBar({ percent, color }: { percent: number; color: string }) {
-  const widthPct = `${clampPercent(percent)}%` as const;
-  return (
-    <Box className="h-[3px] w-full overflow-hidden rounded-full bg-secondary">
-      <Box
-        className="h-full rounded-full"
-        style={{ width: widthPct, backgroundColor: color }}
-      />
-    </Box>
-  );
-}
-
 export function SandboxInspectorModal({
-  sandbox,
+  sandbox: liveSandbox,
   series,
   onClose,
 }: SandboxInspectorModalProps) {
+  // Keep the last sandbox mounted while the sheet animates closed.
+  const [retained, setRetained] = useState<MonitoringSandbox | null>(
+    liveSandbox,
+  );
+  if (liveSandbox && liveSandbox !== retained) setRetained(liveSandbox);
+  const sandbox = liveSandbox ?? retained;
+  const isOpen = Boolean(liveSandbox);
+
   const sandboxSeries = useMemo(() => {
     if (!sandbox || !series) return null;
     return (
@@ -54,7 +64,7 @@ export function SandboxInspectorModal({
   const color = sandbox ? seriesColorForSlot(sandbox.slot) : "#338ced";
 
   const cpuChartSeries = useMemo<ChartSeriesInput[]>(() => {
-    if (!sandbox || !sandboxSeries) return [];
+    if (!sandboxSeries) return [];
     return [
       {
         id: "cpu",
@@ -64,10 +74,10 @@ export function SandboxInspectorModal({
         fill: true,
       },
     ];
-  }, [sandbox, sandboxSeries, color]);
+  }, [sandboxSeries, color]);
 
   const memChartSeries = useMemo<ChartSeriesInput[]>(() => {
-    if (!sandbox || !sandboxSeries) return [];
+    if (!sandboxSeries) return [];
     return [
       {
         id: "mem",
@@ -77,204 +87,202 @@ export function SandboxInspectorModal({
         fill: true,
       },
     ];
-  }, [sandbox, sandboxSeries, color]);
+  }, [sandboxSeries, color]);
 
   if (!sandbox) return null;
 
-  const cpuLevel = usageLevel(sandbox.cpu_percent);
   const memShare = sharePercent(
     sandbox.mem_used_bytes,
     sandbox.mem_limit_bytes,
   );
-  const memLevel = usageLevel(memShare);
+  const memSplit = splitBytes(sandbox.mem_used_bytes);
   const memCeiling =
     sandboxSeries?.memLimitBytes || sandbox.mem_limit_bytes || 1024 ** 3;
 
-  return (
-    <Modal
-      visible={Boolean(sandbox)}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-    >
-      <Pressable onPress={onClose} className="flex-1 justify-end bg-black/65">
-        <View
-          onStartShouldSetResponder={() => true}
-          className="max-h-[82%] rounded-t-2xl border-t border-border bg-background"
-        >
-          {/* Drag handle */}
-          <Box className="mx-auto mt-2.5 h-1 w-9 rounded-full bg-secondary" />
+  const subtitle = [
+    sandbox.project_name,
+    sandbox.running && sandbox.status ? sandbox.status : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
-          {/* Header */}
-          <HStack className="items-start justify-between gap-3 border-b border-border/70 px-4 py-3">
-            <HStack className="min-w-0 flex-1 items-center gap-2.5">
+  return (
+    <Actionsheet isOpen={isOpen} onClose={onClose}>
+      <ActionsheetBackdrop className="bg-black/70" />
+      <ActionsheetContent className="max-h-[88%] rounded-t-2xl border-t border-border bg-background px-0 pt-1 pb-0">
+        <ActionsheetDragIndicatorWrapper className="py-2">
+          <ActionsheetDragIndicator className="h-1 w-10 bg-secondary" />
+        </ActionsheetDragIndicatorWrapper>
+
+        {/* Header */}
+        <HStack className="w-full items-start justify-between gap-3 border-b border-border px-4 pt-1 pb-4">
+          <HStack className="min-w-0 flex-1 items-center gap-3">
+            <Box
+              className="h-10 w-10 items-center justify-center rounded-xl border"
+              style={{
+                backgroundColor: sandbox.running
+                  ? `${color}24`
+                  : themeColors.secondary,
+                borderColor: sandbox.running
+                  ? `${color}59`
+                  : themeColors.border,
+              }}
+            >
               <Box
                 className="h-2.5 w-2.5 rounded-full"
                 style={{
                   backgroundColor: sandbox.running
                     ? color
-                    : "rgba(161,161,161,0.35)",
+                    : themeColors.mutedForeground,
                 }}
               />
-              <VStack className="min-w-0 flex-1">
-                <Text
-                  className="font-sans-semibold text-base text-foreground"
-                  numberOfLines={1}
-                >
-                  {sandbox.name}
-                </Text>
-                <HStack className="items-center gap-1.5">
+            </Box>
+            <VStack className="min-w-0 flex-1 gap-1">
+              <Text
+                className="font-sans-semibold text-base text-foreground"
+                numberOfLines={1}
+              >
+                {sandbox.name}
+              </Text>
+              <HStack className="items-center gap-2">
+                <StatusBadge
+                  label={sandbox.running ? "Running" : "Stopped"}
+                  color={
+                    sandbox.running
+                      ? themeColors.statusReady
+                      : themeColors.mutedForeground
+                  }
+                />
+                {subtitle ? (
                   <Text
-                    className="font-mono text-[11px]"
-                    style={{
-                      color: sandbox.running
-                        ? themeColors.statusReady
-                        : themeColors.mutedForeground,
-                    }}
+                    className="min-w-0 flex-1 text-xs text-muted-foreground"
+                    numberOfLines={1}
                   >
-                    {sandbox.running ? "running" : "stopped"}
+                    {subtitle}
                   </Text>
-                  {sandbox.project_name ? (
-                    <Text
-                      className="text-xs text-muted-foreground"
-                      numberOfLines={1}
-                    >
-                      · {sandbox.project_name}
-                    </Text>
-                  ) : null}
-                  {sandbox.running && sandbox.status ? (
-                    <Text
-                      className="text-xs text-muted-foreground"
-                      numberOfLines={1}
-                    >
-                      · {sandbox.status}
-                    </Text>
-                  ) : null}
-                </HStack>
-              </VStack>
-            </HStack>
-
-            <Pressable
-              onPress={onClose}
-              accessibilityLabel="Close sandbox inspector"
-              className="h-8 w-8 items-center justify-center rounded-full bg-secondary active:opacity-75"
-            >
-              <X size={15} strokeWidth={2} color={themeColors.foreground} />
-            </Pressable>
+                ) : null}
+              </HStack>
+            </VStack>
           </HStack>
 
-          <ScrollView
-            contentContainerClassName="gap-3 px-4 py-3 pb-8"
-            showsVerticalScrollIndicator={false}
+          <Pressable
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel="Close sandbox inspector"
+            className="h-8 w-8 items-center justify-center rounded-md border border-border bg-card active:bg-secondary"
           >
-            {/* Current live metrics */}
-            {sandbox.running ? (
-              <VStack className="border-b border-border/70 pb-3" space="sm">
-                <HStack className="gap-5">
-                  <VStack className="flex-1 gap-1">
-                    <HStack className="items-baseline justify-between">
-                      <Text className="text-[11px] text-muted-foreground">
-                        CPU
-                      </Text>
-                      <Text className="font-mono text-[10px] text-muted-foreground">
-                        {sandbox.warm
-                          ? `${formatNumber(sandbox.cores)} / ${formatNumber(sandbox.cpu_limit)}c`
-                          : "measuring"}
-                      </Text>
-                    </HStack>
-                    <Text className="font-sans-semibold text-xl tracking-tight text-foreground tabular-nums">
-                      {sandbox.warm ? formatPercent(sandbox.cpu_percent) : "—"}
-                    </Text>
-                    <HairlineBar
-                      percent={sandbox.warm ? sandbox.cpu_percent : 0}
-                      color={usageColor(cpuLevel)}
-                    />
-                  </VStack>
+            <X size={15} strokeWidth={2} color={themeColors.foreground} />
+          </Pressable>
+        </HStack>
 
-                  <VStack className="flex-1 gap-1">
-                    <HStack className="items-baseline justify-between">
-                      <Text className="text-[11px] text-muted-foreground">
-                        MEMORY
-                      </Text>
-                      <Text className="font-mono text-[10px] text-muted-foreground">
-                        {formatNumber(memShare)}%
-                      </Text>
-                    </HStack>
-                    <Text className="font-sans-semibold text-xl tracking-tight text-foreground tabular-nums">
-                      {formatBytes(sandbox.mem_used_bytes)}
-                    </Text>
-                    <HairlineBar
-                      percent={memShare}
-                      color={usageColor(memLevel)}
-                    />
-                    <Text className="font-mono text-[10px] text-muted-foreground">
-                      of {formatBytes(sandbox.mem_limit_bytes)}
-                    </Text>
-                  </VStack>
-                </HStack>
-
-                {/* PIDs & I/O */}
-                <HStack className="flex-wrap justify-between gap-y-1 pt-1">
-                  <Text className="font-mono text-[11px] text-muted-foreground">
-                    PIDs {sandbox.pids}
-                    {sandbox.pid_limit > 0 ? `/${sandbox.pid_limit}` : ""}
-                  </Text>
-                  <Text className="font-mono text-[11px] text-muted-foreground">
-                    Net {formatRate(sandbox.net_rx_bytes_per_sec)}↓{" "}
-                    {formatRate(sandbox.net_tx_bytes_per_sec)}↑
-                  </Text>
-                  <Text className="font-mono text-[11px] text-muted-foreground">
-                    Disk {formatRate(sandbox.disk_read_bytes_per_sec)}R{" "}
-                    {formatRate(sandbox.disk_write_bytes_per_sec)}W
-                  </Text>
-                </HStack>
-              </VStack>
-            ) : null}
-
-            {/* Dedicated single-sandbox CPU & Memory charts */}
-            {sandboxSeries && series ? (
-              <VStack className="divide-y divide-border/60">
-                <MetricChart
-                  title="Sandbox CPU"
-                  readout={
-                    sandbox.running && sandbox.warm
-                      ? formatPercent(sandbox.cpu_percent)
-                      : undefined
+        <ActionsheetScrollView
+          className="w-full"
+          contentContainerClassName="gap-3 px-4 pt-4 pb-10"
+          showsVerticalScrollIndicator={false}
+        >
+          {sandbox.running ? (
+            <>
+              <HStack className="gap-3">
+                <StatCard
+                  label="CPU"
+                  icon={Cpu}
+                  value={sandbox.warm ? formatNumber(sandbox.cpu_percent) : "—"}
+                  unit={sandbox.warm ? "%" : undefined}
+                  hint={
+                    sandbox.warm
+                      ? `${formatNumber(sandbox.cores)} of ${formatNumber(sandbox.cpu_limit)} cores`
+                      : "Measuring…"
                   }
-                  timestamps={series.timestamps}
-                  series={cpuChartSeries}
-                  gapMs={series.gapMs}
-                  spanMs={series.spanMs}
-                  maxValue={100}
-                  formatValue={(v) => `${Math.round(v)}%`}
-                  emptyMessage="No CPU samples in this window."
-                  height={132}
+                  percent={sandbox.warm ? sandbox.cpu_percent : 0}
                 />
-                <MetricChart
-                  title="Sandbox Memory"
-                  readout={
-                    sandbox.running
-                      ? formatBytes(sandbox.mem_used_bytes)
-                      : undefined
-                  }
-                  timestamps={series.timestamps}
-                  series={memChartSeries}
-                  gapMs={series.gapMs}
-                  spanMs={series.spanMs}
-                  maxValue={memCeiling}
-                  formatValue={(v) => formatBytes(v)}
-                  emptyMessage="No memory samples in this window."
-                  height={132}
+                <StatCard
+                  label="Memory"
+                  icon={MemoryStick}
+                  value={memSplit.value}
+                  unit={memSplit.unit}
+                  hint={`${formatNumber(memShare)}% of ${formatBytes(sandbox.mem_limit_bytes)}`}
+                  percent={memShare}
                 />
-              </VStack>
-            ) : (
-              <Text className="py-6 text-center text-xs text-muted-foreground">
-                No history recorded for this sandbox in the selected range.
+              </HStack>
+
+              <HStack className="gap-2">
+                <KeyValue
+                  icon={Activity}
+                  label="Processes"
+                  value={`${sandbox.pids}${
+                    sandbox.pid_limit > 0 ? ` / ${sandbox.pid_limit}` : ""
+                  }`}
+                />
+                <KeyValue
+                  icon={ArrowDownUp}
+                  label="Network"
+                  value={`↓${formatRate(sandbox.net_rx_bytes_per_sec)}  ↑${formatRate(sandbox.net_tx_bytes_per_sec)}`}
+                />
+              </HStack>
+              <HStack className="gap-2">
+                <KeyValue
+                  icon={HardDrive}
+                  label="Disk read"
+                  value={formatRate(sandbox.disk_read_bytes_per_sec)}
+                />
+                <KeyValue
+                  icon={HardDrive}
+                  label="Disk write"
+                  value={formatRate(sandbox.disk_write_bytes_per_sec)}
+                />
+              </HStack>
+            </>
+          ) : null}
+
+          {sandboxSeries && series ? (
+            <>
+              <MetricChart
+                title="CPU"
+                description="Usage as % of the sandbox CPU limit"
+                readout={
+                  sandbox.running && sandbox.warm
+                    ? formatPercent(sandbox.cpu_percent)
+                    : undefined
+                }
+                timestamps={series.timestamps}
+                series={cpuChartSeries}
+                gapMs={series.gapMs}
+                spanMs={series.spanMs}
+                maxValue={100}
+                formatValue={(v) => `${Math.round(v)}%`}
+                emptyMessage="No CPU samples in this window."
+                height={128}
+              />
+              <MetricChart
+                title="Memory"
+                description={`Resident memory · limit ${formatBytes(memCeiling)}`}
+                readout={
+                  sandbox.running
+                    ? formatBytes(sandbox.mem_used_bytes)
+                    : undefined
+                }
+                timestamps={series.timestamps}
+                series={memChartSeries}
+                gapMs={series.gapMs}
+                spanMs={series.spanMs}
+                maxValue={memCeiling}
+                formatValue={(v) => formatBytes(v)}
+                emptyMessage="No memory samples in this window."
+                height={128}
+              />
+            </>
+          ) : (
+            <VStack className="items-center gap-1 rounded-xl border border-dashed border-border py-8">
+              <Text className="font-sans-medium text-sm text-foreground">
+                No history
               </Text>
-            )}
-          </ScrollView>
-        </View>
-      </Pressable>
-    </Modal>
+              <Text className="text-xs text-muted-foreground">
+                Nothing recorded for this sandbox in the selected range.
+              </Text>
+            </VStack>
+          )}
+        </ActionsheetScrollView>
+      </ActionsheetContent>
+    </Actionsheet>
   );
 }
