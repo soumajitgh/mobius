@@ -64,6 +64,11 @@ func (a projectAdmin) sessionRoutes(r chi.Router, limit func(http.Handler) http.
 	r.Get(base+"/status", a.sessionStatus)
 	r.Get(base+"/changes", a.sessionChangesPage)
 	r.Get(base+"/changes/diff", a.sessionChangesDiff)
+	r.Get(base+"/pr", a.sessionPRDialog)
+	r.With(limit).Post(base+"/pr", a.submitSessionPR)
+	r.With(limit).Post(base+"/pr/draft", a.regeneratePRDraft)
+	r.With(limit).Post(base+"/pr/refresh", a.refreshSessionPR)
+	r.With(limit).Post(base+"/push", a.pushSessionBranch)
 	r.Get(base+"/terminal", a.sessionTerminalPage)
 	r.With(limit).Post(base+"/terminals", a.openTerminal)
 	r.Post(base+"/terminals/{terminal}/close", a.closeTerminal)
@@ -100,20 +105,27 @@ func (a projectAdmin) navSessions(ctx context.Context) map[string][]components.N
 	out := map[string][]components.NavSession{}
 	for _, s := range sessions {
 		url := sessionURL(s.ProjectID, s.ID)
-		out[s.ProjectID] = append(out[s.ProjectID], components.NavSession{
+		nav := components.NavSession{
 			ID: s.ID, Title: s.Title, Href: url, Status: sandboxLifecycle(s, activity), Starred: s.Starred(),
 			DeleteAction: url + "/delete",
 			RenameAction: a.renameAction(url),
 			StarAction:   a.starAction(url),
-		})
+		}
+		if s.PR != nil && s.PR.Number > 0 {
+			nav.PRNumber = s.PR.Number
+			nav.PRState = s.PR.State
+		}
+		out[s.ProjectID] = append(out[s.ProjectID], nav)
 	}
 	return out
 }
 
 type navSessionState struct {
-	Status string `json:"status"`
-	Label  string `json:"label"`
-	Title  string `json:"title"`
+	Status   string `json:"status"`
+	Label    string `json:"label"`
+	Title    string `json:"title"`
+	PRNumber int    `json:"pr_number,omitempty"`
+	PRState  string `json:"pr_state,omitempty"`
 }
 
 // navSessionsStatus returns each owned session's current sidebar lifecycle
@@ -133,11 +145,16 @@ func (a projectAdmin) navSessionsStatus(w http.ResponseWriter, r *http.Request) 
 			continue
 		}
 		status := sandboxLifecycle(s, activity)
-		out[s.ID] = navSessionState{
+		st := navSessionState{
 			Status: status,
 			Label:  components.SessionStatusLabel(status),
 			Title:  s.Title,
 		}
+		if s.PR != nil && s.PR.Number > 0 {
+			st.PRNumber = s.PR.Number
+			st.PRState = s.PR.State
+		}
+		out[s.ID] = st
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
@@ -249,6 +266,10 @@ func (a projectAdmin) sessionView(r *http.Request, s *session.Session) pages.Ses
 	}
 	if a.changes() != nil {
 		view.ChangesURL = sessionURL(s.ProjectID, s.ID) + "/changes"
+	}
+	if a.prService() != nil {
+		view.PRURL = sessionURL(s.ProjectID, s.ID) + "/pr"
+		view.PR = prBadgeFrom(s.PR)
 	}
 	view.RenameAction = a.renameAction(sessionURL(s.ProjectID, s.ID))
 	view.Starred = s.Starred()

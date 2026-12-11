@@ -2378,6 +2378,125 @@
   .monitor-alert svg {
     @apply mt-0.5;
   }
+
+  /* Pull request header pill, sidebar badge, and dialog */
+  .session-pr-button {
+    @apply inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent;
+  }
+
+  .session-pr-button svg,
+  .changes-pr-tool svg {
+    @apply size-3.5 shrink-0 fill-none stroke-current;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .session-pr-state,
+  .pr-state-badge {
+    @apply inline-flex items-center rounded-full px-1.5 py-0.5 text-[0.6875rem] font-medium leading-none;
+    background: color-mix(in oklch, var(--status-ready) 18%, transparent);
+    color: var(--status-ready);
+  }
+
+  .session-pr-button[data-pr-state="draft"] .session-pr-state,
+  .pr-state-badge[data-pr-state="draft"] {
+    background: color-mix(in oklch, var(--muted-foreground) 18%, transparent);
+    color: var(--muted-foreground);
+  }
+
+  .session-pr-button[data-pr-state="merged"] .session-pr-state,
+  .pr-state-badge[data-pr-state="merged"] {
+    background: color-mix(in oklch, oklch(0.7 0.16 295) 18%, transparent);
+    color: oklch(0.76 0.14 295);
+  }
+
+  .session-pr-button[data-pr-state="closed"] .session-pr-state,
+  .pr-state-badge[data-pr-state="closed"] {
+    background: color-mix(in oklch, var(--destructive) 18%, transparent);
+    color: var(--destructive);
+  }
+
+  .admin-nav-session-pr {
+    @apply shrink-0 rounded px-1 py-0.5 font-mono text-[0.6875rem] leading-none text-muted-foreground;
+    background: color-mix(in oklch, var(--status-ready) 14%, transparent);
+    color: var(--status-ready);
+  }
+
+  .admin-nav-session-pr[data-pr-state="draft"] {
+    background: color-mix(in oklch, var(--muted-foreground) 14%, transparent);
+    color: var(--muted-foreground);
+  }
+
+  .admin-nav-session-pr[data-pr-state="merged"] {
+    background: color-mix(in oklch, oklch(0.7 0.16 295) 16%, transparent);
+    color: oklch(0.76 0.14 295);
+  }
+
+  .admin-nav-session-pr[data-pr-state="closed"] {
+    background: color-mix(in oklch, var(--destructive) 16%, transparent);
+    color: var(--destructive);
+  }
+
+  .pr-dialog-body {
+    @apply grid gap-4;
+  }
+
+  .pr-dialog-content {
+    @apply grid gap-4;
+  }
+
+  .pr-meta-row {
+    @apply flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground;
+  }
+
+  .pr-branch-pill {
+    @apply inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1 font-mono text-[0.75rem] text-foreground;
+  }
+
+  .pr-diff-stats {
+    @apply inline-flex items-center gap-1.5 font-mono text-xs;
+  }
+
+  .pr-existing-card {
+    @apply grid gap-2.5 rounded-lg border border-border bg-muted/30 p-3;
+  }
+
+  .pr-existing-header {
+    @apply flex items-center gap-2 text-sm;
+  }
+
+  .pr-existing-actions {
+    @apply flex flex-wrap items-center gap-2;
+  }
+
+  .pr-form {
+    @apply grid gap-3;
+  }
+
+  .pr-field-header {
+    @apply flex items-center gap-2;
+  }
+
+  .pr-field-header .label {
+    @apply mr-auto;
+  }
+
+  .pr-auto-badge {
+    @apply rounded-full border border-border px-2 py-0.5 text-[0.6875rem] text-muted-foreground;
+  }
+
+  .pr-textarea {
+    @apply min-h-28 font-mono text-xs;
+  }
+
+  .pr-checkbox {
+    @apply inline-flex items-center gap-2 text-sm text-muted-foreground;
+  }
+
+  .pr-actions-row {
+    @apply flex flex-wrap items-center justify-end gap-2 pt-2;
+  }
 }
 
 .dark {

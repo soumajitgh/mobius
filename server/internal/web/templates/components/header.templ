@@ -159,6 +159,9 @@ templ sidebarProjectList(section string, projects []NavProject) {
 												<span class="admin-nav-session-dot" data-status={ session.Status } title={ SessionStatusLabel(session.Status) }></span>
 											</span>
 											<span class="min-w-0 flex-1 truncate">{ session.Title }</span>
+											if session.PRNumber > 0 {
+												<span class="admin-nav-session-pr" data-pr-state={ session.PRState } title={ fmt.Sprintf("Pull Request #%d (%s)", session.PRNumber, session.PRState) }>#{ strconv.Itoa(session.PRNumber) }</span>
+											}
 											<span class="admin-nav-session-star" data-session-star aria-hidden="true" hidden?={ !session.Starred } title="Pinned">
 												<svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
 											</span>

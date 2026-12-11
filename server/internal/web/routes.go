@@ -168,11 +168,18 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 // stream, which stays open while the page does.
 func requestTimeout(next http.Handler) http.Handler {
 	timed := middleware.Timeout(10 * time.Second)(next)
+	prTimed := middleware.Timeout(30 * time.Second)(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Event streams and terminal sockets stay open.
 		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, projectsPath+"/") &&
 			(strings.HasSuffix(r.URL.Path, "/stream") || strings.HasSuffix(r.URL.Path, "/socket")) {
 			next.ServeHTTP(w, r)
+			return
+		}
+		// PR draft generation may call an LLM and read git diffs.
+		if strings.HasPrefix(r.URL.Path, projectsPath+"/") &&
+			(strings.HasSuffix(r.URL.Path, "/pr") || strings.HasSuffix(r.URL.Path, "/pr/draft")) {
+			prTimed.ServeHTTP(w, r)
 			return
 		}
 		timed.ServeHTTP(w, r)

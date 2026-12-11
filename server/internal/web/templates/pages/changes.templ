@@ -28,6 +28,10 @@ type ChangesView struct {
 	Additions, Deletions int
 	// Truncated reports files left out of a very large diff.
 	Truncated bool
+	// PRURL opens the session's PR dialog from the Changes toolbar.
+	PRURL string
+	// PR is the session's tracked pull request, if any.
+	PR *PRBadge
 }
 
 // ChangeDir groups the changed files of one directory; Path is empty for the
@@ -185,6 +189,23 @@ templ ChangesPanel(v ChangesView) {
 					if v.Files > 0 {
 						<span class="changes-progress" data-changes-progress aria-live="polite"></span>
 						<button type="button" class="changes-tool" data-changes-fold>Collapse all</button>
+					}
+					if v.PRURL != "" && (v.Files > 0 || (v.PR != nil && v.PR.Number > 0)) {
+						<a
+							href={ templ.SafeURL(v.PRURL) }
+							class="changes-tool changes-pr-tool"
+							data-dialog-open="session-pr-dialog"
+							hx-get={ v.PRURL }
+							hx-target="#session-pr-dialog-body"
+							hx-swap="innerHTML"
+						>
+							@prIcon()
+							if v.PR != nil && v.PR.Number > 0 {
+								PR #{ strconv.Itoa(v.PR.Number) }
+							} else {
+								Create PR
+							}
+						</a>
 					}
 					<button
 						type="button"
