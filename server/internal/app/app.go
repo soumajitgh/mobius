@@ -27,6 +27,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/runner"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/sandbox/docker"
+	"github.com/soumajitgh/mobius/server/internal/secretstore"
 	"github.com/soumajitgh/mobius/server/internal/session"
 	"github.com/soumajitgh/mobius/server/internal/system"
 	"github.com/soumajitgh/mobius/server/internal/web"
@@ -88,6 +89,11 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if err != nil {
 		return fmt.Errorf("configure Git providers: %w", err)
 	}
+	secretStore, err := secretstore.New(db.Pool, cfg.Secret)
+	if err != nil {
+		return fmt.Errorf("configure secret store: %w", err)
+	}
+	secretRegistry := secretstore.NewRegistry(secretStore, gitService.SecretSource())
 	identityStore := identitysqlite.New(db.DB)
 	syncKeys := syncEnvironmentKeysHook(identityStore, llmService, cfg.LLMEnvironment)
 	syncGit := syncGitTokensHook(identityStore, gitService, cfg.GitEnvironment, logger)
@@ -133,8 +139,10 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	}
 	sessions, err := session.New(ctx, db.Pool, session.Options{
 		Runtime: sandboxes, Workspace: workspace, Projects: projects, Git: gitService,
-		Profiles: llmService, TitleGenerator: session.NewEinoTitleGenerator(llmService, llmService),
-		Notifier: notifier, Logger: logger,
+		Secrets: secretRegistry, Profiles: llmService,
+		TitleGenerator:   session.NewEinoTitleGenerator(llmService, llmService),
+		PRDraftGenerator: session.NewEinoPRDraftGenerator(llmService, llmService),
+		Notifier:         notifier, Logger: logger,
 	})
 	if err != nil {
 		return err

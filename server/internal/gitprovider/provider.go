@@ -102,6 +102,37 @@ type RepositoryBrowser interface {
 	CloneURL(repo Repository) string
 }
 
+// Pull request lifecycle states.
+const (
+	PRStateDraft  = "draft"
+	PRStateOpen   = "open"
+	PRStateMerged = "merged"
+	PRStateClosed = "closed"
+)
+
+// PullRequest describes a pull/merge request on a Git hosting provider.
+type PullRequest struct {
+	Number int
+	URL    string
+	Title  string
+	// State is one of PRStateDraft, PRStateOpen, PRStateMerged, or PRStateClosed.
+	State string
+	Draft bool
+	Base  string
+	Head  string
+}
+
+// PullRequestReader is optionally implemented by providers that can look up
+// pull requests for a repository.
+type PullRequestReader interface {
+	// PullRequestByBranch returns the latest pull request whose head branch
+	// matches branch, or (nil, nil) when none exists.
+	PullRequestByBranch(ctx context.Context, token string, repo Repository, branch string) (*PullRequest, error)
+	// PullRequest returns the pull request with the given number, or (nil, nil)
+	// when it does not exist.
+	PullRequest(ctx context.Context, token string, repo Repository, number int) (*PullRequest, error)
+}
+
 // Registry lists the providers this server supports, in display order.
 type Registry struct{ providers []Provider }
 

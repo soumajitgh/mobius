@@ -52,8 +52,20 @@ type Session struct {
 	// StarredAt is when the session was starred (pinned under its project);
 	// zero when not starred.
 	StarredAt time.Time
+	// PR holds the pull request associated with this session's branch, if any.
+	PR        *PullRequest
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+
+// PullRequest tracks the pull request opened for a session's branch.
+type PullRequest struct {
+	Number   int
+	URL      string
+	State    string
+	Title    string
+	Base     string
+	SyncedAt time.Time
 }
 
 // Starred reports whether the session is pinned in the sidebar.

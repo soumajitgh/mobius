@@ -480,6 +480,7 @@ func (m *Manager) finishTurn(id string, state *turnState) {
 		m.notify(state.session, NotifyTurnFailed, "The turn failed.")
 	default:
 		m.notify(state.session, NotifyTurnEnded, "The agent finished.")
+		m.launchPRSync(state.session)
 	}
 }
 
