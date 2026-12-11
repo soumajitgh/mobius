@@ -81,6 +81,90 @@
     if (message && !window.confirm(message)) event.preventDefault();
   });
 
+  // Star or unstar a session in place and pin/unpin it in the sidebar.
+  // Without JavaScript, the same form submits normally and redirects back.
+  function syncStarUI(sessionID, projectID, starred) {
+    const state = String(starred);
+    const next = String(!starred);
+    const selector = `[data-star-form][data-session-id="${CSS.escape(sessionID)}"]`;
+    document.querySelectorAll(selector).forEach(form => {
+      const input = form.querySelector('input[name="starred"]');
+      if (input) input.value = next;
+      const headerBtn = form.querySelector('.session-star-button');
+      if (headerBtn) {
+        headerBtn.dataset.starred = state;
+        headerBtn.setAttribute('aria-pressed', state);
+        headerBtn.setAttribute('aria-label', starred ? 'Unstar session' : 'Star session');
+        headerBtn.title = starred ? 'Unpin from project' : 'Pin to top of project';
+      }
+      const menuBtn = form.querySelector('.admin-nav-star-item');
+      if (menuBtn) {
+        menuBtn.dataset.starred = state;
+        const label = menuBtn.querySelector('[data-star-menu-label]');
+        if (label) label.textContent = starred ? 'Unstar session' : 'Star session';
+      }
+      const popover = form.closest('[popover]');
+      if (popover && typeof popover.hidePopover === 'function') {
+        try {
+          popover.hidePopover();
+        } catch {
+          // Ignore if already closed.
+        }
+      }
+    });
+
+    const row = document.querySelector(`.admin-nav-session-row[data-session-id="${CSS.escape(sessionID)}"]`);
+    if (!row) return;
+    row.dataset.starred = state;
+    const badge = row.querySelector('[data-session-star]');
+    if (badge) badge.hidden = !starred;
+    const sr = row.querySelector('[data-session-sr-star]');
+    if (sr) sr.textContent = starred ? ', Pinned' : '';
+
+    const list = projectID ? document.getElementById(`nav-sessions-${projectID}`) : row.parentElement;
+    if (!list || row.parentElement !== list) return;
+    if (starred) {
+      list.prepend(row);
+    } else {
+      const firstUnstarred = Array.from(list.children).find(
+        el => el !== row && el.dataset.starred !== 'true',
+      );
+      if (firstUnstarred) {
+        list.insertBefore(row, firstUnstarred);
+      } else {
+        list.append(row);
+      }
+    }
+  }
+
+  document.addEventListener('submit', async event => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-star-form')) return;
+    event.preventDefault();
+    const button = form.querySelector('button[type="submit"]');
+    if (button) button.disabled = true;
+    try {
+      const response = await fetch(form.action, {
+        method: 'POST',
+        headers: {
+          'Mobius-Nav': '1',
+          Accept: 'application/json',
+        },
+        body: new URLSearchParams(new FormData(form)),
+      });
+      if (!response.ok) {
+        form.submit();
+        return;
+      }
+      const data = await response.json();
+      syncStarUI(form.dataset.sessionId || '', form.dataset.projectId || '', Boolean(data.starred));
+    } catch {
+      form.submit();
+    } finally {
+      if (button) button.disabled = false;
+    }
+  });
+
   // Keep sidebar session status dots and titles up to date without reloading.
   const statusIntervalMs = 2000;
   let statusTimer = null;

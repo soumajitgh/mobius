@@ -463,6 +463,68 @@ func TestStartingSessionShowsChatSkeleton(t *testing.T) {
 	}
 }
 
+func TestStarSession(t *testing.T) {
+	f := newFixture(t, nil, withProjects)
+	saveProfile(t, f)
+	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	loc1 := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false).Header().Get("Location")
+	f.waitFor(t, loc1+"/status", "Session ready")
+	loc2 := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false).Header().Get("Location")
+	f.waitFor(t, loc2+"/status", "Session ready")
+	id1 := loc1[strings.LastIndex(loc1, "/")+1:]
+	id2 := loc2[strings.LastIndex(loc2, "/")+1:]
+
+	// Session header renders the unstarred star button initially.
+	page := f.request("GET", loc2, f.first, nil, false)
+	if page.Code != 200 {
+		t.Fatalf("GET %s = %d", loc2, page.Code)
+	}
+	if !strings.Contains(page.Body.String(), `class="session-star-button" data-starred="false"`) {
+		t.Fatalf("expected unstarred header button on session page")
+	}
+
+	// Standard form POST stars session 2 and redirects back.
+	w := f.request("POST", loc2+"/star", f.first, url.Values{"starred": {"true"}, "return": {loc2}}, false)
+	if w.Code != 303 || w.Header().Get("Location") != loc2 {
+		t.Fatalf("POST star = %d %q, want 303 %q", w.Code, w.Header().Get("Location"), loc2)
+	}
+
+	// Sidebar now pins session 2 above session 1 and shows its star badge.
+	page = f.request("GET", loc2, f.first, nil, false)
+	html := page.Body.String()
+	if !strings.Contains(html, `class="session-star-button" data-starred="true"`) {
+		t.Fatalf("expected starred header button after starring")
+	}
+	pos2 := strings.Index(html, `data-session-id="`+id2+`" data-starred="true"`)
+	pos1 := strings.Index(html, `data-session-id="`+id1+`" data-starred="false"`)
+	if pos2 < 0 || pos1 < 0 || pos2 > pos1 {
+		t.Fatalf("expected starred session %s before unstarred %s in sidebar (pos2=%d, pos1=%d)", id2, id1, pos2, pos1)
+	}
+
+	// AJAX POST with Mobius-Nav header unstars and returns JSON.
+	req := httptest.NewRequest("POST", "http://127.0.0.1"+loc2+"/star", strings.NewReader("starred=false"))
+	req.RemoteAddr = "127.0.0.1:54321"
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Mobius-Nav", "1")
+	req.Header.Set("Origin", "http://127.0.0.1")
+	req.AddCookie(&http.Cookie{Name: "mobius_access", Value: f.first.token})
+	rec := httptest.NewRecorder()
+	f.router.ServeHTTP(rec, req)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"starred":false`) {
+		t.Fatalf("AJAX unstar = %d %q", rec.Code, rec.Body.String())
+	}
+
+	// Starring a missing session returns 404.
+	missing := f.request("POST", "/web/projects/"+p.ID+"/sessions/missing12345/star", f.first, url.Values{"starred": {"true"}}, false)
+	if missing.Code != 404 {
+		t.Fatalf("missing session star = %d, want 404", missing.Code)
+	}
+}
+
 func TestNavSessionsStatusEndpoint(t *testing.T) {
 	f := newFixture(t, nil, withProjects)
 	saveProfile(t, f)

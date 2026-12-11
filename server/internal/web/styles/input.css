@@ -32,6 +32,7 @@
 .dark {
   --accent: oklch(0.269 0 0);
   --sidebar-ring: var(--ring);
+  --star: oklch(0.84 0.17 85);
 }
 
 @layer components {
@@ -320,6 +321,36 @@
     @apply grid size-[1.125rem] shrink-0 place-items-center;
   }
 
+  /* Starred sessions show a yellow star at the row's right edge; it fades out
+     when the row's hover actions appear so they never overlap. */
+  .admin-nav-session-star {
+    @apply mr-1 grid size-4 shrink-0 place-items-center transition-opacity duration-150;
+    color: var(--star);
+  }
+
+  .admin-nav-session-star[hidden] {
+    display: none;
+  }
+
+  .admin-nav-session-star svg {
+    @apply size-3.5;
+    fill: currentColor;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linejoin: round;
+  }
+
+  .admin-nav-session-row:hover .admin-nav-session-star,
+  .admin-nav-session-row:focus-within .admin-nav-session-star,
+  .admin-nav-session-row:has(:popover-open) .admin-nav-session-star {
+    @apply opacity-0;
+  }
+
+  .admin-nav-star-item[data-starred="true"] svg {
+    color: var(--star);
+    fill: currentColor;
+  }
+
   .admin-nav-session-dot {
     @apply size-2 rounded-full;
     background: var(--muted-foreground);
@@ -478,6 +509,45 @@
 
   .session-page:not(:has(> .chat, > .changes, > .terminal)) {
     @apply overflow-y-auto;
+  }
+
+  /* Header star button: pins or unpins the session under its project in the
+     sidebar. Filled yellow when starred, outline when unstarred. */
+  .session-star-form {
+    @apply flex shrink-0 items-center;
+  }
+
+  .session-star-button {
+    @apply grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .session-star-button:hover {
+    color: var(--star);
+  }
+
+  .session-star-button[data-starred="true"] {
+    color: var(--star);
+  }
+
+  .session-star-button[data-starred="true"]:hover {
+    background: color-mix(in oklch, var(--star) 14%, transparent);
+  }
+
+  .session-star-button svg {
+    @apply size-4 fill-none stroke-current transition-transform duration-150;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .session-star-button[data-starred="true"] svg {
+    fill: currentColor;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .session-star-button:active svg {
+      transform: scale(0.86);
+    }
   }
 
   /* The session's vertical three-dot actions button. */

@@ -2,6 +2,7 @@ package components
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -146,7 +147,7 @@ templ sidebarProjectList(section string, projects []NavProject) {
 						if len(p.Sessions) > 0 {
 							<ul id={ "nav-sessions-" + p.ID } class="admin-nav-sessions" aria-label={ p.Name + " sessions" } hidden?={ sessionsFolded(p, section) }>
 								for _, session := range p.Sessions {
-									<li class="admin-nav-row admin-nav-session-row" data-session-id={ session.ID }>
+									<li class="admin-nav-row admin-nav-session-row" data-session-id={ session.ID } data-starred={ strconv.FormatBool(session.Starred) }>
 										<a
 											href={ templ.SafeURL(session.Href) }
 											class="admin-nav-session"
@@ -158,6 +159,14 @@ templ sidebarProjectList(section string, projects []NavProject) {
 												<span class="admin-nav-session-dot" data-status={ session.Status } title={ SessionStatusLabel(session.Status) }></span>
 											</span>
 											<span class="min-w-0 flex-1 truncate">{ session.Title }</span>
+											<span class="admin-nav-session-star" data-session-star aria-hidden="true" hidden?={ !session.Starred } title="Pinned">
+												<svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+											</span>
+											if session.Starred {
+												<span class="sr-only" data-session-sr-star>, Pinned</span>
+											} else {
+												<span class="sr-only" data-session-sr-star></span>
+											}
 											<span class="sr-only" data-session-sr-status>{ ", " + SessionStatusLabel(session.Status) }</span>
 										</a>
 										<span class="admin-nav-row-actions">
@@ -165,6 +174,9 @@ templ sidebarProjectList(section string, projects []NavProject) {
 												@RenameSessionButton(session.RenameAction, session.Title, "admin-nav-action")
 											}
 											@navMenu("session-menu-"+session.ID, "Actions for "+session.Title) {
+												if session.StarAction != "" {
+													@navStar(session.StarAction, session.ID, p.ID, session.Starred)
+												}
 												@navDelete(session.DeleteAction, "Delete session", "Delete “"+session.Title+"”? Its sandbox and workspace are removed.")
 											}
 										</span>
@@ -189,6 +201,24 @@ templ navMenu(id, label string) {
 	<div id={ id } class="admin-nav-menu" popover="auto" role="menu" aria-label={ label }>
 		{ children... }
 	</div>
+}
+
+// navStar pins or unpins a session from the sidebar overflow menu.
+templ navStar(action, sessionID, projectID string, starred bool) {
+	<form method="post" action={ templ.SafeURL(action) } data-star-form data-session-id={ sessionID } data-project-id={ projectID }>
+		<input type="hidden" name="starred" value={ strconv.FormatBool(!starred) }/>
+		<input type="hidden" name="return" value={ returnPath(ctx) }/>
+		<button type="submit" class="admin-nav-menu-item admin-nav-star-item" data-starred={ strconv.FormatBool(starred) } role="menuitem">
+			<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+			<span data-star-menu-label>
+				if starred {
+					Unstar session
+				} else {
+					Star session
+				}
+			</span>
+		</button>
+	</form>
 }
 
 // navDelete is a destructive menu item. nav.js asks for confirmation first,

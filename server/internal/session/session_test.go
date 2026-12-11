@@ -367,3 +367,65 @@ func TestRename(t *testing.T) {
 		t.Errorf("renaming a missing session = %v", err)
 	}
 }
+
+func TestSetStarred(t *testing.T) {
+	m, _, projectID := setup(t, &fakeRuntime{script: ready})
+	s1 := settled(t, m, create(t, m, projectID).ID)
+	s2 := settled(t, m, create(t, m, projectID).ID)
+	s3 := settled(t, m, create(t, m, projectID).ID)
+
+	if s1.Starred() {
+		t.Fatal("new session should not be starred")
+	}
+
+	// Star s2, then s3: s3 (most recently starred) should come first, then s2, then unstarred s1.
+	if err := m.SetStarred(t.Context(), s2.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	firstStar, err := m.Get(t.Context(), s2.ID)
+	if err != nil || !firstStar.Starred() {
+		t.Fatalf("starred s2 = %+v, %v", firstStar, err)
+	}
+	time.Sleep(2 * time.Millisecond)
+	if err := m.SetStarred(t.Context(), s3.ID, true); err != nil {
+		t.Fatal(err)
+	}
+
+	// Re-starring s2 must be idempotent and preserve its original starred_at timestamp.
+	if err := m.SetStarred(t.Context(), s2.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	stillStarred, err := m.Get(t.Context(), s2.ID)
+	if err != nil || !stillStarred.StarredAt.Equal(firstStar.StarredAt) {
+		t.Fatalf("idempotent star changed timestamp: got %v, want %v (err=%v)", stillStarred.StarredAt, firstStar.StarredAt, err)
+	}
+
+	list, err := m.List(t.Context(), projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 3 || list[0].ID != s3.ID || list[1].ID != s2.ID || list[2].ID != s1.ID {
+		t.Fatalf("list order = [%s, %s, %s], want [%s, %s, %s]",
+			list[0].ID, list[1].ID, list[2].ID, s3.ID, s2.ID, s1.ID)
+	}
+
+	// Unstarring s3 puts s2 first, then unstarred s1 and s3 in creation order.
+	if err := m.SetStarred(t.Context(), s3.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := m.Get(t.Context(), s3.ID); err != nil || got.Starred() {
+		t.Fatalf("unstarred s3 = %+v, %v", got, err)
+	}
+	list, err = m.List(t.Context(), projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 3 || list[0].ID != s2.ID || list[1].ID != s1.ID || list[2].ID != s3.ID {
+		t.Fatalf("list order after unstar = [%s, %s, %s], want [%s, %s, %s]",
+			list[0].ID, list[1].ID, list[2].ID, s2.ID, s1.ID, s3.ID)
+	}
+
+	if err := m.SetStarred(t.Context(), nanoid.New(), true); !errors.Is(err, session.ErrNotFound) {
+		t.Errorf("starring a missing session = %v, want ErrNotFound", err)
+	}
+}

@@ -19,7 +19,7 @@ type queryer interface {
 
 var columns = []string{
 	"id", "project_id", "owner_id", "profile_id", "title", "status", "last_error",
-	"harness", "harness_session_id", "container_id", "approval", "started_at", "created_at", "updated_at",
+	"harness", "harness_session_id", "container_id", "approval", "started_at", "starred_at", "created_at", "updated_at",
 }
 
 func selectColumns(prefix string) string {
@@ -30,9 +30,9 @@ type scanner interface{ Scan(...any) error }
 
 func scanSession(row scanner) (*Session, error) {
 	var s Session
-	var owner, started, created, updated string
+	var owner, started, starred, created, updated string
 	err := row.Scan(&s.ID, &s.ProjectID, &owner, &s.ProfileID, &s.Title, &s.Status, &s.LastError,
-		&s.Harness, &s.HarnessSessionID, &s.ContainerID, &s.Approval, &started, &created, &updated)
+		&s.Harness, &s.HarnessSessionID, &s.ContainerID, &s.Approval, &started, &starred, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -44,6 +44,11 @@ func scanSession(row scanner) (*Session, error) {
 	}
 	if started != "" {
 		if s.StartedAt, err = time.Parse(time.RFC3339Nano, started); err != nil {
+			return nil, err
+		}
+	}
+	if starred != "" {
+		if s.StarredAt, err = time.Parse(time.RFC3339Nano, starred); err != nil {
 			return nil, err
 		}
 	}
@@ -68,7 +73,8 @@ func getSession(ctx context.Context, q queryer, id string) (*Session, error) {
 }
 
 // listSessions returns a project's sessions, or the sessions of every active
-// project when projectID is empty, oldest first.
+// project when projectID is empty. Starred sessions come first (most recently
+// starred first), followed by unstarred sessions oldest first.
 func listSessions(ctx context.Context, q queryer, projectID string) ([]Session, error) {
 	query := "SELECT " + selectColumns("s.") + " FROM project_sessions s JOIN projects p ON p.id = s.project_id WHERE p.deleted_at IS NULL"
 	var args []any
@@ -76,7 +82,7 @@ func listSessions(ctx context.Context, q queryer, projectID string) ([]Session, 
 		query += " AND s.project_id=?"
 		args = append(args, projectID)
 	}
-	rows, err := q.QueryContext(ctx, query+" ORDER BY s.created_at, s.id", args...)
+	rows, err := q.QueryContext(ctx, query+" ORDER BY (s.starred_at != '') DESC, s.starred_at DESC, s.created_at, s.id", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -96,9 +102,9 @@ func insertSession(ctx context.Context, q queryer, s *Session) error {
 	if s.Approval == "" {
 		s.Approval = ApprovalAuto
 	}
-	_, err := q.ExecContext(ctx, "INSERT INTO project_sessions ("+selectColumns("")+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+	_, err := q.ExecContext(ctx, "INSERT INTO project_sessions ("+selectColumns("")+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		s.ID, s.ProjectID, s.OwnerID.String(), s.ProfileID, s.Title, s.Status, s.LastError,
-		s.Harness, s.HarnessSessionID, s.ContainerID, s.Approval, formatTime(s.StartedAt), formatTime(s.CreatedAt), formatTime(s.UpdatedAt))
+		s.Harness, s.HarnessSessionID, s.ContainerID, s.Approval, formatTime(s.StartedAt), formatTime(s.StarredAt), formatTime(s.CreatedAt), formatTime(s.UpdatedAt))
 	return err
 }
 
