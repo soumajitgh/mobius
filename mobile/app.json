@@ -1,19 +1,25 @@
 {
   "expo": {
-    "name": "Mobius",
+    "name": "mobius",
     "slug": "mobius",
     "scheme": "mobius",
     "version": "1.0.0",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0a0a0a",
     "platforms": ["android", "ios"],
+    "ios": {
+      "bundleIdentifier": "io.github.soumajitgh.mobius"
+    },
+    "android": {
+      "package": "io.github.soumajitgh.mobius"
+    },
     "plugins": [
       "expo-router",
       "expo-secure-store",
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow Mobius to use your camera to scan the server pairing QR code."
+          "cameraPermission": "Allow mobius to use your camera to scan the server pairing QR code."
         }
       ],
       "expo-sqlite"

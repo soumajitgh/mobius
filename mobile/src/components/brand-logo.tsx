@@ -14,7 +14,7 @@ export function BrandLogo({ size = 22, style, ...props }: BrandLogoProps) {
   return (
     <Text
       accessibilityRole="header"
-      accessibilityLabel="Mobius"
+      accessibilityLabel="mobius"
       {...props}
       style={[
         {
