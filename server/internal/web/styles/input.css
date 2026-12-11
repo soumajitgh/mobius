@@ -2499,6 +2499,39 @@
     @apply mt-0.5;
   }
 
+  /* Color-coded PR chip beside the session title in the header */
+  .session-title-pr-chip {
+    @apply inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 font-mono text-[0.7rem] font-medium leading-none transition-opacity hover:opacity-85;
+    border-color: color-mix(in oklch, var(--status-ready) 35%, transparent);
+    background: color-mix(in oklch, var(--status-ready) 14%, transparent);
+    color: var(--status-ready);
+  }
+
+  .session-title-pr-chip svg {
+    @apply size-3 shrink-0 fill-none stroke-current;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .session-title-pr-chip[data-pr-state="draft"] {
+    border-color: color-mix(in oklch, var(--muted-foreground) 35%, transparent);
+    background: color-mix(in oklch, var(--muted-foreground) 14%, transparent);
+    color: var(--muted-foreground);
+  }
+
+  .session-title-pr-chip[data-pr-state="merged"] {
+    border-color: color-mix(in oklch, oklch(0.76 0.14 295) 35%, transparent);
+    background: color-mix(in oklch, oklch(0.7 0.16 295) 16%, transparent);
+    color: oklch(0.76 0.14 295);
+  }
+
+  .session-title-pr-chip[data-pr-state="closed"] {
+    border-color: color-mix(in oklch, var(--destructive) 35%, transparent);
+    background: color-mix(in oklch, var(--destructive) 16%, transparent);
+    color: var(--destructive);
+  }
+
   /* Pull request header pill, sidebar badge, and dialog */
   .session-pr-button {
     @apply inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent;

@@ -94,6 +94,19 @@ templ sessionTabs(p SessionPage) {
 	if p.RenameAction != "" {
 		@components.RenameSessionButton(p.RenameAction, p.Title, "session-rename-button")
 	}
+	if p.PR != nil && p.PR.Number > 0 && p.PR.URL != "" {
+		<a
+			href={ templ.SafeURL(p.PR.URL) }
+			class="session-title-pr-chip"
+			data-pr-state={ p.PR.State }
+			target="_blank"
+			rel="noopener noreferrer"
+			title={ "Pull Request #" + strconv.Itoa(p.PR.Number) + " (" + prStateLabel(p.PR.State) + ") — Open on Git provider" }
+		>
+			@prIcon()
+			<span>#{ strconv.Itoa(p.PR.Number) }</span>
+		</a>
+	}
 	if p.ChangesURL != "" || p.TerminalURL != "" {
 		<nav class="session-tabs" aria-label="Session views">
 			<a
