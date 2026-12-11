@@ -16,7 +16,7 @@ openssl rand -base64 48
 make dev-compose
 ```
 
-Open the [local admin dashboard](http://127.0.0.1:8080/web/). Set `EXPO_PUBLIC_API_URL` in `mobile/.env` and run `make dev-mobile` in a second terminal. Run `make dev` to supervise Air and Expo together.
+Open the [local admin dashboard](http://127.0.0.1:8080/web/). Set `EXPO_PUBLIC_API_URL` in `mobile/.env` and run `make dev-mobile` in a second terminal.
 
 Run `make dev-compose` to start the server and sandbox runner with automatic rebuilds. Compose reads the root `.env` and keeps the SQLite database in a named volume. [Compose development and storage](infra/README.md)
 

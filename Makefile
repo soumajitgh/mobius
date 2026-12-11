@@ -4,7 +4,7 @@ SHELL := /bin/sh
 .NOTPARALLEL:
 
 .PHONY: help doctor setup clean \
-	dev dev-backend dev-compose dev-mobile dev-android dev-ios web-watch \
+	dev-backend dev-compose dev-mobile dev-android dev-ios web-watch \
 	build build-backend build-mobile backend-image sandbox-base sandbox-base-pull sandbox-base-version \
 	docs-setup docs docs-build docs-preview \
 	fmt fmt-check lint typecheck generate generate-check check server-check \
@@ -26,11 +26,7 @@ setup: doctor ## Install locked dependencies and create missing local env files
 		fi; \
 	done
 
-dev dev-backend: export MOBIUS_DATA_DIR ?= $(CURDIR)/.mobius
-
-dev: ## Start the backend and interactive Expo Metro together
-	+$(MAKE) -C server dev-tool
-	bash scripts/dev.sh
+dev-backend: export MOBIUS_DATA_DIR ?= $(CURDIR)/.mobius
 
 dev-backend: ## Run the Go server with Air hot reload
 	+$(MAKE) -C server dev
