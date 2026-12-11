@@ -19,7 +19,9 @@ type queryer interface {
 
 var columns = []string{
 	"id", "project_id", "owner_id", "profile_id", "title", "status", "last_error",
-	"harness", "harness_session_id", "container_id", "approval", "started_at", "starred_at", "created_at", "updated_at",
+	"harness", "harness_session_id", "container_id", "approval", "started_at", "starred_at",
+	"pr_number", "pr_url", "pr_state", "pr_title", "pr_base", "pr_synced_at",
+	"created_at", "updated_at",
 }
 
 func selectColumns(prefix string) string {
@@ -31,8 +33,12 @@ type scanner interface{ Scan(...any) error }
 func scanSession(row scanner) (*Session, error) {
 	var s Session
 	var owner, started, starred, created, updated string
+	var prNumber int
+	var prURL, prState, prTitle, prBase, prSynced string
 	err := row.Scan(&s.ID, &s.ProjectID, &owner, &s.ProfileID, &s.Title, &s.Status, &s.LastError,
-		&s.Harness, &s.HarnessSessionID, &s.ContainerID, &s.Approval, &started, &starred, &created, &updated)
+		&s.Harness, &s.HarnessSessionID, &s.ContainerID, &s.Approval, &started, &starred,
+		&prNumber, &prURL, &prState, &prTitle, &prBase, &prSynced,
+		&created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -51,6 +57,21 @@ func scanSession(row scanner) (*Session, error) {
 		if s.StarredAt, err = time.Parse(time.RFC3339Nano, starred); err != nil {
 			return nil, err
 		}
+	}
+	if prNumber > 0 {
+		pr := &PullRequest{
+			Number: prNumber,
+			URL:    prURL,
+			State:  prState,
+			Title:  prTitle,
+			Base:   prBase,
+		}
+		if prSynced != "" {
+			if pr.SyncedAt, err = time.Parse(time.RFC3339Nano, prSynced); err != nil {
+				return nil, err
+			}
+		}
+		s.PR = pr
 	}
 	if s.CreatedAt, err = time.Parse(time.RFC3339Nano, created); err != nil {
 		return nil, err
@@ -102,9 +123,29 @@ func insertSession(ctx context.Context, q queryer, s *Session) error {
 	if s.Approval == "" {
 		s.Approval = ApprovalAuto
 	}
-	_, err := q.ExecContext(ctx, "INSERT INTO project_sessions ("+selectColumns("")+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+	var prNumber int
+	var prURL, prState, prTitle, prBase, prSynced string
+	if s.PR != nil {
+		prNumber, prURL, prState, prTitle, prBase, prSynced = s.PR.Number, s.PR.URL, s.PR.State, s.PR.Title, s.PR.Base, formatTime(s.PR.SyncedAt)
+	}
+	_, err := q.ExecContext(ctx, "INSERT INTO project_sessions ("+selectColumns("")+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		s.ID, s.ProjectID, s.OwnerID.String(), s.ProfileID, s.Title, s.Status, s.LastError,
-		s.Harness, s.HarnessSessionID, s.ContainerID, s.Approval, formatTime(s.StartedAt), formatTime(s.StarredAt), formatTime(s.CreatedAt), formatTime(s.UpdatedAt))
+		s.Harness, s.HarnessSessionID, s.ContainerID, s.Approval, formatTime(s.StartedAt), formatTime(s.StarredAt),
+		prNumber, prURL, prState, prTitle, prBase, prSynced,
+		formatTime(s.CreatedAt), formatTime(s.UpdatedAt))
+	return err
+}
+
+func updateSessionPR(ctx context.Context, q queryer, id string, pr *PullRequest, now time.Time) error {
+	var prNumber int
+	var prURL, prState, prTitle, prBase, prSynced string
+	if pr != nil {
+		prNumber, prURL, prState, prTitle, prBase, prSynced = pr.Number, pr.URL, pr.State, pr.Title, pr.Base, formatTime(pr.SyncedAt)
+	}
+	_, err := q.ExecContext(ctx,
+		"UPDATE project_sessions SET pr_number=?, pr_url=?, pr_state=?, pr_title=?, pr_base=?, pr_synced_at=?, updated_at=? WHERE id=?",
+		prNumber, prURL, prState, prTitle, prBase, prSynced, formatTime(now), id,
+	)
 	return err
 }
 
