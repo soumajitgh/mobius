@@ -13,9 +13,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 	"github.com/soumajitgh/mobius/server/internal/sandbox"
+	"github.com/soumajitgh/mobius/server/internal/secretstore"
 )
 
 const (
@@ -120,6 +122,7 @@ func (h *host) stop() {
 // bounds only the start. It returns the ready event, or the problem to show.
 func (m *Manager) startHost(ctx context.Context, s Session, launch protocol.StartRequest) (*host, protocol.Event, string) {
 	launch.Session = s.ID
+	m.attachSecrets(ctx, s, &launch)
 	line, err := json.Marshal(launch)
 	if err != nil {
 		return nil, protocol.Event{}, "The session could not be prepared."
@@ -226,6 +229,43 @@ func (m *Manager) hostProblem(ctx context.Context, s Session, exit hostExit, dur
 		return fmt.Sprintf("The runner exited with code %d. %s", exit.code, exit.stderr)
 	}
 	return "The harness stopped unexpectedly."
+}
+
+// gitIdentityProvider is optionally implemented by GitCredentials to supply
+// commit author metadata for sandbox sessions.
+type gitIdentityProvider interface {
+	GitIdentity(ctx context.Context, owner uuid.UUID, remote string) (name, email string)
+}
+
+// attachSecrets resolves runtime secrets and Git author identity for the
+// session and attaches them to launch. Failures are logged without blocking
+// startup of sessions that do not need secrets.
+func (m *Manager) attachSecrets(ctx context.Context, s Session, launch *protocol.StartRequest) {
+	var repoURL string
+	if m.projects != nil {
+		if p, err := m.projects.Get(ctx, s.ProjectID); err == nil && p != nil {
+			repoURL = p.RepositoryURL
+		}
+	}
+	if m.secrets != nil {
+		bundle, err := m.secrets.Resolve(ctx, secretstore.ResolveRequest{
+			OwnerID:       s.OwnerID,
+			ProjectID:     s.ProjectID,
+			SessionID:     s.ID,
+			RepositoryURL: repoURL,
+		})
+		if err != nil {
+			m.logger.Warnw("resolve session secrets", "session", s.ID, "error", err)
+		} else if bundle != nil {
+			launch.Secrets = bundle.Env()
+			launch.Redact = bundle.Values()
+		}
+	}
+	if idp, ok := m.git.(gitIdentityProvider); ok && repoURL != "" {
+		if name, email := idp.GitIdentity(ctx, s.OwnerID, repoURL); name != "" || email != "" {
+			launch.GitUser = &protocol.GitIdentity{Name: name, Email: email}
+		}
+	}
 }
 
 // prepareWorkspace clones the project's repository for the session the first

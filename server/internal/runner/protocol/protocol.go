@@ -35,6 +35,13 @@ const (
 	HarnessOpenCode = "opencode"
 )
 
+// GitIdentity configures the Git author and committer identity inside the
+// session sandbox.
+type GitIdentity struct {
+	Name  string `json:"name,omitempty"`
+	Email string `json:"email,omitempty"`
+}
+
 // StartRequest starts a session host.
 type StartRequest struct {
 	// Session is the Mobius session ID, a canonical UUID.
@@ -50,6 +57,13 @@ type StartRequest struct {
 	Config json.RawMessage `json:"config"`
 	// Key is the model credential, passed only to the harness process.
 	Key string `json:"key,omitempty"`
+	// Secrets holds resolved environment variables (such as GITHUB_TOKEN)
+	// passed only to the harness process and masked from emitted events.
+	Secrets map[string]string `json:"secrets,omitempty"`
+	// Redact lists additional secret values to mask from emitted events.
+	Redact []string `json:"redact,omitempty"`
+	// GitUser sets the Git author and committer identity for sandbox commits.
+	GitUser *GitIdentity `json:"git_user,omitempty"`
 }
 
 // CommandType names a command a session host reads.

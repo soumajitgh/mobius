@@ -11,6 +11,7 @@ import (
 
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
+	"github.com/soumajitgh/mobius/server/internal/secretstore"
 )
 
 const (
@@ -45,6 +46,7 @@ func sessionHost(ctx context.Context, input *bufio.Reader, out *emitter, open op
 	if err := readRequest(input, &req); err != nil {
 		return err
 	}
+	out.setRedactor(secretstore.NewRedactor(requestSecretValues(req)...))
 	// Updates replayed while the harness loads the session are already in
 	// the transcript; only a running turn's updates are forwarded.
 	var current atomic.Pointer[translator]
@@ -235,4 +237,18 @@ func (s *sessionHostState) shutdown() {
 	case <-time.After(shutdownGrace):
 	}
 	s.stopTurn()
+}
+
+func requestSecretValues(req protocol.StartRequest) []string {
+	vals := make([]string, 0, 1+len(req.Secrets)+len(req.Redact))
+	if req.Key != "" {
+		vals = append(vals, req.Key)
+	}
+	for _, v := range req.Secrets {
+		if v != "" {
+			vals = append(vals, v)
+		}
+	}
+	vals = append(vals, req.Redact...)
+	return vals
 }

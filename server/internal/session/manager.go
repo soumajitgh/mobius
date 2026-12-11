@@ -19,6 +19,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
+	"github.com/soumajitgh/mobius/server/internal/secretstore"
 	"go.uber.org/zap"
 )
 
@@ -70,7 +71,10 @@ type Options struct {
 	Workspace Workspace
 	Projects  Projects
 	// Git, if set, lets sessions clone private repositories.
-	Git      GitCredentials
+	Git GitCredentials
+	// Secrets, if set, resolves runtime secrets (such as Git provider tokens
+	// and user/project secrets) to inject into each session host.
+	Secrets  *secretstore.Registry
 	Profiles llm.ProfileResolver
 	// Harness builds harness launches from profiles; nil means OpenCode.
 	Harness Harness
@@ -90,6 +94,7 @@ type Manager struct {
 	workspace Workspace
 	projects  Projects
 	git       GitCredentials
+	secrets   *secretstore.Registry
 	profiles  llm.ProfileResolver
 	harness   Harness
 	notifier  Notifier
@@ -141,7 +146,7 @@ func New(ctx context.Context, db *sql.DB, opts Options) (*Manager, error) {
 	}
 	base, stop := context.WithCancel(context.WithoutCancel(ctx))
 	m := &Manager{
-		db: db, runtime: opts.Runtime, workspace: opts.Workspace, projects: opts.Projects, git: opts.Git, profiles: opts.Profiles, harness: opts.Harness, notifier: opts.Notifier, namer: opts.TitleGenerator, logger: opts.Logger,
+		db: db, runtime: opts.Runtime, workspace: opts.Workspace, projects: opts.Projects, git: opts.Git, secrets: opts.Secrets, profiles: opts.Profiles, harness: opts.Harness, notifier: opts.Notifier, namer: opts.TitleGenerator, logger: opts.Logger,
 		ctx: base, stop: stop, starts: map[string]chan struct{}{}, turns: map[string]*turn{},
 		hosts: map[string]*host{}, switching: map[string]bool{}, termGrace: opts.TerminalGrace,
 	}
