@@ -45,7 +45,7 @@
   }
 
   .admin-top-row {
-    @apply flex h-12 min-w-0 items-center border-b border-border;
+    @apply flex h-12 min-w-0 shrink-0 items-center border-b border-border;
   }
 
   .site-header,
@@ -55,7 +55,7 @@
   }
 
   .admin-sidebar {
-    @apply md:sticky md:top-0 md:flex md:h-dvh md:flex-col md:border-r;
+    @apply shrink-0 md:sticky md:top-0 md:flex md:h-dvh md:flex-col md:border-r;
     border-color: var(--sidebar-border);
   }
 
@@ -451,8 +451,19 @@
     display: none !important;
   }
 
+  /* Lock the shell to the viewport on session pages so the sidebar, header
+     and composer stay anchored and only the transcript, diffs or terminal
+     scroll internally at every viewport size. */
+  .admin-shell:has(.session-page) {
+    @apply flex h-dvh flex-col overflow-hidden md:grid;
+  }
+
+  .admin-shell:has(.session-page) > main {
+    @apply flex min-h-0 flex-1 flex-col overflow-hidden;
+  }
+
   .page-content:has(> .session-page) {
-    @apply max-w-none;
+    @apply flex min-h-0 max-w-none flex-1 flex-col;
   }
 
   /* The transcript scrolls right up to the header, so the page adds no
@@ -461,12 +472,12 @@
     @apply pt-0;
   }
 
-  .session-page:has(> .chat) {
-    @apply lg:h-[calc(100dvh-5rem)];
+  .session-page {
+    @apply mx-auto flex min-h-0 w-full max-w-6xl min-w-0 flex-1 flex-col gap-4;
   }
 
-  .session-page {
-    @apply mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-4 lg:h-[calc(100dvh-6.5rem)];
+  .session-page:not(:has(> .chat, > .changes, > .terminal)) {
+    @apply overflow-y-auto;
   }
 
   /* The session's vertical three-dot actions button. */
@@ -550,7 +561,7 @@
   }
 
   .session-page:has(> .changes) {
-    @apply max-w-none gap-0 lg:h-[calc(100dvh-3rem)];
+    @apply max-w-none gap-0;
   }
 
   .changes {
@@ -920,7 +931,7 @@
   }
 
   .session-page:has(> .terminal) {
-    @apply h-[calc(100dvh-3rem)] max-w-none gap-0;
+    @apply max-w-none gap-0;
   }
 
   .terminal {
@@ -1195,7 +1206,7 @@
   }
 
   .chat {
-    @apply relative flex min-h-[32rem] min-w-0 flex-1 flex-col;
+    @apply relative flex min-h-0 min-w-0 flex-1 flex-col;
   }
 
   /* Messages fade out under the header and above the composer as they
@@ -1610,7 +1621,7 @@
   }
 
   .chat-composer {
-    @apply mx-auto grid w-full max-w-5xl gap-2 pt-2;
+    @apply mx-auto grid w-full max-w-5xl shrink-0 gap-2 pt-2;
   }
 
   /* The pill: message box on top, settings and send inside along the bottom. */
