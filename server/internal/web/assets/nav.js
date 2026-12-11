@@ -80,4 +80,76 @@
     const message = form instanceof HTMLFormElement ? form.dataset.confirm : undefined;
     if (message && !window.confirm(message)) event.preventDefault();
   });
+
+  // Keep sidebar session status dots and titles up to date without reloading.
+  const statusIntervalMs = 2000;
+  let statusTimer = null;
+  let statusInFlight = false;
+
+  function hasSidebarSessions() {
+    return document.querySelector('.admin-nav-session-row[data-session-id]') !== null;
+  }
+
+  function applySidebarStatuses(states) {
+    if (!states || typeof states !== 'object') return;
+    document.querySelectorAll('.admin-nav-session-row[data-session-id]').forEach(row => {
+      const id = row.dataset.sessionId;
+      const state = id ? states[id] : null;
+      if (!state) return;
+      const dot = row.querySelector('.admin-nav-session-dot');
+      if (dot && state.status) {
+        if (dot.dataset.status !== state.status) dot.dataset.status = state.status;
+        if (state.label && dot.title !== state.label) dot.title = state.label;
+      }
+      const sr = row.querySelector('[data-session-sr-status]');
+      if (sr && state.label) {
+        const nextSR = `, ${state.label}`;
+        if (sr.textContent !== nextSR) sr.textContent = nextSR;
+      }
+      if (state.title) {
+        const label = row.querySelector('.admin-nav-session .truncate');
+        if (label && label.textContent !== state.title) label.textContent = state.title;
+        const rename = row.querySelector('[data-rename-action]');
+        if (rename && rename.dataset.renameTitle !== state.title) {
+          rename.dataset.renameTitle = state.title;
+          rename.setAttribute('aria-label', `Rename ${state.title}`);
+        }
+      }
+    });
+  }
+
+  async function pollSidebarStatuses() {
+    if (statusInFlight || document.visibilityState !== 'visible' || !hasSidebarSessions()) return;
+    statusInFlight = true;
+    try {
+      const response = await fetch('/web/sessions/status', { cache: 'no-store' });
+      if (response.ok) {
+        applySidebarStatuses(await response.json());
+      }
+    } catch {
+      // Ignore transient network errors and retry on the next tick.
+    } finally {
+      statusInFlight = false;
+    }
+  }
+
+  function scheduleSidebarPoll() {
+    if (statusTimer !== null) {
+      clearInterval(statusTimer);
+      statusTimer = null;
+    }
+    if (document.visibilityState === 'visible' && hasSidebarSessions()) {
+      statusTimer = setInterval(pollSidebarStatuses, statusIntervalMs);
+    }
+  }
+
+  if (hasSidebarSessions()) {
+    scheduleSidebarPoll();
+    document.addEventListener('visibilitychange', () => {
+      scheduleSidebarPoll();
+      if (document.visibilityState === 'visible') {
+        pollSidebarStatuses();
+      }
+    });
+  }
 })();

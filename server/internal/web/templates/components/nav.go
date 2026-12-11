@@ -85,7 +85,7 @@ func sidebarProjects(ctx context.Context) []NavProject {
 	return nil
 }
 
-func sessionStatusLabel(status string) string {
+func SessionStatusLabel(status string) string {
 	switch status {
 	case SessionStarting:
 		return "Sandbox starting"

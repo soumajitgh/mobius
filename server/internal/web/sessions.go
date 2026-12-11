@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -78,6 +79,7 @@ func (a projectAdmin) sessionRoutes(r chi.Router, limit func(http.Handler) http.
 	r.With(limit).Post(base+"/start", a.startSession)
 	r.Post(base+"/delete", a.deleteSession)
 	r.Post(base+"/rename", a.renameSession)
+	r.Get("/sessions/status", a.navSessionsStatus)
 	// Session pages used to live outside their project.
 	r.Get("/sessions/{session}", a.movedSession)
 }
@@ -102,6 +104,40 @@ func (a projectAdmin) navSessions(ctx context.Context) map[string][]components.N
 		})
 	}
 	return out
+}
+
+type navSessionState struct {
+	Status string `json:"status"`
+	Label  string `json:"label"`
+	Title  string `json:"title"`
+}
+
+// navSessionsStatus returns each owned session's current sidebar lifecycle
+// status and title so nav.js can keep the sidebar dots live without reloading.
+func (a projectAdmin) navSessionsStatus(w http.ResponseWriter, r *http.Request) {
+	sessions, err := a.Sessions.List(r.Context(), "")
+	if err != nil {
+		a.logger.Warnw("list sessions for status poll", "error", err)
+		Error(w, r, http.StatusServiceUnavailable)
+		return
+	}
+	owner := middleware.Principal(r).User.ID
+	activity, _ := a.Sessions.(sessionActivity)
+	out := make(map[string]navSessionState, len(sessions))
+	for _, s := range sessions {
+		if s.OwnerID != owner {
+			continue
+		}
+		status := sandboxLifecycle(s, activity)
+		out[s.ID] = navSessionState{
+			Status: status,
+			Label:  components.SessionStatusLabel(status),
+			Title:  s.Title,
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
 }
 
 // sessionActivity reports what a session's sandbox is doing now. The session
