@@ -30,24 +30,11 @@ import {
   splitBytes,
 } from "./format";
 import { MetricChart, type ChartSeriesInput } from "./metric-chart";
-import {
-  IconButton,
-  SegmentedControl,
-  StatCard,
-  StatusBadge,
-  type SegmentOption,
-} from "./primitives";
+import { IconButton, StatCard } from "./primitives";
+import { RangeDropdown } from "./range-dropdown";
 import { SandboxInspectorModal } from "./sandbox-inspector-modal";
 import { SandboxList } from "./sandbox-list";
-import { useMonitoring, type MonitoringRange } from "./use-monitoring";
-
-const RANGE_OPTIONS: readonly SegmentOption<MonitoringRange>[] = [
-  { id: "15m", label: "15m", accessibilityLabel: "Last 15 minutes" },
-  { id: "1h", label: "1h", accessibilityLabel: "Last hour" },
-  { id: "6h", label: "6h", accessibilityLabel: "Last 6 hours" },
-  { id: "24h", label: "24h", accessibilityLabel: "Last 24 hours" },
-  { id: "7d", label: "7d", accessibilityLabel: "Last 7 days" },
-];
+import { useMonitoring } from "./use-monitoring";
 
 function formatInterval(ms: number): string {
   return ms >= 60_000
@@ -57,14 +44,14 @@ function formatInterval(ms: number): string {
 
 function StatCardSkeleton() {
   return (
-    <Card size="sm" className="flex-1 gap-3 p-3.5">
+    <Card size="sm" className="flex-1 gap-2.5 p-3 shadow-none">
       <HStack className="items-center justify-between">
         <Skeleton className="h-3 w-12 rounded bg-secondary" />
-        <Skeleton className="h-3.5 w-3.5 rounded bg-secondary" />
+        <Skeleton className="h-3 w-3 rounded bg-secondary" />
       </HStack>
-      <Skeleton className="h-7 w-20 rounded-md bg-secondary" />
+      <Skeleton className="h-6 w-16 rounded-md bg-secondary" />
       <Skeleton className="h-2.5 w-24 rounded bg-secondary/70" />
-      <Skeleton className="h-1.5 w-full rounded-full bg-secondary/70" />
+      <Skeleton className="h-1 w-full rounded-full bg-secondary/70" />
     </Card>
   );
 }
@@ -82,36 +69,24 @@ function MonitoringSkeleton() {
       </HStack>
 
       {[0, 1].map((i) => (
-        <Card key={i} size="sm" className="gap-3 p-4">
-          <HStack className="items-start justify-between">
-            <VStack className="gap-1.5">
-              <Skeleton className="h-3.5 w-24 rounded bg-secondary" />
-              <Skeleton className="h-2.5 w-36 rounded bg-secondary/70" />
-            </VStack>
-            <Skeleton className="h-5 w-14 rounded bg-secondary" />
+        <Card key={i} size="sm" className="gap-2 px-3 pt-3 pb-2 shadow-none">
+          <HStack className="justify-between">
+            <Skeleton className="h-3 w-20 rounded bg-secondary" />
+            <Skeleton className="h-3.5 w-12 rounded bg-secondary" />
           </HStack>
-          <HStack className="gap-1.5">
-            <Skeleton className="h-6 w-16 rounded-md bg-secondary/70" />
-            <Skeleton className="h-6 w-20 rounded-md bg-secondary/70" />
-          </HStack>
-          <Skeleton className="h-[148px] w-full rounded-md bg-secondary/50" />
+          <Skeleton className="h-[120px] w-full rounded-md bg-secondary/50" />
         </Card>
       ))}
 
-      <Card size="sm" className="gap-3 p-4">
-        <VStack className="gap-1.5">
-          <Skeleton className="h-3.5 w-24 rounded bg-secondary" />
-          <Skeleton className="h-2.5 w-32 rounded bg-secondary/70" />
-        </VStack>
+      <Card size="sm" className="gap-2.5 p-3 shadow-none">
+        <Skeleton className="h-3 w-20 rounded bg-secondary" />
         <Skeleton className="h-9 w-full rounded-lg bg-secondary/70" />
         {[0, 1, 2].map((i) => (
-          <HStack key={i} className="items-center gap-3 py-1">
-            <Skeleton className="h-9 w-9 rounded-lg bg-secondary" />
-            <VStack className="flex-1 gap-1.5">
-              <Skeleton className="h-3 w-32 rounded bg-secondary" />
-              <Skeleton className="h-2.5 w-20 rounded bg-secondary/70" />
-            </VStack>
-            <Skeleton className="h-3 w-16 rounded bg-secondary/70" />
+          <HStack key={i} className="items-center gap-2.5 py-1.5">
+            <Skeleton variant="circular" className="h-2 w-2 bg-secondary" />
+            <Skeleton className="h-3 w-36 rounded bg-secondary" />
+            <Box className="flex-1" />
+            <Skeleton className="h-3 w-14 rounded bg-secondary/70" />
           </HStack>
         ))}
       </Card>
@@ -275,55 +250,42 @@ export function MonitoringScreen() {
           />
         }
       >
-        {/* Header */}
-        <VStack className="gap-2 pb-1">
+        {/* Header: title + status dot, range dropdown, pause */}
+        <VStack className="gap-1 pb-1">
           <HStack className="items-center justify-between gap-3">
-            <PageTitle>monitoring</PageTitle>
-            <IconButton
-              icon={paused ? Play : Pause}
-              onPress={togglePause}
-              accessibilityLabel={
-                paused ? "Resume live updates" : "Pause live updates"
-              }
-            />
+            <HStack className="items-center gap-2">
+              <PageTitle>monitoring</PageTitle>
+              <Box
+                accessibilityLabel={status.a11y}
+                className="mt-1 h-2 w-2 rounded-full"
+                style={{ backgroundColor: status.color }}
+              />
+            </HStack>
+            <HStack className="items-center gap-2">
+              <RangeDropdown
+                value={range}
+                onChange={setRange}
+                hapticsEnabled={hapticsEnabled}
+              />
+              <IconButton
+                icon={paused ? Play : Pause}
+                onPress={togglePause}
+                size={28}
+                accessibilityLabel={
+                  paused ? "Resume live updates" : "Pause live updates"
+                }
+              />
+            </HStack>
           </HStack>
-          <HStack className="flex-wrap items-center gap-2">
-            <StatusBadge
-              label={status.label}
-              color={status.color}
-              accessibilityLabel={status.a11y}
-            />
-            {syncLabel ? (
-              <HStack className="items-center gap-1.5">
-                {!paused ? (
-                  <Box className="h-1.5 w-1.5 rounded-full bg-status-ready" />
-                ) : null}
-                <Text className="font-mono text-[11px] text-muted-foreground">
-                  {syncLabel}
-                </Text>
-              </HStack>
-            ) : null}
-            {sampledAt ? (
-              <Text className="font-mono text-[11px] text-muted-foreground/70">
-                · {sampledAt}
-              </Text>
-            ) : null}
-          </HStack>
+          <Text className="font-mono text-[11px] text-muted-foreground/70">
+            {[status.label, syncLabel, sampledAt].filter(Boolean).join(" · ")}
+          </Text>
         </VStack>
-
-        {/* Time range (shadcn Tabs-style segmented control) */}
-        <SegmentedControl
-          options={RANGE_OPTIONS}
-          value={range}
-          onChange={setRange}
-          hapticsEnabled={hapticsEnabled}
-          mono
-        />
 
         {isLoading || !summary || (summary.available && !summary.sampled) ? (
           <MonitoringSkeleton />
         ) : !summary.available ? (
-          <Card className="items-center gap-3 border-dashed px-6 py-10">
+          <Card className="items-center gap-3 border-dashed px-6 py-10 shadow-none">
             <Box className="h-11 w-11 items-center justify-center rounded-xl border border-border bg-secondary">
               <ServerOff
                 size={18}
@@ -401,7 +363,6 @@ export function MonitoringScreen() {
             {/* Host charts */}
             <MetricChart
               title="Host CPU"
-              description="User, system and IRQ time"
               readout={formatPercent(host.cpu_percent)}
               timestamps={series?.timestamps ?? []}
               series={hostCpuSeries}
@@ -414,9 +375,6 @@ export function MonitoringScreen() {
 
             <MetricChart
               title="Host Memory"
-              description={`In use and cache · ${formatBytes(
-                series?.memTotalBytes || host.mem_total_bytes,
-              )} total`}
               readout={formatBytes(host.mem_used_bytes)}
               timestamps={series?.timestamps ?? []}
               series={hostMemSeries}

@@ -31,23 +31,6 @@ type SandboxListProps = {
   hapticsEnabled: boolean;
 };
 
-function initials(name: string): string {
-  const parts = name
-    .trim()
-    .split(/[\s\-_/.]+/)
-    .filter(Boolean);
-  if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[1][0]).toUpperCase();
-}
-
-function hexAlpha(hex: string, alpha: number): string {
-  const a = Math.round(Math.min(1, Math.max(0, alpha)) * 255)
-    .toString(16)
-    .padStart(2, "0");
-  return `${hex}${a}`;
-}
-
 export function SandboxList({
   sandboxes,
   onSelect,
@@ -188,7 +171,7 @@ export function SandboxList({
           ) : null}
         </VStack>
       ) : (
-        <VStack className="-mx-1">
+        <VStack>
           {visible.map((sb, idx) => (
             <SandboxRow
               key={sb.session_id}
@@ -229,32 +212,18 @@ function SandboxRow({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${sb.name}, ${sb.running ? "running" : "stopped"}. Open details.`}
-      className={`rounded-lg px-1 py-2.5 active:bg-secondary/60 ${
+      className={`py-2.5 active:opacity-70 ${
         isLast ? "" : "border-b border-border/60"
       }`}
     >
-      <HStack className="items-center gap-3">
-        {/* Avatar-like slot swatch */}
+      <HStack className="items-center gap-2.5">
         <Box
-          className="h-9 w-9 items-center justify-center rounded-lg border"
+          className="h-2 w-2 rounded-full"
           style={{
-            backgroundColor: sb.running
-              ? hexAlpha(swatch, 0.14)
-              : themeColors.secondary,
-            borderColor: sb.running
-              ? hexAlpha(swatch, 0.35)
-              : themeColors.border,
+            backgroundColor: sb.running ? swatch : themeColors.mutedForeground,
+            opacity: sb.running ? 1 : 0.4,
           }}
-        >
-          <Text
-            className="font-mono-semibold text-[11px]"
-            style={{
-              color: sb.running ? swatch : themeColors.mutedForeground,
-            }}
-          >
-            {initials(sb.name)}
-          </Text>
-        </Box>
+        />
 
         <VStack className="min-w-0 flex-1 gap-0.5">
           <Text
@@ -278,18 +247,16 @@ function SandboxRow({
                 {formatBytes(sb.mem_used_bytes)}
               </Text>
             </HStack>
-            <UsageBar percent={metricPct} className="h-1" />
+            <UsageBar percent={metricPct} className="h-[3px]" />
           </VStack>
         ) : (
-          <Box className="rounded-full border border-border px-2 py-0.5">
-            <Text className="font-sans-medium text-[10px] text-muted-foreground">
-              Stopped
-            </Text>
-          </Box>
+          <Text className="font-mono text-[11px] text-muted-foreground">
+            stopped
+          </Text>
         )}
 
         <ChevronRight
-          size={15}
+          size={14}
           strokeWidth={2}
           color={themeColors.mutedForeground}
         />

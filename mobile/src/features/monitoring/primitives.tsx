@@ -3,7 +3,6 @@ import type { LucideIcon } from "lucide-react-native";
 import React from "react";
 import { Pressable } from "react-native";
 
-import { Box } from "@/components/ui/box";
 import { Card } from "@/components/ui/card";
 import { HStack } from "@/components/ui/hstack";
 import { Progress, ProgressFilledTrack } from "@/components/ui/progress";
@@ -28,7 +27,7 @@ export function UsageBar({
   return (
     <Progress
       value={value}
-      className={`h-1.5 rounded-full bg-secondary ${className ?? ""}`}
+      className={`h-1 rounded-full bg-secondary ${className ?? ""}`}
     >
       <ProgressFilledTrack
         className="rounded-full"
@@ -54,10 +53,10 @@ export function SectionCard({
   className?: string;
 }) {
   return (
-    <Card size="sm" className={`gap-3 p-4 ${className ?? ""}`}>
+    <Card size="sm" className={`gap-2.5 p-3 shadow-none ${className ?? ""}`}>
       <HStack className="items-start justify-between gap-3">
         <VStack className="min-w-0 flex-1 gap-0.5">
-          <Text className="font-sans-semibold text-sm text-foreground">
+          <Text className="font-sans-medium text-xs text-muted-foreground">
             {title}
           </Text>
           {description ? (
@@ -95,7 +94,7 @@ export function StatCard({
   footer?: string;
 }) {
   return (
-    <Card size="sm" className="flex-1 gap-2.5 p-3.5">
+    <Card size="sm" className="flex-1 gap-2 p-3 shadow-none">
       <HStack className="items-center justify-between">
         <Text className="font-sans-medium text-xs text-muted-foreground">
           {label}
@@ -109,7 +108,7 @@ export function StatCard({
 
       <VStack className="gap-0.5">
         <HStack className="items-baseline gap-1">
-          <Text className="font-sans-semibold text-2xl tracking-tight text-foreground tabular-nums">
+          <Text className="font-sans-semibold text-xl tracking-tight text-foreground tabular-nums">
             {value}
           </Text>
           {unit ? (
@@ -197,50 +196,17 @@ export function SegmentedControl<T extends string>({
               {opt.label}
             </Text>
             {opt.count != null ? (
-              <Box
-                className={`min-w-[18px] items-center rounded-full px-1.5 py-[1px] ${
-                  active ? "bg-secondary" : "bg-secondary/70"
+              <Text
+                className={`font-mono text-[11px] ${
+                  active ? "text-muted-foreground" : "text-muted-foreground/60"
                 }`}
               >
-                <Text
-                  className={`font-mono-medium text-[10px] ${
-                    active ? "text-foreground" : "text-muted-foreground"
-                  }`}
-                >
-                  {opt.count}
-                </Text>
-              </Box>
+                {opt.count}
+              </Text>
             ) : null}
           </Pressable>
         );
       })}
-    </HStack>
-  );
-}
-
-/* ─── StatusBadge ───────────────────────────────────────────────────────────
-   Outline badge with a colored dot (shadcn badge variant="outline"). */
-export function StatusBadge({
-  label,
-  color,
-  accessibilityLabel,
-}: {
-  label: string;
-  color: string;
-  accessibilityLabel?: string;
-}) {
-  return (
-    <HStack
-      accessibilityLabel={accessibilityLabel ?? label}
-      className="items-center gap-1.5 self-start rounded-full border border-border bg-card px-2 py-0.5"
-    >
-      <Box
-        className="h-1.5 w-1.5 rounded-full"
-        style={{ backgroundColor: color }}
-      />
-      <Text className="font-sans-medium text-[11px] text-foreground">
-        {label}
-      </Text>
     </HStack>
   );
 }
@@ -263,10 +229,14 @@ export function IconButton({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      className="items-center justify-center rounded-lg border border-border bg-card active:bg-secondary"
+      className="items-center justify-center rounded-full border border-border bg-secondary/80 active:opacity-80"
       style={{ width: size, height: size }}
     >
-      <Icon size={15} strokeWidth={2} color={themeColors.foreground} />
+      <Icon
+        size={Math.round(size * 0.45)}
+        strokeWidth={2}
+        color={themeColors.foreground}
+      />
     </Pressable>
   );
 }
@@ -283,7 +253,7 @@ export function KeyValue({
   icon?: LucideIcon;
 }) {
   return (
-    <VStack className="min-w-0 flex-1 gap-1 rounded-lg border border-border/70 bg-background/40 px-3 py-2.5">
+    <VStack className="min-w-0 flex-1 gap-0.5 py-1">
       <HStack className="items-center gap-1.5">
         {Icon ? (
           <Icon

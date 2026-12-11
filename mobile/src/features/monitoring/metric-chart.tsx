@@ -34,7 +34,6 @@ export type ChartSeriesInput = {
 
 type MetricChartProps = {
   title: string;
-  description?: string;
   readout?: string;
   timestamps: number[];
   series: ChartSeriesInput[];
@@ -49,10 +48,10 @@ type MetricChartProps = {
 
 type Point2D = { x: number; y: number };
 
-const PAD_TOP = 6;
-const PAD_BOTTOM = 6;
-const PAD_LEFT = 2;
-const PAD_RIGHT = 2;
+const PAD_TOP = 4;
+const PAD_BOTTOM = 2;
+const PAD_LEFT = 0;
+const PAD_RIGHT = 0;
 
 /**
  * Builds a smooth cubic bezier SVG path per contiguous non-gap segment,
@@ -155,7 +154,6 @@ function buildPaths(
 
 export const MetricChart = React.memo(function MetricChart({
   title,
-  description,
   readout,
   timestamps,
   series,
@@ -165,7 +163,7 @@ export const MetricChart = React.memo(function MetricChart({
   formatValue,
   isLoading = false,
   emptyMessage = "Waiting for samples…",
-  height = 148,
+  height = 120,
 }: MetricChartProps) {
   const [plotWidth, setPlotWidth] = useState(0);
   const [scrubIdx, setScrubIdx] = useState<number | null>(null);
@@ -244,82 +242,52 @@ export const MetricChart = React.memo(function MetricChart({
   const plotH = Math.max(1, height - PAD_TOP - PAD_BOTTOM);
 
   return (
-    <Card size="sm" className="gap-3 p-4">
-      {/* Card header: title + description, prominent live/scrub readout */}
-      <HStack className="items-start justify-between gap-3">
-        <VStack className="min-w-0 flex-1 gap-0.5">
-          <Text className="font-sans-semibold text-sm text-foreground">
-            {title}
-          </Text>
-          {description ? (
-            <Text className="text-xs text-muted-foreground" numberOfLines={1}>
-              {description}
-            </Text>
-          ) : null}
-        </VStack>
+    <Card size="sm" className="gap-2 px-3 pt-3 pb-2 shadow-none">
+      {/* Header: title + readout on one line */}
+      <HStack className="items-baseline justify-between gap-3">
+        <Text className="font-sans-medium text-xs text-muted-foreground">
+          {title}
+        </Text>
         {activeReadout ? (
-          <VStack className="items-end gap-0.5">
-            <Text className="font-sans-semibold text-lg leading-tight tracking-tight text-foreground tabular-nums">
-              {activeReadout.value}
-            </Text>
-            {activeReadout.time ? (
+          <Text className="font-sans-semibold text-sm tracking-tight text-foreground tabular-nums">
+            {activeReadout.value}
+            {activeReadout.time && activeIndex !== null ? (
               <Text className="font-mono text-[10px] text-muted-foreground">
+                {"  "}
                 {activeReadout.time}
               </Text>
             ) : null}
-          </VStack>
+          </Text>
         ) : null}
       </HStack>
 
-      {/* Legend chips */}
-      {series.length > 0 ? (
-        <HStack className="flex-wrap gap-1.5">
+      {/* Plain inline legend */}
+      {series.length > 1 ? (
+        <HStack className="flex-wrap gap-x-3 gap-y-0.5">
           {series.map((s) => {
             const val =
               activeIndex !== null ? s.values[activeIndex] : undefined;
             return (
-              <HStack
-                key={s.id}
-                className="items-center gap-1.5 rounded-md border border-border/70 bg-background/40 px-2 py-1"
-              >
+              <HStack key={s.id} className="items-center gap-1">
                 <Box
-                  className="h-2 w-2 rounded-[2px]"
-                  style={{
-                    backgroundColor: s.color,
-                    opacity: s.dashed ? 0.7 : 1,
-                  }}
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ backgroundColor: s.color }}
                 />
                 <Text
-                  className="font-sans-medium text-[11px] text-muted-foreground"
+                  className="text-[11px] text-muted-foreground"
                   numberOfLines={1}
                 >
                   {s.label}
+                  {val != null ? ` ${formatValue(val)}` : ""}
                 </Text>
-                {val != null ? (
-                  <Text className="font-mono-medium text-[11px] text-foreground">
-                    {formatValue(val)}
-                  </Text>
-                ) : null}
               </HStack>
             );
           })}
         </HStack>
       ) : null}
 
-      {/* Plot with Y ticks */}
-      <HStack className="items-stretch gap-2">
-        <VStack className="w-9 justify-between" style={{ height }}>
-          <Text className="text-right font-mono text-[10px] text-muted-foreground/80">
-            {formatValue(safeMax)}
-          </Text>
-          <Text className="text-right font-mono text-[10px] text-muted-foreground/80">
-            {formatValue(safeMax / 2)}
-          </Text>
-          <Text className="text-right font-mono text-[10px] text-muted-foreground/80">
-            {formatValue(0)}
-          </Text>
-        </VStack>
-
+      {/* Full-width plot; Y ticks overlaid at the right edge */}
+      <View>
         <View
           onLayout={handleLayout}
           onTouchStart={handleTouch}
@@ -446,14 +414,30 @@ export const MetricChart = React.memo(function MetricChart({
             </Svg>
           ) : null}
         </View>
-      </HStack>
+        {hasData && !isLoading ? (
+          <VStack
+            pointerEvents="none"
+            className="absolute top-0 right-0 justify-between"
+            style={{ height, paddingVertical: 0 }}
+          >
+            {[safeMax, safeMax / 2, 0].map((v, i) => (
+              <Text
+                key={i}
+                className="font-mono text-[9px] text-muted-foreground/70"
+              >
+                {formatValue(v)}
+              </Text>
+            ))}
+          </VStack>
+        ) : null}
+      </View>
 
       {timeLabels ? (
-        <HStack className="-mt-1 justify-between pl-11">
+        <HStack className="justify-between">
           {timeLabels.map((label, idx) => (
             <Text
               key={`${label}-${idx}`}
-              className="font-mono text-[10px] text-muted-foreground"
+              className="font-mono text-[9px] text-muted-foreground/70"
             >
               {label}
             </Text>

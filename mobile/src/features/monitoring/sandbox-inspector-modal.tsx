@@ -32,7 +32,7 @@ import {
   splitBytes,
 } from "./format";
 import { MetricChart, type ChartSeriesInput } from "./metric-chart";
-import { KeyValue, StatCard, StatusBadge } from "./primitives";
+import { KeyValue, StatCard } from "./primitives";
 import type { MonitoringSandbox, SeriesBuffer } from "./use-monitoring";
 
 type SandboxInspectorModalProps = {
@@ -115,53 +115,40 @@ export function SandboxInspectorModal({
         </ActionsheetDragIndicatorWrapper>
 
         {/* Header */}
-        <HStack className="w-full items-start justify-between gap-3 border-b border-border px-4 pt-1 pb-4">
-          <HStack className="min-w-0 flex-1 items-center gap-3">
+        <HStack className="w-full items-start justify-between gap-3 border-b border-border/70 px-4 pt-1 pb-3">
+          <HStack className="min-w-0 flex-1 items-center gap-2.5">
             <Box
-              className="h-10 w-10 items-center justify-center rounded-xl border"
+              className="h-2.5 w-2.5 rounded-full"
               style={{
                 backgroundColor: sandbox.running
-                  ? `${color}24`
-                  : themeColors.secondary,
-                borderColor: sandbox.running
-                  ? `${color}59`
-                  : themeColors.border,
+                  ? color
+                  : themeColors.mutedForeground,
+                opacity: sandbox.running ? 1 : 0.4,
               }}
-            >
-              <Box
-                className="h-2.5 w-2.5 rounded-full"
-                style={{
-                  backgroundColor: sandbox.running
-                    ? color
-                    : themeColors.mutedForeground,
-                }}
-              />
-            </Box>
-            <VStack className="min-w-0 flex-1 gap-1">
+            />
+            <VStack className="min-w-0 flex-1">
               <Text
                 className="font-sans-semibold text-base text-foreground"
                 numberOfLines={1}
               >
                 {sandbox.name}
               </Text>
-              <HStack className="items-center gap-2">
-                <StatusBadge
-                  label={sandbox.running ? "Running" : "Stopped"}
-                  color={
-                    sandbox.running
+              <Text
+                className="font-mono text-[11px] text-muted-foreground"
+                numberOfLines={1}
+              >
+                <Text
+                  className="font-mono text-[11px]"
+                  style={{
+                    color: sandbox.running
                       ? themeColors.statusReady
-                      : themeColors.mutedForeground
-                  }
-                />
-                {subtitle ? (
-                  <Text
-                    className="min-w-0 flex-1 text-xs text-muted-foreground"
-                    numberOfLines={1}
-                  >
-                    {subtitle}
-                  </Text>
-                ) : null}
-              </HStack>
+                      : themeColors.mutedForeground,
+                  }}
+                >
+                  {sandbox.running ? "running" : "stopped"}
+                </Text>
+                {subtitle ? ` · ${subtitle}` : ""}
+              </Text>
             </VStack>
           </HStack>
 
@@ -169,7 +156,7 @@ export function SandboxInspectorModal({
             onPress={onClose}
             accessibilityRole="button"
             accessibilityLabel="Close sandbox inspector"
-            className="h-8 w-8 items-center justify-center rounded-md border border-border bg-card active:bg-secondary"
+            className="h-8 w-8 items-center justify-center rounded-full bg-secondary active:opacity-75"
           >
             <X size={15} strokeWidth={2} color={themeColors.foreground} />
           </Pressable>
@@ -238,7 +225,6 @@ export function SandboxInspectorModal({
             <>
               <MetricChart
                 title="CPU"
-                description="Usage as % of the sandbox CPU limit"
                 readout={
                   sandbox.running && sandbox.warm
                     ? formatPercent(sandbox.cpu_percent)
@@ -255,7 +241,6 @@ export function SandboxInspectorModal({
               />
               <MetricChart
                 title="Memory"
-                description={`Resident memory · limit ${formatBytes(memCeiling)}`}
                 readout={
                   sandbox.running
                     ? formatBytes(sandbox.mem_used_bytes)
