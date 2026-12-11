@@ -99,6 +99,16 @@ func Identity(r chi.Router, s *identity.Service, limit func(http.Handler) http.H
 		pair, e := s.Login(r.Context(), identity.LoginInput(i), r.UserAgent(), middleware.IP(r), false)
 		return tokenView(pair), e
 	}))
+	r.With(limit).Post("/api/v1/auth/pair", endpoint(200, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		i, e := decode[struct {
+			Code string `json:"code"`
+		}](w, r)
+		if e != nil {
+			return nil, e
+		}
+		pair, e := s.RedeemPairingCode(r.Context(), i.Code, r.UserAgent(), middleware.IP(r))
+		return tokenView(pair), e
+	}))
 	r.With(limit).Post("/api/v1/auth/refresh", endpoint(200, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		i, e := decode[struct {
 			Token string `json:"refresh_token"`
@@ -129,5 +139,14 @@ func Identity(r chi.Router, s *identity.Service, limit func(http.Handler) http.H
 			return nil, err
 		}
 		return nil, s.Update(r.Context(), middleware.Principal(r).User.ID, identity.UpdateAccountInput{Name: i.Name, Email: i.Email, Password: i.Password})
+	}))
+}
+
+// DevAutolink mounts the development-only auto-pairing endpoint. Callers must
+// only register this when APP_ENV=development and MOBIUS_DEV_AUTOLINK=true.
+func DevAutolink(r chi.Router, s *identity.Service, limit func(http.Handler) http.Handler) {
+	r.With(middleware.Initialized(s), limit).Post("/api/v1/auth/dev-autolink", endpoint(200, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		pair, err := s.DevAutolink(r.Context(), r.UserAgent(), middleware.IP(r))
+		return tokenView(pair), err
 	}))
 }

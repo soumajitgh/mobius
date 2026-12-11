@@ -118,6 +118,45 @@
     color: var(--sidebar-accent-foreground);
   }
 
+  /* Bottom-of-sidebar mobile pairing section */
+  .admin-sidebar-pair {
+    @apply hidden shrink-0 gap-2.5 border-t px-3 py-3 md:grid;
+    border-color: var(--sidebar-border);
+  }
+
+  .admin-pair-header {
+    @apply flex items-center justify-between gap-1.5;
+  }
+
+  .admin-pair-title {
+    @apply truncate text-xs font-medium text-muted-foreground;
+  }
+
+  .admin-pair-qr-frame {
+    @apply mx-auto aspect-square w-full max-w-[140px] rounded-lg bg-white p-2 text-neutral-950;
+  }
+
+  .admin-pair-qr-svg {
+    @apply block size-full;
+  }
+
+  .admin-pair-code-value {
+    @apply block text-center font-mono text-xs tracking-widest text-muted-foreground select-all;
+  }
+
+  .admin-pair-stores {
+    @apply mx-auto grid w-full max-w-[124px] gap-1.5 pt-0.5;
+  }
+
+  .admin-pair-store-badge {
+    @apply block w-full rounded-md transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2;
+    outline-color: var(--sidebar-ring);
+  }
+
+  .admin-pair-store-svg {
+    @apply block h-auto w-full;
+  }
+
   .page-content {
     @apply mx-auto grid w-full max-w-7xl content-start gap-5 py-5 sm:gap-6 sm:py-6;
   }

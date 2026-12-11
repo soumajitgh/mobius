@@ -19,9 +19,41 @@ import { StatusBar } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { GluestackUIProvider } from "@/components/ui/gluestack-ui-provider";
+import { AuthProvider, useAuth } from "@/core/auth/auth-context";
 import { themeColors } from "@/core/theme/tokens";
 
 void SplashScreen.preventAutoHideAsync();
+
+function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
+  const { status } = useAuth();
+  const ready = fontsReady && status !== "loading";
+
+  useEffect(() => {
+    if (ready) {
+      void SplashScreen.hideAsync();
+    }
+  }, [ready]);
+
+  if (!ready) {
+    return null;
+  }
+
+  return (
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        contentStyle: { backgroundColor: themeColors.background },
+      }}
+    >
+      <Stack.Protected guard={status === "paired"}>
+        <Stack.Screen name="(tabs)" />
+      </Stack.Protected>
+      <Stack.Protected guard={status === "unpaired"}>
+        <Stack.Screen name="setup" />
+      </Stack.Protected>
+    </Stack>
+  );
+}
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
@@ -35,28 +67,15 @@ export default function RootLayout() {
     GeistMono_700Bold,
   });
 
-  useEffect(() => {
-    if (fontsLoaded || fontError) {
-      void SplashScreen.hideAsync();
-    }
-  }, [fontsLoaded, fontError]);
-
-  if (!fontsLoaded && !fontError) {
-    return null;
-  }
+  const fontsReady = fontsLoaded || Boolean(fontError);
 
   return (
     <SafeAreaProvider>
       <GluestackUIProvider mode="dark">
         <StatusBar barStyle="light-content" />
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: themeColors.background },
-          }}
-        >
-          <Stack.Screen name="(tabs)" />
-        </Stack>
+        <AuthProvider>
+          <RootNavigator fontsReady={fontsReady} />
+        </AuthProvider>
       </GluestackUIProvider>
     </SafeAreaProvider>
   );

@@ -390,6 +390,11 @@ type LoginInput struct {
 // Example: k3x9q2m7tz1a
 type NanoId = string
 
+// PairInput defines model for PairInput.
+type PairInput struct {
+	Code string `json:"code"`
+}
+
 // Problem defines model for Problem.
 type Problem struct {
 	Code   string             `json:"code"`
