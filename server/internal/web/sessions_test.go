@@ -524,3 +524,46 @@ func TestStarSession(t *testing.T) {
 		t.Fatalf("missing session star = %d, want 404", missing.Code)
 	}
 }
+
+func TestNavSessionsStatusEndpoint(t *testing.T) {
+	f := newFixture(t, nil, withProjects)
+	saveProfile(t, f)
+	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	location := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false).Header().Get("Location")
+	f.waitFor(t, location+"/status", "Session ready")
+	id := location[strings.LastIndex(location, "/")+1:]
+
+	// Sidebar rows carry data-session-id so nav.js can update dots in place.
+	page := f.request("GET", "/web/", f.first, nil, false)
+	expect(t, page, 200, `data-session-id="`+id+`"`)
+
+	// Status endpoint returns live lifecycle state and title for owned sessions.
+	w := f.request("GET", "/web/sessions/status", f.first, nil, false)
+	if w.Code != 200 {
+		t.Fatalf("GET /web/sessions/status = %d", w.Code)
+	}
+	var got map[string]struct {
+		Status string `json:"status"`
+		Label  string `json:"label"`
+		Title  string `json:"title"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	state, ok := got[id]
+	validStatus := (state.Status == "live" && state.Label == "Sandbox running") ||
+		(state.Status == "idle" && state.Label == "Sandbox stopped")
+	if !ok || !validStatus || state.Title != session.DefaultTitle {
+		t.Fatalf("status[%s] = %+v (ok=%v)", id, state, ok)
+	}
+
+	// Unauthenticated callers cannot read session statuses.
+	unauth := httptest.NewRecorder()
+	f.router.ServeHTTP(unauth, httptest.NewRequest("GET", "/web/sessions/status", nil))
+	if unauth.Code != 303 {
+		t.Fatalf("unauthenticated GET /web/sessions/status = %d, want 303", unauth.Code)
+	}
+}

@@ -156,7 +156,7 @@ templ sidebarProjectList(section string, projects []NavProject) {
 											}
 										>
 											<span class="admin-nav-session-marker" aria-hidden="true">
-												<span class="admin-nav-session-dot" data-status={ session.Status } title={ sessionStatusLabel(session.Status) }></span>
+												<span class="admin-nav-session-dot" data-status={ session.Status } title={ SessionStatusLabel(session.Status) }></span>
 											</span>
 											<span class="min-w-0 flex-1 truncate">{ session.Title }</span>
 											<span class="admin-nav-session-star" data-session-star aria-hidden="true" hidden?={ !session.Starred } title="Pinned">
@@ -167,7 +167,7 @@ templ sidebarProjectList(section string, projects []NavProject) {
 											} else {
 												<span class="sr-only" data-session-sr-star></span>
 											}
-											<span class="sr-only">{ ", " + sessionStatusLabel(session.Status) }</span>
+											<span class="sr-only" data-session-sr-status>{ ", " + SessionStatusLabel(session.Status) }</span>
 										</a>
 										<span class="admin-nav-row-actions">
 											if session.RenameAction != "" {

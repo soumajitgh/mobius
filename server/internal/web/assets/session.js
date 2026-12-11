@@ -84,10 +84,15 @@ document.addEventListener('alpine:init', () => {
             this.starting = false;
             this.$root.closest('.session-page')?.setAttribute('data-state', 'ready');
             this.$refs.items.querySelectorAll('[data-chat-skeleton]').forEach(el => el.remove());
-            const activeDot = document.querySelector('.admin-nav-session[aria-current="page"] .admin-nav-session-dot');
+            const activeRow = document.querySelector('.admin-nav-session[aria-current="page"]')?.closest('.admin-nav-session-row');
+            const activeDot = activeRow?.querySelector('.admin-nav-session-dot');
             if (activeDot) {
               activeDot.dataset.status = 'live';
-              activeDot.title = 'Live';
+              activeDot.title = 'Sandbox running';
+            }
+            const activeSR = activeRow?.querySelector('[data-session-sr-status]');
+            if (activeSR) {
+              activeSR.textContent = ', Sandbox running';
             }
             if (this.$root.dataset.stream) {
               this.connect(this.$root.dataset.stream);
@@ -127,8 +132,25 @@ document.addEventListener('alpine:init', () => {
         source.addEventListener('delta', event => this.appendDelta(event.data));
         source.addEventListener('state', event => {
           this.running = event.data === 'running';
+          this.updateSidebarStatus(this.running ? 'working' : 'live', this.running ? 'Agent working' : 'Sandbox running');
         });
         source.addEventListener('title', event => this.updateTitle(event.data));
+      },
+
+      updateSidebarStatus(status, label) {
+        const activeRow = document.querySelector('.admin-nav-session[aria-current="page"]')?.closest('.admin-nav-session-row');
+        if (!activeRow) {
+          return;
+        }
+        const dot = activeRow.querySelector('.admin-nav-session-dot');
+        if (dot) {
+          dot.dataset.status = status;
+          dot.title = label;
+        }
+        const sr = activeRow.querySelector('[data-session-sr-status]');
+        if (sr) {
+          sr.textContent = `, ${label}`;
+        }
       },
 
       updateTitle(title) {

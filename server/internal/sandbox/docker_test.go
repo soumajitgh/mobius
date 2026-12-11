@@ -145,11 +145,18 @@ func TestDockerLifecycle(t *testing.T) {
 	}
 	waitForRunner(t, ctx, second, p.ID, sid2)
 
+	// StopAll stops every running container belonging to this server while
+	// keeping it for the next start, and leaves another server's containers alone.
+	other := extraContainer(t, engine, base.ID, filepath.Join(dir, "elsewhere"), "session")
+	check(t, second.StopAll(ctx))
+	if c, err := second.SessionContainer(ctx, p.ID, sid2); err != nil || c.ID == "" || c.Running {
+		t.Fatalf("session 2 container after StopAll = %+v, %v", c, err)
+	}
+
 	// Recover removes containers whose session is gone and containers left
 	// by older versions, but only those with a workspace in its own projects
 	// directory: another server's containers stay.
 	legacy := extraContainer(t, engine, base.ID, filepath.Join(projectsDir, "legacy"), "runtime")
-	other := extraContainer(t, engine, base.ID, filepath.Join(dir, "elsewhere"), "session")
 	execSQL(t, db, "DELETE FROM project_sessions WHERE id=?", sid2)
 	check(t, second.Recover(ctx))
 	if c, err := second.SessionContainer(ctx, p.ID, sid2); err != nil || c.ID != "" {
