@@ -1,8 +1,8 @@
 import * as Haptics from "expo-haptics";
 import * as Linking from "expo-linking";
-import { useRouter } from "expo-router";
+import { useRouter, useFocusEffect } from "expo-router";
 import {
-  ArrowUpDown,
+  MessageSquare,
   ArrowUpRight,
   ChevronLeft,
   CloudOff,
@@ -31,13 +31,14 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { BottomSheet } from "@/components/bottom-sheet";
 import { ErrorSnackbar } from "@/components/error-snackbar";
 import { GroupedRow } from "@/components/grouped-list";
 import { IconButton } from "@/components/icon-button";
 import { OptionSheet, type Option } from "@/components/option-sheet";
-import { SearchField } from "@/components/search-field";
-import { SegmentedControl } from "@/components/segmented-control";
-import { Button, ButtonIcon, ButtonText } from "@/components/ui/button";
+import { ListToolbar } from "@/components/list-toolbar";
+import { SwipeRow } from "./swipe-row";
+import { NewSession, useOpenSession } from "./session-navigation";
 import { HStack } from "@/components/ui/hstack";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Text } from "@/components/ui/text";
@@ -50,7 +51,6 @@ import {
   dateGroup,
   repositoryName,
   repositoryWebUrl,
-  sessionClock,
   spokenTime,
 } from "./format";
 import {
@@ -87,10 +87,10 @@ const FILTERS = [
   { id: "stopped", label: "Stopped" },
 ] as const;
 
-const SORT_OPTIONS: readonly (Option<SessionSort> & { short: string })[] = [
-  { id: "recent", label: "Recent activity", short: "Recent" },
-  { id: "newest", label: "Newest first", short: "Newest" },
-  { id: "oldest", label: "Oldest first", short: "Oldest" },
+const SORT_OPTIONS: readonly Option<SessionSort>[] = [
+  { id: "recent", label: "Recent activity" },
+  { id: "newest", label: "Newest first" },
+  { id: "oldest", label: "Oldest first" },
 ];
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -112,10 +112,10 @@ function sessionTime(s: ProjectSession, sort: SessionSort): string {
 }
 
 export function ProjectScreen({
-  projectId,
+  projectId = "",
   initialFilter = "all",
 }: {
-  projectId: string;
+  projectId?: string;
   initialFilter?: "all" | "active";
 }) {
   const router = useRouter();
@@ -125,7 +125,7 @@ export function ProjectScreen({
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<TimelineFilter>(initialFilter);
   const [sort, setSort] = useState<SessionSort>("recent");
-  const [sortOpen, setSortOpen] = useState(false);
+  const openSession = useOpenSession();
   const query = useDebounced(search.trim(), SEARCH_DEBOUNCE_MS);
   const searching = query.length > 0;
 
@@ -148,11 +148,14 @@ export function ProjectScreen({
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await Promise.all([projectQuery.refetch(), sessionsQuery.refetch()]);
+      await Promise.all([
+        projectId ? projectQuery.refetch() : undefined,
+        sessionsQuery.refetch(),
+      ]);
     } finally {
       setRefreshing(false);
     }
-  }, [projectQuery, sessionsQuery]);
+  }, [projectId, projectQuery, sessionsQuery]);
 
   const goBack = useCallback(() => {
     if (router.canGoBack()) router.back();
@@ -206,21 +209,24 @@ export function ProjectScreen({
       ? errorMessage(error, "Could not refresh the project.")
       : null;
 
-  const change = useChangeSessions(projectId);
+  const change = useChangeSessions();
   const [selection, setSelection] = useState<Set<string>>(new Set());
   const [menu, setMenu] = useState<ProjectSession | null>(null);
   const selected = sessions.filter((s) => selection.has(s.id));
   const selecting = selected.length > 0;
   const pending = change.isPending;
   const clear = useCallback(() => setSelection(new Set()), []);
-  useEffect(() => {
-    if (!selecting) return;
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (!pending) clear();
-      return true;
-    });
-    return () => sub.remove();
-  }, [selecting, pending, clear]);
+  const [deleting, setDeleting] = useState<ProjectSession[]>([]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!selecting) return;
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        if (!pending) clear();
+        return true;
+      });
+      return () => sub.remove();
+    }, [selecting, pending, clear]),
+  );
   function toggle(id: string) {
     Keyboard.dismiss();
     setSelection((prev) => {
@@ -229,37 +235,30 @@ export function ProjectScreen({
       return next;
     });
   }
-  function apply(action: SessionAction, targets: ProjectSession[]) {
+  function apply(
+    action: SessionAction,
+    targets: ProjectSession[],
+    confirmed = false,
+  ) {
     if (pending || !targets.length) return;
-    const ids = targets.map((s) => s.id);
-    const run = () =>
-      change.mutate(
-        { action, ids },
-        {
-          onSuccess: ({ failed, firstError }) => {
-            setSelection(new Set(failed));
-            if (failed.length)
-              Alert.alert(
-                `Failed to ${action} ${failed.length} of ${ids.length}`,
-                errorMessage(firstError, "Refresh and try again."),
-              );
-          },
-        },
-      );
-    if (action !== "delete") {
-      run();
+    if (action === "delete" && !confirmed) {
+      setDeleting(targets);
       return;
     }
-    Alert.alert(
-      ids.length === 1
-        ? `Delete “${targets[0].title.trim() || "Untitled session"}”?`
-        : `Delete ${ids.length} sessions?`,
-      "This stops running turns and permanently removes the selected sessions, sandboxes and workspaces.",
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "Delete", style: "destructive", onPress: run },
-      ],
-      { cancelable: true },
+    setDeleting([]);
+
+    change.mutate(
+      { action, targets },
+      {
+        onSuccess: ({ failed, firstError }) => {
+          setSelection(new Set(failed));
+          if (failed.length)
+            Alert.alert(
+              `Failed to ${action} ${failed.length} of ${targets.length}`,
+              errorMessage(firstError, "Refresh and try again."),
+            );
+        },
+      },
     );
   }
 
@@ -280,9 +279,6 @@ export function ProjectScreen({
   const more = Boolean(hasNextPage);
   // A new search keeps the previous results on screen until it loads.
   const searchBusy = sessionsQuery.isPlaceholderData || search.trim() !== query;
-  const currentSort =
-    SORT_OPTIONS.find((o) => o.id === sort) ?? SORT_OPTIONS[0];
-
   return (
     <SafeAreaView edges={["top"]} className="flex-1 bg-background">
       {pending ? (
@@ -336,7 +332,7 @@ export function ProjectScreen({
             onPress={() => apply("delete", selected)}
           />
         </HStack>
-      ) : (
+      ) : projectId ? (
         <TopBar
           onBack={goBack}
           project={project}
@@ -344,7 +340,40 @@ export function ProjectScreen({
           onToggleStar={toggleStar}
           hapticsEnabled={haptics}
         />
-      )}
+      ) : null}
+      {deleting.length ? (
+        <BottomSheet close={() => setDeleting([])}>
+          <VStack className="gap-3 py-5">
+            <Text className="font-sans-semibold text-lg" numberOfLines={3}>
+              {deleting.length === 1
+                ? `Delete “${deleting[0].title.trim() || "Untitled session"}”?`
+                : `Delete ${deleting.length} sessions?`}
+            </Text>
+            <Text className="text-sm leading-5 text-muted-foreground">
+              This stops running turns and permanently removes the selected
+              sessions, sandboxes and workspaces.
+            </Text>
+            <HStack className="gap-3 pt-2">
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setDeleting([])}
+                className="min-h-12 flex-1 items-center justify-center rounded-xl bg-secondary active:opacity-70"
+              >
+                <Text className="font-sans-medium text-sm">Cancel</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => apply("delete", deleting, true)}
+                className="min-h-12 flex-1 items-center justify-center rounded-xl bg-destructive active:opacity-70"
+              >
+                <Text className="font-sans-semibold text-sm text-primary-foreground">
+                  Delete
+                </Text>
+              </Pressable>
+            </HStack>
+          </VStack>
+        </BottomSheet>
+      ) : null}
       <OptionSheet<SessionAction | "select">
         isOpen={!!menu}
         onClose={() => setMenu(null)}
@@ -364,27 +393,56 @@ export function ProjectScreen({
           }
         }}
       />
+      {!selecting && !pending ? (
+        <ListToolbar
+          title={projectId ? undefined : "Sessions"}
+          placeholder="Search sessions"
+          search={search}
+          onSearch={setSearch}
+          busy={searchBusy}
+          filter={{
+            options: FILTERS,
+            value: filter,
+            change: (v: TimelineFilter) => {
+              clear();
+              setFilter(v);
+            },
+          }}
+          sort={{
+            options: SORT_OPTIONS,
+            value: sort,
+            change: (v: SessionSort) => {
+              clear();
+              setSort(v);
+            },
+          }}
+        />
+      ) : null}
       <SectionList
         sections={sections}
         keyExtractor={(s) => s.id}
-        renderItem={({ item, index, section }) => (
-          <GroupedRow
-            index={index}
-            count={section.data.length}
-            separatorInset={SESSION_INSET}
-          >
-            <SessionRow
-              session={item}
-              time={sessionTime(item, sort)}
-              selecting={selecting}
-              selected={selection.has(item.id)}
-              disabled={pending || searchBusy}
-              onSelect={() => toggle(item.id)}
-              onMenu={() => {
-                Keyboard.dismiss();
-                setMenu(item);
-              }}
-            />
+        renderItem={({ item, index }) => (
+          <GroupedRow index={index} separatorInset={SESSION_INSET}>
+            <SwipeRow
+              disabled={pending || searchBusy || selecting}
+              starred={item.starred}
+              onStar={() => apply(item.starred ? "unstar" : "star", [item])}
+              onDelete={() => apply("delete", [item])}
+            >
+              <SessionRow
+                onOpen={() => openSession(item.project_id, item.id)}
+                session={item}
+                time={sessionTime(item, sort)}
+                selecting={selecting}
+                selected={selection.has(item.id)}
+                disabled={pending || searchBusy}
+                onSelect={() => toggle(item.id)}
+                onMenu={() => {
+                  Keyboard.dismiss();
+                  setMenu(item);
+                }}
+              />
+            </SwipeRow>
           </GroupedRow>
         )}
         renderSectionHeader={({ section }) => (
@@ -401,7 +459,7 @@ export function ProjectScreen({
         onEndReached={loadMore}
         onEndReachedThreshold={0.6}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 32, flexGrow: 1 }}
+        contentContainerStyle={{ paddingBottom: 112, flexGrow: 1 }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -435,45 +493,6 @@ export function ProjectScreen({
                 }}
               />
             ) : null}
-
-            <VStack className="gap-2 px-4 pt-3">
-              <HStack className="items-center gap-2">
-                <SearchField
-                  value={search}
-                  onChangeText={(value) => {
-                    clear();
-                    setSearch(value);
-                  }}
-                  placeholder="Search sessions"
-                  busy={searchBusy}
-                />
-                <Button
-                  variant="outline"
-                  onPress={() => setSortOpen(true)}
-                  accessibilityLabel={`Sorted by ${currentSort.label}. Change sort order.`}
-                  className="h-11 rounded-xl border-border bg-card px-3 shadow-none dark:bg-card"
-                >
-                  <ButtonIcon
-                    as={ArrowUpDown}
-                    height={14}
-                    width={14}
-                    color={themeColors.mutedForeground}
-                  />
-                  <ButtonText className="font-sans-medium text-[13px]">
-                    {currentSort.short}
-                  </ButtonText>
-                </Button>
-              </HStack>
-              <SegmentedControl<TimelineFilter>
-                options={FILTERS}
-                value={filter}
-                onChange={(value) => {
-                  clear();
-                  setFilter(value);
-                }}
-                hapticsEnabled={haptics}
-              />
-            </VStack>
           </VStack>
         }
         ListEmptyComponent={
@@ -532,18 +551,9 @@ export function ProjectScreen({
           ) : undefined
         }
       />
-      <OptionSheet
-        isOpen={sortOpen}
-        onClose={() => setSortOpen(false)}
-        title="Sort sessions"
-        options={SORT_OPTIONS}
-        value={sort}
-        onChange={(value) => {
-          clear();
-          setSort(value);
-        }}
-        hapticsEnabled={haptics}
-      />
+      {!pending && !selecting && (!projectId || project) ? (
+        <NewSession project={project} />
+      ) : null}
       <ErrorSnackbar
         message={snackbar}
         onRetry={() => void onRefresh()}
@@ -625,12 +635,14 @@ function SessionRow({
   selecting,
   selected,
   disabled,
+  onOpen,
   onSelect,
   onMenu,
 }: {
   selecting: boolean;
   selected: boolean;
   disabled: boolean;
+  onOpen: () => void;
   onSelect: () => void;
   onMenu: () => void;
   session: ProjectSession;
@@ -642,6 +654,7 @@ function SessionRow({
 
   const label = [
     title || "Untitled session",
+    session.project_name,
     state.label,
     session.starred ? "starred" : null,
     session.pull_request
@@ -656,25 +669,37 @@ function SessionRow({
   return (
     <HStack className="items-center">
       <Pressable
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: selected }}
+        accessibilityRole={selecting ? "checkbox" : "link"}
+        accessibilityHint={
+          selecting ? undefined : "Open in dashboard. Long press to select."
+        }
+        accessibilityState={selecting ? { checked: selected } : undefined}
         accessibilityLabel={label}
         disabled={disabled}
-        onPress={onSelect}
-        className="min-h-11 flex-1 justify-center pl-3 py-2 active:opacity-60"
+        onPress={selecting ? onSelect : onOpen}
+        onLongPress={onSelect}
+        className="min-h-12 flex-1 justify-center py-2 active:opacity-60"
       >
         <HStack className="items-center gap-2.5">
           {selecting ? (
             selected ? (
-              <CircleCheck size={17} color={themeColors.statusBuilding} />
+              <CircleCheck size={17} color={themeColors.primary} />
             ) : (
               <Circle size={17} color={themeColors.mutedForeground} />
             )
+          ) : state.filled ? (
+            <View className="w-[18px] items-center">
+              <StatusDot
+                color={state.color}
+                filled={state.filled}
+                pulse={state.pulse}
+              />
+            </View>
           ) : (
-            <StatusDot
-              color={state.color}
-              filled={state.filled}
-              pulse={state.pulse}
+            <MessageSquare
+              size={18}
+              strokeWidth={1.65}
+              color={themeColors.mutedForeground}
             />
           )}
           <HStack className="min-w-0 flex-1 items-center gap-1.5">
@@ -698,14 +723,19 @@ function SessionRow({
           {session.pull_request ? (
             <PullRequestMark pr={session.pull_request} />
           ) : null}
-          <Text className="text-right font-mono text-xs text-muted-foreground">
-            {sessionClock(time)}
-          </Text>
         </HStack>
+        {session.project_name ? (
+          <Text
+            numberOfLines={1}
+            className="pl-7 pt-0.5 text-xs text-muted-foreground"
+          >
+            {session.project_name}
+          </Text>
+        ) : null}
         {failed && session.last_error ? (
           <Text
             numberOfLines={1}
-            className="pt-1 pl-[18px] text-xs"
+            className="pt-1 pl-7 text-xs"
             style={{ color: themeColors.destructive }}
           >
             {session.last_error}
@@ -720,7 +750,7 @@ function SessionRow({
           accessibilityRole="button"
           accessibilityLabel={`Actions for ${title || "Untitled session"}`}
           onPress={onMenu}
-          className="h-11 w-11 items-center justify-center active:opacity-60"
+          className="-mr-2 h-11 w-11 items-center justify-center active:opacity-60"
         >
           <EllipsisVertical size={17} color={themeColors.mutedForeground} />
         </Pressable>

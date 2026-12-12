@@ -12,7 +12,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/gitprovider"
+	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/session"
@@ -33,6 +35,7 @@ type ProjectManager interface {
 // with it. List with an empty project ID lists the sessions of every active
 // project.
 type ProjectSessions interface {
+	Create(context.Context, session.CreateRequest) (*session.Session, error)
 	Get(context.Context, string) (*session.Session, error)
 	List(ctx context.Context, projectID string) ([]session.Session, error)
 	Delete(ctx context.Context, id string) error
@@ -80,10 +83,11 @@ func ProjectRoutes(
 	r chi.Router,
 	projects ProjectManager,
 	sessions ProjectSessions,
+	profile func(context.Context, uuid.UUID) (string, error),
 	auth, limit, readLimit func(http.Handler) http.Handler,
 	logger *zap.SugaredLogger,
 ) {
-	h := projectHandlers{projects: projects, sessions: sessions, logger: logger}
+	h := projectHandlers{projects: projects, sessions: sessions, profile: profile, logger: logger}
 	protected := r.With(auth)
 	reads, writes := protected, protected
 	if readLimit != nil {
@@ -95,6 +99,8 @@ func ProjectRoutes(
 	reads.Get(projectsPath, h.list)
 	writes.Post(projectsPath, h.create)
 	reads.Get(projectsPath+"/{projectId}", h.get)
+	reads.Get("/api/v1/sessions", h.sessionList)
+	writes.Post(projectsPath+"/{projectId}/sessions", h.createSession)
 	reads.Get(projectsPath+"/{projectId}/sessions", h.sessionList)
 	protected.Patch(projectsPath+"/{projectId}/sessions/{sessionId}", h.changeSession)
 	protected.Delete(projectsPath+"/{projectId}/sessions/{sessionId}", h.changeSession)
@@ -105,6 +111,7 @@ func ProjectRoutes(
 type projectHandlers struct {
 	projects ProjectManager
 	sessions ProjectSessions
+	profile  func(context.Context, uuid.UUID) (string, error)
 	logger   *zap.SugaredLogger
 }
 
@@ -256,6 +263,37 @@ func (h projectHandlers) changeSession(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (h projectHandlers) createSession(w http.ResponseWriter, r *http.Request) {
+	if h.sessions == nil || h.profile == nil {
+		WriteProblem(w, 503, "unavailable")
+		return
+	}
+	ctx := r.Context()
+	p, err := h.projects.Get(ctx, chi.URLParam(r, "projectId"))
+	if err != nil {
+		h.fail(w, "get session project", err)
+		return
+	}
+	owner := middleware.Principal(r).User.ID
+	profile, err := h.profile(ctx, owner)
+	if err != nil {
+		h.fail(w, "resolve session profile", err)
+		return
+	}
+	if profile == "" {
+		WriteProblem(w, 409, "profile_required")
+		return
+	}
+	item, err := h.sessions.Create(ctx, session.CreateRequest{ProjectID: p.ID, OwnerID: owner, ProfileID: profile})
+	if err != nil {
+		h.fail(w, "create session", err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(sessionView(*item, false))
+}
+
 // sessionList lists a page of the project's sessions, narrowed by query and
 // filter and sorted by sort.
 func (h projectHandlers) sessionList(w http.ResponseWriter, r *http.Request) {
@@ -271,21 +309,40 @@ func (h projectHandlers) sessionList(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p, err := h.projects.Get(r.Context(), chi.URLParam(r, "projectId"))
-	if err != nil {
+	id := chi.URLParam(r, "projectId")
+	names := map[string]string{}
+	if id == "" {
+		projects, err := h.projects.List(r.Context())
+		if err != nil {
+			h.fail(w, "list session projects", err)
+			return
+		}
+		for _, p := range projects {
+			names[p.ID] = p.Name
+		}
+	} else if _, err := h.projects.Get(r.Context(), id); err != nil {
 		h.fail(w, "get project for sessions", err)
 		return
 	}
+	var err error
 	var list []session.Session
 	if h.sessions != nil {
-		if list, err = h.sessions.List(r.Context(), p.ID); err != nil {
+		if list, err = h.sessions.List(r.Context(), id); err != nil {
 			h.fail(w, "list project sessions", err)
 			return
 		}
 	}
 	turns, _ := h.sessions.(turnTracker)
 	busy := func(s session.Session) bool { return turns != nil && turns.Running(s.ID) }
-	list = slices.DeleteFunc(list, func(s session.Session) bool { return !params.keep(s, busy(s)) })
+	owner := middleware.Principal(r).User.ID
+	list = slices.DeleteFunc(list, func(s session.Session) bool {
+		if id == "" {
+			if _, ok := names[s.ProjectID]; !ok || s.OwnerID != owner {
+				return true
+			}
+		}
+		return !params.keep(s, busy(s))
+	})
 	items, next := paginate(list, func(s session.Session) pageKey {
 		if params.order.name == sessionOrders["recent"].name {
 			return pageKey{at: s.UpdatedAt, id: s.ID}
@@ -294,7 +351,11 @@ func (h projectHandlers) sessionList(w http.ResponseWriter, r *http.Request) {
 	}, page)
 	out := ProjectSessionList{Sessions: make([]ProjectSession, 0, len(items)), NextCursor: next}
 	for _, s := range items {
-		out.Sessions = append(out.Sessions, sessionView(s, busy(s)))
+		view := sessionView(s, busy(s))
+		if name, ok := names[s.ProjectID]; ok {
+			view.ProjectName = &name
+		}
+		out.Sessions = append(out.Sessions, view)
 	}
 	writeJSON(w, out)
 }

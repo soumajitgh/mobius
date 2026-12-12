@@ -39,22 +39,22 @@
 
   @media (prefers-color-scheme: dark) {
     :root {
-      --background: 13 14 17;
+      --background: 16 17 20;
       --foreground: 244 245 247;
-      --card: 24 25 30;
+      --card: 27 28 33;
       --card-foreground: 244 245 247;
-      --popover: 24 25 30;
+      --popover: 27 28 33;
       --popover-foreground: 244 245 247;
-      --primary: 230 232 238;
-      --primary-foreground: 24 25 30;
+      --primary: 255 150 125;
+      --primary-foreground: 27 28 33;
       --secondary: 40 42 49;
       --secondary-foreground: 244 245 247;
       --muted: 40 42 49;
-      --muted-foreground: 160 163 175;
+      --muted-foreground: 165 167 177;
       --accent: 40 42 49;
       --accent-foreground: 244 245 247;
       --destructive: 255 100 103;
-      --border: 44 46 54;
+      --border: 41 43 49;
       --input: 53 55 64;
       --ring: 121 125 141;
       --sidebar: 18 19 23;

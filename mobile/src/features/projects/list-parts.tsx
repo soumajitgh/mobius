@@ -4,7 +4,7 @@ import { ActivityIndicator, View } from "react-native";
 
 import { GroupedRow } from "@/components/grouped-list";
 import { Button, ButtonText } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+
 import { HStack } from "@/components/ui/hstack";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Text } from "@/components/ui/text";
@@ -23,7 +23,7 @@ export function EmptyState({
   action?: { label: string; onPress: () => void };
 }) {
   return (
-    <Card className="mx-4 mt-3 flex-row items-start gap-2.5">
+    <View className="mx-4 mt-8 flex-row items-start gap-2.5">
       <View className="pt-0.5">
         <Icon
           size={16}
@@ -52,7 +52,7 @@ export function EmptyState({
           </Button>
         ) : null}
       </VStack>
-    </Card>
+    </View>
   );
 }
 
@@ -92,7 +92,7 @@ export function PageFooter({
 }
 
 // Left padding, status dot and space before the session title.
-export const SESSION_INSET = 12 + 8 + 10;
+export const SESSION_INSET = 18 + 10;
 
 export function SkeletonRows({
   count,
@@ -108,10 +108,10 @@ export function SkeletonRows({
           <GroupedRow
             key={i}
             index={i}
-            count={count}
+
             separatorInset={SESSION_INSET}
           >
-            <HStack className="h-11 items-center gap-2.5 px-3">
+            <HStack className="h-11 items-center gap-2.5">
               <Skeleton className="h-2 w-2 rounded-full bg-secondary" />
               <Skeleton
                 className="h-3 rounded bg-secondary"
@@ -122,15 +122,12 @@ export function SkeletonRows({
             </HStack>
           </GroupedRow>
         ) : (
-          <GroupedRow key={i} index={i} count={count} separatorInset={12}>
-            <HStack className="items-center px-3 py-3">
-              <VStack className="flex-1 gap-2">
-                <Skeleton className="h-4 w-1/2 rounded bg-secondary" />
-                <Skeleton className="h-3 w-2/3 rounded bg-secondary" />
-              </VStack>
-              <Skeleton className="h-3 w-16 rounded bg-secondary" />
-            </HStack>
-          </GroupedRow>
+          <View key={i} className="mx-4 border-b border-border py-3">
+            <VStack className="flex-1 gap-2">
+              <Skeleton className="h-4 w-1/2 rounded bg-secondary" />
+              <Skeleton className="h-3 w-2/3 rounded bg-secondary" />
+            </VStack>
+          </View>
         ),
       )}
     </View>

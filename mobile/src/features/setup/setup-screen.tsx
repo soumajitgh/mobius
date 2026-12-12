@@ -19,7 +19,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { BrandLogo } from "@/components/brand-logo";
 import { SegmentedControl } from "@/components/segmented-control";
-import { Card } from "@/components/ui/card";
+import { PageTitle } from "@/components/page-title";
 import { Box } from "@/components/ui/box";
 import { HStack } from "@/components/ui/hstack";
 import { Text } from "@/components/ui/text";
@@ -33,8 +33,8 @@ type ManualMethod = "code" | "credentials";
 
 const inputBaseStyle = {
   color: themeColors.foreground,
-  backgroundColor: themeColors.background,
-  borderColor: themeColors.input,
+  backgroundColor: themeColors.card,
+  borderColor: themeColors.border,
   borderWidth: 1,
   borderRadius: 12,
   paddingHorizontal: 12,
@@ -172,7 +172,7 @@ export function SetupScreen() {
       >
         <ScrollView
           className="flex-1"
-          contentContainerClassName="flex-grow px-4 pt-6 pb-8"
+          contentContainerClassName="flex-grow px-5 pt-3 pb-8"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -180,7 +180,7 @@ export function SetupScreen() {
             {/* Brand & short instruction */}
             <VStack space="sm" className="pt-2">
               <HStack className="items-center justify-between">
-                <BrandLogo size={38} />
+                <BrandLogo size={25} style={{ lineHeight: 32 }} />
                 {devAutolinkEnabled ? (
                   devAutolinkActive ? (
                     <HStack className="items-center gap-2">
@@ -214,9 +214,12 @@ export function SetupScreen() {
                   )
                 ) : null}
               </HStack>
+              <PageTitle className="pt-5">
+                {mode === "qr" ? "Scan to connect" : "Connect to server"}
+              </PageTitle>
               <Text className="text-sm leading-5 text-muted-foreground">
                 {mode === "qr"
-                  ? "Scan the QR code in your dashboard sidebar."
+                  ? "Find the QR code in your dashboard sidebar."
                   : "Connect to your server with a pairing code or sign in."}
               </Text>
             </VStack>
@@ -243,8 +246,8 @@ export function SetupScreen() {
                     <ActivityIndicator color={themeColors.foreground} />
                   </Box>
                 ) : !permission.granted ? (
-                  <Card className="items-center justify-center gap-3 px-4 py-5">
-                    <Box className="h-10 w-10 items-center justify-center rounded-xl border border-border bg-secondary">
+                  <VStack className="items-center justify-center gap-3 border-y border-border py-8">
+                    <Box className="h-10 w-10 items-center justify-center">
                       <Camera
                         color={themeColors.foreground}
                         size={22}
@@ -269,7 +272,7 @@ export function SetupScreen() {
                           : "Open settings"}
                       </Text>
                     </Pressable>
-                  </Card>
+                  </VStack>
                 ) : (
                   <VStack space="md">
                     <View className="relative aspect-square w-full overflow-hidden rounded-xl border border-border bg-card">
@@ -287,10 +290,10 @@ export function SetupScreen() {
                         className="absolute inset-0 items-center justify-center"
                       >
                         <View className="h-56 w-56">
-                          <View className="absolute top-0 left-0 h-7 w-7 rounded-tl-xl border-t-[3px] border-l-[3px] border-white/90" />
-                          <View className="absolute top-0 right-0 h-7 w-7 rounded-tr-xl border-t-[3px] border-r-[3px] border-white/90" />
-                          <View className="absolute bottom-0 left-0 h-7 w-7 rounded-bl-xl border-b-[3px] border-l-[3px] border-white/90" />
-                          <View className="absolute right-0 bottom-0 h-7 w-7 rounded-br-xl border-r-[3px] border-b-[3px] border-white/90" />
+                          <View className="absolute top-0 left-0 h-7 w-7 rounded-tl-xl border-t-[3px] border-l-[3px] border-primary/90" />
+                          <View className="absolute top-0 right-0 h-7 w-7 rounded-tr-xl border-t-[3px] border-r-[3px] border-primary/90" />
+                          <View className="absolute bottom-0 left-0 h-7 w-7 rounded-bl-xl border-b-[3px] border-l-[3px] border-primary/90" />
+                          <View className="absolute right-0 bottom-0 h-7 w-7 rounded-br-xl border-r-[3px] border-b-[3px] border-primary/90" />
                         </View>
                       </View>
 
@@ -331,7 +334,7 @@ export function SetupScreen() {
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => switchMode("manual")}
-                  className="min-h-11 items-center justify-center rounded-xl border border-border bg-card active:opacity-75"
+                  className="min-h-11 items-center justify-center active:opacity-75"
                 >
                   <Text className="font-sans-medium text-sm text-foreground">
                     Connect manually
@@ -340,7 +343,7 @@ export function SetupScreen() {
               </VStack>
             ) : (
               <VStack space="md">
-                <Card>
+                <VStack className="gap-4">
                   <VStack space="xs">
                     <Text className="font-sans-medium text-[13px] text-foreground">
                       Server URL
@@ -476,7 +479,7 @@ export function SetupScreen() {
                           : "Sign in"}
                     </Text>
                   </Pressable>
-                </Card>
+                </VStack>
 
                 <Pressable
                   accessibilityRole="button"

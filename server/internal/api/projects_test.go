@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/api"
 	"github.com/soumajitgh/mobius/server/internal/config"
@@ -20,6 +21,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/event"
 	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/httpserver"
+	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	identitysqlite "github.com/soumajitgh/mobius/server/internal/identity/sqlite"
 	"github.com/soumajitgh/mobius/server/internal/project"
@@ -75,8 +77,10 @@ type stubProjectSessions struct {
 
 func (s *stubProjectSessions) Running(id string) bool { return s.running[id] }
 
-func (s *stubProjectSessions) Create(context.Context, session.CreateRequest) (*session.Session, error) {
-	return nil, nil
+func (s *stubProjectSessions) Create(_ context.Context, req session.CreateRequest) (*session.Session, error) {
+	item := session.Session{ID: "sessionabcde", ProjectID: req.ProjectID, OwnerID: req.OwnerID, ProfileID: req.ProfileID, Status: session.Starting}
+	s.list = append(s.list, item)
+	return &item, nil
 }
 func (s *stubProjectSessions) Start(context.Context, string) error { return nil }
 func (s *stubProjectSessions) Get(_ context.Context, id string) (*session.Session, error) {
@@ -115,6 +119,7 @@ func (s *stubProjectSessions) Delete(_ context.Context, id string) error {
 type projectFixture struct {
 	t        *testing.T
 	router   http.Handler
+	users    *identity.Service
 	token    string
 	owner    uuid.UUID
 	git      *gitprovider.Service
@@ -165,7 +170,7 @@ func newProjectFixture(t *testing.T) *projectFixture {
 	_ = svc.Start()
 	router := httpserver.Router(ctx, svc, journal, httpserver.NewStream(journal, api.WriteProblem), users, nil, git,
 		web.Projects{Manager: projects, Sessions: sessions}, nil, config.Config{}, log)
-	return &projectFixture{t: t, router: router, token: pair.Access, owner: principal.User.ID, git: git, projects: projects, sessions: sessions}
+	return &projectFixture{t: t, router: router, users: users, token: pair.Access, owner: principal.User.ID, git: git, projects: projects, sessions: sessions}
 }
 
 func (f *projectFixture) do(method, path, token, body string) *httptest.ResponseRecorder {
@@ -209,6 +214,8 @@ func TestProjectsRequireBearer(t *testing.T) {
 		{"GET", "/api/v1/projects/abcdefghijkl"},
 		{"PATCH", "/api/v1/projects/abcdefghijkl"},
 		{"DELETE", "/api/v1/projects/abcdefghijkl"},
+		{"GET", "/api/v1/sessions"},
+		{"POST", "/api/v1/projects/abcdefghijkl/sessions"},
 		{"GET", "/api/v1/projects/abcdefghijkl/sessions"},
 		{"PATCH", "/api/v1/projects/abcdefghijkl/sessions/abcdefghijkl"},
 		{"DELETE", "/api/v1/projects/abcdefghijkl/sessions/abcdefghijkl"},
@@ -460,6 +467,27 @@ func TestProjectPagination(t *testing.T) {
 	}
 }
 
+func TestCreateProjectSession(t *testing.T) {
+	f := newProjectFixture(t)
+	p, err := f.projects.Create(t.Context(), project.CreateRequest{Name: "Example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := chi.NewRouter()
+	api.ProjectRoutes(router, f.projects, f.sessions, func(_ context.Context, owner uuid.UUID) (string, error) {
+		if owner != f.owner {
+			t.Fatalf("unexpected profile owner %s", owner)
+		}
+		return "profileabcde", nil
+	}, middleware.Bearer(f.users), nil, nil, zap.NewNop().Sugar())
+	f.router = router
+	f.expect(f.do("POST", "/api/v1/projects/missingabcde/sessions", f.token, ""), 404, "not_found")
+	created := decodeBody[api.ProjectSession](t, f.expect(f.do("POST", "/api/v1/projects/"+p.ID+"/sessions", f.token, ""), 201, ""))
+	if created.ProjectId != p.ID || created.Id != "sessionabcde" || len(f.sessions.list) != 1 || f.sessions.list[0].OwnerID != f.owner || f.sessions.list[0].ProfileID != "profileabcde" {
+		t.Fatalf("unexpected session %+v", created)
+	}
+}
+
 func TestProjectSessions(t *testing.T) {
 	f := newProjectFixture(t)
 	ctx := t.Context()
@@ -491,6 +519,14 @@ func TestProjectSessions(t *testing.T) {
 		{ID: "sessdddddddd", ProjectID: p.ID, Status: session.Starting, UpdatedAt: at, CreatedAt: at},
 		{ID: "sessothereee", ProjectID: other.ID, UpdatedAt: at.Add(time.Hour), CreatedAt: at},
 	}
+
+	f.sessions.list[0].OwnerID = f.owner
+	f.sessions.list[4].OwnerID = f.owner
+	feed := decodeBody[api.ProjectSessionList](t, f.expect(f.do("GET", "/api/v1/sessions", f.token, ""), 200, ""))
+	if len(feed.Sessions) != 2 || feed.Sessions[0].ProjectId != other.ID || feed.Sessions[0].ProjectName == nil || *feed.Sessions[0].ProjectName != "Other" {
+		t.Fatalf("feed = %+v", feed)
+	}
+	f.expect(f.do("POST", route, f.token, ""), 409, "profile_required")
 
 	all := decodeBody[api.ProjectSessionList](t, f.expect(f.do("GET", route, f.token, ""), 200, ""))
 	if len(all.Sessions) != 4 || all.NextCursor != nil {

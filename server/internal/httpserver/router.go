@@ -90,7 +90,7 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 		if identityService != nil {
 			api.MonitoringRoutes(ordinary, service, monitor, projects.Manager, projects.Sessions, bearer, readLimit, logger)
 			if projects.Manager != nil {
-				api.ProjectRoutes(ordinary, projects.Manager, projects.Sessions, bearer, limit, readLimit, logger)
+				api.ProjectRoutes(ordinary, projects.Manager, projects.Sessions, web.DefaultSessionProfile(llmService), bearer, limit, readLimit, logger)
 			}
 			if gitService != nil {
 				api.GitRoutes(ordinary, gitService, bearer, readLimit, logger)

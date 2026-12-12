@@ -1,5 +1,10 @@
 import { Tabs } from "expo-router";
-import { Activity, Folder, Home, Settings } from "lucide-react-native";
+import {
+  Activity,
+  Folder,
+  MessagesSquare,
+  Settings,
+} from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { fontFamilies, themeColors } from "@/core/theme/tokens";
@@ -11,15 +16,16 @@ export default function TabsLayout() {
   return (
     <Tabs
       screenOptions={{
+        tabBarHideOnKeyboard: true,
         headerShown: false,
         sceneStyle: { backgroundColor: themeColors.background },
-        tabBarActiveTintColor: themeColors.sidebarAccentForeground,
+        tabBarActiveTintColor: themeColors.primary,
         tabBarInactiveTintColor: themeColors.mutedForeground,
         tabBarStyle: {
-          backgroundColor: themeColors.sidebar,
+          backgroundColor: themeColors.background,
           borderTopColor: themeColors.sidebarBorder,
           borderTopWidth: 1,
-          height: 56 + bottomPadding,
+          height: 52 + bottomPadding,
           paddingTop: 6,
           paddingBottom: bottomPadding,
         },
@@ -33,9 +39,9 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: "Home",
+          title: "Sessions",
           tabBarIcon: ({ color, size }) => (
-            <Home color={color} size={size - 4} strokeWidth={1.75} />
+            <MessagesSquare color={color} size={size - 4} strokeWidth={1.75} />
           ),
         }}
       />

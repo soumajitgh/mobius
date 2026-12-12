@@ -14,7 +14,7 @@ import Svg, {
 } from "react-native-svg";
 
 import { Box } from "@/components/ui/box";
-import { Card } from "@/components/ui/card";
+
 import { HStack } from "@/components/ui/hstack";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Text } from "@/components/ui/text";
@@ -242,7 +242,7 @@ export const MetricChart = React.memo(function MetricChart({
   const plotH = Math.max(1, height - PAD_TOP - PAD_BOTTOM);
 
   return (
-    <Card size="sm" className="gap-1.5 pb-2">
+    <VStack className="gap-2.5 border-t border-border pt-4 pb-2">
       {/* Header: title + readout on one line */}
       <HStack className="flex-wrap items-baseline justify-between gap-1">
         <Text className="font-sans-semibold text-[15px] text-foreground">
@@ -444,6 +444,6 @@ export const MetricChart = React.memo(function MetricChart({
           ))}
         </HStack>
       ) : null}
-    </Card>
+    </VStack>
   );
 });

@@ -26,7 +26,7 @@ export function IconButton({
   icon,
   label,
   onPress,
-  variant = "outline",
+  variant = "ghost",
   activeColor,
   active = false,
   role = "button",
