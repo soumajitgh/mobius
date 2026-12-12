@@ -4,24 +4,27 @@ import {
   ChevronRight,
   CloudOff,
   FolderGit2,
+  History,
   MessageSquare,
+  Star,
 } from "lucide-react-native";
 import React, { useCallback, useMemo, useState } from "react";
 import { Pressable, RefreshControl, SectionList, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { ErrorSnackbar } from "@/components/error-snackbar";
-import { GroupedRow, GroupHeader } from "@/components/grouped-list";
+import { GroupHeader } from "@/components/grouped-list";
 import { PageTitle } from "@/components/page-title";
+import { Card } from "@/components/ui/card";
 import { HStack } from "@/components/ui/hstack";
 import { Text } from "@/components/ui/text";
-import { VStack } from "@/components/ui/vstack";
 import { isApiError } from "@/core/api";
 import { useSettings } from "@/core/settings";
 import { themeColors } from "@/core/theme/tokens";
 
 import { isRecent, relativeTime, repositoryName, spokenTime } from "./format";
 import { EmptyState, PageFooter, SkeletonRows } from "./list-parts";
+import { ProjectIdentity } from "./project-identity";
 import { useProjects, type Project } from "./use-projects";
 
 // A project whose sessions changed this recently reads as active.
@@ -103,13 +106,25 @@ export function ProjectsScreen() {
       <SectionList
         sections={sections}
         keyExtractor={(p) => p.id}
-        renderItem={({ item, index, section }) => (
-          <GroupedRow index={index} count={section.data.length}>
-            <ProjectRow project={item} onPress={() => open(item)} />
-          </GroupedRow>
+        renderItem={({ item }) => (
+          <ProjectCard project={item} onPress={() => open(item)} />
         )}
+        ItemSeparatorComponent={CardGap}
         renderSectionHeader={({ section }) => (
-          <GroupHeader title={section.title} />
+          <GroupHeader
+            title={section.title}
+            icon={
+              section.key === "starred" ? (
+                <Star
+                  size={15}
+                  color={themeColors.statusQueued}
+                  fill={themeColors.statusQueued}
+                />
+              ) : (
+                <History size={16} color={themeColors.mutedForeground} />
+              )
+            }
+          />
         )}
         stickySectionHeadersEnabled={false}
         onEndReached={loadMore}
@@ -126,9 +141,9 @@ export function ProjectsScreen() {
           />
         }
         ListHeaderComponent={
-          <VStack className="gap-1 px-4 pt-3">
+          <HStack className="flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 pt-3">
             <PageTitle>projects</PageTitle>
-            <Text className="font-mono text-[11px] text-muted-foreground">
+            <Text className="text-xs text-muted-foreground">
               {firstLoad || failedEmpty
                 ? " "
                 : `${plural(projects.length, more, "project", "projects")} · ${plural(
@@ -138,11 +153,11 @@ export function ProjectsScreen() {
                     "sessions",
                   )}`}
             </Text>
-          </VStack>
+          </HStack>
         }
         ListEmptyComponent={
           firstLoad ? (
-            <View className="pt-12">
+            <View className="pt-10">
               <SkeletonRows count={6} />
             </View>
           ) : failedEmpty ? (
@@ -169,8 +184,6 @@ export function ProjectsScreen() {
               loading={isFetchingNextPage}
               hasMore={more}
               onLoadMore={() => void fetchNextPage()}
-              total={projects.length}
-              noun={["project", "projects"]}
             />
           ) : undefined
         }
@@ -184,7 +197,11 @@ export function ProjectsScreen() {
   );
 }
 
-function ProjectRow({
+function CardGap() {
+  return <View className="h-2" />;
+}
+
+function ProjectCard({
   project,
   onPress,
 }: {
@@ -194,13 +211,12 @@ function ProjectRow({
   const repo = repositoryName(project.repository_url);
   const active = isRecent(project.last_activity_at, ACTIVE_WINDOW_MS);
   const when = project.last_activity_at ?? project.updated_at;
-  const sessions = project.session_count;
-
   const label = [
     project.name,
     project.starred ? "starred" : null,
     repo ? `repository ${repo}` : "no repository",
-    `${sessions} ${sessions === 1 ? "session" : "sessions"}`,
+    project.default_branch ? `branch ${project.default_branch}` : null,
+    plural(project.session_count, false, "session", "sessions"),
     active ? "active now" : `updated ${spokenTime(when)}`,
   ]
     .filter(Boolean)
@@ -212,75 +228,28 @@ function ProjectRow({
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint="Opens the project and its sessions"
-      className="active:bg-secondary/70"
+      className="mx-4 active:opacity-70"
     >
-      <HStack className="items-center gap-3 px-4 py-3.5">
-        <VStack className="min-w-0 flex-1 gap-0.5">
-          <Text
-            className="font-sans-medium text-[15px] text-foreground"
-            numberOfLines={1}
-          >
-            {project.name}
+      <Card size="sm" className="flex-row items-center gap-2.5 py-2.5">
+        <ProjectIdentity project={project} repo={repo} />
+        <HStack className="min-w-8 items-center gap-1">
+          <MessageSquare size={13} color={themeColors.mutedForeground} />
+          <Text className="font-mono text-xs text-muted-foreground">
+            {project.session_count}
           </Text>
-          {repo ? (
-            <Text
-              className="font-mono text-[11px] text-muted-foreground"
-              numberOfLines={1}
-            >
-              {repo}
-              {project.default_branch ? (
-                <Text className="text-muted-foreground/60">{`  ${project.default_branch}`}</Text>
-              ) : null}
-            </Text>
-          ) : (
-            <Text
-              className="text-[11px] text-muted-foreground/60"
-              numberOfLines={1}
-            >
-              No repository
-            </Text>
-          )}
-        </VStack>
-
-        <VStack className="items-end gap-1">
-          <HStack className="items-center gap-1.5">
-            {active ? (
-              <View
-                className="h-1.5 w-1.5 rounded-full"
-                style={{ backgroundColor: themeColors.statusReady }}
-              />
-            ) : null}
-            <Text
-              className={`font-mono text-[11px] ${
-                active ? "text-status-ready" : "text-muted-foreground"
-              }`}
-            >
-              {active ? "active" : relativeTime(when)}
-            </Text>
-          </HStack>
-          <HStack
-            className="items-center gap-1"
-            style={{ opacity: sessions > 0 ? 1 : 0.45 }}
+        </HStack>
+        <HStack className="min-w-9 items-center justify-end gap-1">
+          {active ? (
+            <View className="h-1.5 w-1.5 rounded-full bg-status-ready" />
+          ) : null}
+          <Text
+            className={`text-xs tabular-nums ${active ? "text-status-ready" : "text-muted-foreground"}`}
           >
-            <MessageSquare
-              size={10}
-              strokeWidth={2}
-              color={themeColors.mutedForeground}
-            />
-            <Text className="font-mono text-[11px] text-muted-foreground">
-              {sessions}
-            </Text>
-          </HStack>
-        </VStack>
-
-        <View className="-mr-1">
-          <ChevronRight
-            size={14}
-            strokeWidth={2}
-            color={themeColors.mutedForeground}
-          />
-        </View>
-      </HStack>
+            {active ? "Active" : relativeTime(when)}
+          </Text>
+        </HStack>
+        <ChevronRight size={15} color={themeColors.mutedForeground} />
+      </Card>
     </Pressable>
   );
 }

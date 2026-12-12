@@ -9,7 +9,7 @@ type IconButtonProps = {
   /** Spoken name of the action, such as "Star project". */
   label: string;
   onPress: () => void;
-  /** outline is a raised, bordered circle; ghost has no surface until pressed. */
+  /** outline is a raised, bordered button; ghost has no surface until pressed. */
   variant?: "outline" | "ghost";
   /** Tints and fills the icon to show an on state, such as a set star. */
   activeColor?: string;
@@ -19,7 +19,7 @@ type IconButtonProps = {
 };
 
 /**
- * Round icon-only button built on the gluestack Button: 36pt circle with a
+ * Icon-only button built on the gluestack Button: 36pt square with a
  * 16pt glyph and a 44pt touch target.
  */
 export function IconButton({
@@ -43,7 +43,7 @@ export function IconButton({
       accessibilityLabel={label}
       accessibilityState={active ? { selected: true } : undefined}
       hitSlop={4}
-      className="h-9 w-9 rounded-full p-0"
+      className={`h-9 w-9 rounded-xl p-0 shadow-none ${variant === "outline" ? "bg-card dark:bg-card" : ""}`}
     >
       <ButtonIcon
         as={icon}

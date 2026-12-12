@@ -2,15 +2,15 @@ import type { LucideIcon } from "lucide-react-native";
 import React from "react";
 import { ActivityIndicator, View } from "react-native";
 
-import { GroupSeparator, GroupSurface } from "@/components/grouped-list";
+import { GroupedRow } from "@/components/grouped-list";
 import { Button, ButtonText } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { HStack } from "@/components/ui/hstack";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { themeColors } from "@/core/theme/tokens";
 
-/** Centered empty or error state: a glyph in a soft well, text, an action. */
 export function EmptyState({
   icon: Icon,
   title,
@@ -23,67 +23,63 @@ export function EmptyState({
   action?: { label: string; onPress: () => void };
 }) {
   return (
-    <VStack className="items-center gap-3 px-10 py-14">
-      <View className="h-12 w-12 items-center justify-center rounded-2xl border border-border bg-card">
-        <Icon size={20} strokeWidth={1.6} color={themeColors.mutedForeground} />
+    <Card className="mx-4 mt-3 flex-row items-start gap-2.5">
+      <View className="pt-0.5">
+        <Icon
+          size={16}
+          strokeWidth={1.75}
+          color={themeColors.mutedForeground}
+        />
       </View>
-      <VStack className="items-center gap-1">
+      <VStack className="min-w-0 flex-1 gap-1">
         <Text className="font-sans-medium text-sm text-foreground">
           {title}
         </Text>
         {message ? (
-          <Text className="text-center text-xs leading-5 text-muted-foreground">
+          <Text className="text-[13px] leading-[18px] text-muted-foreground">
             {message}
           </Text>
         ) : null}
+        {action ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onPress={action.onPress}
+            hitSlop={4}
+            className="mt-1 min-h-9 self-start rounded-lg px-3"
+          >
+            <ButtonText className="font-sans-medium">{action.label}</ButtonText>
+          </Button>
+        ) : null}
       </VStack>
-      {action ? (
-        <Button
-          variant="outline"
-          size="sm"
-          onPress={action.onPress}
-          className="mt-1 rounded-full px-4"
-        >
-          <ButtonText className="font-sans-medium">{action.label}</ButtonText>
-        </Button>
-      ) : null}
-    </VStack>
+    </Card>
   );
 }
 
-/**
- * Footer of a paginated list: a spinner while the next page loads, a manual
- * "Load more" if automatic loading stopped (for example after an error), and
- * a quiet end mark with the total once every page is in.
- */
 export function PageFooter({
   loading,
   hasMore,
   onLoadMore,
-  total,
-  noun,
 }: {
   loading: boolean;
   hasMore: boolean;
   onLoadMore: () => void;
-  total: number;
-  noun: [singular: string, plural: string];
 }) {
   if (loading) {
     return (
-      <View className="items-center py-6">
+      <View className="items-center py-3">
         <ActivityIndicator size="small" color={themeColors.mutedForeground} />
       </View>
     );
   }
   if (hasMore) {
     return (
-      <View className="items-center py-5">
+      <View className="items-center py-3">
         <Button
           variant="ghost"
           size="sm"
           onPress={onLoadMore}
-          className="rounded-full"
+          className="rounded-xl"
         >
           <ButtonText className="font-sans-medium text-muted-foreground">
             Load more
@@ -92,61 +88,49 @@ export function PageFooter({
       </View>
     );
   }
-  if (total < 8) return <View className="h-6" />;
-  return (
-    <View className="items-center py-6">
-      <Text className="font-mono text-[11px] text-muted-foreground/60">
-        {total} {total === 1 ? noun[0] : noun[1]}
-      </Text>
-    </View>
-  );
+  return null;
 }
 
-/**
- * Placeholder group shaped like the real one while the first page loads:
- * two-line project rows, or single-line session rows with a leading dot.
- */
+// Left padding, status dot and space before the session title.
+export const SESSION_INSET = 12 + 8 + 10;
+
 export function SkeletonRows({
   count,
-  compact = false,
+  sessions = false,
 }: {
   count: number;
-  compact?: boolean;
+  sessions?: boolean;
 }) {
   return (
     <View accessibilityLabel="Loading" accessibilityRole="progressbar">
-      <GroupSurface>
-        {Array.from({ length: count }).map((_, i) => (
-          <View key={i}>
-            {i > 0 ? <GroupSeparator inset={compact ? 36 : 16} /> : null}
-            {compact ? (
-              <HStack className="h-12 items-center gap-3 px-4">
-                <Skeleton className="h-2 w-2 rounded-full bg-secondary" />
-                <Skeleton
-                  className="h-3 rounded bg-secondary"
-                  style={{ width: `${58 - (i % 3) * 14}%` }}
-                />
-                <View className="flex-1" />
-                <Skeleton className="h-2.5 w-6 rounded bg-secondary/70" />
-              </HStack>
-            ) : (
-              <HStack className="items-center gap-3 px-4 py-3.5">
-                <VStack className="flex-1 gap-1.5">
-                  <Skeleton
-                    className="h-3.5 rounded bg-secondary"
-                    style={{ width: `${55 - (i % 3) * 12}%` }}
-                  />
-                  <Skeleton
-                    className="h-2.5 rounded bg-secondary/70"
-                    style={{ width: `${38 + (i % 2) * 14}%` }}
-                  />
-                </VStack>
-                <Skeleton className="h-2.5 w-6 rounded bg-secondary/70" />
-              </HStack>
-            )}
-          </View>
-        ))}
-      </GroupSurface>
+      {Array.from({ length: count }).map((_, i) =>
+        sessions ? (
+          <GroupedRow
+            key={i}
+            index={i}
+            count={count}
+            separatorInset={SESSION_INSET}
+          >
+            <HStack className="h-11 items-center gap-2.5 px-3">
+              <Skeleton className="h-2 w-2 rounded-full bg-secondary" />
+              <Skeleton
+                className="h-3 rounded bg-secondary"
+                style={{ width: `${58 - (i % 3) * 14}%` }}
+              />
+              <View className="flex-1" />
+              <Skeleton className="h-2.5 w-6 rounded bg-secondary" />
+            </HStack>
+          </GroupedRow>
+        ) : (
+          <Card key={i} size="sm" className="mx-4 mb-2 flex-row items-center">
+            <VStack className="flex-1 gap-2">
+              <Skeleton className="h-4 w-1/2 rounded bg-secondary" />
+              <Skeleton className="h-3 w-2/3 rounded bg-secondary" />
+            </VStack>
+            <Skeleton className="h-3 w-16 rounded bg-secondary" />
+          </Card>
+        ),
+      )}
     </View>
   );
 }

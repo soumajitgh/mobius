@@ -18,6 +18,8 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { BrandLogo } from "@/components/brand-logo";
+import { SegmentedControl } from "@/components/segmented-control";
+import { Card } from "@/components/ui/card";
 import { Box } from "@/components/ui/box";
 import { HStack } from "@/components/ui/hstack";
 import { Text } from "@/components/ui/text";
@@ -34,7 +36,7 @@ const inputBaseStyle = {
   backgroundColor: themeColors.background,
   borderColor: themeColors.input,
   borderWidth: 1,
-  borderRadius: 10,
+  borderRadius: 12,
   paddingHorizontal: 12,
   paddingVertical: 11,
   fontSize: 14,
@@ -170,13 +172,13 @@ export function SetupScreen() {
       >
         <ScrollView
           className="flex-1"
-          contentContainerClassName="flex-grow px-5 pt-6 pb-8"
+          contentContainerClassName="flex-grow px-4 pt-6 pb-8"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
           <VStack space="lg">
             {/* Brand & short instruction */}
-            <VStack space="xs" className="pt-2">
+            <VStack space="sm" className="pt-2">
               <HStack className="items-center justify-between">
                 <BrandLogo size={38} />
                 {devAutolinkEnabled ? (
@@ -192,6 +194,7 @@ export function SetupScreen() {
                     </HStack>
                   ) : (
                     <Pressable
+                      accessibilityRole="button"
                       onPress={() => {
                         setErrorMessage(null);
                         void triggerDevAutolink().catch((err: unknown) => {
@@ -211,10 +214,10 @@ export function SetupScreen() {
                   )
                 ) : null}
               </HStack>
-              <Text className="text-sm text-muted-foreground">
+              <Text className="text-sm leading-5 text-muted-foreground">
                 {mode === "qr"
-                  ? "Scan the QR code in your dashboard sidebar to pair."
-                  : "Enter your server URL and pairing code or credentials."}
+                  ? "Scan the QR code in your dashboard sidebar."
+                  : "Connect to your server with a pairing code or sign in."}
               </Text>
             </VStack>
 
@@ -236,50 +239,40 @@ export function SetupScreen() {
             {mode === "qr" ? (
               <VStack space="md">
                 {!permission ? (
-                  <Box className="aspect-square w-full items-center justify-center rounded-2xl border border-border bg-card">
+                  <Box className="aspect-square w-full items-center justify-center rounded-xl border border-border bg-card">
                     <ActivityIndicator color={themeColors.foreground} />
                   </Box>
                 ) : !permission.granted ? (
-                  <Box className="items-center justify-center gap-4 rounded-2xl border border-dashed border-border bg-card/60 px-6 py-12">
-                    <Box className="h-12 w-12 items-center justify-center rounded-full border border-border bg-secondary">
+                  <Card className="items-center justify-center gap-3 px-4 py-5">
+                    <Box className="h-10 w-10 items-center justify-center rounded-xl border border-border bg-secondary">
                       <Camera
                         color={themeColors.foreground}
                         size={22}
                         strokeWidth={1.75}
                       />
                     </Box>
-                    <Text className="font-sans-semibold text-base text-foreground">
-                      Camera access needed
+                    <Text className="text-center font-sans-semibold text-base text-foreground">
+                      Allow camera access to scan
                     </Text>
                     <Pressable
+                      accessibilityRole="button"
                       onPress={() =>
                         void (permission.canAskAgain
                           ? requestPermission()
                           : Linking.openSettings())
                       }
-                      className="mt-1 w-full items-center justify-center rounded-lg bg-primary px-4 py-3 active:opacity-85"
+                      className="mt-1 w-full items-center justify-center rounded-xl bg-primary px-4 py-3 active:opacity-85"
                     >
                       <Text className="font-sans-semibold text-sm text-primary-foreground">
                         {permission.canAskAgain
-                          ? "Enable Camera"
-                          : "Open Settings"}
+                          ? "Enable camera"
+                          : "Open settings"}
                       </Text>
                     </Pressable>
-                    <Pressable
-                      onPress={() => switchMode("manual")}
-                      className="py-1"
-                    >
-                      <Text className="text-center text-xs text-muted-foreground">
-                        Can&apos;t scan QR?{" "}
-                        <Text className="font-sans-medium text-foreground underline">
-                          Connect manually
-                        </Text>
-                      </Text>
-                    </Pressable>
-                  </Box>
+                  </Card>
                 ) : (
                   <VStack space="md">
-                    <View className="relative aspect-square w-full overflow-hidden rounded-2xl border border-border bg-card">
+                    <View className="relative aspect-square w-full overflow-hidden rounded-xl border border-border bg-card">
                       <CameraView
                         style={{ flex: 1 }}
                         facing="back"
@@ -316,11 +309,12 @@ export function SetupScreen() {
 
                     {scanLocked && !submitting ? (
                       <Pressable
+                        accessibilityRole="button"
                         onPress={() => {
                           setErrorMessage(null);
                           setScanLocked(false);
                         }}
-                        className="flex-row items-center justify-center gap-2 rounded-lg border border-border bg-card py-3 active:opacity-80"
+                        className="flex-row items-center justify-center gap-2 rounded-xl border border-border bg-card py-3 active:opacity-80"
                       >
                         <RefreshCw
                           color={themeColors.foreground}
@@ -332,33 +326,27 @@ export function SetupScreen() {
                         </Text>
                       </Pressable>
                     ) : null}
-
-                    <Pressable
-                      onPress={() => switchMode("manual")}
-                      className="items-center py-2 active:opacity-75"
-                    >
-                      <Text className="text-center text-xs text-muted-foreground">
-                        Can&apos;t scan QR?{" "}
-                        <Text className="font-sans-medium text-foreground underline">
-                          Connect manually
-                        </Text>
-                      </Text>
-                    </Pressable>
                   </VStack>
                 )}
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => switchMode("manual")}
+                  className="min-h-11 items-center justify-center rounded-xl border border-border bg-card active:opacity-75"
+                >
+                  <Text className="font-sans-medium text-sm text-foreground">
+                    Connect manually
+                  </Text>
+                </Pressable>
               </VStack>
             ) : (
-              /* Fallback Manual Pairing View */
               <VStack space="md">
-                <VStack
-                  className="rounded-2xl border border-border bg-card p-4"
-                  space="md"
-                >
+                <Card>
                   <VStack space="xs">
-                    <Text className="font-sans-medium text-xs text-foreground">
+                    <Text className="font-sans-medium text-[13px] text-foreground">
                       Server URL
                     </Text>
                     <TextInput
+                      accessibilityLabel="Server URL"
                       value={serverUrl}
                       onChangeText={setServerUrl}
                       placeholder="http://192.168.1.10:8080"
@@ -376,53 +364,25 @@ export function SetupScreen() {
                     />
                   </VStack>
 
-                  <HStack className="rounded-lg border border-border bg-background p-1">
-                    <Pressable
-                      onPress={() => {
-                        setManualMethod("code");
-                        setErrorMessage(null);
-                      }}
-                      className={`flex-1 items-center rounded-md py-1.5 ${
-                        manualMethod === "code" ? "bg-secondary" : ""
-                      }`}
-                    >
-                      <Text
-                        className={`font-sans-medium text-xs ${
-                          manualMethod === "code"
-                            ? "text-foreground"
-                            : "text-muted-foreground"
-                        }`}
-                      >
-                        Pairing Code
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => {
-                        setManualMethod("credentials");
-                        setErrorMessage(null);
-                      }}
-                      className={`flex-1 items-center rounded-md py-1.5 ${
-                        manualMethod === "credentials" ? "bg-secondary" : ""
-                      }`}
-                    >
-                      <Text
-                        className={`font-sans-medium text-xs ${
-                          manualMethod === "credentials"
-                            ? "text-foreground"
-                            : "text-muted-foreground"
-                        }`}
-                      >
-                        Email & Password
-                      </Text>
-                    </Pressable>
-                  </HStack>
+                  <SegmentedControl<ManualMethod>
+                    options={[
+                      { id: "code", label: "Pairing code" },
+                      { id: "credentials", label: "Email & password" },
+                    ]}
+                    value={manualMethod}
+                    onChange={(method) => {
+                      setManualMethod(method);
+                      setErrorMessage(null);
+                    }}
+                  />
 
                   {manualMethod === "code" ? (
                     <VStack space="xs">
-                      <Text className="font-sans-medium text-xs text-foreground">
-                        Pairing Code
+                      <Text className="font-sans-medium text-[13px] text-foreground">
+                        Pairing code
                       </Text>
                       <TextInput
+                        accessibilityLabel="Pairing code"
                         value={pairingCode}
                         onChangeText={(text) =>
                           setPairingCode(text.toUpperCase())
@@ -446,10 +406,11 @@ export function SetupScreen() {
                   ) : (
                     <VStack space="sm">
                       <VStack space="xs">
-                        <Text className="font-sans-medium text-xs text-foreground">
+                        <Text className="font-sans-medium text-[13px] text-foreground">
                           Email
                         </Text>
                         <TextInput
+                          accessibilityLabel="Email"
                           value={email}
                           onChangeText={setEmail}
                           placeholder="you@example.com"
@@ -468,10 +429,11 @@ export function SetupScreen() {
                       </VStack>
 
                       <VStack space="xs">
-                        <Text className="font-sans-medium text-xs text-foreground">
+                        <Text className="font-sans-medium text-[13px] text-foreground">
                           Password
                         </Text>
                         <TextInput
+                          accessibilityLabel="Password"
                           value={password}
                           onChangeText={setPassword}
                           placeholder="••••••••"
@@ -493,9 +455,10 @@ export function SetupScreen() {
                   )}
 
                   <Pressable
+                    accessibilityRole="button"
                     onPress={() => void handleManualSubmit()}
                     disabled={submitting}
-                    className={`mt-1 flex-row items-center justify-center gap-2 rounded-lg bg-primary py-3 ${
+                    className={`mt-1 flex-row items-center justify-center gap-2 rounded-xl bg-primary py-3 ${
                       submitting ? "opacity-70" : "active:opacity-85"
                     }`}
                   >
@@ -509,15 +472,16 @@ export function SetupScreen() {
                       {submitting
                         ? "Connecting..."
                         : manualMethod === "code"
-                          ? "Pair Device"
-                          : "Sign In"}
+                          ? "Pair device"
+                          : "Sign in"}
                     </Text>
                   </Pressable>
-                </VStack>
+                </Card>
 
                 <Pressable
+                  accessibilityRole="button"
                   onPress={() => switchMode("qr")}
-                  className="flex-row items-center justify-center gap-1.5 py-2 active:opacity-75"
+                  className="flex-row items-center justify-center gap-1.5 py-3 active:opacity-75"
                 >
                   <ArrowLeft
                     color={themeColors.mutedForeground}

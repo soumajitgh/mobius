@@ -21,7 +21,7 @@ export function SearchField({
   busy?: boolean;
 }) {
   return (
-    <Input className="h-10 flex-1 rounded-xl border-border bg-card px-3">
+    <Input className="h-11 flex-1 rounded-xl border-border bg-card px-3 shadow-none dark:bg-card">
       <InputSlot>
         <InputIcon as={Search} size={15} color={themeColors.mutedForeground} />
       </InputSlot>

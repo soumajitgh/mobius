@@ -12,6 +12,7 @@ import { RefreshControl, ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { ErrorSnackbar } from "@/components/error-snackbar";
+import { IconButton } from "@/components/icon-button";
 import { PageTitle } from "@/components/page-title";
 import { Box } from "@/components/ui/box";
 import { Card } from "@/components/ui/card";
@@ -30,7 +31,7 @@ import {
   splitBytes,
 } from "./format";
 import { MetricChart, type ChartSeriesInput } from "./metric-chart";
-import { IconButton, StatCard } from "./primitives";
+import { StatCard } from "./primitives";
 import { RangeDropdown } from "./range-dropdown";
 import { SandboxInspectorModal } from "./sandbox-inspector-modal";
 import { SandboxList } from "./sandbox-list";
@@ -44,7 +45,7 @@ function formatInterval(ms: number): string {
 
 function StatCardSkeleton() {
   return (
-    <Card size="sm" className="flex-1 gap-2.5 p-3 shadow-none">
+    <Card size="sm" className="flex-1 gap-1.5 py-2.5">
       <HStack className="items-center justify-between">
         <Skeleton className="h-3 w-12 rounded bg-secondary" />
         <Skeleton className="h-3 w-3 rounded bg-secondary" />
@@ -58,18 +59,18 @@ function StatCardSkeleton() {
 
 function MonitoringSkeleton() {
   return (
-    <VStack className="gap-3">
-      <HStack className="gap-3">
+    <VStack className="gap-2">
+      <HStack className="gap-2">
         <StatCardSkeleton />
         <StatCardSkeleton />
       </HStack>
-      <HStack className="gap-3">
+      <HStack className="gap-2">
         <StatCardSkeleton />
         <StatCardSkeleton />
       </HStack>
 
       {[0, 1].map((i) => (
-        <Card key={i} size="sm" className="gap-2 px-3 pt-3 pb-2 shadow-none">
+        <Card key={i} size="sm" className="gap-2 pb-2">
           <HStack className="justify-between">
             <Skeleton className="h-3 w-20 rounded bg-secondary" />
             <Skeleton className="h-3.5 w-12 rounded bg-secondary" />
@@ -78,7 +79,7 @@ function MonitoringSkeleton() {
         </Card>
       ))}
 
-      <Card size="sm" className="gap-2.5 p-3 shadow-none">
+      <Card size="sm" className="gap-2.5">
         <Skeleton className="h-3 w-20 rounded bg-secondary" />
         <Skeleton className="h-9 w-full rounded-lg bg-secondary/70" />
         {[0, 1, 2].map((i) => (
@@ -240,7 +241,7 @@ export function MonitoringScreen() {
     <SafeAreaView edges={["top"]} className="flex-1 bg-background">
       <ScrollView
         className="flex-1"
-        contentContainerClassName="gap-3 px-4 pt-2 pb-16"
+        contentContainerClassName="gap-2 px-4 pt-3 pb-8"
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -252,7 +253,7 @@ export function MonitoringScreen() {
       >
         {/* Header: title + status dot, range dropdown, pause */}
         <VStack className="gap-1 pb-1">
-          <HStack className="items-center justify-between gap-3">
+          <HStack className="flex-wrap items-center justify-between gap-2">
             <HStack className="items-center gap-2">
               <PageTitle>monitoring</PageTitle>
               <Box
@@ -270,14 +271,11 @@ export function MonitoringScreen() {
               <IconButton
                 icon={paused ? Play : Pause}
                 onPress={togglePause}
-                size={28}
-                accessibilityLabel={
-                  paused ? "Resume live updates" : "Pause live updates"
-                }
+                label={paused ? "Resume live updates" : "Pause live updates"}
               />
             </HStack>
           </HStack>
-          <Text className="font-mono text-[11px] text-muted-foreground/70">
+          <Text className="text-[13px] text-muted-foreground">
             {[status.label, syncLabel, sampledAt].filter(Boolean).join(" · ")}
           </Text>
         </VStack>
@@ -285,7 +283,7 @@ export function MonitoringScreen() {
         {isLoading || !summary || (summary.available && !summary.sampled) ? (
           <MonitoringSkeleton />
         ) : !summary.available ? (
-          <Card className="items-center gap-3 border-dashed px-6 py-10 shadow-none">
+          <Card className="items-center gap-2 px-4 py-5">
             <Box className="h-11 w-11 items-center justify-center rounded-xl border border-border bg-secondary">
               <ServerOff
                 size={18}
@@ -305,8 +303,8 @@ export function MonitoringScreen() {
         ) : host ? (
           <>
             {/* KPI grid */}
-            <VStack className="gap-3">
-              <HStack className="gap-3">
+            <VStack className="gap-2">
+              <HStack className="gap-2">
                 <StatCard
                   label="CPU"
                   icon={Cpu}
@@ -324,7 +322,7 @@ export function MonitoringScreen() {
                   percent={memShare}
                 />
               </HStack>
-              <HStack className="gap-3">
+              <HStack className="gap-2">
                 <StatCard
                   label="Disk"
                   icon={HardDrive}

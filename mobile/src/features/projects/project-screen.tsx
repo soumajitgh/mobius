@@ -12,25 +12,15 @@ import {
   Star,
 } from "lucide-react-native";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  RefreshControl,
-  SectionList,
-  View,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
-} from "react-native";
+import { RefreshControl, SectionList, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { ErrorSnackbar } from "@/components/error-snackbar";
-import {
-  GroupedRow,
-  GroupHeader,
-  GroupSeparator,
-  GroupSurface,
-} from "@/components/grouped-list";
+import { GroupedRow, GroupHeader } from "@/components/grouped-list";
 import { IconButton } from "@/components/icon-button";
 import { OptionSheet, type Option } from "@/components/option-sheet";
 import { SearchField } from "@/components/search-field";
+import { SegmentedControl } from "@/components/segmented-control";
 import { Button, ButtonIcon, ButtonText } from "@/components/ui/button";
 import { HStack } from "@/components/ui/hstack";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -38,33 +28,46 @@ import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { isApiError } from "@/core/api";
 import { useSettings } from "@/core/settings";
-import { fontFamilies, themeColors } from "@/core/theme/tokens";
+import { themeColors } from "@/core/theme/tokens";
 
 import {
   dateGroup,
-  relativeTime,
   repositoryName,
   repositoryWebUrl,
+  sessionClock,
   spokenTime,
 } from "./format";
-import { EmptyState, PageFooter, SkeletonRows } from "./list-parts";
+import {
+  EmptyState,
+  PageFooter,
+  SESSION_INSET,
+  SkeletonRows,
+} from "./list-parts";
+import { ProjectIdentity } from "./project-identity";
 import { PullRequestMark, sessionState, StatusDot } from "./status";
 import {
   useProject,
   useProjectSessions,
-  useSessionHighlights,
   useStarProject,
   type Project,
   type ProjectSession,
+  type SessionFilter,
   type SessionSort,
 } from "./use-projects";
 
 const SEARCH_DEBOUNCE_MS = 250;
-// Session rows: 16pt padding + 8pt dot + 12pt gap. Hairlines start at the
-// title.
-const SESSION_INSET = 36;
-// The top bar lifts onto a surface once the content scrolls under it.
-const LIFT_AFTER_PX = 8;
+
+type TimelineFilter = "all" | SessionFilter;
+const FILTERS = [
+  { id: "all", label: "All" },
+  { id: "active", label: "Active" },
+  {
+    id: "pull_request",
+    label: "PRs",
+    accessibilityLabel: "Open and draft pull requests",
+  },
+  { id: "stopped", label: "Stopped" },
+] as const;
 
 const SORT_OPTIONS: readonly (Option<SessionSort> & { short: string })[] = [
   { id: "recent", label: "Recent activity", short: "Recent" },
@@ -96,15 +99,18 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
   const haptics = settings.hapticsEnabled;
 
   const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<TimelineFilter>("all");
   const [sort, setSort] = useState<SessionSort>("recent");
   const [sortOpen, setSortOpen] = useState(false);
-  const [lifted, setLifted] = useState(false);
   const query = useDebounced(search.trim(), SEARCH_DEBOUNCE_MS);
   const searching = query.length > 0;
 
   const projectQuery = useProject(projectId);
-  const highlights = useSessionHighlights(projectId);
-  const sessionsQuery = useProjectSessions(projectId, { query, sort });
+  const sessionsQuery = useProjectSessions(projectId, {
+    query,
+    sort,
+    filter: filter === "all" ? undefined : filter,
+  });
   const star = useStarProject(projectId);
   const { sessions, fetchNextPage, hasNextPage, isFetchingNextPage } =
     sessionsQuery;
@@ -118,15 +124,11 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await Promise.all([
-        projectQuery.refetch(),
-        sessionsQuery.refetch(),
-        highlights.refetch(),
-      ]);
+      await Promise.all([projectQuery.refetch(), sessionsQuery.refetch()]);
     } finally {
       setRefreshing(false);
     }
-  }, [projectQuery, sessionsQuery, highlights]);
+  }, [projectQuery, sessionsQuery]);
 
   const goBack = useCallback(() => {
     if (router.canGoBack()) router.back();
@@ -158,11 +160,6 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
     sessionsQuery.isFetchNextPageError,
   ]);
 
-  const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const next = e.nativeEvent.contentOffset.y > LIFT_AFTER_PX;
-    setLifted((prev) => (prev === next ? prev : next));
-  }, []);
-
   // Day groups, as in mail and chat history lists. Sessions arrive sorted,
   // so equal labels are always adjacent.
   const sections = useMemo(() => {
@@ -188,7 +185,7 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
   if (notFound) {
     return (
       <SafeAreaView edges={["top"]} className="flex-1 bg-background">
-        <TopBar onBack={goBack} lifted={false} />
+        <TopBar onBack={goBack} />
         <EmptyState
           icon={FolderX}
           title="Project not found"
@@ -200,9 +197,10 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
   }
 
   const more = Boolean(hasNextPage);
-  const listCount = searching
-    ? `${sessions.length}${more ? "+" : ""}`
-    : (project?.session_count ?? sessions.length);
+  const listCount =
+    searching || filter !== "all"
+      ? `${sessions.length}${more ? "+" : ""}`
+      : (project?.session_count ?? sessions.length);
   // A new search keeps the previous results on screen until it loads.
   const searchBusy = sessionsQuery.isPlaceholderData || search.trim() !== query;
   const currentSort =
@@ -212,11 +210,9 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
     <SafeAreaView edges={["top"]} className="flex-1 bg-background">
       <TopBar
         onBack={goBack}
-        lifted={lifted}
-        title={lifted ? project?.name : undefined}
-        starred={project?.starred}
-        onToggleStar={project ? toggleStar : undefined}
-        repositoryUrl={project?.repository_url}
+        project={project}
+        loading={projectQuery.isPending}
+        onToggleStar={toggleStar}
         hapticsEnabled={haptics}
       />
       <SectionList
@@ -234,14 +230,12 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
         renderSectionHeader={({ section }) => (
           <Text
             accessibilityRole="header"
-            className="px-4 pt-5 pb-2 font-sans-medium text-xs text-muted-foreground"
+            className="px-4 pt-3.5 pb-1.5 font-sans-medium text-xs text-muted-foreground"
           >
             {section.title}
           </Text>
         )}
         stickySectionHeadersEnabled={false}
-        onScroll={onScroll}
-        scrollEventThrottle={32}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         onEndReached={loadMore}
@@ -259,9 +253,15 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
         }
         ListHeaderComponent={
           <VStack>
-            {project ? (
-              <ProjectHeader project={project} />
-            ) : projectQuery.isError ? (
+            {project?.description ? (
+              <Text
+                className="px-4 pt-2 text-[13px] leading-[18px] text-muted-foreground"
+                numberOfLines={3}
+              >
+                {project.description}
+              </Text>
+            ) : null}
+            {!project && projectQuery.isError ? (
               <EmptyState
                 icon={CloudOff}
                 title="Couldn't load project"
@@ -274,43 +274,54 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
                   onPress: () => void projectQuery.refetch(),
                 }}
               />
-            ) : (
-              <ProjectHeaderSkeleton />
-            )}
+            ) : null}
 
-            {searching ? null : <Highlights highlights={highlights} />}
-
-            <GroupHeader title="All sessions" count={listCount} />
-            <HStack className="items-center gap-2 px-4 pb-1">
-              <SearchField
-                value={search}
-                onChangeText={setSearch}
-                placeholder="Search sessions"
-                busy={searching && searchBusy}
-              />
-              <Button
-                variant="outline"
-                onPress={() => setSortOpen(true)}
-                accessibilityLabel={`Sorted by ${currentSort.label}. Change sort order.`}
-                className="h-10 rounded-xl border-border bg-card px-3"
-              >
-                <ButtonIcon
-                  as={ArrowUpDown}
-                  height={14}
-                  width={14}
-                  color={themeColors.mutedForeground}
+            <GroupHeader
+              title="Sessions"
+              count={
+                searchBusy || sessionsQuery.isPending || sessionsQuery.isError
+                  ? undefined
+                  : listCount
+              }
+            />
+            <VStack className="gap-2 px-4">
+              <HStack className="items-center gap-2">
+                <SearchField
+                  value={search}
+                  onChangeText={setSearch}
+                  placeholder="Search sessions"
+                  busy={searchBusy}
                 />
-                <ButtonText className="font-sans-medium text-[13px]">
-                  {currentSort.short}
-                </ButtonText>
-              </Button>
-            </HStack>
+                <Button
+                  variant="outline"
+                  onPress={() => setSortOpen(true)}
+                  accessibilityLabel={`Sorted by ${currentSort.label}. Change sort order.`}
+                  className="h-11 rounded-xl border-border bg-card px-3 shadow-none dark:bg-card"
+                >
+                  <ButtonIcon
+                    as={ArrowUpDown}
+                    height={14}
+                    width={14}
+                    color={themeColors.mutedForeground}
+                  />
+                  <ButtonText className="font-sans-medium text-[13px]">
+                    {currentSort.short}
+                  </ButtonText>
+                </Button>
+              </HStack>
+              <SegmentedControl<TimelineFilter>
+                options={FILTERS}
+                value={filter}
+                onChange={setFilter}
+                hapticsEnabled={haptics}
+              />
+            </VStack>
           </VStack>
         }
         ListEmptyComponent={
-          sessionsQuery.isPending ? (
+          sessionsQuery.isPending || searchBusy ? (
             <View className="pt-4">
-              <SkeletonRows count={6} compact />
+              <SkeletonRows count={6} sessions />
             </View>
           ) : sessionsQuery.isError ? (
             <EmptyState
@@ -329,8 +340,21 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
             <EmptyState
               icon={SearchX}
               title="No matches"
-              message={`No session titles contain “${query}”.`}
+              message={`No titles in this view match “${query}”.`}
               action={{ label: "Clear search", onPress: () => setSearch("") }}
+            />
+          ) : filter !== "all" ? (
+            <EmptyState
+              icon={MessageSquareDashed}
+              title={
+                filter === "pull_request"
+                  ? "No open or draft pull requests"
+                  : `No ${filter} sessions`
+              }
+              action={{
+                label: "Show all sessions",
+                onPress: () => setFilter("all"),
+              }}
             />
           ) : (
             <EmptyState
@@ -346,8 +370,6 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
               loading={isFetchingNextPage}
               hasMore={more}
               onLoadMore={() => void fetchNextPage()}
-              total={sessions.length}
-              noun={["session", "sessions"]}
             />
           ) : undefined
         }
@@ -372,183 +394,65 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
 
 /* ─── Navigation bar ───────────────────────────────────────────────────── */
 
-/**
- * Top bar: back to projects, then the star and open-in-browser actions. It
- * sits flat on the page at rest and lifts onto a surface with a hairline
- * and shadow once content scrolls beneath it, showing the project name.
- */
 function TopBar({
   onBack,
-  lifted,
-  title,
-  starred,
+  project,
+  loading,
   onToggleStar,
-  repositoryUrl,
   hapticsEnabled = false,
 }: {
   onBack: () => void;
-  lifted: boolean;
-  title?: string;
-  starred?: boolean;
+  project?: Project;
+  loading?: boolean;
   onToggleStar?: () => void;
-  repositoryUrl?: string;
   hapticsEnabled?: boolean;
 }) {
-  const webUrl = repositoryUrl ? repositoryWebUrl(repositoryUrl) : null;
+  const webUrl = project ? repositoryWebUrl(project.repository_url) : null;
   return (
-    <HStack
-      className={`z-10 h-14 items-center gap-2 border-b px-2 ${
-        lifted ? "border-border bg-card" : "border-transparent bg-background"
-      }`}
-      style={
-        lifted
-          ? {
-              shadowColor: "#000000",
-              shadowOpacity: 0.4,
-              shadowRadius: 10,
-              shadowOffset: { width: 0, height: 4 },
-              elevation: 6,
-            }
-          : undefined
-      }
-    >
-      <Button
+    <HStack className="min-h-14 items-center gap-2 border-b border-border pl-2 pr-4 py-2">
+      <IconButton
         variant="ghost"
+        icon={ChevronLeft}
+        label="Back to projects"
         onPress={onBack}
-        accessibilityLabel="Back to projects"
-        className="h-10 gap-0.5 rounded-full pr-3 pl-1.5"
-      >
-        <ButtonIcon
-          as={ChevronLeft}
-          height={22}
-          width={22}
-          color={themeColors.foreground}
+      />
+      {project ? (
+        <ProjectIdentity
+          project={project}
+          repo={repositoryName(project.repository_url)}
+          detail
         />
-        <ButtonText className="text-[15px]">Projects</ButtonText>
-      </Button>
-      <Text
-        numberOfLines={1}
-        className="flex-1 text-center font-sans-semibold text-[15px] text-foreground"
-      >
-        {title ?? ""}
-      </Text>
-      <HStack className="items-center gap-2 pr-1">
-        {webUrl ? (
-          <IconButton
-            icon={ArrowUpRight}
-            role="link"
-            label="Open repository in browser"
-            onPress={() => {
-              if (hapticsEnabled) {
-                void Haptics.selectionAsync().catch(() => undefined);
-              }
-              void Linking.openURL(webUrl);
-            }}
-          />
-        ) : null}
-        {onToggleStar ? (
-          <IconButton
-            icon={Star}
-            label={starred ? "Unstar project" : "Star project"}
-            active={Boolean(starred)}
-            activeColor={themeColors.statusQueued}
-            onPress={onToggleStar}
-          />
-        ) : null}
-      </HStack>
-    </HStack>
-  );
-}
-
-/* ─── Project header ───────────────────────────────────────────────────── */
-
-function ProjectHeader({ project }: { project: Project }) {
-  const repo = repositoryName(project.repository_url);
-  return (
-    <VStack className="gap-1.5 px-4 pt-2">
-      <Text
-        accessibilityRole="header"
-        numberOfLines={2}
-        style={{
-          fontFamily: fontFamilies.sansBold,
-          fontSize: 28,
-          lineHeight: 32,
-          letterSpacing: 28 * -0.04,
-          color: themeColors.foreground,
-        }}
-      >
-        {project.name}
-      </Text>
-      <Text
-        numberOfLines={1}
-        className={`font-mono text-xs ${
-          repo ? "text-muted-foreground" : "text-muted-foreground/60"
-        }`}
-      >
-        {repo ?? "No repository"}
-      </Text>
-      {project.description ? (
-        <Text
-          className="pt-1.5 text-[13px] leading-5 text-muted-foreground"
-          numberOfLines={3}
-        >
-          {project.description}
-        </Text>
-      ) : null}
-    </VStack>
-  );
-}
-
-function ProjectHeaderSkeleton() {
-  return (
-    <VStack className="gap-2 px-4 pt-2" accessibilityLabel="Loading project">
-      <Skeleton className="h-7 w-1/2 rounded bg-secondary" />
-      <Skeleton className="h-3 w-1/3 rounded bg-secondary/70" />
-    </VStack>
-  );
-}
-
-/* ─── Quick access ─────────────────────────────────────────────────────── */
-
-/**
- * Up to three sessions each that are working, have an open pull request, or
- * stopped most recently, so recent work is one glance away. Empty groups are
- * left out.
- */
-function Highlights({
-  highlights,
-}: {
-  highlights: ReturnType<typeof useSessionHighlights>;
-}) {
-  if (highlights.isPending) {
-    return (
-      <VStack>
-        <GroupHeader title="Recent" />
-        <SkeletonRows count={3} compact />
-      </VStack>
-    );
-  }
-  const groups = [
-    { title: "Active", sessions: highlights.active },
-    { title: "Pull requests", sessions: highlights.pullRequests },
-    { title: "Recently stopped", sessions: highlights.stopped },
-  ].filter((g) => g.sessions.length > 0);
-  return (
-    <VStack>
-      {groups.map((group) => (
-        <VStack key={group.title}>
-          <GroupHeader title={group.title} />
-          <GroupSurface>
-            {group.sessions.map((s, i) => (
-              <View key={s.id}>
-                {i > 0 ? <GroupSeparator inset={SESSION_INSET} /> : null}
-                <SessionRow session={s} time={s.updated_at} />
-              </View>
-            ))}
-          </GroupSurface>
+      ) : loading ? (
+        <VStack className="flex-1 gap-1.5">
+          <Skeleton className="h-4 w-1/2 rounded bg-secondary" />
+          <Skeleton className="h-3 w-2/3 rounded bg-secondary" />
         </VStack>
-      ))}
-    </VStack>
+      ) : (
+        <Text className="flex-1 font-sans-semibold text-base">Projects</Text>
+      )}
+      {webUrl ? (
+        <IconButton
+          icon={ArrowUpRight}
+          role="link"
+          label="Open repository in browser"
+          onPress={() => {
+            if (hapticsEnabled) {
+              void Haptics.selectionAsync().catch(() => undefined);
+            }
+            void Linking.openURL(webUrl);
+          }}
+        />
+      ) : null}
+      {project && onToggleStar ? (
+        <IconButton
+          icon={Star}
+          label={project.starred ? "Unstar project" : "Star project"}
+          active={project.starred}
+          activeColor={themeColors.statusQueued}
+          onPress={onToggleStar}
+        />
+      ) : null}
+    </HStack>
   );
 }
 
@@ -587,9 +491,9 @@ function SessionRow({
     <VStack
       accessible
       accessibilityLabel={label}
-      className="min-h-12 justify-center px-4 py-3"
+      className="min-h-11 justify-center px-3 py-2"
     >
-      <HStack className="items-center gap-3">
+      <HStack className="items-center gap-2.5">
         <StatusDot
           color={state.color}
           filled={state.filled}
@@ -598,7 +502,7 @@ function SessionRow({
         <HStack className="min-w-0 flex-1 items-center gap-1.5">
           <Text
             numberOfLines={1}
-            className={`shrink text-[15px] ${
+            className={`shrink font-sans-medium text-[14px] ${
               title ? "text-foreground" : "text-muted-foreground"
             }`}
           >
@@ -616,14 +520,14 @@ function SessionRow({
         {session.pull_request ? (
           <PullRequestMark pr={session.pull_request} />
         ) : null}
-        <Text className="min-w-[28px] text-right font-mono text-[11px] text-muted-foreground">
-          {relativeTime(time)}
+        <Text className="text-right font-mono text-xs text-muted-foreground">
+          {sessionClock(time)}
         </Text>
       </HStack>
       {failed && session.last_error ? (
         <Text
           numberOfLines={1}
-          className="pt-0.5 pl-5 text-[11px]"
+          className="pt-1 pl-[18px] text-xs"
           style={{ color: themeColors.destructive }}
         >
           {session.last_error}

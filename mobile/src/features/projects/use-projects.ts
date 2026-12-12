@@ -1,8 +1,6 @@
 import {
-  keepPreviousData,
   useInfiniteQuery,
   useMutation,
-  useQueries,
   useQuery,
   useQueryClient,
   type InfiniteData,
@@ -124,29 +122,46 @@ export type SessionFilter = NonNullable<SessionListParams["filter"]>;
 
 /**
  * The project's sessions, one cursor page at a time, narrowed by a search
- * query and sorted server-side. The previous results stay on screen while a
- * new query or sort loads.
+ * query, filtered and sorted server-side.
  */
 export function useProjectSessions(
   projectId: string,
-  { query = "", sort = "recent" }: { query?: string; sort?: SessionSort } = {},
+  {
+    query = "",
+    sort = "recent",
+    filter,
+  }: { query?: string; sort?: SessionSort; filter?: SessionFilter } = {},
 ) {
   const api = useApiClient();
   const refetchInterval = usePollInterval("sessions");
   const result = useInfiniteQuery({
-    queryKey: [...projectKeys.sessions(projectId), { query, sort }],
+    queryKey: [
+      ...projectKeys.sessions(projectId),
+      { query, sort, filter },
+    ] as const,
     queryFn: ({ pageParam, signal }) =>
       api.projects.listSessions(projectId, {
         cursor: pageParam,
         limit: SESSION_PAGE,
         query,
         sort,
+        filter,
         signal,
       }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last: ProjectSessionList) =>
       last.next_cursor ?? undefined,
-    placeholderData: keepPreviousData,
+    // Keep results during typing, but never show stale rows under another
+    // project's name, filter or date order.
+    placeholderData: (data, previous) => {
+      if (!previous) return undefined;
+      const [, , id, params] = previous.queryKey;
+      return id === projectId &&
+        params.filter === filter &&
+        params.sort === sort
+        ? data
+        : undefined;
+    },
     refetchInterval,
     refetchIntervalInBackground: false,
   });
@@ -155,43 +170,6 @@ export function useProjectSessions(
     [result.data],
   );
   return { ...result, sessions };
-}
-
-const HIGHLIGHT_LIMIT = 3;
-
-/**
- * Up to three sessions each that are working now, have an open or draft
- * pull request, or stopped most recently, for quick access at the top of a
- * project. A session already shown as active is left out of the pull
- * request group.
- */
-export function useSessionHighlights(projectId: string) {
-  const api = useApiClient();
-  const refetchInterval = usePollInterval("sessions");
-  const results = useQueries({
-    queries: (["active", "pull_request", "stopped"] as const).map((filter) => ({
-      queryKey: [...projectKeys.sessions(projectId), "highlight", filter],
-      queryFn: ({ signal }: { signal: AbortSignal }) =>
-        api.projects.listSessions(projectId, {
-          filter,
-          limit: HIGHLIGHT_LIMIT,
-          signal,
-        }),
-      refetchInterval,
-      refetchIntervalInBackground: false,
-    })),
-  });
-  const [active, pullRequests, stopped] = results.map(
-    (r) => r.data?.sessions ?? [],
-  );
-  const activeIds = new Set(active.map((s) => s.id));
-  return {
-    active,
-    pullRequests: pullRequests.filter((s) => !activeIds.has(s.id)),
-    stopped,
-    isPending: results.some((r) => r.isPending),
-    refetch: () => Promise.all(results.map((r) => r.refetch())),
-  };
 }
 
 /**

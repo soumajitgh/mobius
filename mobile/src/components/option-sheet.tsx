@@ -21,11 +21,6 @@ export type Option<T extends string> = {
   label: string;
 };
 
-/**
- * Bottom sheet for picking one option on the gluestack Actionsheet. It is
- * flush with the bottom and side edges, its options run edge to edge, and
- * the current one carries a check on a highlighted band.
- */
 export function OptionSheet<T extends string>({
   isOpen,
   onClose,
@@ -57,7 +52,7 @@ export function OptionSheet<T extends string>({
     <Actionsheet isOpen={isOpen} onClose={onClose}>
       <ActionsheetBackdrop className="bg-black/60" />
       <ActionsheetContent
-        className="rounded-t-3xl border-t border-border bg-card px-0 pt-2"
+        className="rounded-t-3xl border-t border-border bg-card px-3 pt-2"
         style={{
           // Keep the last option clear of the home indicator.
           paddingBottom: Math.max(insets.bottom, 12),
@@ -71,7 +66,7 @@ export function OptionSheet<T extends string>({
         <ActionsheetDragIndicatorWrapper className="pb-2">
           <ActionsheetDragIndicator className="h-1 w-9 bg-muted-foreground/40" />
         </ActionsheetDragIndicatorWrapper>
-        <Text className="w-full px-5 pt-1 pb-2 font-sans-medium text-[11px] uppercase tracking-widest text-muted-foreground">
+        <Text className="w-full px-3 pt-1 pb-3 font-sans-semibold text-base text-foreground">
           {title}
         </Text>
         {options.map((option) => {
@@ -82,9 +77,9 @@ export function OptionSheet<T extends string>({
               onPress={() => select(option.id)}
               accessibilityRole="menuitem"
               accessibilityState={{ selected }}
-              className={`min-h-12 rounded-none px-5 ${selected ? "bg-secondary" : ""}`}
+              className={`min-h-12 rounded-xl px-3 ${selected ? "bg-secondary" : ""}`}
             >
-              <ActionsheetItemText className="flex-1 text-[15px]">
+              <ActionsheetItemText className="flex-1 font-sans text-[15px]">
                 {option.label}
               </ActionsheetItemText>
               {selected ? (
