@@ -1,7 +1,5 @@
-import * as Haptics from "expo-haptics";
 import type { LucideIcon } from "lucide-react-native";
 import React from "react";
-import { Pressable } from "react-native";
 
 import { Card } from "@/components/ui/card";
 import { HStack } from "@/components/ui/hstack";
@@ -53,10 +51,10 @@ export function SectionCard({
   className?: string;
 }) {
   return (
-    <Card size="sm" className={`gap-2.5 p-3 shadow-none ${className ?? ""}`}>
+    <Card size="sm" className={`gap-2.5 ${className ?? ""}`}>
       <HStack className="items-start justify-between gap-3">
         <VStack className="min-w-0 flex-1 gap-0.5">
-          <Text className="font-sans-medium text-xs text-muted-foreground">
+          <Text className="font-sans-semibold text-[15px] text-foreground">
             {title}
           </Text>
           {description ? (
@@ -94,7 +92,7 @@ export function StatCard({
   footer?: string;
 }) {
   return (
-    <Card size="sm" className="flex-1 gap-2 p-3 shadow-none">
+    <Card size="sm" className="flex-1 gap-1.5 py-2.5">
       <HStack className="items-center justify-between">
         <Text className="font-sans-medium text-xs text-muted-foreground">
           {label}
@@ -137,107 +135,6 @@ export function StatCard({
         </Text>
       ) : null}
     </Card>
-  );
-}
-
-/* ─── SegmentedControl ──────────────────────────────────────────────────────
-   shadcn Tabs list look: muted track, raised active trigger. */
-export type SegmentOption<T extends string> = {
-  id: T;
-  label: string;
-  count?: number;
-  accessibilityLabel?: string;
-};
-
-export function SegmentedControl<T extends string>({
-  options,
-  value,
-  onChange,
-  hapticsEnabled,
-  mono = false,
-}: {
-  options: readonly SegmentOption<T>[];
-  value: T;
-  onChange: (next: T) => void;
-  hapticsEnabled: boolean;
-  mono?: boolean;
-}) {
-  return (
-    <HStack
-      accessibilityRole="tablist"
-      className="rounded-lg border border-border/60 bg-secondary/60 p-[3px]"
-    >
-      {options.map((opt) => {
-        const active = opt.id === value;
-        return (
-          <Pressable
-            key={opt.id}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: active }}
-            accessibilityLabel={opt.accessibilityLabel ?? opt.label}
-            onPress={() => {
-              if (active) return;
-              if (hapticsEnabled) {
-                void Haptics.selectionAsync().catch(() => undefined);
-              }
-              onChange(opt.id);
-            }}
-            className={`h-8 flex-1 flex-row items-center justify-center gap-1.5 rounded-md ${
-              active
-                ? "border border-border bg-background shadow-sm"
-                : "border border-transparent active:opacity-70"
-            }`}
-          >
-            <Text
-              className={`text-xs ${mono ? "font-mono-medium" : "font-sans-medium"} ${
-                active ? "text-foreground" : "text-muted-foreground"
-              }`}
-            >
-              {opt.label}
-            </Text>
-            {opt.count != null ? (
-              <Text
-                className={`font-mono text-[11px] ${
-                  active ? "text-muted-foreground" : "text-muted-foreground/60"
-                }`}
-              >
-                {opt.count}
-              </Text>
-            ) : null}
-          </Pressable>
-        );
-      })}
-    </HStack>
-  );
-}
-
-/* ─── IconButton ────────────────────────────────────────────────────────────
-   shadcn Button variant="outline" size="icon". */
-export function IconButton({
-  icon: Icon,
-  onPress,
-  accessibilityLabel,
-  size = 36,
-}: {
-  icon: LucideIcon;
-  onPress: () => void;
-  accessibilityLabel: string;
-  size?: number;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      className="items-center justify-center rounded-full border border-border bg-secondary/80 active:opacity-80"
-      style={{ width: size, height: size }}
-    >
-      <Icon
-        size={Math.round(size * 0.45)}
-        strokeWidth={2}
-        color={themeColors.foreground}
-      />
-    </Pressable>
   );
 }
 

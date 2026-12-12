@@ -3,4 +3,8 @@ export { ApiError, apiErrorFromResponse, isApiError } from "./errors";
 export type { ApiErrorOptions, ProblemDetails } from "./errors";
 export type { components, operations, paths } from "./generated";
 export { createMobiusApiClient } from "./http-client";
-export type { MobiusApiClient, MobiusApiClientConfig } from "./http-client";
+export type {
+  MobiusApiClient,
+  MobiusApiClientConfig,
+  SessionListParams,
+} from "./http-client";

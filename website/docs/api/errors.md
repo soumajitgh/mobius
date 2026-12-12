@@ -52,7 +52,7 @@ Validation errors name the fields that failed:
 | `422 Unprocessable Content` | Well-formed, but the values are not acceptable. |
 | `429 Too Many Requests` | Rate limited. See [Rate limits](./rate-limits.md). |
 | `500 Internal Server Error` | Unexpected server error. Report it with the `X-Request-ID`. |
-| `502 Bad Gateway` | An upstream LLM provider failed. |
+| `502 Bad Gateway` | An upstream LLM or Git provider failed. |
 | `503 Service Unavailable` | The server is starting, shutting down, or a dependency is unavailable. Retry later. |
 
 ## Error codes
@@ -76,7 +76,7 @@ Validation errors name the fields that failed:
 
 | Code | Status | Meaning |
 | --- | --- | --- |
-| `invalid_cursor` | 400 | `stream_id`, `after` or `limit` is malformed. The system stream also requires both `stream_id` and `after`, or neither. |
+| `invalid_cursor` | 400 | `stream_id`, `after` or `limit` is malformed. The system stream also requires both `stream_id` and `after`, or neither. Project and session lists also return it for a `cursor` that is not a `next_cursor` from an earlier page. |
 | `stream_reset` | 409 | The server restarted and the `stream_id` changed. Start again without a cursor. |
 | `stream_unavailable` | 503 | The stream cannot accept another subscriber right now. |
 | `origin_forbidden` | 403 | A browser opened the system stream from another origin. |
@@ -101,6 +101,16 @@ Validation errors name the fields that failed:
 | `invalid_range` | 400 | `range` is not one of the supported windows. |
 | `invalid_max_points` | 400 | `max_points` is outside 16 to 500. |
 | `metrics_unavailable` | 503 | Metrics collection is not available on this host. |
+
+### Projects and Git
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `git_provider_not_connected` | 409 | The account has no usable token for the provider. Connect it in the dashboard's settings. |
+| `git_token_rejected` | 409 | The provider rejected the saved token. Replace it in the dashboard's settings. |
+| `git_provider_unavailable` | 502 | The Git provider could not be reached or failed. Retry later. |
+
+Project validation errors use `invalid_input`, with `fields` naming `name`, `description`, `repository_url`, `default_branch` or `setup_instructions`: `required`, `max` (too long) or `invalid`. An invalid `limit`, `query`, `sort` or `filter` on a project, session or repository list is `invalid_input` with `fields` naming the parameter.
 
 New codes may appear within API version 1. Handle unknown codes by their HTTP status.
 

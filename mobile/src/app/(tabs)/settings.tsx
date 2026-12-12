@@ -10,8 +10,11 @@ import { useState } from "react";
 import { Alert, Pressable, ScrollView, Switch } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { GroupHeader } from "@/components/grouped-list";
+import { SegmentedControl } from "@/components/segmented-control";
 import { PageTitle } from "@/components/page-title";
 import { Box } from "@/components/ui/box";
+import { Card } from "@/components/ui/card";
 import { HStack } from "@/components/ui/hstack";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
@@ -35,14 +38,6 @@ export default function SettingsScreen() {
     setHapticsEnabled,
   } = useSettings();
   const [unpairing, setUnpairing] = useState(false);
-
-  const handleSelectDataSaver = (mode: DataSaverMode) => {
-    if (mode === settings.dataSaverMode) return;
-    if (settings.hapticsEnabled) {
-      void Haptics.selectionAsync().catch(() => undefined);
-    }
-    setDataSaverMode(mode);
-  };
 
   const handleToggleHaptics = (next: boolean) => {
     setHapticsEnabled(next);
@@ -73,160 +68,130 @@ export default function SettingsScreen() {
     <SafeAreaView edges={["top"]} className="flex-1 bg-background">
       <ScrollView
         className="flex-1"
-        contentContainerClassName="gap-5 px-4 pt-3 pb-8"
+        contentContainerClassName="pt-3 pb-8"
         showsVerticalScrollIndicator={false}
       >
-        <PageTitle>settings</PageTitle>
+        <PageTitle className="px-4">settings</PageTitle>
 
-        {/* Global Resource & Data Saver */}
-        <VStack space="xs">
-          <Text className="font-sans-medium text-[11px] tracking-wider text-muted-foreground uppercase">
-            Performance &amp; Data
-          </Text>
-          <VStack className="divide-y divide-border/70 border-y border-border/70">
-            <VStack className="gap-2.5 py-3">
-              <HStack className="items-center justify-between gap-3">
-                <HStack className="min-w-0 flex-1 items-center gap-2.5">
-                  <BatteryCharging
-                    color={
-                      isDataSaverActive
-                        ? themeColors.statusQueued
-                        : themeColors.mutedForeground
-                    }
-                    size={17}
-                    strokeWidth={1.75}
-                  />
-                  <VStack className="min-w-0 flex-1">
-                    <Text className="font-sans-medium text-sm text-foreground">
-                      Data Saver
-                    </Text>
-                    <Text className="text-xs text-muted-foreground">
-                      {settings.dataSaverMode === "auto"
-                        ? osLowPower
-                          ? "Active (following Low Power Mode)"
-                          : "Follows device Low Power Mode"
-                        : settings.dataSaverMode === "on"
-                          ? "Reduced polling and chart density"
-                          : "Standard live refresh intervals"}
-                    </Text>
-                  </VStack>
-                </HStack>
-              </HStack>
-
-              <HStack className="rounded-xl border border-border bg-card p-1">
-                {DATA_SAVER_OPTIONS.map((opt) => {
-                  const active = settings.dataSaverMode === opt.id;
-                  return (
-                    <Pressable
-                      key={opt.id}
-                      onPress={() => handleSelectDataSaver(opt.id)}
-                      accessibilityRole="tab"
-                      accessibilityState={{ selected: active }}
-                      className={`flex-1 items-center rounded-lg py-1.5 ${
-                        active
-                          ? "bg-primary"
-                          : "bg-transparent active:opacity-70"
-                      }`}
-                    >
-                      <Text
-                        className={`text-xs ${
-                          active
-                            ? "font-sans-semibold text-primary-foreground"
-                            : "font-sans-medium text-muted-foreground"
-                        }`}
-                      >
-                        {opt.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </HStack>
-            </VStack>
-
-            <HStack className="items-center justify-between gap-3 py-3">
-              <HStack className="min-w-0 flex-1 items-center gap-2.5">
-                <Smartphone
-                  color={themeColors.mutedForeground}
-                  size={17}
-                  strokeWidth={1.75}
-                />
-                <VStack className="min-w-0 flex-1">
-                  <Text className="font-sans-medium text-sm text-foreground">
-                    Haptic Feedback
-                  </Text>
-                  <Text className="text-xs text-muted-foreground">
-                    Subtle vibration on controls and chart scrub
-                  </Text>
-                </VStack>
-              </HStack>
-              <Switch
-                value={settings.hapticsEnabled}
-                onValueChange={handleToggleHaptics}
-                trackColor={{
-                  false: themeColors.secondary,
-                  true: themeColors.statusReady,
-                }}
-                thumbColor={themeColors.foreground}
+        <GroupHeader title="Performance &amp; data" />
+        <Card className="mx-4 gap-2.5">
+          <VStack className="gap-2">
+            <HStack className="items-center gap-2.5">
+              <BatteryCharging
+                color={
+                  isDataSaverActive
+                    ? themeColors.statusQueued
+                    : themeColors.mutedForeground
+                }
+                size={17}
+                strokeWidth={1.75}
               />
+              <VStack className="min-w-0 flex-1 gap-0.5">
+                <Text className="font-sans-medium text-sm text-foreground">
+                  Data saver
+                </Text>
+                <Text className="text-xs text-muted-foreground">
+                  {settings.dataSaverMode === "auto"
+                    ? osLowPower
+                      ? "Active (following Low Power Mode)"
+                      : "Follows device Low Power Mode"
+                    : settings.dataSaverMode === "on"
+                      ? "Reduced polling and chart density"
+                      : "Standard live refresh intervals"}
+                </Text>
+              </VStack>
             </HStack>
-          </VStack>
-        </VStack>
 
-        {/* Server Connection */}
-        <VStack space="xs">
-          <Text className="font-sans-medium text-[11px] tracking-wider text-muted-foreground uppercase">
-            Server Connection
-          </Text>
-          <VStack className="divide-y divide-border/70 border-y border-border/70">
-            <HStack className="items-center gap-3 py-3">
-              <Server
+            <SegmentedControl
+              options={DATA_SAVER_OPTIONS}
+              value={settings.dataSaverMode}
+              onChange={setDataSaverMode}
+              hapticsEnabled={settings.hapticsEnabled}
+            />
+          </VStack>
+
+          <HStack className="items-center justify-between gap-3 border-t border-border pt-2.5">
+            <HStack className="min-w-0 flex-1 items-center gap-2.5">
+              <Smartphone
                 color={themeColors.mutedForeground}
                 size={17}
                 strokeWidth={1.75}
               />
-              <VStack className="min-w-0 flex-1">
-                <Text className="text-xs text-muted-foreground">Server</Text>
-                <Text
-                  className="font-mono text-xs text-foreground"
-                  numberOfLines={1}
-                >
-                  {session?.serverUrl ?? "Not connected"}
+              <VStack className="min-w-0 flex-1 gap-0.5">
+                <Text className="font-sans-medium text-sm text-foreground">
+                  Haptic feedback
+                </Text>
+                <Text className="text-xs text-muted-foreground">
+                  Vibrate on taps and chart scrubs
                 </Text>
               </VStack>
-              <Box className="h-2 w-2 rounded-full bg-[#3ac472]" />
             </HStack>
+            <Switch
+              accessibilityLabel="Haptic feedback"
+              value={settings.hapticsEnabled}
+              onValueChange={handleToggleHaptics}
+              trackColor={{
+                false: themeColors.secondary,
+                true: themeColors.statusReady,
+              }}
+              thumbColor={themeColors.foreground}
+            />
+          </HStack>
+        </Card>
 
-            {account ? (
-              <HStack className="items-center gap-3 py-3">
-                <User
-                  color={themeColors.mutedForeground}
-                  size={17}
-                  strokeWidth={1.75}
-                />
-                <VStack className="min-w-0 flex-1">
-                  <Text className="text-xs text-muted-foreground">Account</Text>
-                  <Text
-                    className="font-sans-medium text-xs text-foreground"
-                    numberOfLines={1}
-                  >
-                    {account.email}
-                  </Text>
-                </VStack>
-              </HStack>
+        <GroupHeader title="Connection" />
+        <Card className="mx-4 gap-2.5">
+          <HStack className="items-center gap-3">
+            <Server
+              color={themeColors.mutedForeground}
+              size={17}
+              strokeWidth={1.75}
+            />
+            <VStack className="min-w-0 flex-1 gap-0.5">
+              <Text className="text-xs text-muted-foreground">Server</Text>
+              <Text
+                className="font-mono text-[13px] text-foreground"
+                numberOfLines={1}
+              >
+                {session?.serverUrl ?? "Not connected"}
+              </Text>
+            </VStack>
+            {session ? (
+              <Box className="h-2 w-2 rounded-full bg-status-ready" />
             ) : null}
-          </VStack>
-        </VStack>
+          </HStack>
+
+          {account ? (
+            <HStack className="items-center gap-3 border-t border-border pt-2.5">
+              <User
+                color={themeColors.mutedForeground}
+                size={17}
+                strokeWidth={1.75}
+              />
+              <VStack className="min-w-0 flex-1 gap-0.5">
+                <Text className="text-xs text-muted-foreground">Account</Text>
+                <Text
+                  className="font-sans-medium text-sm text-foreground"
+                  numberOfLines={1}
+                >
+                  {account.email}
+                </Text>
+              </VStack>
+            </HStack>
+          ) : null}
+        </Card>
 
         <Pressable
+          accessibilityRole="button"
           onPress={handleUnpair}
           disabled={unpairing}
-          className={`flex-row items-center justify-center gap-2 rounded-full border border-destructive/30 bg-destructive/10 py-2.5 ${
+          className={`mx-4 mt-4 min-h-11 flex-row items-center justify-center gap-2 rounded-xl border border-border bg-card py-2 ${
             unpairing ? "opacity-60" : "active:opacity-80"
           }`}
         >
           <LogOut color={themeColors.destructive} size={15} strokeWidth={2} />
           <Text className="font-sans-medium text-sm text-destructive">
-            {unpairing ? "Unpairing..." : "Unpair Device"}
+            {unpairing ? "Unpairing..." : "Unpair device"}
           </Text>
         </Pressable>
       </ScrollView>

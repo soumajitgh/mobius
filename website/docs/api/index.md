@@ -71,6 +71,8 @@ Public operations need no token: `/healthz`, `/readyz`, system status, system ev
 | [Identity](/docs/reference/identity) | Onboarding, sign-in, pairing, token refresh and the account |
 | [Agent Credentials](/docs/reference/agent-credentials) | LLM provider API keys |
 | [Monitoring](/docs/reference/monitoring) | Host, server and sandbox resource usage |
+| [Projects](/docs/reference/projects) | Projects and their sessions, with session counts and last activity |
+| [Git](/docs/reference/git) | Repository sources and search for choosing a project's repository |
 
 ## Generated clients
 

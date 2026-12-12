@@ -1,25 +1,18 @@
 import * as Haptics from "expo-haptics";
-import {
-  ArrowDownWideNarrow,
-  ChevronRight,
-  Search,
-  X,
-} from "lucide-react-native";
+import { ArrowDownWideNarrow, ChevronRight } from "lucide-react-native";
 import React, { useMemo, useState } from "react";
-import { Pressable, TextInput } from "react-native";
+import { Pressable } from "react-native";
 
+import { SegmentedControl } from "@/components/segmented-control";
+import { SearchField } from "@/components/search-field";
 import { Box } from "@/components/ui/box";
 import { HStack } from "@/components/ui/hstack";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
-import {
-  fontFamilies,
-  seriesColorForSlot,
-  themeColors,
-} from "@/core/theme/tokens";
+import { seriesColorForSlot, themeColors } from "@/core/theme/tokens";
 
 import { formatBytes, formatNumber, sharePercent } from "./format";
-import { SectionCard, SegmentedControl, UsageBar } from "./primitives";
+import { SectionCard, UsageBar } from "./primitives";
 import type { MonitoringSandbox } from "./use-monitoring";
 
 type FilterMode = "running" | "all";
@@ -78,7 +71,8 @@ export function SandboxList({
   }
 
   const showSearch =
-    sandboxes.length > 5 && (filter === "all" || runningCount > 5);
+    query.length > 0 ||
+    (sandboxes.length > 5 && (filter === "all" || runningCount > 5));
 
   return (
     <SectionCard
@@ -117,40 +111,12 @@ export function SandboxList({
       />
 
       {showSearch ? (
-        <HStack className="h-9 items-center gap-2 rounded-md border border-input bg-background px-3">
-          <Search
-            size={14}
-            strokeWidth={2}
-            color={themeColors.mutedForeground}
-          />
-          <TextInput
+        <HStack>
+          <SearchField
             value={query}
             onChangeText={setQuery}
-            placeholder="Search sandboxes…"
-            placeholderTextColor={themeColors.mutedForeground}
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={{
-              flex: 1,
-              color: themeColors.foreground,
-              fontFamily: fontFamilies.sans,
-              fontSize: 13,
-              padding: 0,
-            }}
+            placeholder="Search sandboxes"
           />
-          {query ? (
-            <Pressable
-              onPress={() => setQuery("")}
-              accessibilityLabel="Clear search"
-              hitSlop={8}
-            >
-              <X
-                size={14}
-                strokeWidth={2}
-                color={themeColors.mutedForeground}
-              />
-            </Pressable>
-          ) : null}
         </HStack>
       ) : null}
 

@@ -127,6 +127,13 @@ func (m *manager) Update(ctx context.Context, id string, req UpdateRequest) erro
 	return tx.Commit()
 }
 
+func (m *manager) SetStarred(ctx context.Context, id string, starred bool) error {
+	if err := checkID(id); err != nil {
+		return err
+	}
+	return m.store.setStarred(ctx, id, starred)
+}
+
 func (m *manager) Delete(ctx context.Context, id string) error {
 	if err := checkID(id); err != nil {
 		return err

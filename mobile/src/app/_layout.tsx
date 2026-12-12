@@ -49,6 +49,7 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
     >
       <Stack.Protected guard={status === "paired"}>
         <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="projects/[projectId]" />
       </Stack.Protected>
       <Stack.Protected guard={status === "unpaired"}>
         <Stack.Screen name="setup" />

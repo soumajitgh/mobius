@@ -8,12 +8,12 @@ type PageTitleProps = Omit<TextProps, "children"> & {
 };
 
 /**
- * Large lowercase page heading matching the BrandLogo typography:
- * Geist Bold, tight -0.065em tracking, lowercase.
+ * Large lowercase page heading using the brand typeface.
+ * Geist Bold, tight -0.05em tracking, lowercase.
  */
 export function PageTitle({
   children,
-  size = 30,
+  size = 28,
   style,
   ...props
 }: PageTitleProps) {
@@ -25,8 +25,8 @@ export function PageTitle({
         {
           fontFamily: fontFamilies.sansBold,
           fontSize: size,
-          lineHeight: Math.round(size * 1.08),
-          letterSpacing: size * -0.065,
+          lineHeight: Math.round(size * 1.16),
+          letterSpacing: size * -0.05,
           color: themeColors.foreground,
         },
         style,

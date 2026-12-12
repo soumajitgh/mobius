@@ -242,14 +242,14 @@ export const MetricChart = React.memo(function MetricChart({
   const plotH = Math.max(1, height - PAD_TOP - PAD_BOTTOM);
 
   return (
-    <Card size="sm" className="gap-2 px-3 pt-3 pb-2 shadow-none">
+    <Card size="sm" className="gap-1.5 pb-2">
       {/* Header: title + readout on one line */}
-      <HStack className="items-baseline justify-between gap-3">
-        <Text className="font-sans-medium text-xs text-muted-foreground">
+      <HStack className="flex-wrap items-baseline justify-between gap-1">
+        <Text className="font-sans-semibold text-[15px] text-foreground">
           {title}
         </Text>
         {activeReadout ? (
-          <Text className="font-sans-semibold text-sm tracking-tight text-foreground tabular-nums">
+          <Text className="font-mono-medium text-[13px] text-foreground tabular-nums">
             {activeReadout.value}
             {activeReadout.time && activeIndex !== null ? (
               <Text className="font-mono text-[10px] text-muted-foreground">

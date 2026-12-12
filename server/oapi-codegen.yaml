@@ -4,5 +4,5 @@ generate:
   models: true
   chi-server: true
 output-options:
-  exclude-tags: [Identity, Agent Credentials, Environments, Sessions, Monitoring]
+  exclude-tags: [Identity, Agent Credentials, Environments, Sessions, Monitoring, Projects, Git]
   skip-prune: true
