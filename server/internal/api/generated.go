@@ -174,6 +174,19 @@ type AgentCredential struct {
 // AgentCredentialAuthType defines model for AgentCredential.AuthType.
 type AgentCredentialAuthType string
 
+// CreateProjectInput defines model for CreateProjectInput.
+type CreateProjectInput struct {
+	DefaultBranch *string `json:"default_branch,omitempty"`
+	Description   *string `json:"description,omitempty"`
+
+	// Name Defaults to the repository name from repository_url. Required without one.
+	Name *string `json:"name,omitempty"`
+
+	// RepositoryUrl Credential-free HTTPS Git remote, such as a clone_url from the repository search.
+	RepositoryUrl     *string `json:"repository_url,omitempty"`
+	SetupInstructions *string `json:"setup_instructions,omitempty"`
+}
+
 // EventPage defines model for EventPage.
 type EventPage struct {
 	Events  []SystemEvent `json:"events"`
@@ -185,6 +198,51 @@ type EventPage struct {
 	// OldestSequence Zero when the journal is empty.
 	OldestSequence int64  `json:"oldest_sequence"`
 	StreamId       string `json:"stream_id"`
+}
+
+// GitRepository defines model for GitRepository.
+type GitRepository struct {
+	Archived bool `json:"archived"`
+
+	// CloneUrl Credential-free HTTPS remote to pass as repository_url.
+	CloneUrl      string `json:"clone_url"`
+	DefaultBranch string `json:"default_branch"`
+	Description   string `json:"description"`
+	Fork          bool   `json:"fork"`
+
+	// FullName Provider path, such as owner/name.
+	FullName string `json:"full_name"`
+	Name     string `json:"name"`
+	Owner    string `json:"owner"`
+	Private  bool   `json:"private"`
+
+	// PushedAt When the repository was last pushed to; null when the provider does not say.
+	PushedAt *time.Time `json:"pushed_at"`
+}
+
+// GitRepositoryList defines model for GitRepositoryList.
+type GitRepositoryList struct {
+	Repositories []GitRepository `json:"repositories"`
+}
+
+// GitSource defines model for GitSource.
+type GitSource struct {
+	// Connected Whether the account has a usable token for this provider.
+	Connected bool `json:"connected"`
+
+	// Login Account the token belongs to, when connected.
+	Login *string `json:"login,omitempty"`
+
+	// Name Display name, such as GitHub.
+	Name string `json:"name"`
+
+	// Provider Provider ID used in repository search paths, such as github.
+	Provider string `json:"provider"`
+}
+
+// GitSourceList defines model for GitSourceList.
+type GitSourceList struct {
+	Sources []GitSource `json:"sources"`
 }
 
 // Health defines model for Health.
@@ -339,6 +397,37 @@ type Problem struct {
 	Type   string             `json:"type"`
 }
 
+// Project defines model for Project.
+type Project struct {
+	CreatedAt time.Time `json:"created_at"`
+
+	// DefaultBranch Branch sessions start from; empty for the repository's default branch.
+	DefaultBranch string `json:"default_branch"`
+	Description   string `json:"description"`
+
+	// Id 12-character project ID.
+	Id string `json:"id"`
+
+	// LastActivityAt When any of the project's sessions last changed; null when it has none.
+	LastActivityAt *time.Time `json:"last_activity_at"`
+	Name           string     `json:"name"`
+
+	// RepositoryUrl HTTPS Git remote that sessions clone; empty for a project without a repository.
+	RepositoryUrl string `json:"repository_url"`
+
+	// SessionCount Number of sessions in the project.
+	SessionCount int `json:"session_count"`
+
+	// SetupInstructions Instructions the agent follows to set up the workspace.
+	SetupInstructions string    `json:"setup_instructions"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+// ProjectList defines model for ProjectList.
+type ProjectList struct {
+	Projects []Project `json:"projects"`
+}
+
 // RefreshInput defines model for RefreshInput.
 type RefreshInput struct {
 	RefreshToken string `json:"refresh_token"`
@@ -400,6 +489,18 @@ type UpdateAccountInput struct {
 	Name     *string              `json:"name,omitempty"`
 	Password *string              `json:"password,omitempty"`
 }
+
+// UpdateProjectInput defines model for UpdateProjectInput.
+type UpdateProjectInput struct {
+	DefaultBranch     *string `json:"default_branch,omitempty"`
+	Description       *string `json:"description,omitempty"`
+	Name              *string `json:"name,omitempty"`
+	RepositoryUrl     *string `json:"repository_url,omitempty"`
+	SetupInstructions *string `json:"setup_instructions,omitempty"`
+}
+
+// ProjectId defines model for ProjectId.
+type ProjectId = string
 
 // GetSystemEventsParams defines parameters for GetSystemEvents.
 type GetSystemEventsParams struct {

@@ -47,6 +47,9 @@ func (p monitorProjects) Create(context.Context, project.CreateRequest) (*projec
 func (p monitorProjects) Get(context.Context, string) (*project.Project, error) { return nil, nil }
 func (p monitorProjects) List(context.Context) ([]project.Project, error)       { return p, nil }
 func (p monitorProjects) Delete(context.Context, string) error                  { return nil }
+func (p monitorProjects) Update(context.Context, string, project.UpdateRequest) error {
+	return nil
+}
 
 type monitorSessions []session.Session
 

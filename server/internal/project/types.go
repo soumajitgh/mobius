@@ -62,13 +62,13 @@ func checkID(id string) error {
 func (p *Project) validate() error {
 	p.Name = strings.TrimSpace(p.Name)
 	if p.Name == "" || strings.ContainsFunc(p.Name, unicode.IsControl) {
-		return fmt.Errorf("%w: name must be nonblank and contain no control characters", ErrInvalid)
+		return &FieldError{Field: FieldName, Reason: "name must be nonblank and contain no control characters"}
 	}
 	if p.RepositoryURL != "" && !validRemote(p.RepositoryURL) {
-		return fmt.Errorf("%w: repository URL must be a remote Git address", ErrInvalid)
+		return &FieldError{Field: FieldRepositoryURL, Reason: "repository URL must be a remote Git address"}
 	}
 	if p.DefaultBranch != "" && !validBranch(p.DefaultBranch) {
-		return fmt.Errorf("%w: invalid Git branch name", ErrInvalid)
+		return &FieldError{Field: FieldDefaultBranch, Reason: "invalid Git branch name"}
 	}
 	return nil
 }

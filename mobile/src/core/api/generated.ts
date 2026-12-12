@@ -312,10 +312,181 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List projects
+         * @description Lists active projects, oldest first. Each project carries its session count and the time its sessions last changed, for project lists.
+         */
+        get: operations["listProjects"];
+        put?: never;
+        /**
+         * Create project
+         * @description Creates a project and its workspace. Sessions clone repository_url; omit it for a project that starts from an empty repository. When name is omitted it is taken from the last segment of repository_url. Fields that fail validation are named in the invalid_input problem's fields.
+         */
+        post: operations["createProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character project ID. */
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get project
+         * @description Returns one active project.
+         */
+        get: operations["getProject"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete project
+         * @description Deletes the project's sessions, with their sandboxes and clones, then removes the project from the list. The project's own workspace directory is kept on the server.
+         */
+        delete: operations["deleteProject"];
+        options?: never;
+        head?: never;
+        /**
+         * Update project
+         * @description Changes only the fields sent. An empty string clears an optional field; name cannot be cleared. A new repository_url or default_branch applies to sessions created afterwards.
+         */
+        patch: operations["updateProject"];
+        trace?: never;
+    };
+    "/api/v1/git/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List repository sources
+         * @description Lists the Git providers whose repositories can be browsed when creating a project, and whether the signed-in account has connected each one. Connect providers from the server dashboard's settings.
+         */
+        get: operations["listGitSources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/git/sources/{provider}/repositories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search repositories
+         * @description Lists repositories the account's token for a provider can read, best match first. Without a query it lists recently updated repositories. Pass a repository's clone_url as repository_url when creating a project. Fails with 409 git_provider_not_connected when the provider has no usable token.
+         */
+        get: operations["listGitRepositories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Project: {
+            /** @description 12-character project ID. */
+            id: string;
+            name: string;
+            description: string;
+            /** @description HTTPS Git remote that sessions clone; empty for a project without a repository. */
+            repository_url: string;
+            /** @description Branch sessions start from; empty for the repository's default branch. */
+            default_branch: string;
+            /** @description Instructions the agent follows to set up the workspace. */
+            setup_instructions: string;
+            /** @description Number of sessions in the project. */
+            session_count: number;
+            /**
+             * Format: date-time
+             * @description When any of the project's sessions last changed; null when it has none.
+             */
+            last_activity_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ProjectList: {
+            projects: components["schemas"]["Project"][];
+        };
+        CreateProjectInput: {
+            /** @description Defaults to the repository name from repository_url. Required without one. */
+            name?: string;
+            description?: string;
+            /** @description Credential-free HTTPS Git remote, such as a clone_url from the repository search. */
+            repository_url?: string;
+            default_branch?: string;
+            setup_instructions?: string;
+        };
+        UpdateProjectInput: {
+            name?: string;
+            description?: string;
+            repository_url?: string;
+            default_branch?: string;
+            setup_instructions?: string;
+        };
+        GitSource: {
+            /** @description Provider ID used in repository search paths, such as github. */
+            provider: string;
+            /** @description Display name, such as GitHub. */
+            name: string;
+            /** @description Whether the account has a usable token for this provider. */
+            connected: boolean;
+            /** @description Account the token belongs to, when connected. */
+            login?: string;
+        };
+        GitSourceList: {
+            sources: components["schemas"]["GitSource"][];
+        };
+        GitRepository: {
+            /** @description Provider path, such as owner/name. */
+            full_name: string;
+            owner: string;
+            name: string;
+            description: string;
+            /** @description Credential-free HTTPS remote to pass as repository_url. */
+            clone_url: string;
+            default_branch: string;
+            private: boolean;
+            archived: boolean;
+            fork: boolean;
+            /**
+             * Format: date-time
+             * @description When the repository was last pushed to; null when the provider does not say.
+             */
+            pushed_at: string | null;
+        };
+        GitRepositoryList: {
+            repositories: components["schemas"]["GitRepository"][];
+        };
         AgentCredential: {
             id: string;
             provider: string;
@@ -552,7 +723,7 @@ export interface components {
         };
     };
     responses: {
-        /** @description Request error. Codes include invalid_cursor, stream_reset, not_ready, invalid_input, invalid_credentials and rate_limited. */
+        /** @description Request error. Codes include invalid_cursor, stream_reset, not_ready, invalid_input, invalid_credentials, rate_limited, not_found, git_provider_not_connected, git_token_rejected and git_provider_unavailable. */
         Problem: {
             headers: {
                 [name: string]: unknown;
@@ -562,7 +733,10 @@ export interface components {
             };
         };
     };
-    parameters: never;
+    parameters: {
+        /** @description 12-character project ID. */
+        ProjectId: string;
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -965,6 +1139,187 @@ export interface operations {
                     "application/json": components["schemas"]["MonitoringSeries"];
                 };
             };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listProjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active projects. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateProjectInput"];
+            };
+        };
+        responses: {
+            /** @description Project created. */
+            201: {
+                headers: {
+                    /** @description Path of the new project. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character project ID. */
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The project. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character project ID. */
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character project ID. */
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProjectInput"];
+            };
+        };
+        responses: {
+            /** @description The updated project. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listGitSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Browsable Git providers. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitSourceList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listGitRepositories: {
+        parameters: {
+            query?: {
+                /** @description Text to match against repository names. */
+                query?: string;
+                /** @description Maximum number of repositories to return. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Provider ID from the sources list, such as github. */
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching repositories. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitRepositoryList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            502: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

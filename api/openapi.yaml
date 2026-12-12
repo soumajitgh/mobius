@@ -43,6 +43,14 @@ tags:
     description: >-
       Host, server and sandbox resource usage, as a current snapshot and as
       time series sized for mobile clients.
+  - name: Projects
+    description: >-
+      Projects pair a Git repository with the setup instructions its coding
+      sessions follow. Each project lists its session count and last activity.
+  - name: Git
+    description: >-
+      Connected Git hosting accounts, and repository search for choosing a
+      project's repository. Tokens are connected from the server dashboard.
 paths:
   /healthz:
     get:
@@ -460,17 +468,366 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
 
+  /api/v1/projects:
+    get:
+      operationId: listProjects
+      tags: [Projects]
+      summary: List projects
+      description: >-
+        Lists active projects, oldest first. Each project carries its session
+        count and the time its sessions last changed, for project lists.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Active projects.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectList"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createProject
+      tags: [Projects]
+      summary: Create project
+      description: >-
+        Creates a project and its workspace. Sessions clone repository_url;
+        omit it for a project that starts from an empty repository. When name
+        is omitted it is taken from the last segment of repository_url. Fields
+        that fail validation are named in the invalid_input problem's fields.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProjectInput"
+      responses:
+        "201":
+          description: Project created.
+          headers:
+            Location:
+              description: Path of the new project.
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/projects/{projectId}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: getProject
+      tags: [Projects]
+      summary: Get project
+      description: Returns one active project.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: The project.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+    patch:
+      operationId: updateProject
+      tags: [Projects]
+      summary: Update project
+      description: >-
+        Changes only the fields sent. An empty string clears an optional
+        field; name cannot be cleared. A new repository_url or default_branch
+        applies to sessions created afterwards.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProjectInput"
+      responses:
+        "200":
+          description: The updated project.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteProject
+      tags: [Projects]
+      summary: Delete project
+      description: >-
+        Deletes the project's sessions, with their sandboxes and clones, then
+        removes the project from the list. The project's own workspace
+        directory is kept on the server.
+      security: [{ Bearer: [] }]
+      responses:
+        "204":
+          description: Deleted.
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/git/sources:
+    get:
+      operationId: listGitSources
+      tags: [Git]
+      summary: List repository sources
+      description: >-
+        Lists the Git providers whose repositories can be browsed when
+        creating a project, and whether the signed-in account has connected
+        each one. Connect providers from the server dashboard's settings.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Browsable Git providers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitSourceList"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/git/sources/{provider}/repositories:
+    get:
+      operationId: listGitRepositories
+      tags: [Git]
+      summary: Search repositories
+      description: >-
+        Lists repositories the account's token for a provider can read, best
+        match first. Without a query it lists recently updated repositories.
+        Pass a repository's clone_url as repository_url when creating a
+        project. Fails with 409 git_provider_not_connected when the provider
+        has no usable token.
+      security: [{ Bearer: [] }]
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-z0-9-]{1,32}$"
+          description: Provider ID from the sources list, such as github.
+        - name: query
+          in: query
+          schema:
+            type: string
+            maxLength: 200
+          description: Text to match against repository names.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+          description: Maximum number of repositories to return.
+      responses:
+        "200":
+          description: Matching repositories.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitRepositoryList"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "502":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
 components:
   securitySchemes:
     Bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: "^[0-9a-z]{12}$"
+      description: 12-character project ID.
   responses:
     Problem:
-      description: Request error. Codes include invalid_cursor, stream_reset, not_ready, invalid_input, invalid_credentials and rate_limited.
+      description: Request error. Codes include invalid_cursor, stream_reset, not_ready, invalid_input, invalid_credentials, rate_limited, not_found, git_provider_not_connected, git_token_rejected and git_provider_unavailable.
       content:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
   schemas:
+    Project:
+      type: object
+      required:
+        - id
+        - name
+        - description
+        - repository_url
+        - default_branch
+        - setup_instructions
+        - session_count
+        - last_activity_at
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          description: 12-character project ID.
+        name:
+          type: string
+        description:
+          type: string
+        repository_url:
+          type: string
+          description: HTTPS Git remote that sessions clone; empty for a project without a repository.
+        default_branch:
+          type: string
+          description: Branch sessions start from; empty for the repository's default branch.
+        setup_instructions:
+          type: string
+          description: Instructions the agent follows to set up the workspace.
+        session_count:
+          type: integer
+          minimum: 0
+          description: Number of sessions in the project.
+        last_activity_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When any of the project's sessions last changed; null when it has none.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ProjectList:
+      type: object
+      required: [projects]
+      properties:
+        projects:
+          type: array
+          items:
+            $ref: "#/components/schemas/Project"
+    CreateProjectInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 200
+          description: Defaults to the repository name from repository_url. Required without one.
+        description:
+          type: string
+          maxLength: 2000
+        repository_url:
+          type: string
+          maxLength: 2048
+          description: Credential-free HTTPS Git remote, such as a clone_url from the repository search.
+        default_branch:
+          type: string
+          maxLength: 255
+        setup_instructions:
+          type: string
+          maxLength: 8000
+    UpdateProjectInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 2000
+        repository_url:
+          type: string
+          maxLength: 2048
+        default_branch:
+          type: string
+          maxLength: 255
+        setup_instructions:
+          type: string
+          maxLength: 8000
+    GitSource:
+      type: object
+      required: [provider, name, connected]
+      properties:
+        provider:
+          type: string
+          description: Provider ID used in repository search paths, such as github.
+        name:
+          type: string
+          description: Display name, such as GitHub.
+        connected:
+          type: boolean
+          description: Whether the account has a usable token for this provider.
+        login:
+          type: string
+          description: Account the token belongs to, when connected.
+    GitSourceList:
+      type: object
+      required: [sources]
+      properties:
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/GitSource"
+    GitRepository:
+      type: object
+      required: [full_name, owner, name, description, clone_url, default_branch, private, archived, fork, pushed_at]
+      properties:
+        full_name:
+          type: string
+          description: Provider path, such as owner/name.
+        owner:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        clone_url:
+          type: string
+          description: Credential-free HTTPS remote to pass as repository_url.
+        default_branch:
+          type: string
+        private:
+          type: boolean
+        archived:
+          type: boolean
+        fork:
+          type: boolean
+        pushed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the repository was last pushed to; null when the provider does not say.
+    GitRepositoryList:
+      type: object
+      required: [repositories]
+      properties:
+        repositories:
+          type: array
+          items:
+            $ref: "#/components/schemas/GitRepository"
     AgentCredential:
       type: object
       required: [id, provider, auth_type]

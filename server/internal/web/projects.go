@@ -23,11 +23,13 @@ import (
 	"go.uber.org/zap"
 )
 
-// ProjectManager is the part of project.Manager the dashboard uses.
+// ProjectManager is the part of project.Manager the dashboard and the
+// projects REST API use.
 type ProjectManager interface {
 	Create(context.Context, project.CreateRequest) (*project.Project, error)
 	Get(context.Context, string) (*project.Project, error)
 	List(context.Context) ([]project.Project, error)
+	Update(context.Context, string, project.UpdateRequest) error
 	Delete(context.Context, string) error
 }
 
