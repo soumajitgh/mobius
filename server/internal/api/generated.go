@@ -110,6 +110,27 @@ func (e MonitoringRange) Valid() bool {
 	}
 }
 
+// Defines values for ProjectSessionStatus.
+const (
+	Failed   ProjectSessionStatus = "failed"
+	Ready    ProjectSessionStatus = "ready"
+	Starting ProjectSessionStatus = "starting"
+)
+
+// Valid indicates whether the value is a known member of the ProjectSessionStatus enum.
+func (e ProjectSessionStatus) Valid() bool {
+	switch e {
+	case Failed:
+		return true
+	case Ready:
+		return true
+	case Starting:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SaveAgentCredentialInputProvider.
 const (
 	Anthropic  SaveAgentCredentialInputProvider = "anthropic"
@@ -419,13 +440,61 @@ type Project struct {
 	SessionCount int `json:"session_count"`
 
 	// SetupInstructions Instructions the agent follows to set up the workspace.
-	SetupInstructions string    `json:"setup_instructions"`
-	UpdatedAt         time.Time `json:"updated_at"`
+	SetupInstructions string `json:"setup_instructions"`
+
+	// Starred True when the project is pinned to the top of project lists.
+	Starred   bool      `json:"starred"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // ProjectList defines model for ProjectList.
 type ProjectList struct {
-	Projects []Project `json:"projects"`
+	// NextCursor Cursor for the next page; null on the last page.
+	NextCursor *string   `json:"next_cursor"`
+	Projects   []Project `json:"projects"`
+}
+
+// ProjectSession defines model for ProjectSession.
+type ProjectSession struct {
+	// Busy True while the agent is running a turn.
+	Busy      bool      `json:"busy"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// Harness Harness that last started, such as "OpenCode 2.4.5"; empty if none has.
+	Harness string `json:"harness"`
+
+	// Id 12-character session ID.
+	Id string `json:"id"`
+
+	// LastError Why the latest start failed; empty otherwise.
+	LastError string `json:"last_error"`
+	ProjectId string `json:"project_id"`
+
+	// PullRequest Pull request opened from the session's branch, if any.
+	PullRequest *SessionPullRequest `json:"pull_request"`
+
+	// Starred True when the session is pinned under its project.
+	Starred bool `json:"starred"`
+
+	// StartedAt When the harness last started; null if it never has.
+	StartedAt *time.Time `json:"started_at"`
+
+	// Status starting while the workspace and harness start, ready once the harness runs, failed when the latest start failed.
+	Status ProjectSessionStatus `json:"status"`
+
+	// Title Session title; empty until the session is named.
+	Title     string    `json:"title"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// ProjectSessionStatus starting while the workspace and harness start, ready once the harness runs, failed when the latest start failed.
+type ProjectSessionStatus string
+
+// ProjectSessionList defines model for ProjectSessionList.
+type ProjectSessionList struct {
+	// NextCursor Cursor for the next page; null on the last page.
+	NextCursor *string          `json:"next_cursor"`
+	Sessions   []ProjectSession `json:"sessions"`
 }
 
 // RefreshInput defines model for RefreshInput.
@@ -442,6 +511,16 @@ type SaveAgentCredentialInput struct {
 
 // SaveAgentCredentialInputProvider defines model for SaveAgentCredentialInput.Provider.
 type SaveAgentCredentialInputProvider string
+
+// SessionPullRequest defines model for SessionPullRequest.
+type SessionPullRequest struct {
+	Number int `json:"number"`
+
+	// State Provider state, such as open, closed, merged or draft.
+	State string `json:"state"`
+	Title string `json:"title"`
+	Url   string `json:"url"`
+}
 
 // SetupInput defines model for SetupInput.
 type SetupInput struct {
@@ -497,7 +576,13 @@ type UpdateProjectInput struct {
 	Name              *string `json:"name,omitempty"`
 	RepositoryUrl     *string `json:"repository_url,omitempty"`
 	SetupInstructions *string `json:"setup_instructions,omitempty"`
+
+	// Starred Stars or unstars the project.
+	Starred *bool `json:"starred,omitempty"`
 }
+
+// PageCursor defines model for PageCursor.
+type PageCursor = string
 
 // ProjectId defines model for ProjectId.
 type ProjectId = string

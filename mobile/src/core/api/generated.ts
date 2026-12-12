@@ -321,7 +321,7 @@ export interface paths {
         };
         /**
          * List projects
-         * @description Lists active projects, oldest first. Each project carries its session count and the time its sessions last changed, for project lists.
+         * @description Lists active projects. Starred projects come first; within each group projects are most recently active first: by the time any of their sessions last changed, or when the project itself last changed if that is later. Each project carries its session count. Results come in pages; pass next_cursor as cursor to read the next one.
          */
         get: operations["listProjects"];
         put?: never;
@@ -362,9 +362,32 @@ export interface paths {
         head?: never;
         /**
          * Update project
-         * @description Changes only the fields sent. An empty string clears an optional field; name cannot be cleared. A new repository_url or default_branch applies to sessions created afterwards.
+         * @description Changes only the fields sent. An empty string clears an optional field; name cannot be cleared. A new repository_url or default_branch applies to sessions created afterwards. Starring or unstarring a project does not change its updated_at.
          */
         patch: operations["updateProject"];
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character project ID. */
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List project sessions
+         * @description Lists a project's sessions, most recently changed first unless sort says otherwise. query and filter narrow the list. Results come in pages; pass next_cursor as cursor, with the same query, filter and sort, to read the next one. A cursor read under another sort fails with invalid_cursor. A session that changes between pages can move ahead of the cursor, so refresh from the first page to see the latest order.
+         */
+        get: operations["listProjectSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/git/sources": {
@@ -422,6 +445,8 @@ export interface components {
             default_branch: string;
             /** @description Instructions the agent follows to set up the workspace. */
             setup_instructions: string;
+            /** @description True when the project is pinned to the top of project lists. */
+            starred: boolean;
             /** @description Number of sessions in the project. */
             session_count: number;
             /**
@@ -436,6 +461,51 @@ export interface components {
         };
         ProjectList: {
             projects: components["schemas"]["Project"][];
+            /** @description Cursor for the next page; null on the last page. */
+            next_cursor: string | null;
+        };
+        ProjectSession: {
+            /** @description 12-character session ID. */
+            id: string;
+            project_id: string;
+            /** @description Session title; empty until the session is named. */
+            title: string;
+            /**
+             * @description starting while the workspace and harness start, ready once the harness runs, failed when the latest start failed.
+             * @enum {string}
+             */
+            status: "starting" | "ready" | "failed";
+            /** @description True while the agent is running a turn. */
+            busy: boolean;
+            /** @description True when the session is pinned under its project. */
+            starred: boolean;
+            /** @description Harness that last started, such as "OpenCode 2.4.5"; empty if none has. */
+            harness: string;
+            /** @description Why the latest start failed; empty otherwise. */
+            last_error: string;
+            /** @description Pull request opened from the session's branch, if any. */
+            pull_request: components["schemas"]["SessionPullRequest"] | null;
+            /**
+             * Format: date-time
+             * @description When the harness last started; null if it never has.
+             */
+            started_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SessionPullRequest: {
+            number: number;
+            url: string;
+            /** @description Provider state, such as open, closed, merged or draft. */
+            state: string;
+            title: string;
+        };
+        ProjectSessionList: {
+            sessions: components["schemas"]["ProjectSession"][];
+            /** @description Cursor for the next page; null on the last page. */
+            next_cursor: string | null;
         };
         CreateProjectInput: {
             /** @description Defaults to the repository name from repository_url. Required without one. */
@@ -452,6 +522,8 @@ export interface components {
             repository_url?: string;
             default_branch?: string;
             setup_instructions?: string;
+            /** @description Stars or unstars the project. */
+            starred?: boolean;
         };
         GitSource: {
             /** @description Provider ID used in repository search paths, such as github. */
@@ -736,6 +808,8 @@ export interface components {
     parameters: {
         /** @description 12-character project ID. */
         ProjectId: string;
+        /** @description Opaque cursor from a previous page's next_cursor. Omit it for the first page. A cursor that cannot be read fails with 400 invalid_cursor. */
+        PageCursor: string;
     };
     requestBodies: never;
     headers: never;
@@ -1144,14 +1218,19 @@ export interface operations {
     };
     listProjects: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Opaque cursor from a previous page's next_cursor. Omit it for the first page. A cursor that cannot be read fails with 400 invalid_cursor. */
+                cursor?: components["parameters"]["PageCursor"];
+                /** @description Maximum number of projects to return. */
+                limit?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Active projects. */
+            /** @description A page of active projects. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1160,6 +1239,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectList"];
                 };
             };
+            400: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -1262,6 +1342,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Project"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listProjectSessions: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's next_cursor. Omit it for the first page. A cursor that cannot be read fails with 400 invalid_cursor. */
+                cursor?: components["parameters"]["PageCursor"];
+                /** @description Case-insensitive text the session title must contain. */
+                query?: string;
+                /** @description recent orders by when sessions last changed, newest first; newest and oldest order by when sessions were created. */
+                sort?: "recent" | "newest" | "oldest";
+                /** @description active keeps sessions that are starting or running a turn; pull_request keeps sessions with an open or draft pull request; stopped keeps sessions that are neither starting nor running a turn, including failed ones. */
+                filter?: "active" | "pull_request" | "stopped";
+                /** @description Maximum number of sessions to return. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description 12-character project ID. */
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the project's sessions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSessionList"];
                 };
             };
             400: components["responses"]["Problem"];

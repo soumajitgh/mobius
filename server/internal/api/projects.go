@@ -6,11 +6,13 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/session"
@@ -23,14 +25,22 @@ type ProjectManager interface {
 	Get(context.Context, string) (*project.Project, error)
 	List(context.Context) ([]project.Project, error)
 	Update(context.Context, string, project.UpdateRequest) error
+	SetStarred(ctx context.Context, id string, starred bool) error
 	Delete(context.Context, string) error
 }
 
-// ProjectSessions counts a project's sessions and deletes them with it.
-// List with an empty project ID lists the sessions of every active project.
+// ProjectSessions lists and counts a project's sessions and deletes them
+// with it. List with an empty project ID lists the sessions of every active
+// project.
 type ProjectSessions interface {
 	List(ctx context.Context, projectID string) ([]session.Session, error)
 	Delete(ctx context.Context, id string) error
+}
+
+// turnTracker reports whether a session's agent is running a turn. The
+// session manager implements it; without it sessions never report busy.
+type turnTracker interface {
+	Running(id string) bool
 }
 
 const projectsPath = "/api/v1/projects"
@@ -42,6 +52,25 @@ const (
 	maxRepositoryURL      = 2048
 	maxBranch             = 255
 	maxSetupInstructions  = 8000
+)
+
+// Page sizes, as published in api/openapi.yaml.
+const (
+	defaultProjectPage = 50
+	defaultSessionPage = 30
+	maxPage            = 100
+	maxSessionQuery    = 200
+)
+
+// List orders, as published in api/openapi.yaml. Each order's name goes into
+// its cursors.
+var (
+	projectOrder  = pageOrder{name: "p"}
+	sessionOrders = map[string]pageOrder{
+		"recent": {name: "r"},
+		"newest": {name: "n"},
+		"oldest": {name: "o", ascending: true},
+	}
 )
 
 // ProjectRoutes mounts the authenticated projects REST API. sessions is
@@ -65,6 +94,7 @@ func ProjectRoutes(
 	reads.Get(projectsPath, h.list)
 	writes.Post(projectsPath, h.create)
 	reads.Get(projectsPath+"/{projectId}", h.get)
+	reads.Get(projectsPath+"/{projectId}/sessions", h.sessionList)
 	protected.Patch(projectsPath+"/{projectId}", h.update)
 	protected.Delete(projectsPath+"/{projectId}", h.delete)
 }
@@ -107,7 +137,7 @@ func projectView(p project.Project, stats sessionStats) Project {
 	view := Project{
 		Id: p.ID, Name: p.Name, Description: p.Description, RepositoryUrl: p.RepositoryURL,
 		DefaultBranch: p.DefaultBranch, SetupInstructions: p.SetupInstructions,
-		SessionCount: stats.count, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
+		Starred: p.Starred(), SessionCount: stats.count, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
 	}
 	if !stats.last.IsZero() {
 		last := stats.last
@@ -116,7 +146,24 @@ func projectView(p project.Project, stats sessionStats) Project {
 	return view
 }
 
+// activeAt is when a project last changed: its own last change or its
+// sessions' latest, whichever is later.
+func activeAt(p project.Project, stats sessionStats) time.Time {
+	if stats.last.After(p.UpdatedAt) {
+		return stats.last
+	}
+	return p.UpdatedAt
+}
+
 func (h projectHandlers) list(w http.ResponseWriter, r *http.Request) {
+	values, ok := queryValues(w, r)
+	if !ok {
+		return
+	}
+	page, ok := readPage(w, values, projectOrder, defaultProjectPage, maxPage)
+	if !ok {
+		return
+	}
 	projects, err := h.projects.List(r.Context())
 	if err != nil {
 		h.fail(w, "list projects", err)
@@ -127,11 +174,134 @@ func (h projectHandlers) list(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "list sessions for projects", err)
 		return
 	}
-	out := ProjectList{Projects: make([]Project, 0, len(projects))}
-	for _, p := range projects {
+	items, next := paginate(projects, func(p project.Project) pageKey {
+		return pageKey{pinned: p.Starred(), at: activeAt(p, stats[p.ID]), id: p.ID}
+	}, page)
+	out := ProjectList{Projects: make([]Project, 0, len(items)), NextCursor: next}
+	for _, p := range items {
 		out.Projects = append(out.Projects, projectView(p, stats[p.ID]))
 	}
 	writeJSON(w, out)
+}
+
+// sessionList lists a page of the project's sessions, narrowed by query and
+// filter and sorted by sort.
+func (h projectHandlers) sessionList(w http.ResponseWriter, r *http.Request) {
+	values, ok := queryValues(w, r)
+	if !ok {
+		return
+	}
+	params, ok := readSessionParams(w, values)
+	if !ok {
+		return
+	}
+	page, ok := readPage(w, values, params.order, defaultSessionPage, maxPage)
+	if !ok {
+		return
+	}
+	p, err := h.projects.Get(r.Context(), chi.URLParam(r, "projectId"))
+	if err != nil {
+		h.fail(w, "get project for sessions", err)
+		return
+	}
+	var list []session.Session
+	if h.sessions != nil {
+		if list, err = h.sessions.List(r.Context(), p.ID); err != nil {
+			h.fail(w, "list project sessions", err)
+			return
+		}
+	}
+	turns, _ := h.sessions.(turnTracker)
+	busy := func(s session.Session) bool { return turns != nil && turns.Running(s.ID) }
+	list = slices.DeleteFunc(list, func(s session.Session) bool { return !params.keep(s, busy(s)) })
+	items, next := paginate(list, func(s session.Session) pageKey {
+		if params.order.name == sessionOrders["recent"].name {
+			return pageKey{at: s.UpdatedAt, id: s.ID}
+		}
+		return pageKey{at: s.CreatedAt, id: s.ID}
+	}, page)
+	out := ProjectSessionList{Sessions: make([]ProjectSession, 0, len(items)), NextCursor: next}
+	for _, s := range items {
+		out.Sessions = append(out.Sessions, sessionView(s, busy(s)))
+	}
+	writeJSON(w, out)
+}
+
+// sessionParams narrows and sorts a session list.
+type sessionParams struct {
+	query  string
+	filter string
+	order  pageOrder
+}
+
+// readSessionParams reads query, filter and sort, writing invalid_input
+// naming each one that is invalid.
+func readSessionParams(w http.ResponseWriter, values url.Values) (sessionParams, bool) {
+	fields := identity.Fields{}
+	params := sessionParams{order: sessionOrders["recent"]}
+	if len(values["query"]) > 1 {
+		fields["query"] = "invalid"
+	} else if q := strings.TrimSpace(values.Get("query")); utf8.RuneCountInString(q) > maxSessionQuery {
+		fields["query"] = "max"
+	} else {
+		params.query = strings.ToLower(q)
+	}
+	if values.Has("sort") {
+		order, ok := sessionOrders[values.Get("sort")]
+		if !ok || len(values["sort"]) > 1 {
+			fields["sort"] = "invalid"
+		}
+		params.order = order
+	}
+	if values.Has("filter") {
+		params.filter = values.Get("filter")
+		switch params.filter {
+		case "active", "pull_request", "stopped":
+		default:
+			fields["filter"] = "invalid"
+		}
+		if len(values["filter"]) > 1 {
+			fields["filter"] = "invalid"
+		}
+	}
+	if len(fields) > 0 {
+		failure(w, fields)
+		return sessionParams{}, false
+	}
+	return params, true
+}
+
+// keep reports whether a session matches the query and filter.
+func (p sessionParams) keep(s session.Session, busy bool) bool {
+	if p.query != "" && !strings.Contains(strings.ToLower(s.Title), p.query) {
+		return false
+	}
+	active := busy || s.Status == session.Starting
+	switch p.filter {
+	case "active":
+		return active
+	case "pull_request":
+		return s.PR != nil && (s.PR.State == gitprovider.PRStateOpen || s.PR.State == gitprovider.PRStateDraft)
+	case "stopped":
+		return !active
+	}
+	return true
+}
+
+func sessionView(s session.Session, busy bool) ProjectSession {
+	view := ProjectSession{
+		Id: s.ID, ProjectId: s.ProjectID, Title: s.Title, Status: ProjectSessionStatus(s.Status),
+		Busy: busy, Starred: s.Starred(), Harness: s.Harness, LastError: s.LastError,
+		CreatedAt: s.CreatedAt.UTC(), UpdatedAt: s.UpdatedAt.UTC(),
+	}
+	if !s.StartedAt.IsZero() {
+		started := s.StartedAt.UTC()
+		view.StartedAt = &started
+	}
+	if s.PR != nil {
+		view.PullRequest = &SessionPullRequest{Number: s.PR.Number, Url: s.PR.URL, State: s.PR.State, Title: s.PR.Title}
+	}
+	return view
 }
 
 // respond writes the project with its session stats.
@@ -215,6 +385,12 @@ func (h projectHandlers) update(w http.ResponseWriter, r *http.Request) {
 	if err := h.projects.Update(r.Context(), id, req); err != nil {
 		h.fail(w, "update project", err)
 		return
+	}
+	if input.Starred != nil {
+		if err := h.projects.SetStarred(r.Context(), id, *input.Starred); err != nil {
+			h.fail(w, "star project", err)
+			return
+		}
 	}
 	p, err := h.projects.Get(r.Context(), id)
 	if err != nil {

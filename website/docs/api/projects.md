@@ -9,12 +9,42 @@ A project pairs a Git repository with the setup instructions its coding sessions
 
 ## Listing projects
 
-[`GET /api/v1/projects`](/docs/reference/list-projects) returns every active project, oldest first. Each project carries what a project list needs:
+[`GET /api/v1/projects`](/docs/reference/list-projects) returns active projects: starred projects first, then the rest, each group most recently active first. Each project carries what a project list needs:
 
 - `session_count` is the number of sessions in the project.
 - `last_activity_at` is when any of its sessions last changed, or `null` when it has none.
 
+A project is ordered by `last_activity_at`, or by its own `updated_at` when that is later, so a project you just created or edited comes first.
+
 [`GET /api/v1/projects/{projectId}`](/docs/reference/get-project) returns one project with the same fields.
+
+## Listing a project's sessions
+
+[`GET /api/v1/projects/{projectId}/sessions`](/docs/reference/list-project-sessions) returns a project's sessions, most recently changed first. Each session reports what a list row needs:
+
+- `status` is `starting`, `ready` or `failed`. A failed session explains why in `last_error`.
+- `busy` is `true` while the agent is running a turn.
+- `starred` is `true` for sessions pinned under the project.
+- `pull_request` is the pull request opened from the session's branch, or `null`.
+
+Three parameters narrow and order the list:
+
+- `query` keeps sessions whose title contains the text, ignoring case.
+- `sort` is `recent` (by last change, the default), `newest` or `oldest` (by creation).
+- `filter` is `active` (starting or running a turn), `pull_request` (with an open or draft pull request) or `stopped` (neither starting nor running a turn, including failed sessions).
+
+For a project overview, request each filter with a small `limit`, such as `?filter=active&limit=3`.
+
+## Pagination
+
+Both lists come in pages. Pass `limit` to set the page size, up to 100; projects default to 50 per page and sessions to 30. When more results remain, the response's `next_cursor` is a string: pass it back as `cursor` to read the next page. On the last page `next_cursor` is `null`.
+
+```bash
+curl "http://127.0.0.1:8080/api/v1/projects/$PROJECT_ID/sessions?limit=20&cursor=$NEXT_CURSOR" \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+Send the same `query`, `filter` and `sort` with each cursor; a cursor made under another `sort` fails with `400 invalid_cursor`. A cursor marks a position in the list, not an offset, so new items do not shift later pages. An item that changes while you page can move ahead of the cursor and appear twice, so deduplicate by `id`, and refresh from the first page to see the latest order. A cursor the server cannot read fails with `400 invalid_cursor`.
 
 ## Creating a project
 
@@ -46,5 +76,7 @@ A provider without a usable token answers `409 git_provider_not_connected`.
 ## Updating and deleting
 
 [`PATCH /api/v1/projects/{projectId}`](/docs/reference/update-project) changes only the fields sent and returns the updated project. Send an empty string to clear an optional field; `name` cannot be cleared. A new `repository_url` or `default_branch` applies to sessions created afterwards.
+
+Send `{"starred": true}` to star a project, pinning it to the top of the project list, or `false` to unstar it. Starring does not change `updated_at`.
 
 [`DELETE /api/v1/projects/{projectId}`](/docs/reference/delete-project) deletes the project's sessions, with their sandboxes and clones, then removes the project. It answers `204 No Content`.

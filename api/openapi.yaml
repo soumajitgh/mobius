@@ -474,16 +474,31 @@ paths:
       tags: [Projects]
       summary: List projects
       description: >-
-        Lists active projects, oldest first. Each project carries its session
-        count and the time its sessions last changed, for project lists.
+        Lists active projects. Starred projects come first; within each group
+        projects are most recently active first: by the time any of their
+        sessions last changed, or when the project itself last changed if that
+        is later. Each project carries its session count. Results come in
+        pages; pass next_cursor as cursor to read the next one.
       security: [{ Bearer: [] }]
+      parameters:
+        - $ref: "#/components/parameters/PageCursor"
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+          description: Maximum number of projects to return.
       responses:
         "200":
-          description: Active projects.
+          description: A page of active projects.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProjectList"
+        "400":
+          $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
     post:
@@ -544,7 +559,8 @@ paths:
       description: >-
         Changes only the fields sent. An empty string clears an optional
         field; name cannot be cleared. A new repository_url or default_branch
-        applies to sessions created afterwards.
+        applies to sessions created afterwards. Starring or unstarring a
+        project does not change its updated_at.
       security: [{ Bearer: [] }]
       requestBody:
         required: true
@@ -577,6 +593,71 @@ paths:
       responses:
         "204":
           description: Deleted.
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/projects/{projectId}/sessions:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: listProjectSessions
+      tags: [Projects]
+      summary: List project sessions
+      description: >-
+        Lists a project's sessions, most recently changed first unless sort
+        says otherwise. query and filter narrow the list. Results come in
+        pages; pass next_cursor as cursor, with the same query, filter and
+        sort, to read the next one. A cursor read under another sort fails
+        with invalid_cursor. A session that changes between pages can move
+        ahead of the cursor, so refresh from the first page to see the latest
+        order.
+      security: [{ Bearer: [] }]
+      parameters:
+        - $ref: "#/components/parameters/PageCursor"
+        - name: query
+          in: query
+          schema:
+            type: string
+            maxLength: 200
+          description: Case-insensitive text the session title must contain.
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [recent, newest, oldest]
+            default: recent
+          description: >-
+            recent orders by when sessions last changed, newest first; newest
+            and oldest order by when sessions were created.
+        - name: filter
+          in: query
+          schema:
+            type: string
+            enum: [active, pull_request, stopped]
+          description: >-
+            active keeps sessions that are starting or running a turn;
+            pull_request keeps sessions with an open or draft pull request;
+            stopped keeps sessions that are neither starting nor running a
+            turn, including failed ones.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 30
+          description: Maximum number of sessions to return.
+      responses:
+        "200":
+          description: A page of the project's sessions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectSessionList"
+        "400":
+          $ref: "#/components/responses/Problem"
         "404":
           $ref: "#/components/responses/Problem"
         default:
@@ -665,6 +746,16 @@ components:
         type: string
         pattern: "^[0-9a-z]{12}$"
       description: 12-character project ID.
+    PageCursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+        maxLength: 256
+        pattern: "^[A-Za-z0-9_-]+$"
+      description: >-
+        Opaque cursor from a previous page's next_cursor. Omit it for the first
+        page. A cursor that cannot be read fails with 400 invalid_cursor.
   responses:
     Problem:
       description: Request error. Codes include invalid_cursor, stream_reset, not_ready, invalid_input, invalid_credentials, rate_limited, not_found, git_provider_not_connected, git_token_rejected and git_provider_unavailable.
@@ -682,6 +773,7 @@ components:
         - repository_url
         - default_branch
         - setup_instructions
+        - starred
         - session_count
         - last_activity_at
         - created_at
@@ -703,6 +795,9 @@ components:
         setup_instructions:
           type: string
           description: Instructions the agent follows to set up the workspace.
+        starred:
+          type: boolean
+          description: True when the project is pinned to the top of project lists.
         session_count:
           type: integer
           minimum: 0
@@ -720,12 +815,99 @@ components:
           format: date-time
     ProjectList:
       type: object
-      required: [projects]
+      required: [projects, next_cursor]
       properties:
         projects:
           type: array
           items:
             $ref: "#/components/schemas/Project"
+        next_cursor:
+          type: string
+          nullable: true
+          description: Cursor for the next page; null on the last page.
+    ProjectSession:
+      type: object
+      required:
+        - id
+        - project_id
+        - title
+        - status
+        - busy
+        - starred
+        - harness
+        - last_error
+        - pull_request
+        - started_at
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          description: 12-character session ID.
+        project_id:
+          type: string
+        title:
+          type: string
+          description: Session title; empty until the session is named.
+        status:
+          type: string
+          enum: [starting, ready, failed]
+          description: >-
+            starting while the workspace and harness start, ready once the
+            harness runs, failed when the latest start failed.
+        busy:
+          type: boolean
+          description: True while the agent is running a turn.
+        starred:
+          type: boolean
+          description: True when the session is pinned under its project.
+        harness:
+          type: string
+          description: Harness that last started, such as "OpenCode 2.4.5"; empty if none has.
+        last_error:
+          type: string
+          description: Why the latest start failed; empty otherwise.
+        pull_request:
+          allOf:
+            - $ref: "#/components/schemas/SessionPullRequest"
+          nullable: true
+          description: Pull request opened from the session's branch, if any.
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the harness last started; null if it never has.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    SessionPullRequest:
+      type: object
+      required: [number, url, state, title]
+      properties:
+        number:
+          type: integer
+        url:
+          type: string
+        state:
+          type: string
+          description: Provider state, such as open, closed, merged or draft.
+        title:
+          type: string
+    ProjectSessionList:
+      type: object
+      required: [sessions, next_cursor]
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProjectSession"
+        next_cursor:
+          type: string
+          nullable: true
+          description: Cursor for the next page; null on the last page.
     CreateProjectInput:
       type: object
       additionalProperties: false
@@ -767,6 +949,9 @@ components:
         setup_instructions:
           type: string
           maxLength: 8000
+        starred:
+          type: boolean
+          description: Stars or unstars the project.
     GitSource:
       type: object
       required: [provider, name, connected]

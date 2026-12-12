@@ -30,6 +30,7 @@ type ProjectManager interface {
 	Get(context.Context, string) (*project.Project, error)
 	List(context.Context) ([]project.Project, error)
 	Update(context.Context, string, project.UpdateRequest) error
+	SetStarred(ctx context.Context, id string, starred bool) error
 	Delete(context.Context, string) error
 }
 

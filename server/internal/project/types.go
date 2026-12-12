@@ -20,9 +20,14 @@ type Project struct {
 	RepositoryURL     string
 	DefaultBranch     string
 	SetupInstructions string
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	// StarredAt is when the project was starred; zero when it is not.
+	StarredAt time.Time
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
+
+// Starred reports whether the project is pinned to the top of lists.
+func (p Project) Starred() bool { return !p.StarredAt.IsZero() }
 
 type CreateRequest struct {
 	Name              string
@@ -46,6 +51,8 @@ type Manager interface {
 	Get(context.Context, string) (*Project, error)
 	List(context.Context) ([]Project, error)
 	Update(context.Context, string, UpdateRequest) error
+	// SetStarred stars or unstars a project without changing updated_at.
+	SetStarred(ctx context.Context, id string, starred bool) error
 	// Delete removes the project from the registry's active view and retains its workspace.
 	Delete(context.Context, string) error
 }

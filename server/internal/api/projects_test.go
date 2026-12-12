@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -69,7 +70,10 @@ func (browserStub) CloneURL(repo gitprovider.Repository) string {
 type stubProjectSessions struct {
 	list    []session.Session
 	deleted []string
+	running map[string]bool
 }
+
+func (s *stubProjectSessions) Running(id string) bool { return s.running[id] }
 
 func (s *stubProjectSessions) Create(context.Context, session.CreateRequest) (*session.Session, error) {
 	return nil, nil
@@ -187,6 +191,7 @@ func TestProjectsRequireBearer(t *testing.T) {
 		{"GET", "/api/v1/projects/abcdefghijkl"},
 		{"PATCH", "/api/v1/projects/abcdefghijkl"},
 		{"DELETE", "/api/v1/projects/abcdefghijkl"},
+		{"GET", "/api/v1/projects/abcdefghijkl/sessions"},
 		{"GET", "/api/v1/git/sources"},
 		{"GET", "/api/v1/git/sources/github/repositories"},
 	} {
@@ -229,8 +234,8 @@ func TestProjectsLifecycle(t *testing.T) {
 		t.Fatalf("get returned %+v", got)
 	}
 	list := decodeBody[api.ProjectList](t, f.expect(f.do("GET", route, f.token, ""), 200, ""))
-	if len(list.Projects) != 2 || list.Projects[0].Id != created.Id || list.Projects[1].Id != scratch.Id {
-		t.Fatalf("list is not oldest first: %+v", list)
+	if len(list.Projects) != 2 || list.NextCursor != nil {
+		t.Fatalf("list = %+v", list)
 	}
 
 	// PATCH changes only the fields sent; an empty string clears one.
@@ -296,6 +301,9 @@ func TestProjectSessionStatsAndDelete(t *testing.T) {
 		t.Fatalf("list = %+v", list)
 	}
 	b, i := list.Projects[0], list.Projects[1]
+	if b.Id != busy.ID {
+		b, i = i, b
+	}
 	if b.SessionCount != 2 || b.LastActivityAt == nil || !b.LastActivityAt.Equal(late) {
 		t.Fatalf("busy project stats = %d %v", b.SessionCount, b.LastActivityAt)
 	}
@@ -373,4 +381,247 @@ func TestGitRepositoryPicker(t *testing.T) {
 	if created.Name != "website" || created.RepositoryUrl != site.CloneUrl {
 		t.Fatalf("created from picker = %+v", created)
 	}
+}
+
+// pages follows next_cursor from the first page and returns every page's IDs.
+func pages[T any](f *projectFixture, path string, ids func(T) ([]string, *string)) [][]string {
+	f.t.Helper()
+	var out [][]string
+	url := path
+	for range 10 {
+		page, next := ids(decodeBody[T](f.t, f.expect(f.do("GET", url, f.token, ""), 200, "")))
+		out = append(out, page)
+		if next == nil {
+			return out
+		}
+		sep := "?"
+		if strings.Contains(path, "?") {
+			sep = "&"
+		}
+		url = path + sep + "cursor=" + *next
+	}
+	f.t.Fatal("pagination did not end")
+	return nil
+}
+
+func TestProjectPagination(t *testing.T) {
+	f := newProjectFixture(t)
+	ctx := t.Context()
+	base := time.Now().Add(time.Hour)
+	var want []string
+	for i := range 5 {
+		p, err := f.projects.Create(ctx, project.CreateRequest{Name: fmt.Sprintf("p%d", i)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Sessions make p0 the most recently active and p4 the least.
+		f.sessions.list = append(f.sessions.list, session.Session{
+			ID: fmt.Sprintf("sess%08d", i), ProjectID: p.ID, UpdatedAt: base.Add(-time.Duration(i) * time.Minute),
+		})
+		want = append(want, p.ID)
+	}
+
+	got := pages(f, "/api/v1/projects?limit=2", func(l api.ProjectList) ([]string, *string) {
+		ids := make([]string, len(l.Projects))
+		for i, p := range l.Projects {
+			ids[i] = p.Id
+		}
+		return ids, l.NextCursor
+	})
+	if len(got) != 3 || len(got[0]) != 2 || len(got[2]) != 1 || !slices.Equal(slices.Concat(got...), want) {
+		t.Fatalf("pages = %v, want %v in pages of 2", got, want)
+	}
+
+	for _, q := range []string{"limit=0", "limit=101", "limit=x", "limit=1&limit=2"} {
+		f.expect(f.do("GET", "/api/v1/projects?"+q, f.token, ""), 400, `"limit":"invalid"`)
+	}
+	for _, q := range []string{"cursor=nope!", "cursor=bm9wZQ", "cursor=" + strings.Repeat("A", 300)} {
+		f.expect(f.do("GET", "/api/v1/projects?"+q, f.token, ""), 400, "invalid_cursor")
+	}
+}
+
+func TestProjectSessions(t *testing.T) {
+	f := newProjectFixture(t)
+	ctx := t.Context()
+	p, err := f.projects.Create(ctx, project.CreateRequest{Name: "Busy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := f.projects.Create(ctx, project.CreateRequest{Name: "Other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := "/api/v1/projects/" + p.ID + "/sessions"
+
+	empty := decodeBody[api.ProjectSessionList](t, f.expect(f.do("GET", route, f.token, ""), 200, `"sessions":[]`))
+	if empty.NextCursor != nil {
+		t.Fatalf("empty list = %+v", empty)
+	}
+
+	at := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	started := at.Add(-time.Hour)
+	f.sessions.running = map[string]bool{"sessaaaaaaaa": true}
+	f.sessions.list = []session.Session{
+		{ID: "sessaaaaaaaa", ProjectID: p.ID, Title: "Fix login", Status: session.Ready, Harness: "OpenCode 2.4.5",
+			StartedAt: started, StarredAt: at, UpdatedAt: at.Add(2 * time.Minute), CreatedAt: started,
+			PR: &session.PullRequest{Number: 42, URL: "https://github.com/octocat/website/pull/42", State: "open", Title: "Fix login"}},
+		{ID: "sessbbbbbbbb", ProjectID: p.ID, Status: session.Failed, LastError: "clone failed", UpdatedAt: at.Add(time.Minute), CreatedAt: at},
+		// Two sessions that changed at the same time keep a stable order.
+		{ID: "sesscccccccc", ProjectID: p.ID, Status: session.Starting, UpdatedAt: at, CreatedAt: at},
+		{ID: "sessdddddddd", ProjectID: p.ID, Status: session.Starting, UpdatedAt: at, CreatedAt: at},
+		{ID: "sessothereee", ProjectID: other.ID, UpdatedAt: at.Add(time.Hour), CreatedAt: at},
+	}
+
+	all := decodeBody[api.ProjectSessionList](t, f.expect(f.do("GET", route, f.token, ""), 200, ""))
+	if len(all.Sessions) != 4 || all.NextCursor != nil {
+		t.Fatalf("sessions = %+v", all)
+	}
+	first := all.Sessions[0]
+	if first.Id != "sessaaaaaaaa" || !first.Busy || !first.Starred || first.Status != api.Ready ||
+		first.Harness != "OpenCode 2.4.5" || first.StartedAt == nil || !first.StartedAt.Equal(started) ||
+		first.PullRequest == nil || first.PullRequest.Number != 42 || first.PullRequest.State != "open" {
+		t.Fatalf("first session = %+v", first)
+	}
+	failed := all.Sessions[1]
+	if failed.Busy || failed.Starred || failed.Status != api.Failed || failed.LastError != "clone failed" ||
+		failed.StartedAt != nil || failed.PullRequest != nil {
+		t.Fatalf("failed session = %+v", failed)
+	}
+	if body := f.do("GET", route, f.token, "").Body.String(); !strings.Contains(body, `"pull_request":null`) || !strings.Contains(body, `"started_at":null`) {
+		t.Fatalf("missing nulls in %s", body)
+	}
+
+	got := pages(f, route+"?limit=3", func(l api.ProjectSessionList) ([]string, *string) {
+		ids := make([]string, len(l.Sessions))
+		for i, s := range l.Sessions {
+			ids[i] = s.Id
+		}
+		return ids, l.NextCursor
+	})
+	want := []string{"sessaaaaaaaa", "sessbbbbbbbb", "sessdddddddd", "sesscccccccc"}
+	if len(got) != 2 || !slices.Equal(slices.Concat(got...), want) {
+		t.Fatalf("pages = %v, want %v", got, want)
+	}
+
+	f.expect(f.do("GET", "/api/v1/projects/zzzzzzzzzzzz/sessions", f.token, ""), 404, "not_found")
+	f.expect(f.do("GET", route+"?limit=101", f.token, ""), 400, `"limit":"invalid"`)
+	f.expect(f.do("GET", route+"?cursor=%%%", f.token, ""), 400, "")
+}
+
+func TestProjectStar(t *testing.T) {
+	f := newProjectFixture(t)
+	ctx := t.Context()
+	older, err := f.projects.Create(ctx, project.CreateRequest{Name: "Older"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	newer, err := f.projects.Create(ctx, project.CreateRequest{Name: "Newer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := func() []string {
+		list := decodeBody[api.ProjectList](t, f.expect(f.do("GET", "/api/v1/projects", f.token, ""), 200, ""))
+		out := make([]string, len(list.Projects))
+		for i, p := range list.Projects {
+			out[i] = p.Id
+		}
+		return out
+	}
+	if got := ids(); !slices.Equal(got, []string{newer.ID, older.ID}) {
+		t.Fatalf("before starring = %v", got)
+	}
+
+	// Starring pins the project first without counting as an edit.
+	starred := decodeBody[api.Project](t, f.expect(f.do("PATCH", "/api/v1/projects/"+older.ID, f.token, `{"starred":true}`), 200, `"starred":true`))
+	if !starred.UpdatedAt.Equal(older.UpdatedAt) {
+		t.Fatalf("starring changed updated_at from %v to %v", older.UpdatedAt, starred.UpdatedAt)
+	}
+	if got := ids(); !slices.Equal(got, []string{older.ID, newer.ID}) {
+		t.Fatalf("after starring = %v", got)
+	}
+	// A starred project stays first across pages.
+	first := decodeBody[api.ProjectList](t, f.expect(f.do("GET", "/api/v1/projects?limit=1", f.token, ""), 200, ""))
+	if len(first.Projects) != 1 || first.Projects[0].Id != older.ID || first.NextCursor == nil {
+		t.Fatalf("first page = %+v", first)
+	}
+	second := decodeBody[api.ProjectList](t, f.expect(f.do("GET", "/api/v1/projects?limit=1&cursor="+*first.NextCursor, f.token, ""), 200, ""))
+	if len(second.Projects) != 1 || second.Projects[0].Id != newer.ID || second.NextCursor != nil {
+		t.Fatalf("second page = %+v", second)
+	}
+
+	f.expect(f.do("PATCH", "/api/v1/projects/"+older.ID, f.token, `{"starred":false}`), 200, `"starred":false`)
+	if got := ids(); !slices.Equal(got, []string{newer.ID, older.ID}) {
+		t.Fatalf("after unstarring = %v", got)
+	}
+	f.expect(f.do("PATCH", "/api/v1/projects/"+older.ID, f.token, `{"starred":"yes"}`), 400, `"body":"invalid"`)
+	f.expect(f.do("PATCH", "/api/v1/projects/zzzzzzzzzzzz", f.token, `{"starred":true}`), 404, "not_found")
+}
+
+func TestProjectSessionSearchSortFilter(t *testing.T) {
+	f := newProjectFixture(t)
+	p, err := f.projects.Create(t.Context(), project.CreateRequest{Name: "Busy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := "/api/v1/projects/" + p.ID + "/sessions"
+	at := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	f.sessions.running = map[string]bool{"sessworking1": true}
+	f.sessions.list = []session.Session{
+		// Created first, changed last.
+		{ID: "sessworking1", ProjectID: p.ID, Title: "Fix Login flow", Status: session.Ready, CreatedAt: at, UpdatedAt: at.Add(time.Hour)},
+		{ID: "sessstarting", ProjectID: p.ID, Title: "Add tests", Status: session.Starting, CreatedAt: at.Add(time.Minute), UpdatedAt: at.Add(time.Minute)},
+		{ID: "sessprdraft1", ProjectID: p.ID, Title: "Login copy", Status: session.Ready, CreatedAt: at.Add(2 * time.Minute), UpdatedAt: at.Add(2 * time.Minute),
+			PR: &session.PullRequest{Number: 7, State: "draft"}},
+		{ID: "sessprmerged", ProjectID: p.ID, Title: "Old work", Status: session.Ready, CreatedAt: at.Add(3 * time.Minute), UpdatedAt: at.Add(3 * time.Minute),
+			PR: &session.PullRequest{Number: 3, State: "merged"}},
+		{ID: "sessfailed11", ProjectID: p.ID, Title: "Broken", Status: session.Failed, CreatedAt: at.Add(4 * time.Minute), UpdatedAt: at.Add(4 * time.Minute)},
+	}
+	ids := func(path string) []string {
+		list := decodeBody[api.ProjectSessionList](t, f.expect(f.do("GET", path, f.token, ""), 200, ""))
+		out := make([]string, len(list.Sessions))
+		for i, s := range list.Sessions {
+			out[i] = s.Id
+		}
+		return out
+	}
+	for _, c := range []struct {
+		query string
+		want  []string
+	}{
+		{"", []string{"sessworking1", "sessfailed11", "sessprmerged", "sessprdraft1", "sessstarting"}},
+		{"?sort=newest", []string{"sessfailed11", "sessprmerged", "sessprdraft1", "sessstarting", "sessworking1"}},
+		{"?sort=oldest", []string{"sessworking1", "sessstarting", "sessprdraft1", "sessprmerged", "sessfailed11"}},
+		{"?query=LOGIN", []string{"sessworking1", "sessprdraft1"}},
+		{"?query=%20login%20&sort=oldest", []string{"sessworking1", "sessprdraft1"}},
+		{"?query=nothing", []string{}},
+		{"?filter=active", []string{"sessworking1", "sessstarting"}},
+		{"?filter=pull_request", []string{"sessprdraft1"}},
+		{"?filter=stopped&limit=3", []string{"sessfailed11", "sessprmerged", "sessprdraft1"}},
+		{"?filter=active&query=tests", []string{"sessstarting"}},
+	} {
+		if got := ids(route + c.query); !slices.Equal(got, c.want) {
+			t.Errorf("%s = %v, want %v", c.query, got, c.want)
+		}
+	}
+
+	// Oldest-first pages follow the same order.
+	got := pages(f, route+"?sort=oldest&limit=2", func(l api.ProjectSessionList) ([]string, *string) {
+		out := make([]string, len(l.Sessions))
+		for i, s := range l.Sessions {
+			out[i] = s.Id
+		}
+		return out, l.NextCursor
+	})
+	if want := []string{"sessworking1", "sessstarting", "sessprdraft1", "sessprmerged", "sessfailed11"}; !slices.Equal(slices.Concat(got...), want) {
+		t.Fatalf("oldest pages = %v", got)
+	}
+
+	// A cursor only reads under the sort that made it.
+	first := decodeBody[api.ProjectSessionList](t, f.expect(f.do("GET", route+"?limit=1", f.token, ""), 200, ""))
+	f.expect(f.do("GET", route+"?sort=oldest&cursor="+*first.NextCursor, f.token, ""), 400, "invalid_cursor")
+
+	f.expect(f.do("GET", route+"?sort=title", f.token, ""), 400, `"sort":"invalid"`)
+	f.expect(f.do("GET", route+"?filter=idle", f.token, ""), 400, `"filter":"invalid"`)
+	f.expect(f.do("GET", route+"?filter=active&filter=stopped", f.token, ""), 400, `"filter":"invalid"`)
+	f.expect(f.do("GET", route+"?query="+strings.Repeat("q", 201), f.token, ""), 400, `"query":"max"`)
 }
