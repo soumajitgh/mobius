@@ -11,6 +11,7 @@ import { Pressable, RefreshControl, SectionList, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { ErrorSnackbar } from "@/components/error-snackbar";
+import { GroupedRow, GroupHeader } from "@/components/grouped-list";
 import { PageTitle } from "@/components/page-title";
 import { HStack } from "@/components/ui/hstack";
 import { Text } from "@/components/ui/text";
@@ -20,17 +21,9 @@ import { useSettings } from "@/core/settings";
 import { themeColors } from "@/core/theme/tokens";
 
 import { isRecent, relativeTime, repositoryName, spokenTime } from "./format";
-import {
-  EmptyState,
-  PageFooter,
-  RowSeparator,
-  SectionHeader,
-  SkeletonRows,
-} from "./list-parts";
+import { EmptyState, PageFooter, SkeletonRows } from "./list-parts";
 import { useProjects, type Project } from "./use-projects";
 
-// Separators start at the text column, as in iOS plain lists.
-const TEXT_INSET = 16;
 // A project whose sessions changed this recently reads as active.
 const ACTIVE_WINDOW_MS = 10 * 60_000;
 
@@ -110,14 +103,15 @@ export function ProjectsScreen() {
       <SectionList
         sections={sections}
         keyExtractor={(p) => p.id}
-        renderItem={({ item }) => (
-          <ProjectRow project={item} onPress={() => open(item)} />
+        renderItem={({ item, index, section }) => (
+          <GroupedRow index={index} count={section.data.length}>
+            <ProjectRow project={item} onPress={() => open(item)} />
+          </GroupedRow>
         )}
         renderSectionHeader={({ section }) => (
-          <SectionHeader title={section.title} />
+          <GroupHeader title={section.title} />
         )}
         stickySectionHeadersEnabled={false}
-        ItemSeparatorComponent={() => <RowSeparator inset={TEXT_INSET} />}
         onEndReached={loadMore}
         onEndReachedThreshold={0.6}
         showsVerticalScrollIndicator={false}
@@ -148,8 +142,8 @@ export function ProjectsScreen() {
         }
         ListEmptyComponent={
           firstLoad ? (
-            <View className="pt-5">
-              <SkeletonRows count={6} inset={TEXT_INSET} />
+            <View className="pt-12">
+              <SkeletonRows count={6} />
             </View>
           ) : failedEmpty ? (
             <EmptyState
@@ -218,9 +212,9 @@ function ProjectRow({
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint="Opens the project and its sessions"
-      className="active:bg-secondary/50"
+      className="active:bg-secondary/70"
     >
-      <HStack className="items-center gap-3 px-4 py-3">
+      <HStack className="items-center gap-3 px-4 py-3.5">
         <VStack className="min-w-0 flex-1 gap-0.5">
           <Text
             className="font-sans-medium text-[15px] text-foreground"

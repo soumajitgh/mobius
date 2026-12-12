@@ -2,6 +2,7 @@ import * as Haptics from "expo-haptics";
 import * as Linking from "expo-linking";
 import { useRouter } from "expo-router";
 import {
+  ArrowUpDown,
   ArrowUpRight,
   ChevronLeft,
   CloudOff,
@@ -11,10 +12,26 @@ import {
   Star,
 } from "lucide-react-native";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Pressable, RefreshControl, SectionList, View } from "react-native";
+import {
+  RefreshControl,
+  SectionList,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { ErrorSnackbar } from "@/components/error-snackbar";
+import {
+  GroupedRow,
+  GroupHeader,
+  GroupSeparator,
+  GroupSurface,
+} from "@/components/grouped-list";
+import { IconButton } from "@/components/icon-button";
+import { OptionSheet, type Option } from "@/components/option-sheet";
+import { SearchField } from "@/components/search-field";
+import { Button, ButtonIcon, ButtonText } from "@/components/ui/button";
 import { HStack } from "@/components/ui/hstack";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Text } from "@/components/ui/text";
@@ -30,15 +47,7 @@ import {
   repositoryWebUrl,
   spokenTime,
 } from "./format";
-import {
-  EmptyState,
-  PageFooter,
-  SearchField,
-  SectionHeader,
-  SkeletonRows,
-  SortMenu,
-  type SortOption,
-} from "./list-parts";
+import { EmptyState, PageFooter, SkeletonRows } from "./list-parts";
 import { PullRequestMark, sessionState, StatusDot } from "./status";
 import {
   useProject,
@@ -51,11 +60,16 @@ import {
 } from "./use-projects";
 
 const SEARCH_DEBOUNCE_MS = 250;
+// Session rows: 16pt padding + 8pt dot + 12pt gap. Hairlines start at the
+// title.
+const SESSION_INSET = 36;
+// The top bar lifts onto a surface once the content scrolls under it.
+const LIFT_AFTER_PX = 8;
 
-const SORT_OPTIONS: readonly SortOption<SessionSort>[] = [
-  { id: "recent", label: "Recent", detail: "Recent activity" },
-  { id: "newest", label: "Newest", detail: "Newest first" },
-  { id: "oldest", label: "Oldest", detail: "Oldest first" },
+const SORT_OPTIONS: readonly (Option<SessionSort> & { short: string })[] = [
+  { id: "recent", label: "Recent activity", short: "Recent" },
+  { id: "newest", label: "Newest first", short: "Newest" },
+  { id: "oldest", label: "Oldest first", short: "Oldest" },
 ];
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -83,6 +97,8 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
 
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<SessionSort>("recent");
+  const [sortOpen, setSortOpen] = useState(false);
+  const [lifted, setLifted] = useState(false);
   const query = useDebounced(search.trim(), SEARCH_DEBOUNCE_MS);
   const searching = query.length > 0;
 
@@ -142,6 +158,11 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
     sessionsQuery.isFetchNextPageError,
   ]);
 
+  const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const next = e.nativeEvent.contentOffset.y > LIFT_AFTER_PX;
+    setLifted((prev) => (prev === next ? prev : next));
+  }, []);
+
   // Day groups, as in mail and chat history lists. Sessions arrive sorted,
   // so equal labels are always adjacent.
   const sections = useMemo(() => {
@@ -167,7 +188,7 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
   if (notFound) {
     return (
       <SafeAreaView edges={["top"]} className="flex-1 bg-background">
-        <TopBar onBack={goBack} />
+        <TopBar onBack={goBack} lifted={false} />
         <EmptyState
           icon={FolderX}
           title="Project not found"
@@ -184,11 +205,15 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
     : (project?.session_count ?? sessions.length);
   // A new search keeps the previous results on screen until it loads.
   const searchBusy = sessionsQuery.isPlaceholderData || search.trim() !== query;
+  const currentSort =
+    SORT_OPTIONS.find((o) => o.id === sort) ?? SORT_OPTIONS[0];
 
   return (
     <SafeAreaView edges={["top"]} className="flex-1 bg-background">
       <TopBar
         onBack={goBack}
+        lifted={lifted}
+        title={lifted ? project?.name : undefined}
         starred={project?.starred}
         onToggleStar={project ? toggleStar : undefined}
         repositoryUrl={project?.repository_url}
@@ -197,18 +222,26 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
       <SectionList
         sections={sections}
         keyExtractor={(s) => s.id}
-        renderItem={({ item }) => (
-          <SessionRow session={item} time={sessionTime(item, sort)} />
+        renderItem={({ item, index, section }) => (
+          <GroupedRow
+            index={index}
+            count={section.data.length}
+            separatorInset={SESSION_INSET}
+          >
+            <SessionRow session={item} time={sessionTime(item, sort)} />
+          </GroupedRow>
         )}
         renderSectionHeader={({ section }) => (
           <Text
             accessibilityRole="header"
-            className="bg-background px-4 pt-4 pb-1 font-sans-medium text-xs text-muted-foreground"
+            className="px-4 pt-5 pb-2 font-sans-medium text-xs text-muted-foreground"
           >
             {section.title}
           </Text>
         )}
         stickySectionHeadersEnabled={false}
+        onScroll={onScroll}
+        scrollEventThrottle={32}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         onEndReached={loadMore}
@@ -247,7 +280,7 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
 
             {searching ? null : <Highlights highlights={highlights} />}
 
-            <SectionHeader title="All sessions" count={listCount} />
+            <GroupHeader title="All sessions" count={listCount} />
             <HStack className="items-center gap-2 px-4 pb-1">
               <SearchField
                 value={search}
@@ -255,19 +288,29 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
                 placeholder="Search sessions"
                 busy={searching && searchBusy}
               />
-              <SortMenu
-                options={SORT_OPTIONS}
-                value={sort}
-                onChange={setSort}
-                hapticsEnabled={haptics}
-              />
+              <Button
+                variant="outline"
+                onPress={() => setSortOpen(true)}
+                accessibilityLabel={`Sorted by ${currentSort.label}. Change sort order.`}
+                className="h-10 rounded-xl border-border bg-card px-3"
+              >
+                <ButtonIcon
+                  as={ArrowUpDown}
+                  height={14}
+                  width={14}
+                  color={themeColors.mutedForeground}
+                />
+                <ButtonText className="font-sans-medium text-[13px]">
+                  {currentSort.short}
+                </ButtonText>
+              </Button>
             </HStack>
           </VStack>
         }
         ListEmptyComponent={
           sessionsQuery.isPending ? (
-            <View className="pt-2">
-              <SkeletonRows count={6} inset={16} compact />
+            <View className="pt-4">
+              <SkeletonRows count={6} compact />
             </View>
           ) : sessionsQuery.isError ? (
             <EmptyState
@@ -309,6 +352,15 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
           ) : undefined
         }
       />
+      <OptionSheet
+        isOpen={sortOpen}
+        onClose={() => setSortOpen(false)}
+        title="Sort sessions"
+        options={SORT_OPTIONS}
+        value={sort}
+        onChange={setSort}
+        hapticsEnabled={haptics}
+      />
       <ErrorSnackbar
         message={snackbar}
         onRetry={() => void onRefresh()}
@@ -320,41 +372,23 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
 
 /* ─── Navigation bar ───────────────────────────────────────────────────── */
 
-function IconButton({
-  onPress,
-  label,
-  role = "button",
-  selected,
-  children,
-}: {
-  onPress: () => void;
-  label: string;
-  role?: "button" | "link";
-  selected?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole={role}
-      accessibilityLabel={label}
-      accessibilityState={selected === undefined ? undefined : { selected }}
-      hitSlop={6}
-      className="h-10 w-10 items-center justify-center rounded-full active:bg-secondary"
-    >
-      {children}
-    </Pressable>
-  );
-}
-
+/**
+ * Top bar: back to projects, then the star and open-in-browser actions. It
+ * sits flat on the page at rest and lifts onto a surface with a hairline
+ * and shadow once content scrolls beneath it, showing the project name.
+ */
 function TopBar({
   onBack,
+  lifted,
+  title,
   starred,
   onToggleStar,
   repositoryUrl,
   hapticsEnabled = false,
 }: {
   onBack: () => void;
+  lifted: boolean;
+  title?: string;
   starred?: boolean;
   onToggleStar?: () => void;
   repositoryUrl?: string;
@@ -362,24 +396,46 @@ function TopBar({
 }) {
   const webUrl = repositoryUrl ? repositoryWebUrl(repositoryUrl) : null;
   return (
-    <HStack className="h-12 items-center justify-between px-2">
-      <Pressable
+    <HStack
+      className={`z-10 h-14 items-center gap-2 border-b px-2 ${
+        lifted ? "border-border bg-card" : "border-transparent bg-background"
+      }`}
+      style={
+        lifted
+          ? {
+              shadowColor: "#000000",
+              shadowOpacity: 0.4,
+              shadowRadius: 10,
+              shadowOffset: { width: 0, height: 4 },
+              elevation: 6,
+            }
+          : undefined
+      }
+    >
+      <Button
+        variant="ghost"
         onPress={onBack}
-        accessibilityRole="button"
         accessibilityLabel="Back to projects"
-        hitSlop={8}
-        className="h-11 flex-row items-center pr-3 active:opacity-60"
+        className="h-10 gap-0.5 rounded-full pr-3 pl-1.5"
       >
-        <ChevronLeft
-          size={22}
-          strokeWidth={1.75}
+        <ButtonIcon
+          as={ChevronLeft}
+          height={22}
+          width={22}
           color={themeColors.foreground}
         />
-        <Text className="text-[15px] text-foreground">Projects</Text>
-      </Pressable>
-      <HStack className="items-center">
+        <ButtonText className="text-[15px]">Projects</ButtonText>
+      </Button>
+      <Text
+        numberOfLines={1}
+        className="flex-1 text-center font-sans-semibold text-[15px] text-foreground"
+      >
+        {title ?? ""}
+      </Text>
+      <HStack className="items-center gap-2 pr-1">
         {webUrl ? (
           <IconButton
+            icon={ArrowUpRight}
             role="link"
             label="Open repository in browser"
             onPress={() => {
@@ -388,29 +444,16 @@ function TopBar({
               }
               void Linking.openURL(webUrl);
             }}
-          >
-            <ArrowUpRight
-              size={19}
-              strokeWidth={1.75}
-              color={themeColors.mutedForeground}
-            />
-          </IconButton>
+          />
         ) : null}
         {onToggleStar ? (
           <IconButton
+            icon={Star}
             label={starred ? "Unstar project" : "Star project"}
-            selected={Boolean(starred)}
+            active={Boolean(starred)}
+            activeColor={themeColors.statusQueued}
             onPress={onToggleStar}
-          >
-            <Star
-              size={19}
-              strokeWidth={1.75}
-              color={
-                starred ? themeColors.statusQueued : themeColors.mutedForeground
-              }
-              fill={starred ? themeColors.statusQueued : "transparent"}
-            />
-          </IconButton>
+          />
         ) : null}
       </HStack>
     </HStack>
@@ -422,7 +465,7 @@ function TopBar({
 function ProjectHeader({ project }: { project: Project }) {
   const repo = repositoryName(project.repository_url);
   return (
-    <VStack className="gap-1 px-4 pt-1">
+    <VStack className="gap-1.5 px-4 pt-2">
       <Text
         accessibilityRole="header"
         numberOfLines={2}
@@ -446,7 +489,7 @@ function ProjectHeader({ project }: { project: Project }) {
       </Text>
       {project.description ? (
         <Text
-          className="pt-2 text-[13px] leading-5 text-muted-foreground"
+          className="pt-1.5 text-[13px] leading-5 text-muted-foreground"
           numberOfLines={3}
         >
           {project.description}
@@ -480,8 +523,8 @@ function Highlights({
   if (highlights.isPending) {
     return (
       <VStack>
-        <SectionHeader title="Recent" />
-        <SkeletonRows count={3} inset={16} compact />
+        <GroupHeader title="Recent" />
+        <SkeletonRows count={3} compact />
       </VStack>
     );
   }
@@ -490,18 +533,21 @@ function Highlights({
     { title: "Pull requests", sessions: highlights.pullRequests },
     { title: "Recently stopped", sessions: highlights.stopped },
   ].filter((g) => g.sessions.length > 0);
-  if (groups.length === 0) return null;
   return (
     <VStack>
       {groups.map((group) => (
         <VStack key={group.title}>
-          <SectionHeader title={group.title} />
-          {group.sessions.map((s) => (
-            <SessionRow key={s.id} session={s} time={s.updated_at} />
-          ))}
+          <GroupHeader title={group.title} />
+          <GroupSurface>
+            {group.sessions.map((s, i) => (
+              <View key={s.id}>
+                {i > 0 ? <GroupSeparator inset={SESSION_INSET} /> : null}
+                <SessionRow session={s} time={s.updated_at} />
+              </View>
+            ))}
+          </GroupSurface>
         </VStack>
       ))}
-      <View style={{ height: 0.5 }} className="mx-4 mt-4 bg-border" />
     </VStack>
   );
 }
@@ -541,7 +587,7 @@ function SessionRow({
     <VStack
       accessible
       accessibilityLabel={label}
-      className="min-h-[44px] justify-center px-4 py-2"
+      className="min-h-12 justify-center px-4 py-3"
     >
       <HStack className="items-center gap-3">
         <StatusDot
@@ -577,7 +623,7 @@ function SessionRow({
       {failed && session.last_error ? (
         <Text
           numberOfLines={1}
-          className="pl-5 pt-0.5 text-[11px]"
+          className="pt-0.5 pl-5 text-[11px]"
           style={{ color: themeColors.destructive }}
         >
           {session.last_error}
