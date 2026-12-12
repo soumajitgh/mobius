@@ -9,6 +9,22 @@ import type { components, paths } from "./generated";
 
 type TokenPair = components["schemas"]["TokenPair"];
 
+type PageParams = {
+  cursor?: string;
+  limit?: number;
+  signal?: AbortSignal;
+};
+
+type SessionListQuery = NonNullable<
+  paths["/api/v1/projects/{projectId}/sessions"]["get"]["parameters"]["query"]
+>;
+
+export type SessionListParams = PageParams & {
+  query?: string;
+  sort?: SessionListQuery["sort"];
+  filter?: SessionListQuery["filter"];
+};
+
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_ETAG_ENTRIES = 64;
 const REFRESH_PATH = "/api/v1/auth/refresh" satisfies keyof paths;
@@ -46,6 +62,23 @@ export type MobiusApiClient = {
       maxPoints?: number;
       signal?: AbortSignal;
     }) => Promise<components["schemas"]["MonitoringSeries"]>;
+  };
+  projects: {
+    list: (
+      params?: PageParams,
+    ) => Promise<components["schemas"]["ProjectList"]>;
+    get: (
+      projectId: string,
+      options?: { signal?: AbortSignal },
+    ) => Promise<components["schemas"]["Project"]>;
+    update: (
+      projectId: string,
+      body: components["schemas"]["UpdateProjectInput"],
+    ) => Promise<components["schemas"]["Project"]>;
+    listSessions: (
+      projectId: string,
+      params?: SessionListParams,
+    ) => Promise<components["schemas"]["ProjectSessionList"]>;
   };
 };
 
@@ -291,6 +324,63 @@ export function createMobiusApiClient(
               },
             },
             signal: params.signal,
+          },
+        );
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+    },
+    projects: {
+      async list(params) {
+        const { data, error, response } = await raw.GET("/api/v1/projects", {
+          params: { query: { cursor: params?.cursor, limit: params?.limit } },
+          signal: params?.signal,
+        });
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+      async get(projectId, options) {
+        const { data, error, response } = await raw.GET(
+          "/api/v1/projects/{projectId}",
+          {
+            params: { path: { projectId } },
+            signal: options?.signal,
+          },
+        );
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+      async update(projectId, body) {
+        const { data, error, response } = await raw.PATCH(
+          "/api/v1/projects/{projectId}",
+          { params: { path: { projectId } }, body },
+        );
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+      async listSessions(projectId, params) {
+        const { data, error, response } = await raw.GET(
+          "/api/v1/projects/{projectId}/sessions",
+          {
+            params: {
+              path: { projectId },
+              query: {
+                cursor: params?.cursor,
+                limit: params?.limit,
+                query: params?.query || undefined,
+                sort: params?.sort,
+                filter: params?.filter,
+              },
+            },
+            signal: params?.signal,
           },
         );
         if (error !== undefined || !data) {
