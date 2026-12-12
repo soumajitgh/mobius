@@ -367,6 +367,23 @@ export interface paths {
         patch: operations["updateProject"];
         trace?: never;
     };
+    "/api/v1/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the signed-in user's sessions across active projects */
+        get: operations["listSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/sessions": {
         parameters: {
             query?: never;
@@ -383,7 +400,8 @@ export interface paths {
          */
         get: operations["listProjectSessions"];
         put?: never;
-        post?: never;
+        /** Start a session using the default or first available model profile */
+        post: operations["createProjectSession"];
         delete?: never;
         options?: never;
         head?: never;
@@ -504,6 +522,8 @@ export interface components {
             /** @description 12-character session ID. */
             id: string;
             project_id: string;
+            /** @description Included in the cross-project session feed. */
+            project_name?: string;
             /** @description Session title; empty until the session is named. */
             title: string;
             /**
@@ -1385,6 +1405,40 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listSessions: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's next_cursor. Omit it for the first page. A cursor that cannot be read fails with 400 invalid_cursor. */
+                cursor?: components["parameters"]["PageCursor"];
+                /** @description Case-insensitive text the session title must contain. */
+                query?: string;
+                /** @description recent orders by when sessions last changed, newest first; newest and oldest order by when sessions were created. */
+                sort?: "recent" | "newest" | "oldest";
+                /** @description active keeps sessions that are starting or running a turn; pull_request keeps sessions with an open or draft pull request; stopped keeps sessions that are neither starting nor running a turn, including failed ones. */
+                filter?: "active" | "pull_request" | "stopped";
+                /** @description Maximum number of sessions to return. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of sessions including project names. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSessionList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     listProjectSessions: {
         parameters: {
             query?: {
@@ -1419,6 +1473,37 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createProjectSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character project ID. */
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The newly created session. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSession"];
+                };
+            };
+            /** @description No usable model profile is available. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             default: components["responses"]["Problem"];
         };
     };

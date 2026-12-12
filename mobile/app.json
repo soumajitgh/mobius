@@ -5,7 +5,7 @@
     "scheme": "mobius",
     "version": "1.0.0",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#0d0e11",
+    "backgroundColor": "#101114",
     "platforms": ["android", "ios"],
     "ios": {
       "bundleIdentifier": "dev.soumajit.mobius"

@@ -23,10 +23,7 @@ export function SegmentedControl<T extends string>({
   hapticsEnabled?: boolean;
 }) {
   return (
-    <HStack
-      accessibilityRole="tablist"
-      className="rounded-xl border border-border bg-background p-[3px]"
-    >
+    <HStack accessibilityRole="tablist" className="border-b border-border">
       {options.map((opt) => {
         const active = opt.id === value;
         return (
@@ -43,15 +40,15 @@ export function SegmentedControl<T extends string>({
               }
               onChange(opt.id);
             }}
-            className={`min-h-9 flex-1 flex-row items-center justify-center gap-1.5 rounded-lg py-1 ${
+            className={`min-h-11 flex-1 flex-row items-center justify-center gap-1.5 py-1 ${
               active
-                ? "border border-input bg-secondary"
-                : "border border-transparent active:opacity-70"
+                ? "border-b-2 border-primary"
+                : "border-b-2 border-transparent active:opacity-70"
             }`}
           >
             <Text
               className={`shrink text-center font-sans-medium text-[13px] ${
-                active ? "text-foreground" : "text-muted-foreground"
+                active ? "text-primary" : "text-muted-foreground"
               }`}
             >
               {opt.label}

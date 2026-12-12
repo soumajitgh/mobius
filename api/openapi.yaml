@@ -598,9 +598,80 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
 
+  /api/v1/sessions:
+    get:
+      operationId: listSessions
+      tags: [Projects]
+      summary: List the signed-in user's sessions across active projects
+      security: [{ Bearer: [] }]
+      parameters:
+        - $ref: "#/components/parameters/PageCursor"
+        - name: query
+          in: query
+          schema:
+            type: string
+            maxLength: 200
+          description: Case-insensitive text the session title must contain.
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [recent, newest, oldest]
+            default: recent
+          description: >-
+            recent orders by when sessions last changed, newest first; newest
+            and oldest order by when sessions were created.
+        - name: filter
+          in: query
+          schema:
+            type: string
+            enum: [active, pull_request, stopped]
+          description: >-
+            active keeps sessions that are starting or running a turn;
+            pull_request keeps sessions with an open or draft pull request;
+            stopped keeps sessions that are neither starting nor running a
+            turn, including failed ones.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 30
+          description: Maximum number of sessions to return.
+      responses:
+        "200":
+          description: A page of sessions including project names.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectSessionList"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
   /api/v1/projects/{projectId}/sessions:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: createProjectSession
+      tags: [Projects]
+      summary: Start a session using the default or first available model profile
+      security: [{ Bearer: [] }]
+      responses:
+        "201":
+          description: The newly created session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectSession"
+        "409":
+          description: No usable model profile is available.
+        default:
+          $ref: "#/components/responses/Problem"
     get:
       operationId: listProjectSessions
       tags: [Projects]
@@ -909,6 +980,9 @@ components:
           description: 12-character session ID.
         project_id:
           type: string
+        project_name:
+          type: string
+          description: Included in the cross-project session feed.
         title:
           type: string
           description: Session title; empty until the session is named.

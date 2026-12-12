@@ -32,7 +32,7 @@ import {
   splitBytes,
 } from "./format";
 import { MetricChart, type ChartSeriesInput } from "./metric-chart";
-import { KeyValue, StatCard } from "./primitives";
+import { KeyValue, StatReadout } from "./primitives";
 import type { MonitoringSandbox, SeriesBuffer } from "./use-monitoring";
 
 type SandboxInspectorModalProps = {
@@ -109,7 +109,7 @@ export function SandboxInspectorModal({
   return (
     <Actionsheet isOpen={isOpen} onClose={onClose}>
       <ActionsheetBackdrop className="bg-black/70" />
-      <ActionsheetContent className="max-h-[88%] rounded-t-2xl border-t border-border bg-background px-0 pt-1 pb-0">
+      <ActionsheetContent className="max-h-[88%] rounded-t-3xl border-t border-border bg-background px-0 pt-1 pb-0">
         <ActionsheetDragIndicatorWrapper className="py-2">
           <ActionsheetDragIndicator className="h-1 w-10 bg-secondary" />
         </ActionsheetDragIndicatorWrapper>
@@ -170,7 +170,7 @@ export function SandboxInspectorModal({
           {sandbox.running ? (
             <>
               <HStack className="gap-3">
-                <StatCard
+                <StatReadout
                   label="CPU"
                   icon={Cpu}
                   value={sandbox.warm ? formatNumber(sandbox.cpu_percent) : "—"}
@@ -182,7 +182,7 @@ export function SandboxInspectorModal({
                   }
                   percent={sandbox.warm ? sandbox.cpu_percent : 0}
                 />
-                <StatCard
+                <StatReadout
                   label="Memory"
                   icon={MemoryStick}
                   value={memSplit.value}
@@ -257,7 +257,7 @@ export function SandboxInspectorModal({
               />
             </>
           ) : (
-            <VStack className="items-center gap-1 rounded-xl border border-dashed border-border py-8">
+            <VStack className="items-center gap-1 border-t border-border py-8">
               <Text className="font-sans-medium text-sm text-foreground">
                 No history
               </Text>

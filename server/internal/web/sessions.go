@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
+	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 	"github.com/soumajitgh/mobius/server/internal/session"
 	"github.com/soumajitgh/mobius/server/internal/web/templates/components"
@@ -187,9 +188,17 @@ func sandboxLifecycle(s session.Session, activity sessionActivity) string {
 	return components.SessionIdle
 }
 
+// DefaultSessionProfile shares the dashboard's profile selection with mobile.
+func DefaultSessionProfile(service *llm.Service) func(context.Context, uuid.UUID) (string, error) {
+	a := projectAdmin{llm: service}
+	return func(ctx context.Context, owner uuid.UUID) (string, error) {
+		return a.sessionProfile(ctx, owner, "")
+	}
+}
+
 // sessionProfile picks the LLM profile for a new session: the one the form
 // names, else the account's default profile when usable, else the first usable one.
-func (a projectAdmin) sessionProfile(ctx context.Context, owner uuid.UUID, _ string, requested string) (string, error) {
+func (a projectAdmin) sessionProfile(ctx context.Context, owner uuid.UUID, requested string) (string, error) {
 	profiles, err := a.profiles(ctx, owner)
 	if err != nil {
 		return "", err
@@ -220,7 +229,7 @@ func (a projectAdmin) createSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner := middleware.Principal(r).User.ID
-	profile, err := a.sessionProfile(r.Context(), owner, p.ID, r.PostForm.Get("profile"))
+	profile, err := a.sessionProfile(r.Context(), owner, r.PostForm.Get("profile"))
 	if err != nil {
 		Error(w, r, http.StatusServiceUnavailable)
 		return

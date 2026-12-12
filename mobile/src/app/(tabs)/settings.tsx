@@ -14,7 +14,7 @@ import { GroupHeader } from "@/components/grouped-list";
 import { SegmentedControl } from "@/components/segmented-control";
 import { PageTitle } from "@/components/page-title";
 import { Box } from "@/components/ui/box";
-import { Card } from "@/components/ui/card";
+
 import { HStack } from "@/components/ui/hstack";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
@@ -68,13 +68,57 @@ export default function SettingsScreen() {
     <SafeAreaView edges={["top"]} className="flex-1 bg-background">
       <ScrollView
         className="flex-1"
-        contentContainerClassName="pt-3 pb-8"
+        contentContainerClassName="pb-8"
         showsVerticalScrollIndicator={false}
       >
-        <PageTitle className="px-4">settings</PageTitle>
+        <HStack className="min-h-[61px] items-center border-b border-border px-4">
+          <PageTitle>Settings</PageTitle>
+        </HStack>
 
-        <GroupHeader title="Performance &amp; data" />
-        <Card className="mx-4 gap-2.5">
+        <GroupHeader title="Connection" />
+        <VStack className="mx-4 gap-3 border-b border-border pt-1 pb-4">
+          <HStack className="items-center gap-3">
+            <Server
+              color={themeColors.mutedForeground}
+              size={17}
+              strokeWidth={1.75}
+            />
+            <VStack className="min-w-0 flex-1 gap-0.5">
+              <Text className="text-xs text-muted-foreground">Server</Text>
+              <Text
+                className="font-mono text-[13px] text-foreground"
+                numberOfLines={1}
+              >
+                {session?.serverUrl ?? "Not connected"}
+              </Text>
+            </VStack>
+            {session ? (
+              <Box className="h-2 w-2 rounded-full bg-status-ready" />
+            ) : null}
+          </HStack>
+
+          {account ? (
+            <HStack className="items-center gap-3 border-t border-border pt-3">
+              <User
+                color={themeColors.mutedForeground}
+                size={17}
+                strokeWidth={1.75}
+              />
+              <VStack className="min-w-0 flex-1 gap-0.5">
+                <Text className="text-xs text-muted-foreground">Account</Text>
+                <Text
+                  className="font-sans-medium text-sm text-foreground"
+                  numberOfLines={1}
+                >
+                  {account.email}
+                </Text>
+              </VStack>
+            </HStack>
+          ) : null}
+        </VStack>
+
+        <GroupHeader title="Preferences" />
+        <VStack className="mx-4 gap-3 border-b border-border pt-1 pb-4">
           <VStack className="gap-2">
             <HStack className="items-center gap-2.5">
               <BatteryCharging
@@ -110,7 +154,7 @@ export default function SettingsScreen() {
             />
           </VStack>
 
-          <HStack className="items-center justify-between gap-3 border-t border-border pt-2.5">
+          <HStack className="items-center justify-between gap-3 border-t border-border pt-3">
             <HStack className="min-w-0 flex-1 items-center gap-2.5">
               <Smartphone
                 color={themeColors.mutedForeground}
@@ -132,64 +176,22 @@ export default function SettingsScreen() {
               onValueChange={handleToggleHaptics}
               trackColor={{
                 false: themeColors.secondary,
-                true: themeColors.statusReady,
+                true: themeColors.primary,
               }}
               thumbColor={themeColors.foreground}
             />
           </HStack>
-        </Card>
-
-        <GroupHeader title="Connection" />
-        <Card className="mx-4 gap-2.5">
-          <HStack className="items-center gap-3">
-            <Server
-              color={themeColors.mutedForeground}
-              size={17}
-              strokeWidth={1.75}
-            />
-            <VStack className="min-w-0 flex-1 gap-0.5">
-              <Text className="text-xs text-muted-foreground">Server</Text>
-              <Text
-                className="font-mono text-[13px] text-foreground"
-                numberOfLines={1}
-              >
-                {session?.serverUrl ?? "Not connected"}
-              </Text>
-            </VStack>
-            {session ? (
-              <Box className="h-2 w-2 rounded-full bg-status-ready" />
-            ) : null}
-          </HStack>
-
-          {account ? (
-            <HStack className="items-center gap-3 border-t border-border pt-2.5">
-              <User
-                color={themeColors.mutedForeground}
-                size={17}
-                strokeWidth={1.75}
-              />
-              <VStack className="min-w-0 flex-1 gap-0.5">
-                <Text className="text-xs text-muted-foreground">Account</Text>
-                <Text
-                  className="font-sans-medium text-sm text-foreground"
-                  numberOfLines={1}
-                >
-                  {account.email}
-                </Text>
-              </VStack>
-            </HStack>
-          ) : null}
-        </Card>
+        </VStack>
 
         <Pressable
           accessibilityRole="button"
           onPress={handleUnpair}
           disabled={unpairing}
-          className={`mx-4 mt-4 min-h-11 flex-row items-center justify-center gap-2 rounded-xl border border-border bg-card py-2 ${
+          className={`mx-4 mt-2 min-h-12 flex-row items-center gap-3 py-2 ${
             unpairing ? "opacity-60" : "active:opacity-80"
           }`}
         >
-          <LogOut color={themeColors.destructive} size={15} strokeWidth={2} />
+          <LogOut color={themeColors.destructive} size={17} strokeWidth={2} />
           <Text className="font-sans-medium text-sm text-destructive">
             {unpairing ? "Unpairing..." : "Unpair device"}
           </Text>

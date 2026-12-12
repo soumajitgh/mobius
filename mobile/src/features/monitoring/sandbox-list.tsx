@@ -12,7 +12,7 @@ import { VStack } from "@/components/ui/vstack";
 import { seriesColorForSlot, themeColors } from "@/core/theme/tokens";
 
 import { formatBytes, formatNumber, sharePercent } from "./format";
-import { SectionCard, UsageBar } from "./primitives";
+import { MetricSection, UsageBar } from "./primitives";
 import type { MonitoringSandbox } from "./use-monitoring";
 
 type FilterMode = "running" | "all";
@@ -75,7 +75,7 @@ export function SandboxList({
     (sandboxes.length > 5 && (filter === "all" || runningCount > 5));
 
   return (
-    <SectionCard
+    <MetricSection
       title="Sandboxes"
       description={`${runningCount} running · ${stoppedCount} stopped`}
       action={
@@ -121,7 +121,7 @@ export function SandboxList({
       ) : null}
 
       {visible.length === 0 ? (
-        <VStack className="items-center gap-2 rounded-lg border border-dashed border-border py-6">
+        <VStack className="items-center gap-2 py-6">
           <Text className="text-xs text-muted-foreground">
             {query.trim() ? "No matching sandboxes." : "No running sandboxes."}
           </Text>
@@ -154,7 +154,7 @@ export function SandboxList({
           ))}
         </VStack>
       )}
-    </SectionCard>
+    </MetricSection>
   );
 }
 

@@ -15,7 +15,7 @@ import { ErrorSnackbar } from "@/components/error-snackbar";
 import { IconButton } from "@/components/icon-button";
 import { PageTitle } from "@/components/page-title";
 import { Box } from "@/components/ui/box";
-import { Card } from "@/components/ui/card";
+
 import { HStack } from "@/components/ui/hstack";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Text } from "@/components/ui/text";
@@ -31,7 +31,7 @@ import {
   splitBytes,
 } from "./format";
 import { MetricChart, type ChartSeriesInput } from "./metric-chart";
-import { StatCard } from "./primitives";
+import { StatReadout } from "./primitives";
 import { RangeDropdown } from "./range-dropdown";
 import { SandboxInspectorModal } from "./sandbox-inspector-modal";
 import { SandboxList } from "./sandbox-list";
@@ -43,9 +43,9 @@ function formatInterval(ms: number): string {
     : `${Math.round(ms / 1000)}s`;
 }
 
-function StatCardSkeleton() {
+function StatReadoutSkeleton() {
   return (
-    <Card size="sm" className="flex-1 gap-1.5 py-2.5">
+    <VStack className="min-w-0 flex-1 gap-1.5 py-3">
       <HStack className="items-center justify-between">
         <Skeleton className="h-3 w-12 rounded bg-secondary" />
         <Skeleton className="h-3 w-3 rounded bg-secondary" />
@@ -53,33 +53,33 @@ function StatCardSkeleton() {
       <Skeleton className="h-6 w-16 rounded-md bg-secondary" />
       <Skeleton className="h-2.5 w-24 rounded bg-secondary/70" />
       <Skeleton className="h-1 w-full rounded-full bg-secondary/70" />
-    </Card>
+    </VStack>
   );
 }
 
 function MonitoringSkeleton() {
   return (
-    <VStack className="gap-2">
-      <HStack className="gap-2">
-        <StatCardSkeleton />
-        <StatCardSkeleton />
+    <VStack>
+      <HStack className="gap-6">
+        <StatReadoutSkeleton />
+        <StatReadoutSkeleton />
       </HStack>
-      <HStack className="gap-2">
-        <StatCardSkeleton />
-        <StatCardSkeleton />
+      <HStack className="gap-6">
+        <StatReadoutSkeleton />
+        <StatReadoutSkeleton />
       </HStack>
 
       {[0, 1].map((i) => (
-        <Card key={i} size="sm" className="gap-2 pb-2">
+        <VStack key={i} className="gap-2 pb-2">
           <HStack className="justify-between">
             <Skeleton className="h-3 w-20 rounded bg-secondary" />
             <Skeleton className="h-3.5 w-12 rounded bg-secondary" />
           </HStack>
           <Skeleton className="h-[120px] w-full rounded-md bg-secondary/50" />
-        </Card>
+        </VStack>
       ))}
 
-      <Card size="sm" className="gap-2.5">
+      <VStack className="gap-2.5">
         <Skeleton className="h-3 w-20 rounded bg-secondary" />
         <Skeleton className="h-9 w-full rounded-lg bg-secondary/70" />
         {[0, 1, 2].map((i) => (
@@ -90,7 +90,7 @@ function MonitoringSkeleton() {
             <Skeleton className="h-3 w-14 rounded bg-secondary/70" />
           </HStack>
         ))}
-      </Card>
+      </VStack>
     </VStack>
   );
 }
@@ -252,10 +252,10 @@ export function MonitoringScreen() {
         }
       >
         {/* Header: title + status dot, range dropdown, pause */}
-        <VStack className="gap-1 pb-1">
-          <HStack className="flex-wrap items-center justify-between gap-2">
+        <VStack className="gap-1 border-b border-border pb-3">
+          <HStack className="min-h-11 flex-wrap items-center justify-between gap-2">
             <HStack className="items-center gap-2">
-              <PageTitle>monitoring</PageTitle>
+              <PageTitle>Monitoring</PageTitle>
               <Box
                 accessibilityLabel={status.a11y}
                 className="mt-1 h-2 w-2 rounded-full"
@@ -275,7 +275,7 @@ export function MonitoringScreen() {
               />
             </HStack>
           </HStack>
-          <Text className="text-[13px] text-muted-foreground">
+          <Text className="text-xs text-muted-foreground">
             {[status.label, syncLabel, sampledAt].filter(Boolean).join(" · ")}
           </Text>
         </VStack>
@@ -283,7 +283,7 @@ export function MonitoringScreen() {
         {isLoading || !summary || (summary.available && !summary.sampled) ? (
           <MonitoringSkeleton />
         ) : !summary.available ? (
-          <Card className="items-center gap-2 px-4 py-5">
+          <VStack className="items-center gap-2 px-4 py-5">
             <Box className="h-11 w-11 items-center justify-center rounded-xl border border-border bg-secondary">
               <ServerOff
                 size={18}
@@ -299,13 +299,13 @@ export function MonitoringScreen() {
                 The metrics collector is not enabled on this server.
               </Text>
             </VStack>
-          </Card>
+          </VStack>
         ) : host ? (
           <>
             {/* KPI grid */}
-            <VStack className="gap-2">
-              <HStack className="gap-2">
-                <StatCard
+            <VStack>
+              <HStack className="gap-6">
+                <StatReadout
                   label="CPU"
                   icon={Cpu}
                   value={formatNumber(host.cpu_percent)}
@@ -313,7 +313,7 @@ export function MonitoringScreen() {
                   hint={`Load ${host.load_1.toFixed(2)} · ${host.load_5.toFixed(2)}`}
                   percent={host.cpu_percent}
                 />
-                <StatCard
+                <StatReadout
                   label="Memory"
                   icon={MemoryStick}
                   value={memSplit?.value ?? "0"}
@@ -322,8 +322,8 @@ export function MonitoringScreen() {
                   percent={memShare}
                 />
               </HStack>
-              <HStack className="gap-2">
-                <StatCard
+              <HStack className="gap-6">
+                <StatReadout
                   label="Disk"
                   icon={HardDrive}
                   value={hasDisk ? formatNumber(diskShare) : "—"}
@@ -333,7 +333,7 @@ export function MonitoringScreen() {
                   }
                   percent={hasDisk ? diskShare : null}
                 />
-                <StatCard
+                <StatReadout
                   label="Sandboxes"
                   icon={Boxes}
                   value={String(summary.running_sandboxes)}

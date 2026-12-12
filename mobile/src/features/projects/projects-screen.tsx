@@ -2,22 +2,25 @@ import * as Haptics from "expo-haptics";
 import * as Linking from "expo-linking";
 import { useRouter } from "expo-router";
 import {
-  ChevronRight,
+  SearchX,
   CloudOff,
+  Folder,
+  FolderOpen,
   FolderGit2,
   EllipsisVertical,
   Activity,
-  MessageSquare,
   Star,
 } from "lucide-react-native";
-import React, { useCallback, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import React, { useCallback, useState, useEffect, useMemo } from "react";
 import { Alert, Pressable, RefreshControl, FlatList, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { ErrorSnackbar } from "@/components/error-snackbar";
 import { OptionSheet } from "@/components/option-sheet";
 import { GroupedRow, GroupHeader } from "@/components/grouped-list";
-import { PageTitle } from "@/components/page-title";
+import { ListToolbar } from "@/components/list-toolbar";
+import { NewSession, useOpenSession } from "./session-navigation";
 import { VStack } from "@/components/ui/vstack";
 import { HStack } from "@/components/ui/hstack";
 import { Text } from "@/components/ui/text";
@@ -25,43 +28,88 @@ import { isApiError } from "@/core/api";
 import { useSettings } from "@/core/settings";
 import { themeColors } from "@/core/theme/tokens";
 
-import {
-  repositoryWebUrl,
-  relativeTime,
-  repositoryName,
-  spokenTime,
-} from "./format";
+import { repositoryWebUrl, repositoryName } from "./format";
 import { EmptyState, PageFooter, SkeletonRows } from "./list-parts";
+import {
+  filters,
+  sorts,
+  visibleProjects,
+  type ProjectFilter,
+  type ProjectSort,
+} from "./project-controls";
+import { SessionPreview } from "./session-preview";
 import { ProjectIdentity } from "./project-identity";
 import { StatusDot } from "./status";
-import { useStarProject, useProjects, type Project } from "./use-projects";
+import {
+  projectKeys,
+  useStarProject,
+  useProjects,
+  type Project,
+} from "./use-projects";
 
 function errorMessage(error: unknown): string {
   if (isApiError(error)) return error.message;
   return "Could not load projects.";
 }
 
-function plural(n: number, more: boolean, one: string, many: string) {
-  return `${n}${more ? "+" : ""} ${n === 1 && !more ? one : many}`;
-}
-
 export function ProjectsScreen() {
   const router = useRouter();
+  const openSession = useOpenSession();
   const { settings } = useSettings();
   const query = useProjects();
-  const { projects, running, fetchNextPage, hasNextPage, isFetchingNextPage } =
-    query;
+  const {
+    projects: loaded,
+    running,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetching,
+    isError,
+  } = query;
+  const cache = useQueryClient();
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<ProjectFilter>("all");
+  const [sort, setSort] = useState<ProjectSort>("recent");
+  const [expanded, setExpanded] = useState<Set<string> | null>(null);
+  const narrowed = !!search.trim() || filter !== "all";
+  const needAll = narrowed || sort !== "recent";
+  const projects = useMemo(
+    () => visibleProjects(loaded, search, filter, sort),
+    [loaded, search, filter, sort],
+  );
+  const openIds = expanded ?? new Set(loaded.length ? [loaded[0].id] : []);
+  const visibleRunning = narrowed
+    ? running.filter((item) => projects.some((p) => p.id === item.project_id))
+    : running;
+
+  // The API paginates in activity order. Finish loading before declaring
+  // a search empty or treating an alternative sort as complete.
+  useEffect(() => {
+    if (needAll && hasNextPage && !isFetching && !isError) void fetchNextPage();
+  }, [needAll, hasNextPage, isFetching, isError, fetchNextPage, loaded.length]);
+
+  function toggle(id: string) {
+    if (settings.hapticsEnabled)
+      void Haptics.selectionAsync().catch(() => undefined);
+    const next = new Set(openIds);
+    if (!next.delete(id)) next.add(id);
+    setExpanded(next);
+  }
+
   const [refreshing, setRefreshing] = useState(false);
   const [dismissedError, setDismissedError] = useState<unknown>(null);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await query.refetch();
+      await Promise.all([
+        query.refetch(),
+        cache.invalidateQueries({ queryKey: projectKeys.previews() }),
+      ]);
     } finally {
       setRefreshing(false);
     }
-  }, [query]);
+  }, [query, cache]);
 
   const open = useCallback(
     (projectId: string, active = false) => {
@@ -77,19 +125,14 @@ export function ProjectsScreen() {
   );
 
   const loadMore = useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage && !query.isFetchNextPageError) {
+    if (!needAll && hasNextPage && !isFetching && !isError) {
       void fetchNextPage();
     }
-  }, [
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
-    query.isFetchNextPageError,
-  ]);
+  }, [needAll, fetchNextPage, hasNextPage, isFetching, isError]);
 
-  const firstLoad = query.isPending;
+  const firstLoad =
+    query.isPending || (needAll && hasNextPage && !isError && !projects.length);
   const failedEmpty = query.isError && projects.length === 0;
-  const sessionTotal = projects.reduce((sum, p) => sum + p.session_count, 0);
   const more = Boolean(hasNextPage);
   const error = query.error;
   const snackbar =
@@ -99,22 +142,33 @@ export function ProjectsScreen() {
 
   return (
     <SafeAreaView edges={["top"]} className="flex-1 bg-background">
+      <ListToolbar
+        title="Projects"
+        placeholder="Search projects"
+        search={search}
+        onSearch={setSearch}
+        busy={needAll && isFetchingNextPage}
+        filter={{ options: filters, value: filter, change: setFilter }}
+        sort={{ options: sorts, value: sort, change: setSort }}
+      />
       <FlatList
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         data={projects}
         keyExtractor={(p) => p.id}
-        renderItem={({ item, index }) => (
-          <GroupedRow index={index} count={projects.length} separatorInset={12}>
-            <ProjectRow
-              project={item}
-              open={open}
-              hapticsEnabled={settings.hapticsEnabled}
-            />
-          </GroupedRow>
+        renderItem={({ item }) => (
+          <ProjectRow
+            project={item}
+            expanded={openIds.has(item.id)}
+            onToggle={() => toggle(item.id)}
+            open={open}
+            hapticsEnabled={settings.hapticsEnabled}
+          />
         )}
         onEndReached={loadMore}
         onEndReachedThreshold={0.6}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 32, flexGrow: 1 }}
+        contentContainerStyle={{ paddingBottom: 104, flexGrow: 1 }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -126,20 +180,7 @@ export function ProjectsScreen() {
         }
         ListHeaderComponent={
           <>
-            <HStack className="flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 pt-3">
-              <PageTitle>projects</PageTitle>
-              <Text className="text-xs text-muted-foreground">
-                {firstLoad || failedEmpty
-                  ? " "
-                  : `${plural(projects.length, more, "project", "projects")} · ${plural(
-                      sessionTotal,
-                      more,
-                      "session",
-                      "sessions",
-                    )}`}
-              </Text>
-            </HStack>
-            {running.length ? (
+            {visibleRunning.length ? (
               <>
                 <GroupHeader
                   title="Running"
@@ -147,27 +188,19 @@ export function ProjectsScreen() {
                     <Activity size={15} color={themeColors.statusBuilding} />
                   }
                 />
-                {running.map((item, index) => (
+                {visibleRunning.map((item, index) => (
                   <GroupedRow
                     key={item.id}
                     index={index}
-                    count={running.length}
-                    separatorInset={30}
+
+                    separatorInset={12}
                   >
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityHint="Open active sessions"
-                      onPress={() => open(item.project_id, true)}
-                      className="flex-row items-center gap-2.5 px-3 py-2 active:opacity-70"
+                      accessibilityHint="Open session in dashboard"
+                      onPress={() => openSession(item.project_id, item.id)}
+                      className="flex-row items-center gap-2.5 py-2 active:opacity-70"
                     >
-                      <StatusDot
-                        pulse
-                        color={
-                          item.busy
-                            ? themeColors.statusBuilding
-                            : themeColors.statusQueued
-                        }
-                      />
                       <VStack className="min-w-0 flex-1 gap-0.5">
                         <Text
                           numberOfLines={1}
@@ -183,28 +216,29 @@ export function ProjectsScreen() {
                           {item.busy ? "Working" : "Starting"}
                         </Text>
                       </VStack>
-                      <Text className="text-xs text-muted-foreground">
-                        {relativeTime(item.updated_at)}
-                      </Text>
-                      <ChevronRight
-                        size={15}
-                        color={themeColors.mutedForeground}
+                      <StatusDot
+                        pulse
+                        color={
+                          item.busy
+                            ? themeColors.statusBuilding
+                            : themeColors.statusQueued
+                        }
                       />
                     </Pressable>
                   </GroupedRow>
                 ))}
-                <GroupHeader title="All projects" />
+                <GroupHeader
+                  title={narrowed ? "Matching projects" : "All projects"}
+                />
               </>
             ) : (
-              <View className="h-4" />
+              <View className="h-1" />
             )}
           </>
         }
         ListEmptyComponent={
           firstLoad ? (
-            <View className="pt-0">
-              <SkeletonRows count={6} />
-            </View>
+            <SkeletonRows count={6} />
           ) : failedEmpty ? (
             <EmptyState
               icon={CloudOff}
@@ -213,6 +247,18 @@ export function ProjectsScreen() {
               action={{
                 label: "Try again",
                 onPress: () => void query.refetch(),
+              }}
+            />
+          ) : narrowed ? (
+            <EmptyState
+              icon={SearchX}
+              title="No matching projects"
+              action={{
+                label: "Clear search and filters",
+                onPress: () => {
+                  setSearch("");
+                  setFilter("all");
+                },
               }}
             />
           ) : (
@@ -233,6 +279,7 @@ export function ProjectsScreen() {
           ) : undefined
         }
       />
+      <NewSession />
       <ErrorSnackbar
         message={snackbar}
         onRetry={() => void query.refetch()}
@@ -244,93 +291,106 @@ export function ProjectsScreen() {
 
 function ProjectRow({
   project,
+  expanded,
+  onToggle,
   open,
   hapticsEnabled,
 }: {
   project: Project;
+  expanded: boolean;
+  onToggle: () => void;
   open: (id: string, active?: boolean) => void;
   hapticsEnabled: boolean;
 }) {
   const [menu, setMenu] = useState(false);
   const star = useStarProject(project.id);
   const url = repositoryWebUrl(project.repository_url);
+  const Icon = expanded ? FolderOpen : Folder;
   const repo = repositoryName(project.repository_url);
 
-  const when = project.last_activity_at ?? project.updated_at;
   const label = [
     project.name,
     project.starred ? "starred" : null,
     repo ? `repository ${repo}` : "no repository",
     project.default_branch ? `branch ${project.default_branch}` : null,
-    plural(project.session_count, false, "session", "sessions"),
-    `updated ${spokenTime(when)}`,
   ]
     .filter(Boolean)
     .join(", ");
 
   return (
-    <HStack className="items-center">
-      <Pressable
-        onPress={() => open(project.id)}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityHint="Opens the project and its sessions"
-        className="flex-1 flex-row items-center gap-2.5 pl-3 py-2.5 active:opacity-70"
-      >
-        {project.starred ? (
-          <Star
-            size={13}
-            color={themeColors.statusQueued}
-            fill={themeColors.statusQueued}
+    <View className="mx-4 border-b border-border py-1">
+      <HStack className="items-center">
+        <Pressable
+          onPress={onToggle}
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          accessibilityState={{ expanded }}
+          accessibilityHint={
+            expanded ? "Collapse sessions" : "Preview recent sessions"
+          }
+          className="flex-1 flex-row items-center gap-3 py-2.5 active:opacity-70"
+        >
+          <Icon
+            size={20}
+            strokeWidth={1.7}
+            color={expanded ? themeColors.primary : themeColors.mutedForeground}
+          />
+          <ProjectIdentity project={project} repo={repo} />
+          {project.starred ? (
+            <Star
+              size={13}
+              color={themeColors.statusQueued}
+              fill={themeColors.statusQueued}
+            />
+          ) : null}
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Actions for ${project.name}`}
+          onPress={() => setMenu(true)}
+          className="-mr-2 h-11 w-11 items-center justify-center active:opacity-60"
+        >
+          <EllipsisVertical size={17} color={themeColors.mutedForeground} />
+        </Pressable>
+        {menu ? (
+          <OptionSheet<"all" | "active" | "star" | "repo">
+            isOpen
+            onClose={() => setMenu(false)}
+            title={project.name}
+            hapticsEnabled={hapticsEnabled}
+            options={[
+              { id: "all", label: "All sessions" },
+              { id: "active", label: "Active sessions" },
+              {
+                id: "star",
+                label: project.starred ? "Unstar project" : "Star project",
+              },
+              ...(url
+                ? [{ id: "repo" as const, label: "Open repository" }]
+                : []),
+            ]}
+            onChange={(action) => {
+              if (action === "all") open(project.id);
+              if (action === "active") open(project.id, true);
+              if (action === "repo" && url)
+                void Linking.openURL(url).catch(() =>
+                  Alert.alert("Could not open repository"),
+                );
+              if (action === "star")
+                star.mutate(!project.starred, {
+                  onError: (error) =>
+                    Alert.alert(
+                      "Could not update project",
+                      errorMessage(error),
+                    ),
+                });
+            }}
           />
         ) : null}
-        <ProjectIdentity project={project} repo={repo} />
-        <HStack className="min-w-8 items-center gap-1">
-          <MessageSquare size={13} color={themeColors.mutedForeground} />
-          <Text className="font-mono text-xs text-muted-foreground">
-            {project.session_count}
-          </Text>
-        </HStack>
-        <Text className="min-w-9 text-right text-xs tabular-nums text-muted-foreground">
-          {relativeTime(when)}
-        </Text>
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Actions for ${project.name}`}
-        onPress={() => setMenu(true)}
-        className="h-11 w-11 items-center justify-center active:opacity-60"
-      >
-        <EllipsisVertical size={17} color={themeColors.mutedForeground} />
-      </Pressable>
-      {menu ? (
-        <OptionSheet<"active" | "star" | "repo">
-          isOpen
-          onClose={() => setMenu(false)}
-          title={project.name}
-          hapticsEnabled={hapticsEnabled}
-          options={[
-            { id: "active", label: "Active sessions" },
-            {
-              id: "star",
-              label: project.starred ? "Unstar project" : "Star project",
-            },
-            ...(url ? [{ id: "repo" as const, label: "Open repository" }] : []),
-          ]}
-          onChange={(action) => {
-            if (action === "active") open(project.id, true);
-            if (action === "repo" && url)
-              void Linking.openURL(url).catch(() =>
-                Alert.alert("Could not open repository"),
-              );
-            if (action === "star")
-              star.mutate(!project.starred, {
-                onError: (error) =>
-                  Alert.alert("Could not update project", errorMessage(error)),
-              });
-          }}
-        />
+      </HStack>
+      {expanded ? (
+        <SessionPreview project={project} onOpen={() => open(project.id)} />
       ) : null}
-    </HStack>
+    </View>
   );
 }

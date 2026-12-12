@@ -1,7 +1,6 @@
 import type { LucideIcon } from "lucide-react-native";
 import React from "react";
 
-import { Card } from "@/components/ui/card";
 import { HStack } from "@/components/ui/hstack";
 import { Progress, ProgressFilledTrack } from "@/components/ui/progress";
 import { Text } from "@/components/ui/text";
@@ -35,9 +34,9 @@ export function UsageBar({
   );
 }
 
-/* ─── SectionCard ───────────────────────────────────────────────────────────
-   shadcn-style Card with title, description and optional trailing action. */
-export function SectionCard({
+/* ─── MetricSection ───────────────────────────────────────────────────────────
+   Flat section with title, description and optional trailing action. */
+export function MetricSection({
   title,
   description,
   action,
@@ -51,7 +50,9 @@ export function SectionCard({
   className?: string;
 }) {
   return (
-    <Card size="sm" className={`gap-2.5 ${className ?? ""}`}>
+    <VStack
+      className={`border-t border-border pt-4 gap-2.5 ${className ?? ""}`}
+    >
       <HStack className="items-start justify-between gap-3">
         <VStack className="min-w-0 flex-1 gap-0.5">
           <Text className="font-sans-semibold text-[15px] text-foreground">
@@ -66,13 +67,13 @@ export function SectionCard({
         {action}
       </HStack>
       {children}
-    </Card>
+    </VStack>
   );
 }
 
-/* ─── StatCard ──────────────────────────────────────────────────────────────
+/* ─── StatReadout ──────────────────────────────────────────────────────────────
    Compact KPI tile: label + icon, large value with unit, hint, usage bar. */
-export function StatCard({
+export function StatReadout({
   label,
   icon: Icon,
   value,
@@ -92,7 +93,7 @@ export function StatCard({
   footer?: string;
 }) {
   return (
-    <Card size="sm" className="flex-1 gap-1.5 py-2.5">
+    <VStack className="min-w-0 flex-1 gap-1.5 py-3">
       <HStack className="items-center justify-between">
         <Text className="font-sans-medium text-xs text-muted-foreground">
           {label}
@@ -134,7 +135,7 @@ export function StatCard({
           {footer}
         </Text>
       ) : null}
-    </Card>
+    </VStack>
   );
 }
 

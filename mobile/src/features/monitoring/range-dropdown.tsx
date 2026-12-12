@@ -36,7 +36,7 @@ export function RangeDropdown({
         hitSlop={4}
         accessibilityRole="button"
         accessibilityLabel={`Time range ${value}. Tap to change.`}
-        className="h-9 flex-row items-center gap-1.5 rounded-xl border border-border bg-card px-3 active:opacity-80"
+        className="h-9 flex-row items-center gap-1.5 px-2 active:opacity-80"
       >
         <Text className="font-mono-medium text-xs text-foreground">
           {value}

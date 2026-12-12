@@ -473,6 +473,9 @@ type ProjectSession struct {
 	LastError string `json:"last_error"`
 	ProjectId string `json:"project_id"`
 
+	// ProjectName Included in the cross-project session feed.
+	ProjectName *string `json:"project_name,omitempty"`
+
 	// PullRequest Pull request opened from the session's branch, if any.
 	PullRequest *SessionPullRequest `json:"pull_request"`
 

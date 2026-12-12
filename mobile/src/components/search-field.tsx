@@ -14,18 +14,21 @@ export function SearchField({
   onChangeText,
   placeholder,
   busy = false,
+  autoFocus = false,
 }: {
   value: string;
   onChangeText: (text: string) => void;
   placeholder: string;
   busy?: boolean;
+  autoFocus?: boolean;
 }) {
   return (
-    <Input className="h-11 flex-1 rounded-xl border-border bg-card px-3 shadow-none dark:bg-card">
+    <Input className="h-11 flex-1 rounded-xl border-0 bg-card px-3 shadow-none dark:bg-card">
       <InputSlot>
         <InputIcon as={Search} size={15} color={themeColors.mutedForeground} />
       </InputSlot>
       <InputField
+        autoFocus={autoFocus}
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}

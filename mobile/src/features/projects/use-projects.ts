@@ -35,6 +35,7 @@ export const projectKeys = {
   all: ["projects"] as const,
   list: () => ["projects", "list"] as const,
   detail: (id: string) => ["projects", "detail", id] as const,
+  previews: () => ["projects", "preview"] as const,
   sessions: (id: string) => ["projects", "sessions", id] as const,
 };
 
@@ -101,11 +102,28 @@ export function useProjects() {
   };
 }
 
+export function useSessionPreview(projectId: string) {
+  const api = useApiClient();
+  const refetchInterval = usePollInterval("sessions");
+  return useQuery({
+    queryKey: [...projectKeys.previews(), projectId],
+    queryFn: ({ signal }) =>
+      api.projects.listSessions(projectId, {
+        limit: 3,
+        sort: "recent",
+        signal,
+      }),
+    refetchInterval,
+    refetchIntervalInBackground: false,
+  });
+}
+
 export function useProject(projectId: string) {
   const api = useApiClient();
   const queryClient = useQueryClient();
   const refetchInterval = usePollInterval("projects");
   return useQuery<Project>({
+    enabled: !!projectId,
     queryKey: projectKeys.detail(projectId),
     queryFn: ({ signal }) => api.projects.get(projectId, { signal }),
     // Show the row the list already loaded while the project refreshes.
@@ -144,15 +162,35 @@ export function useProjectSessions(
       ...projectKeys.sessions(projectId),
       { query, sort, filter },
     ] as const,
-    queryFn: ({ pageParam, signal }) =>
-      api.projects.listSessions(projectId, {
+    queryFn: async ({ pageParam, signal }) => {
+      if (!projectId) {
+        const { data, response, error } = await api.raw.GET(
+          "/api/v1/sessions",
+          {
+            params: {
+              query: {
+                cursor: pageParam,
+                limit: SESSION_PAGE,
+                query: query || undefined,
+                sort,
+                filter,
+              },
+            },
+            signal,
+          },
+        );
+        if (!data) throw apiErrorFromResponse(response, error);
+        return data;
+      }
+      return api.projects.listSessions(projectId, {
         cursor: pageParam,
         limit: SESSION_PAGE,
         query,
         sort,
         filter,
         signal,
-      }),
+      });
+    },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last: ProjectSessionList) =>
       last.next_cursor ?? undefined,
@@ -238,50 +276,57 @@ export function useStarProject(projectId: string) {
 
 export type SessionAction = "star" | "unstar" | "delete";
 
-export function useChangeSessions(projectId: string) {
+export function useChangeSessions() {
   const { raw } = useApiClient();
   const cache = useQueryClient();
   return useMutation({
     mutationFn: async ({
       action,
-      ids,
+      targets,
     }: {
       action: SessionAction;
-      ids: string[];
+      targets: ProjectSession[];
     }) => {
       const path = "/api/v1/projects/{projectId}/sessions/{sessionId}";
       const failed: string[] = [];
       let firstError: unknown;
       // Bound concurrent sandbox cleanups. Each request has its own deadline.
-      for (let i = 0; i < ids.length; i += 3) {
+      for (let i = 0; i < targets.length; i += 3) {
         await Promise.all(
-          ids.slice(i, i + 3).map(async (sessionId) => {
-            const params = { path: { projectId, sessionId } };
-            try {
-              const { response, error } =
-                action === "delete"
-                  ? await raw.DELETE(path, { params })
-                  : await raw.PATCH(path, {
-                      params,
-                      body: { starred: action === "star" },
-                    });
-              if (!response.ok) throw apiErrorFromResponse(response, error);
-            } catch (error) {
-              firstError ??= error;
-              failed.push(sessionId);
-            }
-          }),
+          targets
+            .slice(i, i + 3)
+            .map(async ({ id: sessionId, project_id: projectId }) => {
+              const params = { path: { projectId, sessionId } };
+              try {
+                const { response, error } =
+                  action === "delete"
+                    ? await raw.DELETE(path, { params })
+                    : await raw.PATCH(path, {
+                        params,
+                        body: { starred: action === "star" },
+                      });
+                if (!response.ok) throw apiErrorFromResponse(response, error);
+              } catch (error) {
+                firstError ??= error;
+                failed.push(sessionId);
+              }
+            }),
         );
       }
       return { failed, firstError };
     },
-    onSettled: async () => {
-      await Promise.all(
-        [
-          projectKeys.list(),
-          projectKeys.detail(projectId),
-          projectKeys.sessions(projectId),
-        ].map((queryKey) => cache.invalidateQueries({ queryKey })),
+    onSettled: (_result, _error, { targets }) => {
+      const keys: (readonly string[])[] = [
+        projectKeys.list(),
+        projectKeys.sessions(""),
+      ];
+      for (const id of new Set(targets.map((s) => s.project_id)))
+        keys.push(projectKeys.detail(id), projectKeys.sessions(id), [
+          ...projectKeys.previews(),
+          id,
+        ]);
+      return Promise.all(
+        keys.map((queryKey) => cache.invalidateQueries({ queryKey })),
       );
     },
   });
