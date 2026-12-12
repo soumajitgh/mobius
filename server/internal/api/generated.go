@@ -452,6 +452,9 @@ type ProjectList struct {
 	// NextCursor Cursor for the next page; null on the last page.
 	NextCursor *string   `json:"next_cursor"`
 	Projects   []Project `json:"projects"`
+
+	// RunningSessions Most recently updated starting or busy sessions across all projects.
+	RunningSessions []RunningSession `json:"running_sessions"`
 }
 
 // ProjectSession defines model for ProjectSession.
@@ -500,6 +503,16 @@ type ProjectSessionList struct {
 // RefreshInput defines model for RefreshInput.
 type RefreshInput struct {
 	RefreshToken string `json:"refresh_token"`
+}
+
+// RunningSession defines model for RunningSession.
+type RunningSession struct {
+	Busy        bool      `json:"busy"`
+	Id          string    `json:"id"`
+	ProjectId   string    `json:"project_id"`
+	ProjectName string    `json:"project_name"`
+	Title       string    `json:"title"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // SaveAgentCredentialInput defines model for SaveAgentCredentialInput.

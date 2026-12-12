@@ -663,6 +663,46 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
 
+  /api/v1/projects/{projectId}/sessions/{sessionId}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - name: sessionId
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      operationId: updateProjectSession
+      tags: [Projects]
+      summary: Star or unstar a session
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [starred]
+              properties:
+                starred:
+                  type: boolean
+      responses:
+        "204":
+          description: Session updated.
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteProjectSession
+      tags: [Projects]
+      summary: Delete a session
+      description: Stops any running turn and removes the session, its sandbox and workspace.
+      security: [{ Bearer: [] }]
+      responses:
+        "204":
+          description: Session deleted.
+        default:
+          $ref: "#/components/responses/Problem"
+
   /api/v1/git/sources:
     get:
       operationId: listGitSources
@@ -815,8 +855,14 @@ components:
           format: date-time
     ProjectList:
       type: object
-      required: [projects, next_cursor]
+      required: [projects, next_cursor, running_sessions]
       properties:
+        running_sessions:
+          type: array
+          maxItems: 3
+          description: Most recently updated starting or busy sessions across all projects.
+          items:
+            $ref: "#/components/schemas/RunningSession"
         projects:
           type: array
           items:
@@ -825,6 +871,23 @@ components:
           type: string
           nullable: true
           description: Cursor for the next page; null on the last page.
+    RunningSession:
+      type: object
+      required: [id, project_id, project_name, title, busy, updated_at]
+      properties:
+        id:
+          type: string
+        project_id:
+          type: string
+        project_name:
+          type: string
+        title:
+          type: string
+        busy:
+          type: boolean
+        updated_at:
+          type: string
+          format: date-time
     ProjectSession:
       type: object
       required:

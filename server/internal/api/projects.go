@@ -33,6 +33,7 @@ type ProjectManager interface {
 // with it. List with an empty project ID lists the sessions of every active
 // project.
 type ProjectSessions interface {
+	Get(context.Context, string) (*session.Session, error)
 	List(ctx context.Context, projectID string) ([]session.Session, error)
 	Delete(ctx context.Context, id string) error
 }
@@ -95,6 +96,8 @@ func ProjectRoutes(
 	writes.Post(projectsPath, h.create)
 	reads.Get(projectsPath+"/{projectId}", h.get)
 	reads.Get(projectsPath+"/{projectId}/sessions", h.sessionList)
+	protected.Patch(projectsPath+"/{projectId}/sessions/{sessionId}", h.changeSession)
+	protected.Delete(projectsPath+"/{projectId}/sessions/{sessionId}", h.changeSession)
 	protected.Patch(projectsPath+"/{projectId}", h.update)
 	protected.Delete(projectsPath+"/{projectId}", h.delete)
 }
@@ -107,8 +110,9 @@ type projectHandlers struct {
 
 // sessionStats is what a project reports about its sessions.
 type sessionStats struct {
-	count int
-	last  time.Time
+	count   int
+	last    time.Time
+	running []RunningSession
 }
 
 // activity summarizes sessions by project: all active projects when
@@ -122,8 +126,15 @@ func (h projectHandlers) activity(ctx context.Context, projectID string) (map[st
 	if err != nil {
 		return nil, err
 	}
+	turns, _ := h.sessions.(turnTracker)
 	for _, s := range list {
 		stats := out[s.ProjectID]
+		if projectID == "" {
+			busy := turns != nil && turns.Running(s.ID)
+			if busy || s.Status == session.Starting {
+				stats.running = append(stats.running, RunningSession{Id: s.ID, ProjectId: s.ProjectID, Title: s.Title, Busy: busy, UpdatedAt: s.UpdatedAt.UTC()})
+			}
+		}
 		stats.count++
 		if s.UpdatedAt.After(stats.last) {
 			stats.last = s.UpdatedAt
@@ -174,14 +185,75 @@ func (h projectHandlers) list(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "list sessions for projects", err)
 		return
 	}
+	running := make([]RunningSession, 0)
+	for _, p := range projects {
+		for _, item := range stats[p.ID].running {
+			item.ProjectName = p.Name
+			running = append(running, item)
+		}
+	}
+	slices.SortFunc(running, func(a, b RunningSession) int {
+		return sessionOrders["recent"].compare(pageKey{at: a.UpdatedAt, id: a.Id}, pageKey{at: b.UpdatedAt, id: b.Id})
+	})
 	items, next := paginate(projects, func(p project.Project) pageKey {
 		return pageKey{pinned: p.Starred(), at: activeAt(p, stats[p.ID]), id: p.ID}
 	}, page)
-	out := ProjectList{Projects: make([]Project, 0, len(items)), NextCursor: next}
+	out := ProjectList{RunningSessions: running[:min(3, len(running))], Projects: make([]Project, 0, len(items)), NextCursor: next}
 	for _, p := range items {
 		out.Projects = append(out.Projects, projectView(p, stats[p.ID]))
 	}
 	writeJSON(w, out)
+}
+
+// changeSession checks the parent before mutating a session by its global ID.
+func (h projectHandlers) changeSession(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if h.sessions == nil {
+		WriteProblem(w, 404, "not_found")
+		return
+	}
+	p, err := h.projects.Get(ctx, chi.URLParam(r, "projectId"))
+	if err != nil {
+		h.fail(w, "get session project", err)
+		return
+	}
+	s, err := h.sessions.Get(ctx, chi.URLParam(r, "sessionId"))
+	if err != nil {
+		h.fail(w, "get session", err)
+		return
+	}
+	if s == nil || s.ProjectID != p.ID {
+		WriteProblem(w, 404, "not_found")
+		return
+	}
+	if r.Method == http.MethodDelete {
+		err = h.sessions.Delete(ctx, s.ID)
+	} else {
+		input, e := decode[struct {
+			Starred *bool `json:"starred"`
+		}](w, r)
+		if e != nil {
+			failure(w, e)
+			return
+		}
+		if input.Starred == nil {
+			failure(w, identity.Fields{"starred": "required"})
+			return
+		}
+		starrer, ok := h.sessions.(interface {
+			SetStarred(context.Context, string, bool) error
+		})
+		if !ok {
+			WriteProblem(w, 503, "unavailable")
+			return
+		}
+		err = starrer.SetStarred(ctx, s.ID, *input.Starred)
+	}
+	if err != nil {
+		h.fail(w, "change session", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // sessionList lists a page of the project's sessions, narrowed by query and
@@ -435,7 +507,7 @@ func (h projectHandlers) fail(w http.ResponseWriter, action string, err error) {
 	switch {
 	case errors.As(err, &field):
 		failure(w, identity.Fields{field.Field: "invalid"})
-	case errors.Is(err, project.ErrNotFound), errors.Is(err, project.ErrInvalid):
+	case errors.Is(err, session.ErrNotFound), errors.Is(err, project.ErrNotFound), errors.Is(err, project.ErrInvalid):
 		WriteProblem(w, http.StatusNotFound, "not_found")
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
 		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")

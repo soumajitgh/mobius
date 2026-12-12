@@ -19,6 +19,7 @@ import { themeColors } from "@/core/theme/tokens";
 export type Option<T extends string> = {
   id: T;
   label: string;
+  destructive?: boolean;
 };
 
 export function OptionSheet<T extends string>({
@@ -34,7 +35,7 @@ export function OptionSheet<T extends string>({
   onClose: () => void;
   title: string;
   options: readonly Option<T>[];
-  value: T;
+  value?: T;
   onChange: (next: T) => void;
   hapticsEnabled: boolean;
 }) {
@@ -66,7 +67,10 @@ export function OptionSheet<T extends string>({
         <ActionsheetDragIndicatorWrapper className="pb-2">
           <ActionsheetDragIndicator className="h-1 w-9 bg-muted-foreground/40" />
         </ActionsheetDragIndicatorWrapper>
-        <Text className="w-full px-3 pt-1 pb-3 font-sans-semibold text-base text-foreground">
+        <Text
+          numberOfLines={2}
+          className="w-full px-3 pt-1 pb-3 font-sans-semibold text-base text-foreground"
+        >
           {title}
         </Text>
         {options.map((option) => {
@@ -79,7 +83,9 @@ export function OptionSheet<T extends string>({
               accessibilityState={{ selected }}
               className={`min-h-12 rounded-xl px-3 ${selected ? "bg-secondary" : ""}`}
             >
-              <ActionsheetItemText className="flex-1 font-sans text-[15px]">
+              <ActionsheetItemText
+                className={`flex-1 font-sans text-[15px] ${option.destructive ? "text-destructive" : ""}`}
+              >
                 {option.label}
               </ActionsheetItemText>
               {selected ? (

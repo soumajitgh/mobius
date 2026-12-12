@@ -78,8 +78,26 @@ func (s *stubProjectSessions) Running(id string) bool { return s.running[id] }
 func (s *stubProjectSessions) Create(context.Context, session.CreateRequest) (*session.Session, error) {
 	return nil, nil
 }
-func (s *stubProjectSessions) Start(context.Context, string) error                   { return nil }
-func (s *stubProjectSessions) Get(context.Context, string) (*session.Session, error) { return nil, nil }
+func (s *stubProjectSessions) Start(context.Context, string) error { return nil }
+func (s *stubProjectSessions) Get(_ context.Context, id string) (*session.Session, error) {
+	for i := range s.list {
+		if s.list[i].ID == id && !slices.Contains(s.deleted, id) {
+			return &s.list[i], nil
+		}
+	}
+	return nil, session.ErrNotFound
+}
+func (s *stubProjectSessions) SetStarred(ctx context.Context, id string, starred bool) error {
+	item, err := s.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	item.StarredAt = time.Time{}
+	if starred {
+		item.StarredAt = time.Now()
+	}
+	return nil
+}
 func (s *stubProjectSessions) List(_ context.Context, projectID string) ([]session.Session, error) {
 	var out []session.Session
 	for _, item := range s.list {
@@ -192,6 +210,8 @@ func TestProjectsRequireBearer(t *testing.T) {
 		{"PATCH", "/api/v1/projects/abcdefghijkl"},
 		{"DELETE", "/api/v1/projects/abcdefghijkl"},
 		{"GET", "/api/v1/projects/abcdefghijkl/sessions"},
+		{"PATCH", "/api/v1/projects/abcdefghijkl/sessions/abcdefghijkl"},
+		{"DELETE", "/api/v1/projects/abcdefghijkl/sessions/abcdefghijkl"},
 		{"GET", "/api/v1/git/sources"},
 		{"GET", "/api/v1/git/sources/github/repositories"},
 	} {
@@ -624,4 +644,42 @@ func TestProjectSessionSearchSortFilter(t *testing.T) {
 	f.expect(f.do("GET", route+"?filter=idle", f.token, ""), 400, `"filter":"invalid"`)
 	f.expect(f.do("GET", route+"?filter=active&filter=stopped", f.token, ""), 400, `"filter":"invalid"`)
 	f.expect(f.do("GET", route+"?query="+strings.Repeat("q", 201), f.token, ""), 400, `"query":"max"`)
+}
+
+func TestSessionActionsAndRunningSummary(t *testing.T) {
+	f := newProjectFixture(t)
+	a, err := f.projects.Create(t.Context(), project.CreateRequest{Name: "First"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := f.projects.Create(t.Context(), project.CreateRequest{Name: "Other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.sessions.list = []session.Session{
+		{ID: "sess00000001", ProjectID: a.ID, Status: session.Ready},
+		{ID: "sess00000002", ProjectID: b.ID, Status: session.Starting, UpdatedAt: time.Now()},
+		{ID: "sess00000003", ProjectID: b.ID, Status: session.Ready},
+	}
+	f.sessions.running = map[string]bool{"sess00000001": true}
+	list := decodeBody[api.ProjectList](t, f.expect(f.do("GET", "/api/v1/projects?limit=1", f.token, ""), 200, ""))
+	if len(list.RunningSessions) != 2 || list.RunningSessions[0].ProjectName != "Other" || !list.RunningSessions[1].Busy {
+		t.Fatal(list)
+	}
+	path := "/api/v1/projects/" + a.ID + "/sessions/"
+	own, other := path+"sess00000001", path+"sess00000002"
+	f.expect(f.do("DELETE", other, f.token, ""), 404, "not_found")
+	f.expect(f.do("PATCH", other, f.token, `{"starred":true}`), 404, "not_found")
+	f.expect(f.do("PATCH", own, f.token, `{}`), 400, "starred")
+	for _, v := range []bool{true, false} {
+		f.expect(f.do("PATCH", own, f.token, fmt.Sprintf(`{"starred":%t}`, v)), 204, "")
+		if f.sessions.list[0].Starred() != v {
+			t.Fatal("wrong star state")
+		}
+	}
+	f.expect(f.do("DELETE", own, f.token, ""), 204, "")
+	f.expect(f.do("DELETE", own, f.token, ""), 404, "not_found")
+	if !slices.Equal(f.sessions.deleted, []string{"sess00000001"}) {
+		t.Fatal(f.sessions.deleted)
+	}
 }

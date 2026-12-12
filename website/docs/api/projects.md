@@ -18,6 +18,12 @@ A project is ordered by `last_activity_at`, or by its own `updated_at` when that
 
 [`GET /api/v1/projects/{projectId}`](/docs/reference/get-project) returns one project with the same fields.
 
+Each project list page also includes `running_sessions`, the three most recently updated sessions across all projects that are starting or running a turn. Each entry includes the session ID, title, project ID and name, busy flag and update time.
+
+## Managing sessions
+
+Send `PATCH /api/v1/projects/{projectId}/sessions/{sessionId}` with `{"starred":true}` to star a session or `{"starred":false}` to unstar it. Send `DELETE` to the same path to stop the running turn and remove the session, sandbox and workspace. Both operations return 204 on success and 404 if the session does not belong to the project. Each session is updated independently.
+
 ## Listing a project's sessions
 
 [`GET /api/v1/projects/{projectId}/sessions`](/docs/reference/list-project-sessions) returns a project's sessions, most recently changed first. Each session reports what a list row needs:

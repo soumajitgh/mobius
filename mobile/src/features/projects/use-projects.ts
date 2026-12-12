@@ -9,6 +9,7 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 
 import {
+  apiErrorFromResponse,
   useApiClient,
   type components,
   type SessionListParams,
@@ -93,7 +94,11 @@ export function useProjects() {
     () => flatten(query.data, (page) => page.projects),
     [query.data],
   );
-  return { ...query, projects };
+  return {
+    ...query,
+    projects,
+    running: query.data?.pages[0]?.running_sessions ?? [],
+  };
 }
 
 export function useProject(projectId: string) {
@@ -228,5 +233,56 @@ export function useStarProject(projectId: string) {
     // Starred projects move to the top of the list, so reload its order.
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: projectKeys.list() }),
+  });
+}
+
+export type SessionAction = "star" | "unstar" | "delete";
+
+export function useChangeSessions(projectId: string) {
+  const { raw } = useApiClient();
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      action,
+      ids,
+    }: {
+      action: SessionAction;
+      ids: string[];
+    }) => {
+      const path = "/api/v1/projects/{projectId}/sessions/{sessionId}";
+      const failed: string[] = [];
+      let firstError: unknown;
+      // Bound concurrent sandbox cleanups. Each request has its own deadline.
+      for (let i = 0; i < ids.length; i += 3) {
+        await Promise.all(
+          ids.slice(i, i + 3).map(async (sessionId) => {
+            const params = { path: { projectId, sessionId } };
+            try {
+              const { response, error } =
+                action === "delete"
+                  ? await raw.DELETE(path, { params })
+                  : await raw.PATCH(path, {
+                      params,
+                      body: { starred: action === "star" },
+                    });
+              if (!response.ok) throw apiErrorFromResponse(response, error);
+            } catch (error) {
+              firstError ??= error;
+              failed.push(sessionId);
+            }
+          }),
+        );
+      }
+      return { failed, firstError };
+    },
+    onSettled: async () => {
+      await Promise.all(
+        [
+          projectKeys.list(),
+          projectKeys.detail(projectId),
+          projectKeys.sessions(projectId),
+        ].map((queryKey) => cache.invalidateQueries({ queryKey })),
+      );
+    },
   });
 }

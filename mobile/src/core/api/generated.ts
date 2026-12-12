@@ -390,6 +390,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/sessions/{sessionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character project ID. */
+                projectId: components["parameters"]["ProjectId"];
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a session
+         * @description Stops any running turn and removes the session, its sandbox and workspace.
+         */
+        delete: operations["deleteProjectSession"];
+        options?: never;
+        head?: never;
+        /** Star or unstar a session */
+        patch: operations["updateProjectSession"];
+        trace?: never;
+    };
     "/api/v1/git/sources": {
         parameters: {
             query?: never;
@@ -460,9 +485,20 @@ export interface components {
             updated_at: string;
         };
         ProjectList: {
+            /** @description Most recently updated starting or busy sessions across all projects. */
+            running_sessions: components["schemas"]["RunningSession"][];
             projects: components["schemas"]["Project"][];
             /** @description Cursor for the next page; null on the last page. */
             next_cursor: string | null;
+        };
+        RunningSession: {
+            id: string;
+            project_id: string;
+            project_name: string;
+            title: string;
+            busy: boolean;
+            /** Format: date-time */
+            updated_at: string;
         };
         ProjectSession: {
             /** @description 12-character session ID. */
@@ -1383,6 +1419,58 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteProjectSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character project ID. */
+                projectId: components["parameters"]["ProjectId"];
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Session deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateProjectSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character project ID. */
+                projectId: components["parameters"]["ProjectId"];
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    starred: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Session updated. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             default: components["responses"]["Problem"];
         };
     };

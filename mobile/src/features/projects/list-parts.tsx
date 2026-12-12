@@ -122,13 +122,15 @@ export function SkeletonRows({
             </HStack>
           </GroupedRow>
         ) : (
-          <Card key={i} size="sm" className="mx-4 mb-2 flex-row items-center">
-            <VStack className="flex-1 gap-2">
-              <Skeleton className="h-4 w-1/2 rounded bg-secondary" />
-              <Skeleton className="h-3 w-2/3 rounded bg-secondary" />
-            </VStack>
-            <Skeleton className="h-3 w-16 rounded bg-secondary" />
-          </Card>
+          <GroupedRow key={i} index={i} count={count} separatorInset={12}>
+            <HStack className="items-center px-3 py-3">
+              <VStack className="flex-1 gap-2">
+                <Skeleton className="h-4 w-1/2 rounded bg-secondary" />
+                <Skeleton className="h-3 w-2/3 rounded bg-secondary" />
+              </VStack>
+              <Skeleton className="h-3 w-16 rounded bg-secondary" />
+            </HStack>
+          </GroupedRow>
         ),
       )}
     </View>
