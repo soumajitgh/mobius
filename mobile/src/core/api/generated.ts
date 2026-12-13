@@ -717,7 +717,10 @@ export interface paths {
          */
         get: operations["listProjectSessions"];
         put?: never;
-        /** Start a session using the default or first available model profile */
+        /**
+         * Start session
+         * @description Starts a session using the default or first available model profile.
+         */
         post: operations["createProjectSession"];
         delete?: never;
         options?: never;
@@ -741,13 +744,16 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Delete a session
+         * Delete session
          * @description Stops any running turn and removes the session, its sandbox and workspace.
          */
         delete: operations["deleteProjectSession"];
         options?: never;
         head?: never;
-        /** Star or unstar a session */
+        /**
+         * Update session
+         * @description Stars or unstars a session.
+         */
         patch: operations["updateProjectSession"];
         trace?: never;
     };
