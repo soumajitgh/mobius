@@ -1,0 +1,115 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
+	"github.com/soumajitgh/mobius/server/internal/llm"
+	"go.uber.org/zap"
+)
+
+const llmProfilesPath = "/api/v1/llm-profiles"
+
+// LLMProfileRoutes mounts the authenticated LLM profiles REST API.
+func LLMProfileRoutes(
+	r chi.Router,
+	service *llm.Service,
+	auth, readLimit func(http.Handler) http.Handler,
+	logger *zap.SugaredLogger,
+) {
+	if service == nil {
+		return
+	}
+	protected := r.With(auth)
+	if readLimit != nil {
+		protected = protected.With(readLimit)
+	}
+	protected.Get(llmProfilesPath, func(w http.ResponseWriter, r *http.Request) {
+		owner := middleware.Principal(r).User.ID
+		profiles, err := usableLLMProfiles(r.Context(), service, owner)
+		if err != nil {
+			if logger != nil {
+				logger.Errorw("list llm profiles", "error", err)
+			}
+			WriteProblem(w, http.StatusInternalServerError, "internal_error")
+			return
+		}
+		writeJSON(w, LLMProfileList{Profiles: profiles})
+	})
+}
+
+// usableLLMProfiles returns the signed-in account's LLM profiles backed by an
+// active API-key provider connection, matching the web dashboard's selection.
+func usableLLMProfiles(ctx context.Context, service *llm.Service, owner uuid.UUID) ([]LLMProfile, error) {
+	if service == nil {
+		return []LLMProfile{}, nil
+	}
+	connections, err := service.ListConnections(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	profiles, err := service.ListProfiles(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	defaultID, _ := service.DefaultProfile(ctx, owner)
+	out := make([]LLMProfile, 0, len(profiles))
+	for _, p := range profiles {
+		i := slices.IndexFunc(connections, func(c llm.ConnectionMetadata) bool { return c.ID == p.ConnectionID })
+		if i < 0 {
+			continue
+		}
+		c := connections[i]
+		if c.AuthType != llm.AuthAPIKey || c.Disabled || c.NeedsSignIn {
+			continue
+		}
+		item := LLMProfile{
+			Id:           p.ID,
+			Name:         p.Name,
+			Model:        p.Model,
+			Provider:     c.Provider,
+			ConnectionId: p.ConnectionID,
+			IsDefault:    p.ID == defaultID,
+		}
+		if p.Thinking != "" {
+			thinking := p.Thinking
+			item.Thinking = &thinking
+		}
+		out = append(out, item)
+	}
+	slices.SortStableFunc(out, func(x, y LLMProfile) int {
+		lx := x.Name + " · " + x.Model
+		ly := y.Name + " · " + y.Model
+		return strings.Compare(lx, ly)
+	})
+	return out, nil
+}
+
+// resolveSessionProfile picks the requested profile if usable, else the
+// account's default usable profile, else the first usable profile.
+func resolveSessionProfile(ctx context.Context, service *llm.Service, owner uuid.UUID, requested string) (string, bool, error) {
+	profiles, err := usableLLMProfiles(ctx, service, owner)
+	if err != nil {
+		return "", false, err
+	}
+	if requested != "" {
+		if slices.ContainsFunc(profiles, func(p LLMProfile) bool { return p.Id == requested }) {
+			return requested, true, nil
+		}
+		return "", false, nil
+	}
+	for _, p := range profiles {
+		if p.IsDefault {
+			return p.Id, true, nil
+		}
+	}
+	if len(profiles) > 0 {
+		return profiles[0].Id, true, nil
+	}
+	return "", false, nil
+}

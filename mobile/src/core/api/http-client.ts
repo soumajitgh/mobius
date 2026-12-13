@@ -26,6 +26,7 @@ export type SessionListParams = PageParams & {
 };
 
 const DEFAULT_TIMEOUT_MS = 10_000;
+const LONG_TIMEOUT_MS = 30_000;
 const MAX_ETAG_ENTRIES = 64;
 const REFRESH_PATH = "/api/v1/auth/refresh" satisfies keyof paths;
 
@@ -48,6 +49,8 @@ export type MobiusApiClient = {
   raw: Client<paths>;
   /** Updates the active session tokens used for authenticated requests. */
   setSession: (session: PairedSession | null) => void;
+  /** Returns the current access token, optionally forcing a single-flight refresh. */
+  getAccessToken: (forceRefresh?: boolean) => Promise<string | null>;
   /** Clears cached conditional-request ETags (e.g., on unpair or pull-to-refresh). */
   clearCache: () => void;
   /** Convenience typed endpoints built on top of the shared authenticated client. */
@@ -78,7 +81,68 @@ export type MobiusApiClient = {
     listSessions: (
       projectId: string,
       params?: SessionListParams,
-    ) => Promise<components["schemas"]["ProjectSessionList"]>;
+    ) => Promise<components["schemas"]["SessionList"]>;
+  };
+  llmProfiles: {
+    list: (options?: {
+      signal?: AbortSignal;
+    }) => Promise<components["schemas"]["LLMProfileList"]>;
+  };
+  sessions: {
+    list: (
+      params?: SessionListParams & { projectId?: string },
+    ) => Promise<components["schemas"]["SessionList"]>;
+    create: (
+      body: components["schemas"]["CreateSessionInput"],
+    ) => Promise<components["schemas"]["Session"]>;
+    get: (
+      sessionId: string,
+      options?: { signal?: AbortSignal },
+    ) => Promise<components["schemas"]["Session"]>;
+    update: (
+      sessionId: string,
+      body: components["schemas"]["UpdateSessionInput"],
+    ) => Promise<components["schemas"]["Session"]>;
+    delete: (sessionId: string) => Promise<void>;
+    start: (sessionId: string) => Promise<components["schemas"]["Session"]>;
+    listEvents: (
+      sessionId: string,
+      params?: { after?: number; limit?: number; signal?: AbortSignal },
+    ) => Promise<components["schemas"]["SessionEventPage"]>;
+    sendMessage: (sessionId: string, text: string) => Promise<void>;
+    cancel: (sessionId: string) => Promise<void>;
+    replyPermission: (
+      sessionId: string,
+      itemId: string,
+      optionId: string,
+    ) => Promise<void>;
+    getChanges: (
+      sessionId: string,
+      params?: {
+        includeHunks?: boolean;
+        path?: string;
+        signal?: AbortSignal;
+      },
+    ) => Promise<components["schemas"]["SessionChanges"]>;
+    getPullRequest: (
+      sessionId: string,
+      options?: { signal?: AbortSignal },
+    ) => Promise<components["schemas"]["SessionPullRequestView"]>;
+    draftPullRequest: (
+      sessionId: string,
+    ) => Promise<components["schemas"]["SessionPRDraft"]>;
+    submitPullRequest: (
+      sessionId: string,
+      body: components["schemas"]["SubmitPullRequestInput"],
+    ) => Promise<void>;
+    syncPullRequest: (
+      sessionId: string,
+    ) => Promise<components["schemas"]["SessionPullRequestSync"]>;
+    pushBranch: (sessionId: string, commitMessage?: string) => Promise<void>;
+    getMetrics: (
+      sessionId: string,
+      params?: { after?: number; signal?: AbortSignal },
+    ) => Promise<components["schemas"]["SessionMetrics"]>;
   };
 };
 
@@ -233,8 +297,21 @@ export function createMobiusApiClient(
       return new Request(request, { headers });
     };
 
+    const pathname = request.url.split("?")[0] ?? "";
+    const isLongRoute =
+      pathname.endsWith("/changes") ||
+      pathname.endsWith("/pull-request") ||
+      pathname.endsWith("/pull-request/draft") ||
+      pathname.endsWith("/pull-request/sync");
+    const effectiveTimeout = isLongRoute
+      ? Math.max(timeoutMs, LONG_TIMEOUT_MS)
+      : timeoutMs;
+
     const initialToken = session?.accessToken;
-    let response = await fetchWithDeadline(prepare(initialToken), timeoutMs);
+    let response = await fetchWithDeadline(
+      prepare(initialToken),
+      effectiveTimeout,
+    );
 
     // Single-flight transparent refresh on 401 for authenticated requests.
     if (response.status === 401 && initialToken) {
@@ -242,7 +319,7 @@ export function createMobiusApiClient(
       if (refreshed) {
         response = await fetchWithDeadline(
           prepare(refreshed.accessToken, true),
-          timeoutMs,
+          effectiveTimeout,
         );
       }
     }
@@ -292,6 +369,13 @@ export function createMobiusApiClient(
     raw,
     setSession(next) {
       activeSession = next;
+    },
+    async getAccessToken(forceRefresh = false) {
+      const current = activeSession;
+      if (!current) return null;
+      if (!forceRefresh) return current.accessToken;
+      const refreshed = await refreshTokensOnce(current.accessToken);
+      return refreshed?.accessToken ?? null;
     },
     clearCache() {
       etagCache.clear();
@@ -379,6 +463,249 @@ export function createMobiusApiClient(
                 sort: params?.sort,
                 filter: params?.filter,
               },
+            },
+            signal: params?.signal,
+          },
+        );
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+    },
+    llmProfiles: {
+      async list(options) {
+        const { data, error, response } = await raw.GET(
+          "/api/v1/llm-profiles",
+          {
+            signal: options?.signal,
+          },
+        );
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+    },
+    sessions: {
+      async list(params) {
+        const { data, error, response } = await raw.GET("/api/v1/sessions", {
+          params: {
+            query: {
+              project_id: params?.projectId || undefined,
+              cursor: params?.cursor,
+              limit: params?.limit,
+              query: params?.query || undefined,
+              sort: params?.sort,
+              filter: params?.filter,
+            },
+          },
+          signal: params?.signal,
+        });
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+      async create(body) {
+        const { data, error, response } = await raw.POST("/api/v1/sessions", {
+          body,
+        });
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+      async get(sessionId, options) {
+        const { data, error, response } = await raw.GET(
+          "/api/v1/sessions/{sessionId}",
+          {
+            params: { path: { sessionId } },
+            signal: options?.signal,
+          },
+        );
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+      async update(sessionId, body) {
+        const { data, error, response } = await raw.PATCH(
+          "/api/v1/sessions/{sessionId}",
+          {
+            params: { path: { sessionId } },
+            body,
+          },
+        );
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+      async delete(sessionId) {
+        const { error, response } = await raw.DELETE(
+          "/api/v1/sessions/{sessionId}",
+          {
+            params: { path: { sessionId } },
+          },
+        );
+        if (!response.ok) {
+          throw apiErrorFromResponse(response, error);
+        }
+      },
+      async start(sessionId) {
+        const { data, error, response } = await raw.POST(
+          "/api/v1/sessions/{sessionId}/start",
+          {
+            params: { path: { sessionId } },
+          },
+        );
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+      async listEvents(sessionId, params) {
+        const { data, error, response } = await raw.GET(
+          "/api/v1/sessions/{sessionId}/events",
+          {
+            params: {
+              path: { sessionId },
+              query: {
+                after: params?.after,
+                limit: params?.limit,
+              },
+            },
+            signal: params?.signal,
+          },
+        );
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+      async sendMessage(sessionId, text) {
+        const { error, response } = await raw.POST(
+          "/api/v1/sessions/{sessionId}/messages",
+          {
+            params: { path: { sessionId } },
+            body: { text },
+          },
+        );
+        if (!response.ok) {
+          throw apiErrorFromResponse(response, error);
+        }
+      },
+      async cancel(sessionId) {
+        const { error, response } = await raw.POST(
+          "/api/v1/sessions/{sessionId}/cancel",
+          {
+            params: { path: { sessionId } },
+          },
+        );
+        if (!response.ok) {
+          throw apiErrorFromResponse(response, error);
+        }
+      },
+      async replyPermission(sessionId, itemId, optionId) {
+        const { error, response } = await raw.POST(
+          "/api/v1/sessions/{sessionId}/permissions/{itemId}",
+          {
+            params: { path: { sessionId, itemId } },
+            body: { option_id: optionId },
+          },
+        );
+        if (!response.ok) {
+          throw apiErrorFromResponse(response, error);
+        }
+      },
+      async getChanges(sessionId, params) {
+        const { data, error, response } = await raw.GET(
+          "/api/v1/sessions/{sessionId}/changes",
+          {
+            params: {
+              path: { sessionId },
+              query: {
+                include_hunks: params?.includeHunks,
+                path: params?.path || undefined,
+              },
+            },
+            signal: params?.signal,
+          },
+        );
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+      async getPullRequest(sessionId, options) {
+        const { data, error, response } = await raw.GET(
+          "/api/v1/sessions/{sessionId}/pull-request",
+          {
+            params: { path: { sessionId } },
+            signal: options?.signal,
+          },
+        );
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+      async draftPullRequest(sessionId) {
+        const { data, error, response } = await raw.POST(
+          "/api/v1/sessions/{sessionId}/pull-request/draft",
+          {
+            params: { path: { sessionId } },
+          },
+        );
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+      async submitPullRequest(sessionId, body) {
+        const { error, response } = await raw.POST(
+          "/api/v1/sessions/{sessionId}/pull-request",
+          {
+            params: { path: { sessionId } },
+            body,
+          },
+        );
+        if (!response.ok) {
+          throw apiErrorFromResponse(response, error);
+        }
+      },
+      async syncPullRequest(sessionId) {
+        const { data, error, response } = await raw.POST(
+          "/api/v1/sessions/{sessionId}/pull-request/sync",
+          {
+            params: { path: { sessionId } },
+          },
+        );
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+      async pushBranch(sessionId, commitMessage) {
+        const { error, response } = await raw.POST(
+          "/api/v1/sessions/{sessionId}/push",
+          {
+            params: { path: { sessionId } },
+            body: commitMessage ? { commit_message: commitMessage } : {},
+          },
+        );
+        if (!response.ok) {
+          throw apiErrorFromResponse(response, error);
+        }
+      },
+      async getMetrics(sessionId, params) {
+        const { data, error, response } = await raw.GET(
+          "/api/v1/sessions/{sessionId}/metrics",
+          {
+            params: {
+              path: { sessionId },
+              query: { after: params?.after },
             },
             signal: params?.signal,
           },

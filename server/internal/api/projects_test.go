@@ -533,13 +533,13 @@ func TestProjectSessions(t *testing.T) {
 		t.Fatalf("sessions = %+v", all)
 	}
 	first := all.Sessions[0]
-	if first.Id != "sessaaaaaaaa" || !first.Busy || !first.Starred || first.Status != api.Ready ||
+	if first.Id != "sessaaaaaaaa" || !first.Busy || !first.Starred || first.Status != api.SessionStatusReady ||
 		first.Harness != "OpenCode 2.4.5" || first.StartedAt == nil || !first.StartedAt.Equal(started) ||
 		first.PullRequest == nil || first.PullRequest.Number != 42 || first.PullRequest.State != "open" {
 		t.Fatalf("first session = %+v", first)
 	}
 	failed := all.Sessions[1]
-	if failed.Busy || failed.Starred || failed.Status != api.Failed || failed.LastError != "clone failed" ||
+	if failed.Busy || failed.Starred || failed.Status != api.SessionStatusFailed || failed.LastError != "clone failed" ||
 		failed.StartedAt != nil || failed.PullRequest != nil {
 		t.Fatalf("failed session = %+v", failed)
 	}

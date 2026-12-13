@@ -39,6 +39,9 @@ const (
 	EventPermissionResolved EventType = "permission_resolved"
 	// EventTitleChanged reports that the session's title changed, in Text.
 	EventTitleChanged EventType = "title_changed"
+	// EventStatusChanged is a transient notification that the session's
+	// lifecycle status changed (starting, ready, or failed), in Text.
+	EventStatusChanged EventType = "status_changed"
 )
 
 // Event is one entry of a session's transcript: what the user sent and what

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import * as Linking from "expo-linking";
+import { useRouter } from "expo-router";
 import { Folder, SquarePen, X } from "lucide-react-native";
 import { useState } from "react";
 import {
@@ -10,8 +10,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useAuth } from "@/core/auth/auth-context";
-import { apiErrorFromResponse, isApiError, useApiClient } from "@/core/api";
+import { isApiError, useApiClient } from "@/core/api";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { Text } from "@/components/ui/text";
 import { themeColors } from "@/core/theme/tokens";
@@ -21,20 +20,12 @@ import { ProjectIdentity } from "./project-identity";
 import { repositoryName } from "./format";
 
 export function useOpenSession() {
-  const { session } = useAuth();
-  return (project: string, id: string) => {
-    if (!session) return;
-    const path =
-      "/web/projects/" +
-      encodeURIComponent(project) +
-      "/sessions/" +
-      encodeURIComponent(id);
-    void Linking.openURL(new URL(path, session.serverUrl).href).catch(() =>
-      Alert.alert(
-        "Couldn’t open session",
-        "Open the dashboard in your browser.",
-      ),
-    );
+  const router = useRouter();
+  return (_project: string, id: string) => {
+    router.push({
+      pathname: "/sessions/[sessionId]",
+      params: { sessionId: id },
+    });
   };
 }
 
@@ -60,7 +51,7 @@ function ChooseProject({
         </Pressable>
       </View>
       <Text className="pb-3 text-sm text-muted-foreground">
-        Choose a project to start a session in your browser.
+        Choose a project to start a new coding session.
       </Text>
       <FlatList
         data={query.projects}
@@ -116,14 +107,8 @@ export function NewSession({ project }: { project?: Project }) {
   const insets = useSafeAreaInsets();
   const create = useMutation({
     retry: false,
-    mutationFn: async (projectId: string) => {
-      const { data, response, error } = await api.raw.POST(
-        "/api/v1/projects/{projectId}/sessions",
-        { params: { path: { projectId } } },
-      );
-      if (!data) throw apiErrorFromResponse(response, error);
-      return data;
-    },
+    mutationFn: (projectId: string) =>
+      api.sessions.create({ project_id: projectId }),
     onSuccess: (item) => {
       void cache.invalidateQueries({ queryKey: projectKeys.all });
       open(item.project_id, item.id);

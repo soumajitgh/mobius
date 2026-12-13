@@ -173,6 +173,9 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Session, erro
 	if !validID(req.ProjectID) || req.OwnerID == uuid.Nil || !llm.ValidID(req.ProfileID) {
 		return nil, fmt.Errorf("%w: project, owner and profile are required", ErrInvalid)
 	}
+	if req.Approval != "" && !req.Approval.valid() {
+		return nil, fmt.Errorf("%w: unknown approval policy", ErrInvalid)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.ctx.Err() != nil {
@@ -189,7 +192,7 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Session, erro
 	now := time.Now().UTC()
 	s := &Session{
 		ID: nanoid.New(), ProjectID: req.ProjectID, OwnerID: req.OwnerID, ProfileID: req.ProfileID,
-		Title: DefaultTitle, Status: Starting, CreatedAt: now, UpdatedAt: now,
+		Approval: req.Approval, Title: DefaultTitle, Status: Starting, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := insertSession(ctx, tx, s); err != nil {
 		return nil, fmt.Errorf("insert session: %w", err)
@@ -222,6 +225,7 @@ func (m *Manager) Start(ctx context.Context, id string) error {
 	if err := updateSession(ctx, m.db, s); err != nil {
 		return err
 	}
+	m.publish(s.ID, Event{Type: EventStatusChanged, Transient: true, Text: string(Starting), Time: s.UpdatedAt})
 	m.launch(*s)
 	return nil
 }
@@ -323,7 +327,9 @@ func (m *Manager) run(s Session) {
 	}
 	if err := updateSession(finish, m.db, current); err != nil {
 		m.logger.Errorw("record session start", "session", s.ID, "error", err)
+		return
 	}
+	m.publish(s.ID, Event{Type: EventStatusChanged, Transient: true, Text: string(current.Status), Time: current.UpdatedAt})
 }
 
 // exec starts the session's host, replacing a running one, and leaves it
