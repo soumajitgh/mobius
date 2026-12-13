@@ -1,7 +1,7 @@
 import {
   ChevronDown,
   ChevronLeft,
-  Ellipsis,
+  EllipsisVertical,
   RotateCw,
   Search,
   Square,
@@ -242,7 +242,7 @@ export function SessionHeader({
       )}
       {!searching && (
         <HeaderButton
-          icon={Ellipsis}
+          icon={EllipsisVertical}
           size={22}
           label="Session actions"
           onPress={onMenu}
