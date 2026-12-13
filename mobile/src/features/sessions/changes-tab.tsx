@@ -3,7 +3,6 @@ import {
   ChevronRight,
   FileCode,
   FileDiff,
-  GitBranch,
   MessageSquarePlus,
 } from "lucide-react-native";
 import React, { useState } from "react";
@@ -12,208 +11,230 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
-  TextInput,
   View,
 } from "react-native";
 
-import { HStack } from "@/components/ui/hstack";
+import { ListNotice } from "@/components/list-layout";
+import { SearchField } from "@/components/search-field";
 import { Text } from "@/components/ui/text";
 import { themeColors } from "@/core/theme/tokens";
 import { EmptyState } from "@/features/projects/list-parts";
 
+import { LineCounts } from "./review-parts";
 import type { SessionChangeFile, SessionChanges } from "./transcript";
 
 function statusBadge(status: SessionChangeFile["status"]) {
   switch (status) {
     case "added":
-      return { letter: "A", color: themeColors.statusReady };
+      return { letter: "A", word: "Added", color: themeColors.statusReady };
     case "deleted":
-      return { letter: "D", color: themeColors.destructive };
+      return { letter: "D", word: "Deleted", color: themeColors.destructive };
     case "renamed":
-      return { letter: "R", color: themeColors.statusBuilding };
+      return {
+        letter: "R",
+        word: "Renamed",
+        color: themeColors.statusBuilding,
+      };
     case "copied":
-      return { letter: "C", color: themeColors.statusBuilding };
+      return { letter: "C", word: "Copied", color: themeColors.statusBuilding };
     default:
-      return { letter: "M", color: themeColors.statusQueued };
+      return { letter: "M", word: "Modified", color: themeColors.statusQueued };
   }
 }
 
-function ChangeFileCard({
+function DiffBody({ file }: { file: SessionChangeFile }) {
+  const [revealed, setRevealed] = useState(!file.hidden_reason);
+
+  if (file.binary) {
+    return (
+      <Text className="px-4 py-3 text-[13px] text-muted-foreground">
+        Binary file changed.
+      </Text>
+    );
+  }
+  if (!revealed && file.hidden_reason) {
+    return (
+      <View className="items-start gap-2 px-4 py-3">
+        <Text className="text-[13px] leading-5 text-muted-foreground">
+          {file.hidden_reason}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setRevealed(true)}
+          className="min-h-11 justify-center rounded-xl bg-secondary px-4 active:opacity-75"
+        >
+          <Text className="font-sans-medium text-[13px] text-foreground">
+            Show diff
+          </Text>
+        </Pressable>
+      </View>
+    );
+  }
+  if (!file.hunks || file.hunks.length === 0) {
+    return (
+      <Text className="px-4 py-3 text-[13px] text-muted-foreground">
+        {file.mode_change
+          ? `Mode changed: ${file.mode_change}`
+          : "No line changes."}
+      </Text>
+    );
+  }
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+      <View className="min-w-full pb-2">
+        {file.hunks.map((hunk, hi) => (
+          <View key={hi}>
+            <View className="bg-secondary/50 px-4 py-1.5">
+              <Text className="font-mono text-[12px] text-muted-foreground">
+                {hunk.header}
+                {hunk.section ? ` ${hunk.section}` : ""}
+              </Text>
+            </View>
+            {hunk.lines.map((line, li) => {
+              // Some servers return gitdiff names instead of OpenAPI symbols.
+              const op: string = line.op;
+              const isAdd = op === "+" || op === "add";
+              const isDel = op === "-" || op === "remove";
+              return (
+                <View
+                  key={li}
+                  className={`flex-row pr-4 ${
+                    isAdd
+                      ? "bg-status-ready/12"
+                      : isDel
+                        ? "bg-destructive/12"
+                        : ""
+                  }`}
+                >
+                  <View
+                    className={`w-1 ${
+                      isAdd ? "bg-status-ready" : isDel ? "bg-destructive" : ""
+                    }`}
+                  />
+                  <Text className="w-9 pr-2 text-right font-mono text-[12px] leading-[18px] text-muted-foreground/60">
+                    {line.old_line ?? ""}
+                  </Text>
+                  <Text className="w-9 pr-2 text-right font-mono text-[12px] leading-[18px] text-muted-foreground/60">
+                    {line.new_line ?? ""}
+                  </Text>
+                  <Text
+                    className={`w-4 font-mono text-[12px] leading-[18px] ${
+                      isAdd
+                        ? "text-status-ready"
+                        : isDel
+                          ? "text-destructive"
+                          : "text-muted-foreground"
+                    }`}
+                  >
+                    {isAdd ? "+" : isDel ? "−" : " "}
+                  </Text>
+                  <Text
+                    selectable
+                    className="font-mono text-[12px] leading-[18px] text-foreground"
+                  >
+                    {line.text}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+  );
+}
+
+function ChangeFileRow({
   file,
   initial,
+  first,
   onAsk,
 }: {
   file: SessionChangeFile;
   initial: boolean;
+  first: boolean;
   onAsk: (path: string) => void;
 }) {
   const [expanded, setExpanded] = useState(initial && !file.hidden_reason);
-  const [revealed, setRevealed] = useState(!file.hidden_reason);
   const badge = statusBadge(file.status);
+  const slash = file.path.lastIndexOf("/");
+  const name = file.path.slice(slash + 1);
+  const dir = slash >= 0 ? file.path.slice(0, slash) : "";
+  const Chevron = expanded ? ChevronDown : ChevronRight;
 
   return (
-    <View className="overflow-hidden rounded-xl border border-border bg-card">
+    <View>
+      {!first ? <View className="h-px bg-border" /> : null}
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel={`${badge.word} ${file.path}, ${file.additions} added, ${file.deletions} removed`}
+        accessibilityState={{ expanded }}
         onPress={() => setExpanded((v) => !v)}
-        className="min-h-12 flex-row items-center gap-2.5 px-3 py-2.5 active:opacity-75"
+        className="min-h-16 flex-row items-center gap-3 px-4 py-3 active:opacity-60"
       >
-        {expanded ? (
-          <ChevronDown size={15} color={themeColors.mutedForeground} />
-        ) : (
-          <ChevronRight size={15} color={themeColors.mutedForeground} />
-        )}
+        <Chevron size={16} color={themeColors.mutedForeground} />
         <View
-          className="h-5 w-5 items-center justify-center rounded"
+          className="h-6 w-6 items-center justify-center rounded-md"
           style={{ backgroundColor: `${badge.color}22` }}
         >
           <Text
-            className="font-mono-semibold text-[11px]"
+            className="font-mono-semibold text-[12px]"
             style={{ color: badge.color }}
           >
             {badge.letter}
           </Text>
         </View>
-        <View className="flex-1">
+        <View className="flex-1 gap-0.5">
           <Text
             numberOfLines={1}
-            className="font-mono text-[12px] text-foreground"
+            className="font-mono-medium text-[14px] leading-5 text-foreground"
           >
-            {file.path.split("/").pop()}
+            {name}
           </Text>
-          {file.path.includes("/") && (
+          {dir ? (
             <Text
               numberOfLines={1}
               ellipsizeMode="middle"
-              className="font-mono text-[11px] text-muted-foreground"
+              className="font-mono text-[13px] leading-5 text-muted-foreground"
             >
-              {file.path.slice(0, file.path.lastIndexOf("/"))}
+              {dir}
             </Text>
-          )}
+          ) : null}
           {file.old_path ? (
             <Text
               numberOfLines={1}
-              className="font-mono text-[11px] text-muted-foreground"
+              ellipsizeMode="middle"
+              className="font-mono text-[13px] leading-5 text-muted-foreground"
             >
               from {file.old_path}
             </Text>
           ) : null}
         </View>
-        <HStack className="items-center gap-1.5">
-          {file.additions > 0 ? (
-            <Text className="font-mono text-[11px] text-status-ready">
-              +{file.additions}
-            </Text>
-          ) : null}
-          {file.deletions > 0 ? (
-            <Text className="font-mono text-[11px] text-destructive">
-              -{file.deletions}
-            </Text>
-          ) : null}
-        </HStack>
+        <LineCounts additions={file.additions} deletions={file.deletions} />
       </Pressable>
 
       {expanded ? (
-        <View className="border-t border-border bg-background">
+        <View>
+          {dir || file.old_path ? (
+            <Text
+              selectable
+              className="px-4 pb-2 font-mono text-[12px] leading-[18px] text-muted-foreground"
+            >
+              {file.path}
+            </Text>
+          ) : null}
+          <DiffBody file={file} />
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel={`Ask about ${file.path}`}
             onPress={() => onAsk(file.path)}
-            className="min-h-11 flex-row items-center gap-2 px-3"
+            className="mx-4 mb-2 min-h-11 flex-row items-center gap-2 self-start active:opacity-60"
           >
-            <MessageSquarePlus size={15} color={themeColors.primary} />
+            <MessageSquarePlus size={16} color={themeColors.primary} />
             <Text className="font-sans-medium text-[13px] text-primary">
               Ask about this file
             </Text>
           </Pressable>
-          {file.binary ? (
-            <Text className="px-3 py-3 font-mono text-[12px] text-muted-foreground">
-              Binary file changed.
-            </Text>
-          ) : !revealed && file.hidden_reason ? (
-            <View className="items-start gap-2 px-3 py-3">
-              <Text className="font-sans text-[12px] text-muted-foreground">
-                {file.hidden_reason}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setRevealed(true)}
-                className="rounded-lg border border-border bg-secondary px-3 py-1.5 active:opacity-75"
-              >
-                <Text className="font-sans-medium text-[12px] text-foreground">
-                  Show diff
-                </Text>
-              </Pressable>
-            </View>
-          ) : file.hunks && file.hunks.length > 0 ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <View className="min-w-full py-1.5">
-                {file.hunks.map((hunk, hi) => (
-                  <View key={hi}>
-                    <View className="bg-card/80 px-3 py-1">
-                      <Text className="font-mono text-[11px] text-status-building">
-                        {hunk.header}
-                        {hunk.section ? ` ${hunk.section}` : ""}
-                      </Text>
-                    </View>
-                    {hunk.lines.map((line, li) => {
-                      // Some servers return gitdiff names instead of OpenAPI symbols.
-                      const op: string = line.op;
-                      const isAdd = op === "+" || op === "add";
-                      const isDel = op === "-" || op === "remove";
-                      return (
-                        <View
-                          key={li}
-                          className={`flex-row px-2.5 py-0.5 ${
-                            isAdd
-                              ? "bg-status-ready/12"
-                              : isDel
-                                ? "bg-destructive/12"
-                                : ""
-                          }`}
-                        >
-                          <Text className="w-8 pr-2 text-right font-mono text-[11px] text-muted-foreground/60">
-                            {line.old_line ?? ""}
-                          </Text>
-                          <Text className="w-8 pr-2 text-right font-mono text-[11px] text-muted-foreground/60">
-                            {line.new_line ?? ""}
-                          </Text>
-                          <Text
-                            className={`w-4 font-mono text-[11px] ${
-                              isAdd
-                                ? "text-status-ready"
-                                : isDel
-                                  ? "text-destructive"
-                                  : "text-muted-foreground"
-                            }`}
-                          >
-                            {isAdd ? "+" : isDel ? "-" : " "}
-                          </Text>
-                          <Text
-                            selectable
-                            className={`font-mono text-[11px] leading-[17px] ${
-                              isAdd
-                                ? "text-status-ready"
-                                : isDel
-                                  ? "text-destructive"
-                                  : "text-foreground"
-                            }`}
-                          >
-                            {line.text}
-                          </Text>
-                        </View>
-                      );
-                    })}
-                  </View>
-                ))}
-              </View>
-            </ScrollView>
-          ) : (
-            <Text className="px-3 py-3 font-mono text-[12px] text-muted-foreground">
-              {file.mode_change
-                ? `Mode changed: ${file.mode_change}`
-                : "No line changes."}
-            </Text>
-          )}
         </View>
       ) : null}
     </View>
@@ -252,7 +273,10 @@ export function ChangesTab({
 
   if (isPending && !changes) {
     return (
-      <View className="flex-1 items-center justify-center gap-2">
+      <View
+        accessibilityLiveRegion="polite"
+        className="flex-1 items-center justify-center gap-2"
+      >
         <ActivityIndicator color={themeColors.primary} />
         <Text className="font-sans text-[13px] text-muted-foreground">
           Reading workspace diff…
@@ -286,7 +310,8 @@ export function ChangesTab({
     <ScrollView
       className="flex-1"
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ padding: 14, gap: 10, paddingBottom: 32 }}
+      keyboardDismissMode="on-drag"
+      contentContainerStyle={{ paddingBottom: 32 }}
       refreshControl={
         <RefreshControl
           refreshing={isRefetching}
@@ -295,49 +320,56 @@ export function ChangesTab({
         />
       }
     >
-      {changes ? (
-        <HStack className="items-center justify-between rounded-xl border border-border bg-card px-3.5 py-2.5">
-          <HStack className="flex-1 items-center gap-2">
-            <GitBranch size={14} color={themeColors.mutedForeground} />
-            <Text
-              numberOfLines={1}
-              className="shrink font-mono text-[12px] text-muted-foreground"
-            >
-              vs {changes.base || "empty"}
-            </Text>
-          </HStack>
-          <HStack className="items-center gap-2.5">
-            <Text className="font-mono text-[12px] text-foreground">
-              {changes.file_count} {changes.file_count === 1 ? "file" : "files"}
-            </Text>
-            <Text className="font-mono text-[12px] text-status-ready">
-              +{changes.additions}
-            </Text>
-            <Text className="font-mono text-[12px] text-destructive">
-              -{changes.deletions}
-            </Text>
-          </HStack>
-        </HStack>
+      {error ? (
+        <ListNotice
+          inline
+          title="Showing the last loaded diff"
+          message="The latest changes couldn't be loaded."
+          action={{ label: "Retry", onPress: onRefresh }}
+        />
       ) : null}
 
-      {files.length > 1 && (
-        <TextInput
-          value={filter}
-          onChangeText={setFilter}
-          accessibilityLabel="Filter files"
-          placeholder="Filter files by path…"
-          autoCorrect={false}
-          autoCapitalize="none"
-          clearButtonMode="while-editing"
-          placeholderTextColor={themeColors.mutedForeground}
-          className="min-h-11 px-3 rounded-xl border border-border text-foreground"
-        />
-      )}
+      {changes ? (
+        <View className="min-h-16 flex-row items-center gap-3 px-4 py-3">
+          <View className="flex-1 gap-0.5">
+            <Text className="font-sans-medium text-[15px] leading-5 text-foreground">
+              {changes.file_count} {changes.file_count === 1 ? "file" : "files"}{" "}
+              changed
+            </Text>
+            <Text
+              numberOfLines={1}
+              className="text-[13px] leading-5 text-muted-foreground"
+            >
+              Compared with{" "}
+              <Text className="font-mono text-[13px] text-muted-foreground">
+                {changes.base || "an empty tree"}
+              </Text>
+            </Text>
+          </View>
+          <LineCounts
+            additions={changes.additions}
+            deletions={changes.deletions}
+          />
+        </View>
+      ) : null}
+
+      {files.length > 1 ? (
+        <View className="flex-row px-4 pb-2">
+          <SearchField
+            value={filter}
+            onChangeText={setFilter}
+            placeholder="Filter files by path"
+          />
+        </View>
+      ) : null}
+
       {changes?.truncated ? (
-        <Text className="px-1 font-sans text-[12px] text-status-queued">
-          Some large files were omitted to keep the diff fast on mobile.
+        <Text className="px-4 pb-2 text-[13px] leading-5 text-status-queued">
+          Some large files were left out to keep the diff fast on mobile.
         </Text>
       ) : null}
+
+      <View className="h-px bg-border" />
 
       {files.length === 0 ? (
         <View className="py-12">
@@ -348,12 +380,17 @@ export function ChangesTab({
           />
         </View>
       ) : visible.length === 0 ? (
-        <Text className="text-muted-foreground">No matching files</Text>
+        <ListNotice
+          title="No matching files"
+          message={`No changed path contains “${filter.trim()}”.`}
+          action={{ label: "Clear filter", onPress: () => setFilter("") }}
+        />
       ) : (
         visible.map((file, index) => (
-          <ChangeFileCard
+          <ChangeFileRow
             key={file.path}
             file={file}
+            first={index === 0}
             initial={index === 0}
             onAsk={onAsk}
           />

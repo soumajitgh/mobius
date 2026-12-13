@@ -535,6 +535,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
               prView={prQuery.data}
               isPending={prQuery.isPending}
               isRefetching={prQuery.isRefetching}
+              error={prQuery.error}
               notReady={notReady}
               busy={busy}
               drafting={draftPR.isPending}
