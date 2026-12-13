@@ -110,27 +110,6 @@ func (e MonitoringRange) Valid() bool {
 	}
 }
 
-// Defines values for ProjectSessionStatus.
-const (
-	Failed   ProjectSessionStatus = "failed"
-	Ready    ProjectSessionStatus = "ready"
-	Starting ProjectSessionStatus = "starting"
-)
-
-// Valid indicates whether the value is a known member of the ProjectSessionStatus enum.
-func (e ProjectSessionStatus) Valid() bool {
-	switch e {
-	case Failed:
-		return true
-	case Ready:
-		return true
-	case Starting:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for SaveAgentCredentialInputProvider.
 const (
 	Anthropic  SaveAgentCredentialInputProvider = "anthropic"
@@ -149,6 +128,168 @@ func (e SaveAgentCredentialInputProvider) Valid() bool {
 	case Openai:
 		return true
 	case Openrouter:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SessionApproval.
+const (
+	Ask  SessionApproval = "ask"
+	Auto SessionApproval = "auto"
+)
+
+// Valid indicates whether the value is a known member of the SessionApproval enum.
+func (e SessionApproval) Valid() bool {
+	switch e {
+	case Ask:
+		return true
+	case Auto:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SessionChangeFileStatus.
+const (
+	Added    SessionChangeFileStatus = "added"
+	Copied   SessionChangeFileStatus = "copied"
+	Deleted  SessionChangeFileStatus = "deleted"
+	Modified SessionChangeFileStatus = "modified"
+	Renamed  SessionChangeFileStatus = "renamed"
+)
+
+// Valid indicates whether the value is a known member of the SessionChangeFileStatus enum.
+func (e SessionChangeFileStatus) Valid() bool {
+	switch e {
+	case Added:
+		return true
+	case Copied:
+		return true
+	case Deleted:
+		return true
+	case Modified:
+		return true
+	case Renamed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SessionChangeLineOp.
+const (
+	Empty SessionChangeLineOp = " "
+	Minus SessionChangeLineOp = "-"
+	Plus  SessionChangeLineOp = "+"
+)
+
+// Valid indicates whether the value is a known member of the SessionChangeLineOp enum.
+func (e SessionChangeLineOp) Valid() bool {
+	switch e {
+	case Empty:
+		return true
+	case Minus:
+		return true
+	case Plus:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SessionLifecycle.
+const (
+	SessionLifecycleFailed   SessionLifecycle = "failed"
+	SessionLifecycleIdle     SessionLifecycle = "idle"
+	SessionLifecycleLive     SessionLifecycle = "live"
+	SessionLifecycleStarting SessionLifecycle = "starting"
+	SessionLifecycleWorking  SessionLifecycle = "working"
+)
+
+// Valid indicates whether the value is a known member of the SessionLifecycle enum.
+func (e SessionLifecycle) Valid() bool {
+	switch e {
+	case SessionLifecycleFailed:
+		return true
+	case SessionLifecycleIdle:
+		return true
+	case SessionLifecycleLive:
+		return true
+	case SessionLifecycleStarting:
+		return true
+	case SessionLifecycleWorking:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SessionStatus.
+const (
+	SessionStatusFailed   SessionStatus = "failed"
+	SessionStatusReady    SessionStatus = "ready"
+	SessionStatusStarting SessionStatus = "starting"
+)
+
+// Valid indicates whether the value is a known member of the SessionStatus enum.
+func (e SessionStatus) Valid() bool {
+	switch e {
+	case SessionStatusFailed:
+		return true
+	case SessionStatusReady:
+		return true
+	case SessionStatusStarting:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SessionStreamFrameFrame.
+const (
+	Delta     SessionStreamFrameFrame = "delta"
+	Event     SessionStreamFrameFrame = "event"
+	Snapshot  SessionStreamFrameFrame = "snapshot"
+	Status    SessionStreamFrameFrame = "status"
+	Transient SessionStreamFrameFrame = "transient"
+)
+
+// Valid indicates whether the value is a known member of the SessionStreamFrameFrame enum.
+func (e SessionStreamFrameFrame) Valid() bool {
+	switch e {
+	case Delta:
+		return true
+	case Event:
+		return true
+	case Snapshot:
+		return true
+	case Status:
+		return true
+	case Transient:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SessionToolContentType.
+const (
+	Diff     SessionToolContentType = "diff"
+	Terminal SessionToolContentType = "terminal"
+	Text     SessionToolContentType = "text"
+)
+
+// Valid indicates whether the value is a known member of the SessionToolContentType enum.
+func (e SessionToolContentType) Valid() bool {
+	switch e {
+	case Diff:
+		return true
+	case Terminal:
+		return true
+	case Text:
 		return true
 	default:
 		return false
@@ -206,6 +347,16 @@ type CreateProjectInput struct {
 	// RepositoryUrl Credential-free HTTPS Git remote, such as a clone_url from the repository search.
 	RepositoryUrl     *string `json:"repository_url,omitempty"`
 	SetupInstructions *string `json:"setup_instructions,omitempty"`
+}
+
+// CreateSessionInput defines model for CreateSessionInput.
+type CreateSessionInput struct {
+	// Approval auto runs allowed tools without asking; ask requests user confirmation before shell commands and edits.
+	Approval *SessionApproval `json:"approval,omitempty"`
+
+	// ProfileId Optional LLM profile ID; defaults to the account default or first usable profile.
+	ProfileId *string `json:"profile_id,omitempty"`
+	ProjectId string  `json:"project_id"`
 }
 
 // EventPage defines model for EventPage.
@@ -277,6 +428,22 @@ type HealthStatus string
 // InstanceStatus defines model for InstanceStatus.
 type InstanceStatus struct {
 	Initialized bool `json:"initialized"`
+}
+
+// LLMProfile defines model for LLMProfile.
+type LLMProfile struct {
+	ConnectionId string  `json:"connection_id"`
+	Id           string  `json:"id"`
+	IsDefault    bool    `json:"is_default"`
+	Model        string  `json:"model"`
+	Name         string  `json:"name"`
+	Provider     string  `json:"provider"`
+	Thinking     *string `json:"thinking,omitempty"`
+}
+
+// LLMProfileList defines model for LLMProfileList.
+type LLMProfileList struct {
+	Profiles []LLMProfile `json:"profiles"`
 }
 
 // LoginInput defines model for LoginInput.
@@ -458,54 +625,24 @@ type ProjectList struct {
 }
 
 // ProjectSession defines model for ProjectSession.
-type ProjectSession struct {
-	// Busy True while the agent is running a turn.
-	Busy      bool      `json:"busy"`
-	CreatedAt time.Time `json:"created_at"`
-
-	// Harness Harness that last started, such as "OpenCode 2.4.5"; empty if none has.
-	Harness string `json:"harness"`
-
-	// Id 12-character session ID.
-	Id string `json:"id"`
-
-	// LastError Why the latest start failed; empty otherwise.
-	LastError string `json:"last_error"`
-	ProjectId string `json:"project_id"`
-
-	// ProjectName Included in the cross-project session feed.
-	ProjectName *string `json:"project_name,omitempty"`
-
-	// PullRequest Pull request opened from the session's branch, if any.
-	PullRequest *SessionPullRequest `json:"pull_request"`
-
-	// Starred True when the session is pinned under its project.
-	Starred bool `json:"starred"`
-
-	// StartedAt When the harness last started; null if it never has.
-	StartedAt *time.Time `json:"started_at"`
-
-	// Status starting while the workspace and harness start, ready once the harness runs, failed when the latest start failed.
-	Status ProjectSessionStatus `json:"status"`
-
-	// Title Session title; empty until the session is named.
-	Title     string    `json:"title"`
-	UpdatedAt time.Time `json:"updated_at"`
-}
-
-// ProjectSessionStatus starting while the workspace and harness start, ready once the harness runs, failed when the latest start failed.
-type ProjectSessionStatus string
+type ProjectSession = Session
 
 // ProjectSessionList defines model for ProjectSessionList.
-type ProjectSessionList struct {
-	// NextCursor Cursor for the next page; null on the last page.
-	NextCursor *string          `json:"next_cursor"`
-	Sessions   []ProjectSession `json:"sessions"`
+type ProjectSessionList = SessionList
+
+// PushBranchInput defines model for PushBranchInput.
+type PushBranchInput struct {
+	CommitMessage *string `json:"commit_message,omitempty"`
 }
 
 // RefreshInput defines model for RefreshInput.
 type RefreshInput struct {
 	RefreshToken string `json:"refresh_token"`
+}
+
+// ReplyPermissionInput defines model for ReplyPermissionInput.
+type ReplyPermissionInput struct {
+	OptionId string `json:"option_id"`
 }
 
 // RunningSession defines model for RunningSession.
@@ -528,21 +665,304 @@ type SaveAgentCredentialInput struct {
 // SaveAgentCredentialInputProvider defines model for SaveAgentCredentialInput.Provider.
 type SaveAgentCredentialInputProvider string
 
+// SendMessageInput defines model for SendMessageInput.
+type SendMessageInput struct {
+	Text string `json:"text"`
+}
+
+// Session defines model for Session.
+type Session struct {
+	// Approval auto runs allowed tools without asking; ask requests user confirmation before shell commands and edits.
+	Approval SessionApproval `json:"approval"`
+
+	// Branch Git branch name dedicated to this session.
+	Branch string `json:"branch"`
+
+	// Busy True while the agent is running a turn.
+	Busy      bool      `json:"busy"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// Harness Harness that last started, such as "OpenCode 2.4.5"; empty if none has.
+	Harness string `json:"harness"`
+
+	// Id 12-character session ID.
+	Id string `json:"id"`
+
+	// LastError Why the latest start failed; empty otherwise.
+	LastError string `json:"last_error"`
+
+	// Lifecycle Live sandbox lifecycle state: starting while provisioning, working while a turn runs, live when the harness is warm and ready, idle when ready with a stopped container, failed when the last start failed.
+	Lifecycle SessionLifecycle `json:"lifecycle"`
+
+	// Live True while the sandbox container and harness are running.
+	Live bool `json:"live"`
+
+	// ProfileId ID of the LLM profile configured for this session.
+	ProfileId string `json:"profile_id"`
+	ProjectId string `json:"project_id"`
+
+	// ProjectName Name of the project this session belongs to, when available.
+	ProjectName *string `json:"project_name,omitempty"`
+
+	// PullRequest Pull request opened from the session's branch, if any.
+	PullRequest *SessionPullRequest `json:"pull_request"`
+
+	// Starred True when the session is pinned under its project.
+	Starred bool `json:"starred"`
+
+	// StartedAt When the harness last started; null if it never has.
+	StartedAt *time.Time `json:"started_at"`
+
+	// Status starting while the workspace and harness start, ready once the harness runs, failed when the latest start failed.
+	Status SessionStatus `json:"status"`
+
+	// Title Session title; empty until the session is named.
+	Title     string    `json:"title"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// SessionApproval auto runs allowed tools without asking; ask requests user confirmation before shell commands and edits.
+type SessionApproval string
+
+// SessionChangeFile defines model for SessionChangeFile.
+type SessionChangeFile struct {
+	Additions    int                     `json:"additions"`
+	Binary       bool                    `json:"binary"`
+	Deletions    int                     `json:"deletions"`
+	Dir          string                  `json:"dir"`
+	Fingerprint  string                  `json:"fingerprint"`
+	HiddenReason *string                 `json:"hidden_reason,omitempty"`
+	Hunks        *[]SessionChangeHunk    `json:"hunks,omitempty"`
+	ModeChange   string                  `json:"mode_change"`
+	Name         string                  `json:"name"`
+	OldPath      *string                 `json:"old_path,omitempty"`
+	Path         string                  `json:"path"`
+	Status       SessionChangeFileStatus `json:"status"`
+	Truncated    bool                    `json:"truncated"`
+}
+
+// SessionChangeFileStatus defines model for SessionChangeFile.Status.
+type SessionChangeFileStatus string
+
+// SessionChangeHunk defines model for SessionChangeHunk.
+type SessionChangeHunk struct {
+	Header  string              `json:"header"`
+	Lines   []SessionChangeLine `json:"lines"`
+	Section *string             `json:"section,omitempty"`
+}
+
+// SessionChangeLine defines model for SessionChangeLine.
+type SessionChangeLine struct {
+	NewLine   *int                `json:"new_line"`
+	NoNewline *bool               `json:"no_newline,omitempty"`
+	OldLine   *int                `json:"old_line"`
+	Op        SessionChangeLineOp `json:"op"`
+	Text      string              `json:"text"`
+}
+
+// SessionChangeLineOp defines model for SessionChangeLine.Op.
+type SessionChangeLineOp string
+
+// SessionChanges defines model for SessionChanges.
+type SessionChanges struct {
+	Additions int                 `json:"additions"`
+	Base      string              `json:"base"`
+	Deletions int                 `json:"deletions"`
+	FileCount int                 `json:"file_count"`
+	Files     []SessionChangeFile `json:"files"`
+	Truncated bool                `json:"truncated"`
+}
+
+// SessionEvent defines model for SessionEvent.
+type SessionEvent struct {
+	Delta      *bool               `json:"delta,omitempty"`
+	ItemId     *string             `json:"item_id,omitempty"`
+	Permission *SessionPermission  `json:"permission,omitempty"`
+	Plan       *[]SessionPlanEntry `json:"plan,omitempty"`
+	Profile    *SessionProfileRef  `json:"profile,omitempty"`
+
+	// Seq Monotonically increasing sequence number for persisted events; 0 for ephemeral deltas and transients.
+	Seq        int64            `json:"seq"`
+	StopReason *string          `json:"stop_reason,omitempty"`
+	Text       *string          `json:"text,omitempty"`
+	Time       time.Time        `json:"time"`
+	Tool       *SessionToolCall `json:"tool,omitempty"`
+	Transient  *bool            `json:"transient,omitempty"`
+	Truncated  *bool            `json:"truncated,omitempty"`
+
+	// Type Event type such as user_message, agent_message, agent_thought, tool_call, plan, turn_started, turn_ended, error, profile_changed, approval_changed, permission_requested, permission_resolved, title_changed.
+	Type string `json:"type"`
+}
+
+// SessionEventPage defines model for SessionEventPage.
+type SessionEventPage struct {
+	Events    []SessionEvent `json:"events"`
+	HasMore   bool           `json:"has_more"`
+	LatestSeq int64          `json:"latest_seq"`
+	Running   bool           `json:"running"`
+
+	// Status starting while the workspace and harness start, ready once the harness runs, failed when the latest start failed.
+	Status SessionStatus `json:"status"`
+}
+
+// SessionGitCommit defines model for SessionGitCommit.
+type SessionGitCommit struct {
+	Base         bool   `json:"base"`
+	Hash         string `json:"hash"`
+	RelativeTime string `json:"relative_time"`
+	Subject      string `json:"subject"`
+}
+
+// SessionLifecycle Live sandbox lifecycle state: starting while provisioning, working while a turn runs, live when the harness is warm and ready, idle when ready with a stopped container, failed when the last start failed.
+type SessionLifecycle string
+
+// SessionList defines model for SessionList.
+type SessionList struct {
+	// NextCursor Cursor for the next page; null on the last page.
+	NextCursor *string   `json:"next_cursor"`
+	Sessions   []Session `json:"sessions"`
+}
+
+// SessionMetrics defines model for SessionMetrics.
+type SessionMetrics struct {
+	Cpu           MonitoringSeriesColumn `json:"cpu"`
+	CpuLimit      float32                `json:"cpu_limit"`
+	GapMs         int64                  `json:"gap_ms"`
+	Mem           MonitoringSeriesColumn `json:"mem"`
+	MemLimitBytes int64                  `json:"mem_limit_bytes"`
+	NowMs         int64                  `json:"now_ms"`
+	PollMs        int64                  `json:"poll_ms"`
+	SpanMs        int64                  `json:"span_ms"`
+	Timestamps    []int64                `json:"timestamps"`
+}
+
+// SessionPRDraft defines model for SessionPRDraft.
+type SessionPRDraft struct {
+	Additions      int                `json:"additions"`
+	Base           string             `json:"base"`
+	Body           string             `json:"body"`
+	Branch         string             `json:"branch"`
+	CommitMessage  string             `json:"commit_message"`
+	Commits        []SessionGitCommit `json:"commits"`
+	Deletions      int                `json:"deletions"`
+	Files          int                `json:"files"`
+	Generated      bool               `json:"generated"`
+	HasUncommitted bool               `json:"has_uncommitted"`
+	Title          string             `json:"title"`
+}
+
+// SessionPermission defines model for SessionPermission.
+type SessionPermission struct {
+	Cancelled *bool                     `json:"cancelled,omitempty"`
+	Options   []SessionPermissionOption `json:"options"`
+	Selected  *string                   `json:"selected,omitempty"`
+}
+
+// SessionPermissionOption defines model for SessionPermissionOption.
+type SessionPermissionOption struct {
+	Allows bool   `json:"allows"`
+	Id     string `json:"id"`
+
+	// Kind ACP permission option kind, such as allow_once, allow_always, reject_once, reject_always.
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+}
+
+// SessionPlanEntry defines model for SessionPlanEntry.
+type SessionPlanEntry struct {
+	Content  string  `json:"content"`
+	Priority *string `json:"priority,omitempty"`
+	Status   *string `json:"status,omitempty"`
+}
+
+// SessionProfileRef defines model for SessionProfileRef.
+type SessionProfileRef struct {
+	Id    string  `json:"id"`
+	Model *string `json:"model,omitempty"`
+	Name  *string `json:"name,omitempty"`
+}
+
 // SessionPullRequest defines model for SessionPullRequest.
 type SessionPullRequest struct {
-	Number int `json:"number"`
+	// Base Target base branch of the pull request.
+	Base   *string `json:"base,omitempty"`
+	Number int     `json:"number"`
 
 	// State Provider state, such as open, closed, merged or draft.
 	State string `json:"state"`
-	Title string `json:"title"`
-	Url   string `json:"url"`
+
+	// SyncedAt When pull request metadata was last synced from the provider.
+	SyncedAt *time.Time `json:"synced_at"`
+	Title    string     `json:"title"`
+	Url      string     `json:"url"`
 }
+
+// SessionPullRequestSync defines model for SessionPullRequestSync.
+type SessionPullRequestSync struct {
+	PullRequest *SessionPullRequest `json:"pull_request"`
+}
+
+// SessionPullRequestView defines model for SessionPullRequestView.
+type SessionPullRequestView struct {
+	Base           string              `json:"base"`
+	Branch         string              `json:"branch"`
+	Busy           bool                `json:"busy"`
+	Commits        []SessionGitCommit  `json:"commits"`
+	GitConnected   bool                `json:"git_connected"`
+	HasUncommitted bool                `json:"has_uncommitted"`
+	PullRequest    *SessionPullRequest `json:"pull_request"`
+}
+
+// SessionStatus starting while the workspace and harness start, ready once the harness runs, failed when the latest start failed.
+type SessionStatus string
+
+// SessionStreamFrame JSON frame sent over the /api/v1/sessions/{sessionId}/stream WebSocket.
+type SessionStreamFrame struct {
+	Event     *SessionEvent           `json:"event,omitempty"`
+	Frame     SessionStreamFrameFrame `json:"frame"`
+	LatestSeq *int64                  `json:"latest_seq,omitempty"`
+	Session   *Session                `json:"session,omitempty"`
+}
+
+// SessionStreamFrameFrame defines model for SessionStreamFrame.Frame.
+type SessionStreamFrameFrame string
+
+// SessionToolCall defines model for SessionToolCall.
+type SessionToolCall struct {
+	Content   *[]SessionToolContent `json:"content,omitempty"`
+	Kind      *string               `json:"kind,omitempty"`
+	Locations *[]string             `json:"locations,omitempty"`
+	Status    *string               `json:"status,omitempty"`
+	Title     *string               `json:"title,omitempty"`
+}
+
+// SessionToolContent defines model for SessionToolContent.
+type SessionToolContent struct {
+	NewText   *string                `json:"new_text,omitempty"`
+	OldText   *string                `json:"old_text,omitempty"`
+	Path      *string                `json:"path,omitempty"`
+	Text      *string                `json:"text,omitempty"`
+	Truncated *bool                  `json:"truncated,omitempty"`
+	Type      SessionToolContentType `json:"type"`
+}
+
+// SessionToolContentType defines model for SessionToolContent.Type.
+type SessionToolContentType string
 
 // SetupInput defines model for SetupInput.
 type SetupInput struct {
 	Email                openapi_types.Email `json:"email"`
 	Password             string              `json:"password"`
 	PasswordConfirmation string              `json:"password_confirmation"`
+}
+
+// SubmitPullRequestInput defines model for SubmitPullRequestInput.
+type SubmitPullRequestInput struct {
+	Base          *string `json:"base,omitempty"`
+	Body          *string `json:"body,omitempty"`
+	CommitMessage *string `json:"commit_message,omitempty"`
+	Draft         *bool   `json:"draft,omitempty"`
+	Title         string  `json:"title"`
 }
 
 // SystemEvent See api/events/event.schema.json for the known versioned payload.
@@ -597,11 +1017,23 @@ type UpdateProjectInput struct {
 	Starred *bool `json:"starred,omitempty"`
 }
 
+// UpdateSessionInput defines model for UpdateSessionInput.
+type UpdateSessionInput struct {
+	// Approval auto runs allowed tools without asking; ask requests user confirmation before shell commands and edits.
+	Approval  *SessionApproval `json:"approval,omitempty"`
+	ProfileId *string          `json:"profile_id,omitempty"`
+	Starred   *bool            `json:"starred,omitempty"`
+	Title     *string          `json:"title,omitempty"`
+}
+
 // PageCursor defines model for PageCursor.
 type PageCursor = string
 
 // ProjectId defines model for ProjectId.
 type ProjectId = string
+
+// SessionId defines model for SessionId.
+type SessionId = string
 
 // GetSystemEventsParams defines parameters for GetSystemEvents.
 type GetSystemEventsParams struct {

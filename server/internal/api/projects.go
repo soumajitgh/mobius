@@ -99,7 +99,6 @@ func ProjectRoutes(
 	reads.Get(projectsPath, h.list)
 	writes.Post(projectsPath, h.create)
 	reads.Get(projectsPath+"/{projectId}", h.get)
-	reads.Get("/api/v1/sessions", h.sessionList)
 	writes.Post(projectsPath+"/{projectId}/sessions", h.createSession)
 	reads.Get(projectsPath+"/{projectId}/sessions", h.sessionList)
 	protected.Patch(projectsPath+"/{projectId}/sessions/{sessionId}", h.changeSession)
@@ -291,7 +290,7 @@ func (h projectHandlers) createSession(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(sessionView(*item, false))
+	_ = json.NewEncoder(w).Encode(sessionViewFor(*item, h.sessions, p.Name))
 }
 
 // sessionList lists a page of the project's sessions, narrowed by query and
@@ -320,9 +319,11 @@ func (h projectHandlers) sessionList(w http.ResponseWriter, r *http.Request) {
 		for _, p := range projects {
 			names[p.ID] = p.Name
 		}
-	} else if _, err := h.projects.Get(r.Context(), id); err != nil {
+	} else if p, err := h.projects.Get(r.Context(), id); err != nil {
 		h.fail(w, "get project for sessions", err)
 		return
+	} else {
+		names[p.ID] = p.Name
 	}
 	var err error
 	var list []session.Session
@@ -349,13 +350,9 @@ func (h projectHandlers) sessionList(w http.ResponseWriter, r *http.Request) {
 		}
 		return pageKey{at: s.CreatedAt, id: s.ID}
 	}, page)
-	out := ProjectSessionList{Sessions: make([]ProjectSession, 0, len(items)), NextCursor: next}
+	out := SessionList{Sessions: make([]Session, 0, len(items)), NextCursor: next}
 	for _, s := range items {
-		view := sessionView(s, busy(s))
-		if name, ok := names[s.ProjectID]; ok {
-			view.ProjectName = &name
-		}
-		out.Sessions = append(out.Sessions, view)
+		out.Sessions = append(out.Sessions, sessionViewFor(s, h.sessions, names[s.ProjectID]))
 	}
 	writeJSON(w, out)
 }
@@ -419,22 +416,6 @@ func (p sessionParams) keep(s session.Session, busy bool) bool {
 		return !active
 	}
 	return true
-}
-
-func sessionView(s session.Session, busy bool) ProjectSession {
-	view := ProjectSession{
-		Id: s.ID, ProjectId: s.ProjectID, Title: s.Title, Status: ProjectSessionStatus(s.Status),
-		Busy: busy, Starred: s.Starred(), Harness: s.Harness, LastError: s.LastError,
-		CreatedAt: s.CreatedAt.UTC(), UpdatedAt: s.UpdatedAt.UTC(),
-	}
-	if !s.StartedAt.IsZero() {
-		started := s.StartedAt.UTC()
-		view.StartedAt = &started
-	}
-	if s.PR != nil {
-		view.PullRequest = &SessionPullRequest{Number: s.PR.Number, Url: s.PR.URL, State: s.PR.State, Title: s.PR.Title}
-	}
-	return view
 }
 
 // respond writes the project with its session stats.

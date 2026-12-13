@@ -88,6 +88,7 @@ type CreateRequest struct {
 	ProjectID string
 	OwnerID   uuid.UUID
 	ProfileID string
+	Approval  Approval
 }
 
 func validID(id string) bool { return nanoid.Valid(id) }

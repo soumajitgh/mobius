@@ -68,6 +68,18 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 	bearer := func(next http.Handler) http.Handler {
 		return identitymw.Initialized(identityService)(identitymw.Bearer(identityService)(next))
 	}
+	sessionDeps := api.SessionDependencies{
+		Projects:      projects.Manager,
+		Sessions:      projects.Sessions,
+		Conversations: projects.Conversations,
+		LLM:           llmService,
+		Profile:       web.DefaultSessionProfile(llmService),
+		Git:           gitService,
+		Monitor:       monitor,
+		Identity:      identityService,
+		Stopping:      ctx,
+		Logger:        logger,
+	}
 	r.Group(func(ordinary chi.Router) {
 		ordinary.Use(middleware.Timeout(10 * time.Second))
 		ordinary.Use(identitymw.APISecurity)
@@ -88,9 +100,15 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 			api.AgentCredentials(ordinary, llmService, identityService, limit)
 		}
 		if identityService != nil {
+			if llmService != nil {
+				api.LLMProfileRoutes(ordinary, llmService, bearer, readLimit, logger)
+			}
 			api.MonitoringRoutes(ordinary, service, monitor, projects.Manager, projects.Sessions, bearer, readLimit, logger)
 			if projects.Manager != nil {
 				api.ProjectRoutes(ordinary, projects.Manager, projects.Sessions, web.DefaultSessionProfile(llmService), bearer, limit, readLimit, logger)
+			}
+			if projects.Sessions != nil {
+				api.SessionRoutes(ordinary, sessionDeps, bearer, limit, readLimit)
 			}
 			if gitService != nil {
 				api.GitRoutes(ordinary, gitService, bearer, readLimit, logger)
@@ -100,6 +118,15 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 			BaseRouter: ordinary, ErrorHandlerFunc: api.InvalidParams,
 		})
 	})
+	if identityService != nil && projects.Sessions != nil {
+		r.Group(func(longAPI chi.Router) {
+			longAPI.Use(middleware.Timeout(30 * time.Second))
+			longAPI.Use(identitymw.APISecurity)
+			longAPI.Use(middleware.Compress(5, "application/json", "application/problem+json"))
+			api.SessionLongRoutes(longAPI, sessionDeps, bearer, limit, readLimit)
+		})
+		api.SessionStreamRoutes(r, sessionDeps)
+	}
 	// The dashboard bounds its own requests: session event streams stay open.
 	r.Mount("/web", web.Routes(ctx, service, identityService, llmService, gitService, projects, monitor, limit, logger))
 	r.Get("/api/v1/system/stream", stream.ServeHTTP)
