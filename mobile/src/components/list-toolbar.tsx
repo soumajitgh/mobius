@@ -144,7 +144,6 @@ export function ListToolbar<F extends string, S extends string>({
       ) : null}
       {open ? (
         <BottomSheet close={() => setOpen(false)}>
-          {" "}
           <View className="min-h-16 flex-row items-center justify-between">
             <Text className="font-sans-semibold text-lg">Filter and sort</Text>
             <Pressable

@@ -99,27 +99,3 @@ export function repositoryWebUrl(raw: string): string | null {
   const label = repositoryLabel(raw);
   return label ? `https://${label.host}/${label.path}` : null;
 }
-
-/** Use calendar boundaries so even a daylight-saving change keeps days separate. */
-export function dateGroup(iso: string, now = Date.now()): string {
-  const date = new Date(iso);
-  if (!Number.isFinite(date.getTime())) return "Earlier";
-  const today = new Date(now);
-  if (date.toDateString() === today.toDateString()) return "Today";
-  const yesterday = new Date(now);
-  yesterday.setDate(today.getDate() - 1);
-  if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
-  return date.toLocaleDateString([], {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    year: date.getFullYear() === today.getFullYear() ? undefined : "numeric",
-  });
-}
-
-export function sessionClock(iso: string) {
-  const date = new Date(iso);
-  return Number.isFinite(date.getTime())
-    ? date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
-    : "";
-}

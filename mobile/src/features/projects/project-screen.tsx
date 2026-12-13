@@ -1,11 +1,10 @@
+import { onlineManager } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import * as Linking from "expo-linking";
 import { useRouter, useFocusEffect } from "expo-router";
 import {
-  MessageSquare,
   ArrowUpRight,
   ChevronLeft,
-  CloudOff,
   EllipsisVertical,
   CircleCheck,
   Circle,
@@ -14,11 +13,15 @@ import {
   Trash2,
   StarOff,
   FolderX,
-  MessageSquareDashed,
-  SearchX,
   Star,
 } from "lucide-react-native";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   Alert,
   Pressable,
@@ -32,8 +35,13 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { BottomSheet } from "@/components/bottom-sheet";
-import { ErrorSnackbar } from "@/components/error-snackbar";
-import { GroupedRow } from "@/components/grouped-list";
+import { SessionNotice } from "./session-list-state";
+import {
+  groupSessions,
+  sessionTime,
+  sessionClock,
+  sessionListState,
+} from "./session-list";
 import { IconButton } from "@/components/icon-button";
 import { OptionSheet, type Option } from "@/components/option-sheet";
 import { ListToolbar } from "@/components/list-toolbar";
@@ -47,18 +55,8 @@ import { isApiError } from "@/core/api";
 import { useSettings } from "@/core/settings";
 import { themeColors } from "@/core/theme/tokens";
 
-import {
-  dateGroup,
-  repositoryName,
-  repositoryWebUrl,
-  spokenTime,
-} from "./format";
-import {
-  EmptyState,
-  PageFooter,
-  SESSION_INSET,
-  SkeletonRows,
-} from "./list-parts";
+import { repositoryName, repositoryWebUrl, spokenTime } from "./format";
+import { EmptyState, PageFooter, SessionSkeleton } from "./list-parts";
 import { ProjectIdentity } from "./project-identity";
 import { PullRequestMark, sessionState, StatusDot } from "./status";
 import {
@@ -106,9 +104,25 @@ function useDebounced<T>(value: T, delayMs: number): T {
   return debounced;
 }
 
-/** The time a session is grouped and labelled by under a sort order. */
-function sessionTime(s: ProjectSession, sort: SessionSort): string {
-  return sort === "recent" ? s.updated_at : s.created_at;
+const subscribeOnline = (listener: () => void) =>
+  onlineManager.subscribe(listener);
+const isOnline = () => onlineManager.isOnline();
+
+// Regroup cached results after midnight, including when returning from background.
+function localMidnight() {
+  return new Date().setHours(0, 0, 0, 0);
+}
+function useLocalDay() {
+  const [day, setDay] = useState(localMidnight);
+  useFocusEffect(
+    useCallback(() => {
+      const update = () => setDay(localMidnight());
+      update();
+      const timer = setInterval(update, 60_000);
+      return () => clearInterval(timer);
+    }, []),
+  );
+  return day;
 }
 
 export function ProjectScreen({
@@ -119,6 +133,8 @@ export function ProjectScreen({
   initialFilter?: "all" | "active";
 }) {
   const router = useRouter();
+  const online = useSyncExternalStore(subscribeOnline, isOnline, isOnline);
+  const day = useLocalDay();
   const { settings } = useSettings();
   const haptics = settings.hapticsEnabled;
 
@@ -135,17 +151,18 @@ export function ProjectScreen({
     sort,
     filter: filter === "all" ? undefined : filter,
   });
+  const offline = !online || sessionsQuery.isPaused;
   const star = useStarProject(projectId);
   const { sessions, fetchNextPage, hasNextPage, isFetchingNextPage } =
     sessionsQuery;
   const [refreshing, setRefreshing] = useState(false);
-  const [dismissedError, setDismissedError] = useState<unknown>(null);
 
   const project = projectQuery.data;
   const notFound =
     isApiError(projectQuery.error) && projectQuery.error.status === 404;
 
   const onRefresh = useCallback(async () => {
+    if (offline || refreshing) return;
     setRefreshing(true);
     try {
       await Promise.all([
@@ -155,7 +172,7 @@ export function ProjectScreen({
     } finally {
       setRefreshing(false);
     }
-  }, [projectId, projectQuery, sessionsQuery]);
+  }, [projectId, projectQuery, sessionsQuery, offline, refreshing]);
 
   const goBack = useCallback(() => {
     if (router.canGoBack()) router.back();
@@ -172,42 +189,31 @@ export function ProjectScreen({
     star.mutate(!project.starred);
   }, [haptics, project, star]);
 
-  const loadMore = useCallback(() => {
-    if (
-      hasNextPage &&
-      !isFetchingNextPage &&
-      !sessionsQuery.isFetchNextPageError
-    ) {
-      void fetchNextPage();
-    }
-  }, [
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
-    sessionsQuery.isFetchNextPageError,
-  ]);
-
-  // Day groups, as in mail and chat history lists. Sessions arrive sorted,
-  // so equal labels are always adjacent.
-  const sections = useMemo(() => {
-    const out: { title: string; data: ProjectSession[] }[] = [];
-    for (const s of sessions) {
-      const title = dateGroup(sessionTime(s, sort));
-      const last = out[out.length - 1];
-      if (last && last.title === title) last.data.push(s);
-      else out.push({ title, data: [s] });
-    }
-    return out;
-  }, [sessions, sort]);
-
-  const error = projectQuery.error ?? sessionsQuery.error ?? star.error;
-  const snackbar =
-    error &&
-    !notFound &&
-    (project || sessions.length > 0) &&
-    error !== dismissedError
-      ? errorMessage(error, "Could not refresh the project.")
-      : null;
+  const searchBusy = search.trim() !== query || sessionsQuery.isPlaceholderData;
+  const listState = sessionListState({
+    offline,
+    count: sessions.length,
+    pending: sessionsQuery.isPending,
+    error: sessionsQuery.isError,
+    placeholder: searchBusy,
+    searching,
+    filtered: filter !== "all",
+  });
+  const sections = useMemo(
+    () => (listState === "rows" ? groupSessions(sessions, sort, day) : []),
+    [sessions, sort, day, listState],
+  );
+  const canPage =
+    !!hasNextPage && !offline && !searchBusy && !sessionsQuery.isFetching;
+  const loadMore = () => {
+    if (canPage && !sessionsQuery.isFetchNextPageError) void fetchNextPage();
+  };
+  const retry = { label: "Try again", onPress: () => void onRefresh() };
+  const refreshFailed =
+    (listState === "rows" && sessionsQuery.isRefetchError) ||
+    (projectQuery.isError && listState !== "error");
+  const projectUnavailable =
+    projectQuery.isError && !project && !sessions.length && !offline;
 
   const change = useChangeSessions();
   const [selection, setSelection] = useState<Set<string>>(new Set());
@@ -241,6 +247,10 @@ export function ProjectScreen({
     confirmed = false,
   ) {
     if (pending || !targets.length) return;
+    if (offline) {
+      Alert.alert("You’re offline", "Reconnect before updating sessions.");
+      return;
+    }
     if (action === "delete" && !confirmed) {
       setDeleting(targets);
       return;
@@ -276,15 +286,95 @@ export function ProjectScreen({
     );
   }
 
-  const more = Boolean(hasNextPage);
-  // A new search keeps the previous results on screen until it loads.
-  const searchBusy = sessionsQuery.isPlaceholderData || search.trim() !== query;
+  const empty = () => {
+    if (projectUnavailable)
+      return (
+        <SessionNotice
+          title="Couldn’t load project"
+          message={errorMessage(
+            projectQuery.error,
+            "Check your connection and try again.",
+          )}
+          action={retry}
+        />
+      );
+    switch (listState) {
+      case "offline":
+        return (
+          <SessionNotice
+            title="You’re offline"
+            message="Sessions will load when you reconnect."
+          />
+        );
+      case "loading":
+        return <SessionSkeleton />;
+      case "error":
+        return (
+          <SessionNotice
+            title="Couldn’t load sessions"
+            message={errorMessage(
+              sessionsQuery.error,
+              "Check your connection and try again.",
+            )}
+            action={retry}
+          />
+        );
+      case "noMatches":
+        return (
+          <SessionNotice
+            title="No matching sessions"
+            message={`No results for “${query}” in this view.`}
+            action={{ label: "Clear search", onPress: () => setSearch("") }}
+          />
+        );
+      case "filtered":
+        return (
+          <SessionNotice
+            title={
+              filter === "pull_request"
+                ? "No open or draft pull requests"
+                : `No ${filter} sessions`
+            }
+            action={{
+              label: "Show all sessions",
+              onPress: () => setFilter("all"),
+            }}
+          />
+        );
+      case "empty":
+        return (
+          <SessionNotice
+            title="No sessions yet"
+            message={
+              projectId
+                ? "Start a coding session in this project."
+                : "Choose a project to start your first coding session."
+            }
+          />
+        );
+      default:
+        return undefined;
+    }
+  };
   return (
     <SafeAreaView edges={["top"]} className="flex-1 bg-background">
+      <View
+        pointerEvents="none"
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          top: 0,
+          height: 126,
+          backgroundImage: "linear-gradient(178deg, #1e1e24, #10111400)",
+        }}
+      />
       {pending ? (
         <HStack className="min-h-14 items-center justify-center gap-2">
           <ActivityIndicator />
-          <Text className="text-sm">Updating sessions…</Text>
+          <Text className="text-sm">
+            {change.isPaused ? "Waiting to reconnect…" : "Updating sessions…"}
+          </Text>
         </HStack>
       ) : selecting ? (
         <HStack className="min-h-14 items-center gap-2 border-b border-border px-3">
@@ -304,6 +394,7 @@ export function ProjectScreen({
           />
           {selected.some((s) => !s.starred) ? (
             <IconButton
+              disabled={offline}
               icon={Star}
               label="Star selected"
               onPress={() =>
@@ -316,6 +407,7 @@ export function ProjectScreen({
           ) : null}
           {selected.some((s) => s.starred) ? (
             <IconButton
+              disabled={offline}
               icon={StarOff}
               label="Unstar selected"
               onPress={() =>
@@ -327,6 +419,7 @@ export function ProjectScreen({
             />
           ) : null}
           <IconButton
+            disabled={offline}
             icon={Trash2}
             label="Delete selected"
             onPress={() => apply("delete", selected)}
@@ -337,7 +430,7 @@ export function ProjectScreen({
           onBack={goBack}
           project={project}
           loading={projectQuery.isPending}
-          onToggleStar={toggleStar}
+          onToggleStar={offline ? undefined : toggleStar}
           hapticsEnabled={haptics}
         />
       ) : null}
@@ -399,7 +492,7 @@ export function ProjectScreen({
           placeholder="Search sessions"
           search={search}
           onSearch={setSearch}
-          busy={searchBusy}
+          busy={!offline && searchBusy}
           filter={{
             options: FILTERS,
             value: filter,
@@ -421,21 +514,22 @@ export function ProjectScreen({
       <SectionList
         sections={sections}
         keyExtractor={(s) => s.id}
-        renderItem={({ item, index }) => (
-          <GroupedRow index={index} separatorInset={SESSION_INSET}>
+        renderItem={({ item }) => (
+          <View className="mx-4">
             <SwipeRow
-              disabled={pending || searchBusy || selecting}
+              disabled={offline || pending || searchBusy || selecting}
               starred={item.starred}
               onStar={() => apply(item.starred ? "unstar" : "star", [item])}
               onDelete={() => apply("delete", [item])}
             >
               <SessionRow
+                offline={offline}
                 onOpen={() => openSession(item.project_id, item.id)}
                 session={item}
                 time={sessionTime(item, sort)}
                 selecting={selecting}
                 selected={selection.has(item.id)}
-                disabled={pending || searchBusy}
+                disabled={pending || searchBusy || (offline && !selecting)}
                 onSelect={() => toggle(item.id)}
                 onMenu={() => {
                   Keyboard.dismiss();
@@ -443,15 +537,18 @@ export function ProjectScreen({
                 }}
               />
             </SwipeRow>
-          </GroupedRow>
+          </View>
         )}
         renderSectionHeader={({ section }) => (
-          <Text
-            accessibilityRole="header"
-            className="px-4 pt-3.5 pb-1.5 font-sans-medium text-xs text-muted-foreground"
-          >
-            {section.title}
-          </Text>
+          <View className="flex-row items-center gap-3 px-4 pt-5 pb-1">
+            <Text
+              accessibilityRole="header"
+              className="font-sans-medium text-[13px] text-muted-foreground"
+            >
+              {section.title}
+            </Text>
+            <View className="flex-1 h-px bg-border" />
+          </View>
         )}
         stickySectionHeadersEnabled={false}
         keyboardShouldPersistTaps="handled"
@@ -462,7 +559,8 @@ export function ProjectScreen({
         contentContainerStyle={{ paddingBottom: 112, flexGrow: 1 }}
         refreshControl={
           <RefreshControl
-            refreshing={refreshing}
+            enabled={!offline}
+            refreshing={!offline && refreshing}
             onRefresh={onRefresh}
             tintColor={themeColors.mutedForeground}
             colors={[themeColors.mutedForeground]}
@@ -479,86 +577,59 @@ export function ProjectScreen({
                 {project.description}
               </Text>
             ) : null}
-            {!project && projectQuery.isError ? (
-              <EmptyState
-                icon={CloudOff}
-                title="Couldn't load project"
-                message={errorMessage(
-                  projectQuery.error,
-                  "Could not load the project.",
-                )}
-                action={{
-                  label: "Try again",
-                  onPress: () => void projectQuery.refetch(),
-                }}
+            {offline && listState === "rows" ? (
+              <SessionNotice
+                inline
+                title="Offline · Showing cached sessions"
+                message="Reconnect to open or update a session."
+              />
+            ) : !offline && refreshFailed && !projectUnavailable ? (
+              <SessionNotice
+                inline
+                title={
+                  projectQuery.isError
+                    ? "Couldn’t refresh project"
+                    : "Couldn’t refresh sessions"
+                }
+                message={
+                  sessions.length
+                    ? "Showing the last available results."
+                    : undefined
+                }
+                action={retry}
               />
             ) : null}
+            {star.isError && (
+              <SessionNotice
+                inline
+                title="Couldn’t update project star"
+                action={{ label: "Dismiss", onPress: star.reset }}
+              />
+            )}
           </VStack>
         }
-        ListEmptyComponent={
-          sessionsQuery.isPending || searchBusy ? (
-            <View className="pt-4">
-              <SkeletonRows count={6} sessions />
-            </View>
-          ) : sessionsQuery.isError ? (
-            <EmptyState
-              icon={CloudOff}
-              title="Couldn't load sessions"
-              message={errorMessage(
-                sessionsQuery.error,
-                "Could not load sessions.",
-              )}
-              action={{
-                label: "Try again",
-                onPress: () => void sessionsQuery.refetch(),
-              }}
-            />
-          ) : searching ? (
-            <EmptyState
-              icon={SearchX}
-              title="No matches"
-              message={`No titles in this view match “${query}”.`}
-              action={{ label: "Clear search", onPress: () => setSearch("") }}
-            />
-          ) : filter !== "all" ? (
-            <EmptyState
-              icon={MessageSquareDashed}
-              title={
-                filter === "pull_request"
-                  ? "No open or draft pull requests"
-                  : `No ${filter} sessions`
-              }
-              action={{
-                label: "Show all sessions",
-                onPress: () => setFilter("all"),
-              }}
-            />
-          ) : (
-            <EmptyState
-              icon={MessageSquareDashed}
-              title="No sessions yet"
-              message="Sessions started for this project will appear here."
-            />
-          )
-        }
+        ListEmptyComponent={empty()}
         ListFooterComponent={
-          sessions.length > 0 ? (
-            <PageFooter
-              loading={isFetchingNextPage}
-              hasMore={more}
-              onLoadMore={() => void fetchNextPage()}
-            />
+          listState === "rows" && !offline && !searchBusy ? (
+            sessionsQuery.isFetchNextPageError ? (
+              <SessionNotice
+                inline
+                title="Couldn’t load more sessions"
+                action={{ label: "Retry", onPress: () => void fetchNextPage() }}
+              />
+            ) : (
+              <PageFooter
+                loading={isFetchingNextPage}
+                hasMore={canPage}
+                onLoadMore={loadMore}
+              />
+            )
           ) : undefined
         }
       />
-      {!pending && !selecting && (!projectId || project) ? (
-        <NewSession project={project} />
+      {!pending && !selecting && !offline && (!projectId || project) ? (
+        <NewSession project={project} extended={listState === "empty"} />
       ) : null}
-      <ErrorSnackbar
-        message={snackbar}
-        onRetry={() => void onRefresh()}
-        onDismiss={() => setDismissedError(error)}
-      />
     </SafeAreaView>
   );
 }
@@ -631,6 +702,7 @@ function TopBar({
 
 function SessionRow({
   session,
+  offline,
   time,
   selecting,
   selected,
@@ -646,6 +718,7 @@ function SessionRow({
   onSelect: () => void;
   onMenu: () => void;
   session: ProjectSession;
+  offline: boolean;
   time: string;
 }) {
   const state = sessionState(session);
@@ -671,80 +744,83 @@ function SessionRow({
       <Pressable
         accessibilityRole={selecting ? "checkbox" : "link"}
         accessibilityHint={
-          selecting ? undefined : "Open in dashboard. Long press to select."
+          selecting || offline
+            ? undefined
+            : "Open session. Long press to select."
         }
         accessibilityState={selecting ? { checked: selected } : undefined}
         accessibilityLabel={label}
         disabled={disabled}
         onPress={selecting ? onSelect : onOpen}
-        onLongPress={onSelect}
-        className="min-h-12 flex-1 justify-center py-2 active:opacity-60"
+        onLongPress={offline ? undefined : onSelect}
+        className="min-h-16 flex-1 flex-row items-center gap-3 py-2.5 active:opacity-60"
       >
-        <HStack className="items-center gap-2.5">
-          {selecting ? (
-            selected ? (
-              <CircleCheck size={17} color={themeColors.primary} />
-            ) : (
-              <Circle size={17} color={themeColors.mutedForeground} />
-            )
-          ) : state.filled ? (
-            <View className="w-[18px] items-center">
-              <StatusDot
-                color={state.color}
-                filled={state.filled}
-                pulse={state.pulse}
-              />
-            </View>
+        {selecting &&
+          (selected ? (
+            <CircleCheck size={18} color={themeColors.primary} />
           ) : (
-            <MessageSquare
-              size={18}
-              strokeWidth={1.65}
-              color={themeColors.mutedForeground}
-            />
-          )}
-          <HStack className="min-w-0 flex-1 items-center gap-1.5">
+            <Circle size={18} color={themeColors.mutedForeground} />
+          ))}
+        <View className="min-w-0 flex-1 gap-1">
+          <HStack className="items-center gap-1.5">
             <Text
               numberOfLines={1}
-              className={`shrink font-sans-medium text-[14px] ${
-                title ? "text-foreground" : "text-muted-foreground"
-              }`}
+              className={`shrink font-sans-medium text-[15px] leading-5 ${title ? "text-foreground" : "text-muted-foreground"}`}
             >
               {title || "Untitled session"}
             </Text>
-            {session.starred ? (
+            {session.starred && (
               <Star
-                size={11}
-                strokeWidth={2}
+                size={12}
                 color={themeColors.statusQueued}
                 fill={themeColors.statusQueued}
               />
-            ) : null}
+            )}
           </HStack>
-          {session.pull_request ? (
-            <PullRequestMark pr={session.pull_request} />
+          <HStack className="items-center gap-2">
+            <Text
+              numberOfLines={1}
+              className="shrink font-sans text-[13px] leading-4 text-muted-foreground"
+            >
+              {session.project_name?.trim() ||
+                session.branch ||
+                "Unknown project"}
+            </Text>
+            {state.filled && (
+              <HStack className="items-center gap-1.5">
+                <StatusDot
+                  size={6}
+                  color={state.color}
+                  filled
+                  pulse={state.pulse && !offline}
+                />
+                <Text
+                  className="font-sans-medium text-xs"
+                  style={{ color: state.color }}
+                >
+                  {state.label}
+                </Text>
+              </HStack>
+            )}
+            {session.pull_request && (
+              <PullRequestMark pr={session.pull_request} />
+            )}
+          </HStack>
+          {failed && session.last_error ? (
+            <Text numberOfLines={2} className="text-xs text-destructive">
+              {session.last_error}
+            </Text>
           ) : null}
-        </HStack>
-        {session.project_name ? (
-          <Text
-            numberOfLines={1}
-            className="pl-7 pt-0.5 text-xs text-muted-foreground"
-          >
-            {session.project_name}
-          </Text>
-        ) : null}
-        {failed && session.last_error ? (
-          <Text
-            numberOfLines={1}
-            className="pt-1 pl-7 text-xs"
-            style={{ color: themeColors.destructive }}
-          >
-            {session.last_error}
-          </Text>
-        ) : null}
+        </View>
+        <Text
+          numberOfLines={1}
+          className="font-sans text-xs text-muted-foreground"
+          style={{ fontVariant: ["tabular-nums"] }}
+        >
+          {sessionClock(time)}
+        </Text>
       </Pressable>
-      {selecting ? (
-        <View className="w-3" />
-      ) : (
+      {!selecting && !offline && (
         <Pressable
           disabled={disabled}
           accessibilityRole="button"

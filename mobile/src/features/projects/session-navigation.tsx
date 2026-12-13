@@ -99,7 +99,13 @@ function ChooseProject({
     </BottomSheet>
   );
 }
-export function NewSession({ project }: { project?: Project }) {
+export function NewSession({
+  project,
+  extended = false,
+}: {
+  project?: Project;
+  extended?: boolean;
+}) {
   const [picker, setPicker] = useState(false);
   const open = useOpenSession();
   const api = useApiClient();
@@ -137,9 +143,7 @@ export function NewSession({ project }: { project?: Project }) {
           project
             ? Alert.alert(
                 "New session",
-                "Start a session in " +
-                  project.name +
-                  " and open the dashboard?",
+                `Start a session in ${project.name}?`,
                 [
                   { text: "Cancel", style: "cancel" },
                   { text: "Start", onPress: () => start(project) },
@@ -147,7 +151,7 @@ export function NewSession({ project }: { project?: Project }) {
               )
             : setPicker(true)
         }
-        className="absolute right-5 h-14 w-14 items-center justify-center rounded-full bg-primary active:opacity-80"
+        className={`absolute right-5 h-14 flex-row items-center justify-center rounded-full bg-primary active:opacity-80 ${extended ? "gap-2 px-5" : "w-14"}`}
         style={{ bottom: 20 + (project ? insets.bottom : 0), elevation: 5 }}
       >
         {create.isPending ? (
@@ -158,6 +162,11 @@ export function NewSession({ project }: { project?: Project }) {
             strokeWidth={2}
             color={themeColors.primaryForeground}
           />
+        )}
+        {extended && (
+          <Text className="font-sans-medium text-sm text-primary-foreground">
+            New session
+          </Text>
         )}
       </Pressable>
       {picker ? (
