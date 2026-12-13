@@ -1,8 +1,11 @@
+import { onlineManager } from "@tanstack/react-query";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import { Pressable, View } from "react-native";
 
 import { Text } from "@/components/ui/text";
 
-export function SessionNotice({
+export function ListNotice({
   title,
   message,
   action,
@@ -56,6 +59,58 @@ export function SessionNotice({
           </Text>
         </Pressable>
       )}
+    </View>
+  );
+}
+const subscribeOnline = (listener: () => void) =>
+  onlineManager.subscribe(listener);
+const isOnline = () => onlineManager.isOnline();
+
+// Regroup cached results after midnight, including when returning from background.
+function localMidnight() {
+  return new Date().setHours(0, 0, 0, 0);
+}
+export function useLocalDay() {
+  const [day, setDay] = useState(localMidnight);
+  useFocusEffect(
+    useCallback(() => {
+      const update = () => setDay(localMidnight());
+      update();
+      const timer = setInterval(update, 60_000);
+      return () => clearInterval(timer);
+    }, []),
+  );
+  return day;
+}
+
+export function useOnline() {
+  return useSyncExternalStore(subscribeOnline, isOnline, isOnline);
+}
+export function PageGradient() {
+  return (
+    <View
+      pointerEvents="none"
+      style={{
+        position: "absolute",
+        left: 0,
+        right: 0,
+        top: 0,
+        height: 126,
+        backgroundImage: "linear-gradient(178deg, #1e1e24, #10111400)",
+      }}
+    />
+  );
+}
+export function DayHeading({ title }: { title: string }) {
+  return (
+    <View className="flex-row items-center gap-3 px-4 pt-5 pb-1">
+      <Text
+        accessibilityRole="header"
+        className="font-sans-medium text-[13px] text-muted-foreground"
+      >
+        {title}
+      </Text>
+      <View className="flex-1 h-px bg-border" />
     </View>
   );
 }

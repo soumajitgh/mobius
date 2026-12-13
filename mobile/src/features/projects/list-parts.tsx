@@ -117,18 +117,3 @@ export function SessionSkeleton() {
     </View>
   );
 }
-
-export function SkeletonRows({ count }: { count: number }) {
-  return (
-    <View accessibilityLabel="Loading" accessibilityRole="progressbar">
-      {Array.from({ length: count }).map((_, i) => (
-        <View key={i} className="mx-4 border-b border-border py-3">
-          <VStack className="flex-1 gap-2">
-            <Skeleton className="h-4 w-1/2 rounded bg-secondary" />
-            <Skeleton className="h-3 w-2/3 rounded bg-secondary" />
-          </VStack>
-        </View>
-      ))}
-    </View>
-  );
-}

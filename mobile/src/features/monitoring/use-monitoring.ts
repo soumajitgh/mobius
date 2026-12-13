@@ -318,7 +318,8 @@ export function useMonitoring() {
     isLoading: summaryQuery.isPending,
     isSeriesLoading: seriesQuery.isPending,
     isFetching: summaryQuery.isFetching || seriesQuery.isFetching,
-    error: summaryQuery.error ?? seriesQuery.error,
+    summaryError: summaryQuery.error,
+    seriesError: seriesQuery.error,
     refreshing,
     refresh,
   };

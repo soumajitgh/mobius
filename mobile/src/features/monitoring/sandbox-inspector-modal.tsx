@@ -17,7 +17,7 @@ import {
   ActionsheetDragIndicatorWrapper,
   ActionsheetScrollView,
 } from "@/components/ui/actionsheet";
-import { Box } from "@/components/ui/box";
+
 import { HStack } from "@/components/ui/hstack";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
@@ -38,11 +38,15 @@ import type { MonitoringSandbox, SeriesBuffer } from "./use-monitoring";
 type SandboxInspectorModalProps = {
   sandbox: MonitoringSandbox | null;
   series?: SeriesBuffer;
+  historyLoading: boolean;
+  historyUnavailable: boolean;
   onClose: () => void;
 };
 
 export function SandboxInspectorModal({
   sandbox: liveSandbox,
+  historyLoading,
+  historyUnavailable,
   series,
   onClose,
 }: SandboxInspectorModalProps) {
@@ -117,15 +121,6 @@ export function SandboxInspectorModal({
         {/* Header */}
         <HStack className="w-full items-start justify-between gap-3 border-b border-border/70 px-4 pt-1 pb-3">
           <HStack className="min-w-0 flex-1 items-center gap-2.5">
-            <Box
-              className="h-2.5 w-2.5 rounded-full"
-              style={{
-                backgroundColor: sandbox.running
-                  ? color
-                  : themeColors.mutedForeground,
-                opacity: sandbox.running ? 1 : 0.4,
-              }}
-            />
             <VStack className="min-w-0 flex-1">
               <Text
                 className="font-sans-semibold text-base text-foreground"
@@ -134,18 +129,18 @@ export function SandboxInspectorModal({
                 {sandbox.name}
               </Text>
               <Text
-                className="font-mono text-[11px] text-muted-foreground"
-                numberOfLines={1}
+                className="font-sans text-xs text-muted-foreground"
+                numberOfLines={2}
               >
                 <Text
-                  className="font-mono text-[11px]"
+                  className="font-sans-medium text-xs"
                   style={{
                     color: sandbox.running
                       ? themeColors.statusReady
                       : themeColors.mutedForeground,
                   }}
                 >
-                  {sandbox.running ? "running" : "stopped"}
+                  {sandbox.running ? "Running" : "Stopped"}
                 </Text>
                 {subtitle ? ` · ${subtitle}` : ""}
               </Text>
@@ -187,8 +182,12 @@ export function SandboxInspectorModal({
                   icon={MemoryStick}
                   value={memSplit.value}
                   unit={memSplit.unit}
-                  hint={`${formatNumber(memShare)}% of ${formatBytes(sandbox.mem_limit_bytes)}`}
-                  percent={memShare}
+                  hint={
+                    sandbox.mem_limit_bytes > 0
+                      ? `${formatNumber(memShare)}% of ${formatBytes(sandbox.mem_limit_bytes)}`
+                      : "Limit unavailable"
+                  }
+                  percent={sandbox.mem_limit_bytes > 0 ? memShare : null}
                 />
               </HStack>
 
@@ -259,11 +258,17 @@ export function SandboxInspectorModal({
           ) : (
             <VStack className="items-center gap-1 border-t border-border py-8">
               <Text className="font-sans-medium text-sm text-foreground">
-                No history
+                {historyUnavailable
+                  ? "History unavailable"
+                  : historyLoading
+                    ? "Loading history…"
+                    : "No history"}
               </Text>
-              <Text className="text-xs text-muted-foreground">
-                Nothing recorded for this sandbox in the selected range.
-              </Text>
+              {!historyUnavailable && !historyLoading && (
+                <Text className="text-xs text-muted-foreground">
+                  Nothing recorded for this sandbox in the selected range.
+                </Text>
+              )}
             </VStack>
           )}
         </ActionsheetScrollView>

@@ -1,4 +1,3 @@
-import { onlineManager } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import * as Linking from "expo-linking";
 import { useRouter, useFocusEffect } from "expo-router";
@@ -15,13 +14,7 @@ import {
   FolderX,
   Star,
 } from "lucide-react-native";
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Pressable,
@@ -35,7 +28,13 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { BottomSheet } from "@/components/bottom-sheet";
-import { SessionNotice } from "./session-list-state";
+import {
+  ListNotice,
+  DayHeading,
+  PageGradient,
+  useLocalDay,
+  useOnline,
+} from "@/components/list-layout";
 import {
   groupSessions,
   sessionTime,
@@ -104,27 +103,6 @@ function useDebounced<T>(value: T, delayMs: number): T {
   return debounced;
 }
 
-const subscribeOnline = (listener: () => void) =>
-  onlineManager.subscribe(listener);
-const isOnline = () => onlineManager.isOnline();
-
-// Regroup cached results after midnight, including when returning from background.
-function localMidnight() {
-  return new Date().setHours(0, 0, 0, 0);
-}
-function useLocalDay() {
-  const [day, setDay] = useState(localMidnight);
-  useFocusEffect(
-    useCallback(() => {
-      const update = () => setDay(localMidnight());
-      update();
-      const timer = setInterval(update, 60_000);
-      return () => clearInterval(timer);
-    }, []),
-  );
-  return day;
-}
-
 export function ProjectScreen({
   projectId = "",
   initialFilter = "all",
@@ -133,7 +111,7 @@ export function ProjectScreen({
   initialFilter?: "all" | "active";
 }) {
   const router = useRouter();
-  const online = useSyncExternalStore(subscribeOnline, isOnline, isOnline);
+  const online = useOnline();
   const day = useLocalDay();
   const { settings } = useSettings();
   const haptics = settings.hapticsEnabled;
@@ -289,7 +267,7 @@ export function ProjectScreen({
   const empty = () => {
     if (projectUnavailable)
       return (
-        <SessionNotice
+        <ListNotice
           title="Couldn’t load project"
           message={errorMessage(
             projectQuery.error,
@@ -301,7 +279,7 @@ export function ProjectScreen({
     switch (listState) {
       case "offline":
         return (
-          <SessionNotice
+          <ListNotice
             title="You’re offline"
             message="Sessions will load when you reconnect."
           />
@@ -310,7 +288,7 @@ export function ProjectScreen({
         return <SessionSkeleton />;
       case "error":
         return (
-          <SessionNotice
+          <ListNotice
             title="Couldn’t load sessions"
             message={errorMessage(
               sessionsQuery.error,
@@ -321,7 +299,7 @@ export function ProjectScreen({
         );
       case "noMatches":
         return (
-          <SessionNotice
+          <ListNotice
             title="No matching sessions"
             message={`No results for “${query}” in this view.`}
             action={{ label: "Clear search", onPress: () => setSearch("") }}
@@ -329,7 +307,7 @@ export function ProjectScreen({
         );
       case "filtered":
         return (
-          <SessionNotice
+          <ListNotice
             title={
               filter === "pull_request"
                 ? "No open or draft pull requests"
@@ -343,7 +321,7 @@ export function ProjectScreen({
         );
       case "empty":
         return (
-          <SessionNotice
+          <ListNotice
             title="No sessions yet"
             message={
               projectId
@@ -358,17 +336,7 @@ export function ProjectScreen({
   };
   return (
     <SafeAreaView edges={["top"]} className="flex-1 bg-background">
-      <View
-        pointerEvents="none"
-        style={{
-          position: "absolute",
-          left: 0,
-          right: 0,
-          top: 0,
-          height: 126,
-          backgroundImage: "linear-gradient(178deg, #1e1e24, #10111400)",
-        }}
-      />
+      <PageGradient />
       {pending ? (
         <HStack className="min-h-14 items-center justify-center gap-2">
           <ActivityIndicator />
@@ -540,15 +508,7 @@ export function ProjectScreen({
           </View>
         )}
         renderSectionHeader={({ section }) => (
-          <View className="flex-row items-center gap-3 px-4 pt-5 pb-1">
-            <Text
-              accessibilityRole="header"
-              className="font-sans-medium text-[13px] text-muted-foreground"
-            >
-              {section.title}
-            </Text>
-            <View className="flex-1 h-px bg-border" />
-          </View>
+          <DayHeading title={section.title} />
         )}
         stickySectionHeadersEnabled={false}
         keyboardShouldPersistTaps="handled"
@@ -578,13 +538,13 @@ export function ProjectScreen({
               </Text>
             ) : null}
             {offline && listState === "rows" ? (
-              <SessionNotice
+              <ListNotice
                 inline
                 title="Offline · Showing cached sessions"
                 message="Reconnect to open or update a session."
               />
             ) : !offline && refreshFailed && !projectUnavailable ? (
-              <SessionNotice
+              <ListNotice
                 inline
                 title={
                   projectQuery.isError
@@ -600,7 +560,7 @@ export function ProjectScreen({
               />
             ) : null}
             {star.isError && (
-              <SessionNotice
+              <ListNotice
                 inline
                 title="Couldn’t update project star"
                 action={{ label: "Dismiss", onPress: star.reset }}
@@ -612,7 +572,7 @@ export function ProjectScreen({
         ListFooterComponent={
           listState === "rows" && !offline && !searchBusy ? (
             sessionsQuery.isFetchNextPageError ? (
-              <SessionNotice
+              <ListNotice
                 inline
                 title="Couldn’t load more sessions"
                 action={{ label: "Retry", onPress: () => void fetchNextPage() }}
