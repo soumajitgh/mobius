@@ -59,3 +59,13 @@ export function visibleProjects(
       );
   }
 }
+
+/** The API orders recent projects by the later project or session edit. */
+export function projectDate(project: Project, sort: ProjectSort) {
+  if (sort === "name" || sort === "sessions") return null;
+  if (sort !== "recent") return project.created_at;
+  const last = project.last_activity_at;
+  return last && Date.parse(last) > Date.parse(project.updated_at)
+    ? last
+    : project.updated_at;
+}

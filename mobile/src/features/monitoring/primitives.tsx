@@ -34,43 +34,6 @@ export function UsageBar({
   );
 }
 
-/* ─── MetricSection ───────────────────────────────────────────────────────────
-   Flat section with title, description and optional trailing action. */
-export function MetricSection({
-  title,
-  description,
-  action,
-  children,
-  className,
-}: {
-  title: string;
-  description?: string;
-  action?: React.ReactNode;
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <VStack
-      className={`border-t border-border pt-4 gap-2.5 ${className ?? ""}`}
-    >
-      <HStack className="items-start justify-between gap-3">
-        <VStack className="min-w-0 flex-1 gap-0.5">
-          <Text className="font-sans-semibold text-[15px] text-foreground">
-            {title}
-          </Text>
-          {description ? (
-            <Text className="text-xs text-muted-foreground" numberOfLines={1}>
-              {description}
-            </Text>
-          ) : null}
-        </VStack>
-        {action}
-      </HStack>
-      {children}
-    </VStack>
-  );
-}
-
 /* ─── StatReadout ──────────────────────────────────────────────────────────────
    Compact KPI tile: label + icon, large value with unit, hint, usage bar. */
 export function StatReadout({

@@ -21,6 +21,7 @@ import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { themeColors } from "@/core/theme/tokens";
 
+import { nearestSample } from "./sample-time";
 import { formatAxisTime } from "./format";
 
 export type ChartSeriesInput = {
@@ -34,6 +35,7 @@ export type ChartSeriesInput = {
 
 type MetricChartProps = {
   title: string;
+  titleControl?: React.ReactNode;
   readout?: string;
   timestamps: number[];
   series: ChartSeriesInput[];
@@ -66,7 +68,7 @@ function buildSmoothSegment(
   const first = pts[0];
   if (pts.length === 1) {
     return {
-      line: `M${first.x.toFixed(1)},${first.y.toFixed(1)}`,
+      line: `M${first.x.toFixed(1)},${first.y.toFixed(1)}h0.01`,
       area: "",
     };
   }
@@ -154,6 +156,7 @@ function buildPaths(
 
 export const MetricChart = React.memo(function MetricChart({
   title,
+  titleControl,
   readout,
   timestamps,
   series,
@@ -191,8 +194,8 @@ export const MetricChart = React.memo(function MetricChart({
   const timeLabels = useMemo(() => {
     if (timestamps.length < 2) return null;
     const first = timestamps[0];
-    const mid = timestamps[Math.floor(timestamps.length / 2)];
     const last = timestamps[timestamps.length - 1];
+    const mid = first + (last - first) / 2;
     return [
       formatAxisTime(first, spanMs),
       formatAxisTime(mid, spanMs),
@@ -210,8 +213,7 @@ export const MetricChart = React.memo(function MetricChart({
     const x = event.nativeEvent.locationX;
     const plotW = Math.max(1, plotWidth - PAD_LEFT - PAD_RIGHT);
     const ratio = Math.min(1, Math.max(0, (x - PAD_LEFT) / plotW));
-    const idx = Math.round(ratio * (timestamps.length - 1));
-    setScrubIdx(idx);
+    setScrubIdx(nearestSample(timestamps, ratio));
   };
 
   const activeIndex =
@@ -242,12 +244,18 @@ export const MetricChart = React.memo(function MetricChart({
   const plotH = Math.max(1, height - PAD_TOP - PAD_BOTTOM);
 
   return (
-    <VStack className="gap-2.5 border-t border-border pt-4 pb-2">
+    <VStack
+      className={
+        titleControl ? "gap-2 pb-2" : "gap-2.5 border-t border-border pt-4 pb-2"
+      }
+    >
       {/* Header: title + readout on one line */}
-      <HStack className="flex-wrap items-baseline justify-between gap-1">
-        <Text className="font-sans-semibold text-[15px] text-foreground">
-          {title}
-        </Text>
+      <HStack className="flex-wrap items-center justify-between gap-1">
+        {titleControl ?? (
+          <Text className="font-sans-semibold text-[15px] text-foreground">
+            {title}
+          </Text>
+        )}
         {activeReadout ? (
           <Text className="font-mono-medium text-[13px] text-foreground tabular-nums">
             {activeReadout.value}

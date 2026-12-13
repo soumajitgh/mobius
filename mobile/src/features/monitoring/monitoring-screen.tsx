@@ -1,25 +1,16 @@
-import {
-  Boxes,
-  Cpu,
-  HardDrive,
-  MemoryStick,
-  Pause,
-  Play,
-  ServerOff,
-} from "lucide-react-native";
+import { Pause, Play } from "lucide-react-native";
 import React, { useMemo, useState } from "react";
-import { RefreshControl, ScrollView } from "react-native";
+import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { ErrorSnackbar } from "@/components/error-snackbar";
+import { ListNotice, PageGradient, useOnline } from "@/components/list-layout";
 import { IconButton } from "@/components/icon-button";
 import { PageTitle } from "@/components/page-title";
-import { Box } from "@/components/ui/box";
 
 import { HStack } from "@/components/ui/hstack";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Text } from "@/components/ui/text";
-import { VStack } from "@/components/ui/vstack";
+
 import { seriesColors, themeColors } from "@/core/theme/tokens";
 
 import {
@@ -28,10 +19,12 @@ import {
   formatPercent,
   formatSampleTime,
   sharePercent,
-  splitBytes,
+  usageLevel,
+  usageColor,
 } from "./format";
 import { MetricChart, type ChartSeriesInput } from "./metric-chart";
-import { StatReadout } from "./primitives";
+import { UsageBar } from "./primitives";
+import { monitoringStatus } from "./monitoring-status";
 import { RangeDropdown } from "./range-dropdown";
 import { SandboxInspectorModal } from "./sandbox-inspector-modal";
 import { SandboxList } from "./sandbox-list";
@@ -43,55 +36,76 @@ function formatInterval(ms: number): string {
     : `${Math.round(ms / 1000)}s`;
 }
 
-function StatReadoutSkeleton() {
+function HostValue({
+  label,
+  value,
+  hint,
+  percent,
+}: {
+  label: string;
+  value: string;
+  hint: string;
+  percent?: number;
+}) {
+  const level = percent == null ? "ok" : usageLevel(percent);
   return (
-    <VStack className="min-w-0 flex-1 gap-1.5 py-3">
-      <HStack className="items-center justify-between">
-        <Skeleton className="h-3 w-12 rounded bg-secondary" />
-        <Skeleton className="h-3 w-3 rounded bg-secondary" />
-      </HStack>
-      <Skeleton className="h-6 w-16 rounded-md bg-secondary" />
-      <Skeleton className="h-2.5 w-24 rounded bg-secondary/70" />
-      <Skeleton className="h-1 w-full rounded-full bg-secondary/70" />
-    </VStack>
+    <View accessible className="min-w-0 flex-1 gap-1.5">
+      <Text className="font-sans-medium text-[13px] text-muted-foreground">
+        {label}
+      </Text>
+      <Text
+        adjustsFontSizeToFit
+        numberOfLines={1}
+        className="font-sans-semibold text-xl tracking-tight tabular-nums"
+        style={{
+          color: level === "ok" ? themeColors.foreground : usageColor(level),
+        }}
+      >
+        {value}
+      </Text>
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        className="text-xs text-muted-foreground"
+      >
+        {hint}
+      </Text>
+      {percent != null && (
+        <UsageBar
+          percent={percent}
+          color={level === "ok" ? themeColors.ring : usageColor(level)}
+        />
+      )}
+    </View>
   );
 }
-
 function MonitoringSkeleton() {
   return (
-    <VStack>
-      <HStack className="gap-6">
-        <StatReadoutSkeleton />
-        <StatReadoutSkeleton />
-      </HStack>
-      <HStack className="gap-6">
-        <StatReadoutSkeleton />
-        <StatReadoutSkeleton />
-      </HStack>
-
-      {[0, 1].map((i) => (
-        <VStack key={i} className="gap-2 pb-2">
-          <HStack className="justify-between">
-            <Skeleton className="h-3 w-20 rounded bg-secondary" />
-            <Skeleton className="h-3.5 w-12 rounded bg-secondary" />
-          </HStack>
-          <Skeleton className="h-[120px] w-full rounded-md bg-secondary/50" />
-        </VStack>
-      ))}
-
-      <VStack className="gap-2.5">
-        <Skeleton className="h-3 w-20 rounded bg-secondary" />
-        <Skeleton className="h-9 w-full rounded-lg bg-secondary/70" />
+    <View
+      accessible
+      accessibilityLabel="Loading monitoring data"
+      accessibilityRole="progressbar"
+      className="gap-6 px-4 pt-5"
+    >
+      <HStack className="gap-4">
         {[0, 1, 2].map((i) => (
-          <HStack key={i} className="items-center gap-2.5 py-1.5">
-            <Skeleton variant="circular" className="h-2 w-2 bg-secondary" />
-            <Skeleton className="h-3 w-36 rounded bg-secondary" />
-            <Box className="flex-1" />
-            <Skeleton className="h-3 w-14 rounded bg-secondary/70" />
-          </HStack>
+          <View key={i} className="flex-1 gap-2">
+            <Skeleton className="h-3 w-12 rounded bg-secondary" />
+            <Skeleton className="h-6 w-20 rounded bg-secondary" />
+            <Skeleton className="h-3 w-full rounded bg-secondary" />
+          </View>
         ))}
-      </VStack>
-    </VStack>
+      </HStack>
+      <Skeleton className="h-4 w-32 rounded bg-secondary" />
+      <Skeleton className="h-36 rounded-xl bg-secondary" />
+      <Skeleton className="h-4 w-24 rounded bg-secondary" />
+      {[0, 1, 2].map((i) => (
+        <HStack key={i} className="items-center justify-between">
+          <Skeleton className="h-4 w-36 rounded bg-secondary" />
+          <Skeleton className="h-3 w-16 rounded bg-secondary" />
+        </HStack>
+      ))}
+    </View>
   );
 }
 
@@ -108,7 +122,8 @@ export function MonitoringScreen() {
     series,
     isLoading,
     isSeriesLoading,
-    error,
+    summaryError,
+    seriesError,
     refreshing,
     refresh,
   } = useMonitoring();
@@ -116,7 +131,8 @@ export function MonitoringScreen() {
   const [inspectedSandboxId, setInspectedSandboxId] = useState<string | null>(
     null,
   );
-  const [dismissedError, setDismissedError] = useState<string | null>(null);
+  const online = useOnline();
+  const [metric, setMetric] = useState<"CPU" | "Memory">("CPU");
 
   const inspectedSandbox = useMemo(() => {
     if (!inspectedSandboxId || !summary) return null;
@@ -125,19 +141,11 @@ export function MonitoringScreen() {
     );
   }, [inspectedSandboxId, summary]);
 
-  const errorMessage = error
-    ? error instanceof Error
-      ? error.message
-      : "Could not load monitoring data."
-    : null;
-  const visibleError =
-    errorMessage && errorMessage !== dismissedError ? errorMessage : null;
-
   const host = summary?.host;
   const memShare = host
     ? sharePercent(host.mem_used_bytes, host.mem_total_bytes)
     : 0;
-  const memSplit = host ? splitBytes(host.mem_used_bytes) : null;
+
   const hasDisk = Boolean(host && host.disk_total_bytes > 0);
   const diskShare = host
     ? sharePercent(host.disk_used_bytes, host.disk_total_bytes)
@@ -150,11 +158,17 @@ export function MonitoringScreen() {
     if (!series) return [];
     const list: ChartSeriesInput[] = [
       {
+        id: "total",
+        label: "Total",
+        color: seriesColors[1],
+        values: series.host.cpu,
+        fill: true,
+      },
+      {
         id: "user",
         label: "User",
-        color: seriesColors[1],
+        color: "#a6b9d4",
         values: series.host.user,
-        fill: true,
       },
       {
         id: "system",
@@ -200,209 +214,245 @@ export function MonitoringScreen() {
     ];
   }, [series]);
 
-  const status =
-    error && !summary
-      ? {
-          label: "Offline",
-          color: themeColors.destructive,
-          a11y: "Server offline",
-        }
-      : !summary
-        ? {
-            label: "Connecting",
-            color: themeColors.statusQueued,
-            a11y: "Connecting to server",
-          }
-        : summary.server.ready
-          ? {
-              label: "Healthy",
-              color: themeColors.statusReady,
-              a11y: "Server ready",
-            }
-          : {
-              label: "Unavailable",
-              color: themeColors.destructive,
-              a11y: "Server unavailable",
-            };
-
-  const syncLabel = paused
-    ? "Paused"
-    : pollIntervalMs
-      ? `Live · ${formatInterval(pollIntervalMs)}${isDataSaverActive ? " · saver" : ""}`
+  const status = monitoringStatus(summary, online, !!summaryError, paused);
+  const statusColor =
+    !online || paused
+      ? themeColors.mutedForeground
+      : summaryError || (summary && !summary.server.ready)
+        ? themeColors.destructive
+        : status === "Live"
+          ? themeColors.statusReady
+          : themeColors.statusQueued;
+  const sampleTime = formatSampleTime(summary?.sampled_at);
+  const cadence =
+    status === "Live" && pollIntervalMs
+      ? `Every ${formatInterval(pollIntervalMs)}${isDataSaverActive ? " · saver" : ""}`
       : null;
-  const sampledAt = formatSampleTime(summary?.sampled_at);
-
-  const handleRetry = () => {
-    setDismissedError(null);
-    void refresh();
-  };
-
+  const retry = online
+    ? { label: "Retry", onPress: () => void refresh() }
+    : undefined;
+  const cpu = metric === "CPU";
   return (
     <SafeAreaView edges={["top"]} className="flex-1 bg-background">
+      <PageGradient />
+      <View className="px-4 pt-2 pb-3 border-b border-border">
+        <HStack className="min-h-11 items-center justify-between gap-2 flex-wrap">
+          <PageTitle>Monitoring</PageTitle>
+          <HStack className="items-center gap-1">
+            <RangeDropdown
+              value={range}
+              onChange={setRange}
+              hapticsEnabled={hapticsEnabled}
+            />
+            <IconButton
+              icon={paused ? Play : Pause}
+              onPress={togglePause}
+              label={paused ? "Resume live updates" : "Pause live updates"}
+            />
+          </HStack>
+        </HStack>
+        <HStack className="items-center gap-2">
+          <View
+            className="h-1.5 w-1.5 rounded-full"
+            style={{ backgroundColor: statusColor }}
+          />
+          <Text className="shrink font-sans text-xs text-muted-foreground">
+            {[status, cadence].filter(Boolean).join(" · ")}
+          </Text>
+          <View className="grow" />
+          {sampleTime ? (
+            <Text className="text-xs tabular-nums text-muted-foreground">
+              {sampleTime}
+            </Text>
+          ) : null}
+        </HStack>
+      </View>
       <ScrollView
         className="flex-1"
-        contentContainerClassName="gap-2 px-4 pt-3 pb-8"
-        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: 40 }}
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         refreshControl={
           <RefreshControl
-            refreshing={refreshing}
-            onRefresh={handleRetry}
-            tintColor={themeColors.foreground}
+            enabled={online}
+            refreshing={online && refreshing}
+            onRefresh={() => void refresh()}
+            tintColor={themeColors.mutedForeground}
+            colors={[themeColors.mutedForeground]}
+            progressBackgroundColor={themeColors.card}
           />
         }
       >
-        {/* Header: title + status dot, range dropdown, pause */}
-        <VStack className="gap-1 border-b border-border pb-3">
-          <HStack className="min-h-11 flex-wrap items-center justify-between gap-2">
-            <HStack className="items-center gap-2">
-              <PageTitle>Monitoring</PageTitle>
-              <Box
-                accessibilityLabel={status.a11y}
-                className="mt-1 h-2 w-2 rounded-full"
-                style={{ backgroundColor: status.color }}
-              />
-            </HStack>
-            <HStack className="items-center gap-2">
-              <RangeDropdown
-                value={range}
-                onChange={setRange}
-                hapticsEnabled={hapticsEnabled}
-              />
-              <IconButton
-                icon={paused ? Play : Pause}
-                onPress={togglePause}
-                label={paused ? "Resume live updates" : "Pause live updates"}
-              />
-            </HStack>
-          </HStack>
-          <Text className="text-xs text-muted-foreground">
-            {[status.label, syncLabel, sampledAt].filter(Boolean).join(" · ")}
-          </Text>
-        </VStack>
-
-        {isLoading || !summary || (summary.available && !summary.sampled) ? (
-          <MonitoringSkeleton />
+        {!summary ? (
+          !online ? (
+            <ListNotice
+              title="You’re offline"
+              message="Monitoring will resume when you reconnect."
+            />
+          ) : isLoading ? (
+            <MonitoringSkeleton />
+          ) : (
+            <ListNotice
+              title="Couldn’t load monitoring"
+              message={
+                summaryError?.message || "Check your connection and try again."
+              }
+              action={retry}
+            />
+          )
         ) : !summary.available ? (
-          <VStack className="items-center gap-2 px-4 py-5">
-            <Box className="h-11 w-11 items-center justify-center rounded-xl border border-border bg-secondary">
-              <ServerOff
-                size={18}
-                strokeWidth={1.75}
-                color={themeColors.mutedForeground}
-              />
-            </Box>
-            <VStack className="items-center gap-1">
-              <Text className="font-sans-semibold text-sm text-foreground">
-                Metrics unavailable
-              </Text>
-              <Text className="text-center text-xs text-muted-foreground">
-                The metrics collector is not enabled on this server.
-              </Text>
-            </VStack>
-          </VStack>
-        ) : host ? (
+          <ListNotice
+            title="Metrics unavailable"
+            message="The metrics collector is disabled on this server."
+            action={retry}
+          />
+        ) : !summary.sampled ? (
+          <ListNotice
+            title="Waiting for the first sample"
+            message={
+              paused
+                ? "Resume live updates or refresh manually."
+                : "Host metrics will appear once the collector reports."
+            }
+            action={retry}
+          />
+        ) : (
           <>
-            {/* KPI grid */}
-            <VStack>
-              <HStack className="gap-6">
-                <StatReadout
-                  label="CPU"
-                  icon={Cpu}
-                  value={formatNumber(host.cpu_percent)}
-                  unit="%"
-                  hint={`Load ${host.load_1.toFixed(2)} · ${host.load_5.toFixed(2)}`}
-                  percent={host.cpu_percent}
-                />
-                <StatReadout
-                  label="Memory"
-                  icon={MemoryStick}
-                  value={memSplit?.value ?? "0"}
-                  unit={memSplit?.unit ?? "B"}
-                  hint={`${formatNumber(memShare)}% of ${formatBytes(host.mem_total_bytes)}`}
-                  percent={memShare}
-                />
-              </HStack>
-              <HStack className="gap-6">
-                <StatReadout
-                  label="Disk"
-                  icon={HardDrive}
-                  value={hasDisk ? formatNumber(diskShare) : "—"}
-                  unit={hasDisk ? "%" : undefined}
-                  hint={
-                    hasDisk ? `${formatBytes(diskFree)} free` : "Not reported"
-                  }
-                  percent={hasDisk ? diskShare : null}
-                />
-                <StatReadout
-                  label="Sandboxes"
-                  icon={Boxes}
-                  value={String(summary.running_sandboxes)}
-                  unit={`/ ${summary.total_sandboxes}`}
-                  hint={
-                    summary.docker_error
-                      ? "Docker error"
-                      : summary.running_sandboxes > 0
-                        ? `${formatNumber(summary.sandbox_cores_used)} cores · ${formatBytes(summary.sandbox_mem_used_bytes)}`
-                        : "None running"
-                  }
-                  percent={
-                    summary.total_sandboxes > 0
-                      ? sharePercent(
-                          summary.running_sandboxes,
-                          summary.total_sandboxes,
-                        )
-                      : null
-                  }
-                  barColor={seriesColors[1]}
-                />
-              </HStack>
-            </VStack>
-
-            {/* Host charts */}
-            <MetricChart
-              title="Host CPU"
-              readout={formatPercent(host.cpu_percent)}
-              timestamps={series?.timestamps ?? []}
-              series={hostCpuSeries}
-              gapMs={series?.gapMs ?? 25_000}
-              spanMs={series?.spanMs ?? 900_000}
-              maxValue={100}
-              formatValue={(v) => `${Math.round(v)}%`}
-              isLoading={isSeriesLoading && !series}
-            />
-
-            <MetricChart
-              title="Host Memory"
-              readout={formatBytes(host.mem_used_bytes)}
-              timestamps={series?.timestamps ?? []}
-              series={hostMemSeries}
-              gapMs={series?.gapMs ?? 25_000}
-              spanMs={series?.spanMs ?? 900_000}
-              maxValue={series?.memTotalBytes || host.mem_total_bytes}
-              formatValue={(v) => formatBytes(v)}
-              isLoading={isSeriesLoading && !series}
-            />
-
+            {!online || summaryError ? (
+              <ListNotice
+                inline
+                title={
+                  !online
+                    ? "Showing cached measurements"
+                    : "Couldn’t refresh monitoring"
+                }
+                message="These values may be out of date."
+                action={retry}
+              />
+            ) : null}
+            {host ? (
+              <>
+                <HStack className="mx-4 py-5 gap-4 border-b border-border">
+                  <HostValue
+                    label="CPU"
+                    value={formatPercent(host.cpu_percent)}
+                    hint={`Load ${host.load_1.toFixed(2)} · ${host.load_5.toFixed(2)}`}
+                    percent={host.cpu_percent}
+                  />
+                  <HostValue
+                    label="Memory"
+                    value={formatBytes(host.mem_used_bytes)}
+                    hint={
+                      host.mem_total_bytes > 0
+                        ? `${formatNumber(memShare)}% of ${formatBytes(host.mem_total_bytes)}`
+                        : "No total"
+                    }
+                    percent={host.mem_total_bytes > 0 ? memShare : undefined}
+                  />
+                  <HostValue
+                    label="Disk"
+                    value={hasDisk ? formatPercent(diskShare) : "—"}
+                    hint={
+                      hasDisk ? `${formatBytes(diskFree)} free` : "Not reported"
+                    }
+                    percent={hasDisk ? diskShare : undefined}
+                  />
+                </HStack>
+                {seriesError ? (
+                  <ListNotice
+                    inline
+                    title="Couldn’t refresh history"
+                    message={
+                      series ? "Showing the previous samples." : undefined
+                    }
+                    action={retry}
+                  />
+                ) : null}
+                {series || (!seriesError && online) ? (
+                  <View className="mx-4 pt-2">
+                    <MetricChart
+                      key={metric + range}
+                      title={`Host ${metric}`}
+                      titleControl={
+                        <HStack
+                          accessibilityRole="tablist"
+                          className="items-center gap-5"
+                        >
+                          {(["CPU", "Memory"] as const).map((item) => (
+                            <Pressable
+                              key={item}
+                              accessibilityRole="tab"
+                              accessibilityLabel={`Host ${item} history`}
+                              accessibilityState={{ selected: item === metric }}
+                              className="min-h-11 justify-center active:opacity-70"
+                              onPress={() => setMetric(item)}
+                            >
+                              <Text
+                                className={`font-sans-semibold text-[15px] ${metric === item ? "text-primary" : "text-muted-foreground"}`}
+                              >
+                                {item}
+                              </Text>
+                            </Pressable>
+                          ))}
+                        </HStack>
+                      }
+                      readout={
+                        cpu
+                          ? formatPercent(host.cpu_percent)
+                          : formatBytes(host.mem_used_bytes)
+                      }
+                      timestamps={series?.timestamps ?? []}
+                      series={cpu ? hostCpuSeries : hostMemSeries}
+                      gapMs={series?.gapMs ?? 25000}
+                      spanMs={series?.spanMs ?? 900000}
+                      maxValue={
+                        cpu
+                          ? 100
+                          : series?.memTotalBytes || host.mem_total_bytes
+                      }
+                      formatValue={
+                        cpu ? (value) => Math.round(value) + "%" : formatBytes
+                      }
+                      isLoading={isSeriesLoading && !series}
+                      emptyMessage="No measurements in this range."
+                      height={132}
+                    />
+                  </View>
+                ) : null}
+              </>
+            ) : (
+              <ListNotice
+                inline
+                title="Host metrics unavailable"
+                action={retry}
+              />
+            )}
+            {summary.docker_error ? (
+              <ListNotice
+                inline
+                title="Couldn’t read Docker metrics"
+                message="Sandbox activity may be incomplete."
+                action={retry}
+              />
+            ) : null}
             <SandboxList
               sandboxes={summary.sandboxes}
               onSelect={(sb) => setInspectedSandboxId(sb.session_id)}
               hapticsEnabled={hapticsEnabled}
+              dockerError={summary.docker_error}
+              cores={summary.sandbox_cores_used}
+              memory={summary.sandbox_mem_used_bytes}
             />
           </>
-        ) : null}
+        )}
       </ScrollView>
-
-      {/* Sheet lives outside the ScrollView so it overlays the whole screen */}
       <SandboxInspectorModal
         sandbox={inspectedSandbox}
+        historyLoading={isSeriesLoading && online}
+        historyUnavailable={!!seriesError || !online}
         series={series}
         onClose={() => setInspectedSandboxId(null)}
-      />
-
-      <ErrorSnackbar
-        message={visibleError}
-        onRetry={handleRetry}
-        onDismiss={() => setDismissedError(errorMessage)}
       />
     </SafeAreaView>
   );

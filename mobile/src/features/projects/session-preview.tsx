@@ -1,5 +1,6 @@
 import { Star } from "lucide-react-native";
 import { ActivityIndicator, Pressable } from "react-native";
+import { relativeTime } from "./format";
 import { useOpenSession } from "./session-navigation";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
@@ -9,8 +10,10 @@ import { useSessionPreview, type Project } from "./use-projects";
 
 export function SessionPreview({
   project,
+  offline,
   onOpen,
 }: {
+  offline: boolean;
   project: Project;
   onOpen: () => void;
 }) {
@@ -18,8 +21,12 @@ export function SessionPreview({
   const query = useSessionPreview(project.id);
   const sessions = query.data?.sessions ?? [];
   return (
-    <VStack className="ml-2.5 border-l border-input pl-[21px] mb-1">
-      {query.isPending ? (
+    <VStack className="ml-1 border-l border-input pl-4 mb-2">
+      {(offline || query.isPaused) && !sessions.length ? (
+        <Text className="py-3 text-sm text-muted-foreground">
+          Reconnect to load sessions.
+        </Text>
+      ) : query.isPending ? (
         <ActivityIndicator
           className="my-3"
           color={themeColors.mutedForeground}
@@ -44,15 +51,16 @@ export function SessionPreview({
           const title = s.title.trim() || "Untitled session";
           return (
             <Pressable
+              disabled={offline}
               onPress={() => open(s.project_id, s.id)}
               accessibilityRole="link"
-              accessibilityHint="Open in dashboard"
+              accessibilityHint="Open session"
               key={s.id}
               accessible
               accessibilityLabel={`${title}, ${state.label}`}
-              className="min-h-11 flex-row items-center gap-2 border-t border-border active:opacity-60 py-1.5"
+              className="min-h-11 flex-row items-center gap-2 active:opacity-60 py-1.5"
             >
-              <Text numberOfLines={1} className="min-w-0 flex-1 text-sm">
+              <Text numberOfLines={1} className="min-w-0 shrink text-sm">
                 {title}
               </Text>
               {s.starred ? (
@@ -63,23 +71,45 @@ export function SessionPreview({
                 />
               ) : null}
               {s.pull_request ? <PullRequestMark pr={s.pull_request} /> : null}
+              <VStack className="grow" />
+              <Text className="min-w-12 text-right text-xs text-muted-foreground">
+                {relativeTime(s.updated_at)}
+              </Text>
               {state.filled ? (
-                <StatusDot size={7} color={state.color} pulse={state.pulse} />
+                <StatusDot
+                  size={6}
+                  filled
+                  color={state.color}
+                  pulse={!offline && state.pulse}
+                />
               ) : null}
             </Pressable>
           );
         })
       )}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`See all sessions in ${project.name}`}
-        onPress={onOpen}
-        className="min-h-11 justify-center border-t border-border active:opacity-60"
-      >
-        <Text className="font-sans-medium text-sm text-muted-foreground">
-          See all sessions
-        </Text>
-      </Pressable>
+      {!offline && query.isError && sessions.length > 0 && (
+        <Pressable
+          accessibilityRole="button"
+          className="min-h-11 justify-center"
+          onPress={() => void query.refetch()}
+        >
+          <Text className="text-xs text-muted-foreground">
+            Couldn’t refresh. Tap to retry.
+          </Text>
+        </Pressable>
+      )}
+      {!offline && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`See all sessions in ${project.name}`}
+          onPress={onOpen}
+          className="min-h-11 justify-center active:opacity-60"
+        >
+          <Text className="font-sans-medium text-[13px] text-primary">
+            See all sessions
+          </Text>
+        </Pressable>
+      )}
     </VStack>
   );
 }
