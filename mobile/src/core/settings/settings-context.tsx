@@ -32,6 +32,7 @@ const DEFAULT_SETTINGS: AppSettings = {
 type SettingsContextValue = {
   settings: AppSettings;
   hydrated: boolean;
+  storageWarning: string | null;
   /** Whether the OS currently reports Low Power Mode / Battery Saver. */
   osLowPower: boolean;
   /** Effective global Data Saver state derived from settings + OS battery state. */
@@ -50,6 +51,7 @@ function parseDataSaverMode(raw?: string): DataSaverMode {
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [hydrated, setHydrated] = useState(false);
+  const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [osLowPower, setOsLowPower] = useState(false);
 
   // Hydrate persisted preferences from local SQLite database.
@@ -65,6 +67,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
               ? raw.haptics_enabled === "true"
               : DEFAULT_SETTINGS.hapticsEnabled,
         });
+      })
+      .catch(() => {
+        if (mounted)
+          setStorageWarning("Couldn’t load preferences. Using defaults.");
       })
       .finally(() => {
         if (mounted) setHydrated(true);
@@ -95,12 +101,16 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   const setDataSaverMode = useCallback((mode: DataSaverMode) => {
     setSettings((prev) => ({ ...prev, dataSaverMode: mode }));
-    void saveSetting("data_saver_mode", mode);
+    void saveSetting("data_saver_mode", mode).catch(() =>
+      setStorageWarning("Some changes may be lost when you restart the app."),
+    );
   }, []);
 
   const setHapticsEnabled = useCallback((enabled: boolean) => {
     setSettings((prev) => ({ ...prev, hapticsEnabled: enabled }));
-    void saveSetting("haptics_enabled", String(enabled));
+    void saveSetting("haptics_enabled", String(enabled)).catch(() =>
+      setStorageWarning("Some changes may be lost when you restart the app."),
+    );
   }, []);
 
   const isDataSaverActive =
@@ -111,6 +121,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     () => ({
       settings,
       hydrated,
+      storageWarning,
       osLowPower,
       isDataSaverActive,
       setDataSaverMode,
@@ -119,6 +130,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     [
       settings,
       hydrated,
+      storageWarning,
       osLowPower,
       isDataSaverActive,
       setDataSaverMode,
