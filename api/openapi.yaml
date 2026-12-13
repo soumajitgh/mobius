@@ -602,7 +602,8 @@ paths:
     get:
       operationId: listSessions
       tags: [Projects]
-      summary: List the signed-in user's sessions across active projects
+      summary: List sessions
+      description: Lists the signed-in user's sessions across active projects.
       security: [{ Bearer: [] }]
       parameters:
         - $ref: "#/components/parameters/PageCursor"
@@ -659,7 +660,8 @@ paths:
     post:
       operationId: createProjectSession
       tags: [Projects]
-      summary: Start a session using the default or first available model profile
+      summary: Start session
+      description: Starts a session using the default or first available model profile.
       security: [{ Bearer: [] }]
       responses:
         "201":
@@ -745,7 +747,8 @@ paths:
     patch:
       operationId: updateProjectSession
       tags: [Projects]
-      summary: Star or unstar a session
+      summary: Update session
+      description: Stars or unstars a session.
       security: [{ Bearer: [] }]
       requestBody:
         required: true
@@ -765,7 +768,7 @@ paths:
     delete:
       operationId: deleteProjectSession
       tags: [Projects]
-      summary: Delete a session
+      summary: Delete session
       description: Stops any running turn and removes the session, its sandbox and workspace.
       security: [{ Bearer: [] }]
       responses:
