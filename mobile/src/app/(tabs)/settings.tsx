@@ -1,201 +1,164 @@
 import * as Haptics from "expo-haptics";
-import {
-  BatteryCharging,
-  LogOut,
-  Server,
-  Smartphone,
-  User,
-} from "lucide-react-native";
+import { Search, X } from "lucide-react-native";
 import { useState } from "react";
-import { Alert, Pressable, ScrollView, Switch } from "react-native";
+import { Keyboard, Platform, Pressable, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { GroupHeader } from "@/components/grouped-list";
-import { SegmentedControl } from "@/components/segmented-control";
+import {
+  DayHeading as SectionHeading,
+  PageGradient,
+  ListNotice,
+} from "@/components/list-layout";
 import { PageTitle } from "@/components/page-title";
-import { Box } from "@/components/ui/box";
-
-import { HStack } from "@/components/ui/hstack";
 import { Text } from "@/components/ui/text";
-import { VStack } from "@/components/ui/vstack";
-import { useAuth } from "@/core/auth/auth-context";
 import { useSettings, type DataSaverMode } from "@/core/settings";
+import { ConnectionSetting } from "@/features/settings/connection-setting";
 import { themeColors } from "@/core/theme/tokens";
+import { useAuth } from "@/core/auth/auth-context";
+import { SearchField } from "@/components/search-field";
+import { matchSettings } from "@/features/settings/search";
+import { ChoiceSetting, SettingRow } from "@/features/settings/settings-layout";
 
-const DATA_SAVER_OPTIONS: { id: DataSaverMode; label: string }[] = [
-  { id: "auto", label: "Auto" },
-  { id: "on", label: "On" },
-  { id: "off", label: "Off" },
-];
+const powerMode =
+  Platform.OS === "android" ? "Battery Saver" : "Low Power Mode";
+
+function playFeedback() {
+  void Haptics.selectionAsync().catch(() => undefined);
+}
 
 export default function SettingsScreen() {
-  const { session, account, unpair } = useAuth();
   const {
     settings,
-    osLowPower,
+    hydrated,
+    storageWarning,
     isDataSaverActive,
     setDataSaverMode,
     setHapticsEnabled,
   } = useSettings();
-  const [unpairing, setUnpairing] = useState(false);
-
-  const handleToggleHaptics = (next: boolean) => {
-    setHapticsEnabled(next);
-    if (next) {
-      void Haptics.selectionAsync().catch(() => undefined);
-    }
-  };
-
-  const handleUnpair = () => {
-    Alert.alert(
-      "Unpair device?",
-      "You will need to scan the QR code or sign in again to reconnect to this server.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Unpair",
-          style: "destructive",
-          onPress: () => {
-            setUnpairing(true);
-            void unpair().finally(() => setUnpairing(false));
-          },
-        },
-      ],
-    );
-  };
-
+  const { session, account } = useAuth();
+  const [query, setQuery] = useState<string | null>(null);
+  const searching = query !== null;
+  const { connection, dataSaver, haptics } = matchSettings(
+    query ?? "",
+    account?.email,
+    session?.serverUrl,
+  );
   return (
     <SafeAreaView edges={["top"]} className="flex-1 bg-background">
-      <ScrollView
-        className="flex-1"
-        contentContainerClassName="pb-8"
-        showsVerticalScrollIndicator={false}
-      >
-        <HStack className="min-h-[61px] items-center border-b border-border px-4">
-          <PageTitle>Settings</PageTitle>
-        </HStack>
-
-        <GroupHeader title="Connection" />
-        <VStack className="mx-4 gap-3 border-b border-border pt-1 pb-4">
-          <HStack className="items-center gap-3">
-            <Server
-              color={themeColors.mutedForeground}
-              size={17}
-              strokeWidth={1.75}
-            />
-            <VStack className="min-w-0 flex-1 gap-0.5">
-              <Text className="text-xs text-muted-foreground">Server</Text>
-              <Text
-                className="font-mono text-[13px] text-foreground"
-                numberOfLines={1}
-              >
-                {session?.serverUrl ?? "Not connected"}
-              </Text>
-            </VStack>
-            {session ? (
-              <Box className="h-2 w-2 rounded-full bg-status-ready" />
-            ) : null}
-          </HStack>
-
-          {account ? (
-            <HStack className="items-center gap-3 border-t border-border pt-3">
-              <User
-                color={themeColors.mutedForeground}
-                size={17}
-                strokeWidth={1.75}
-              />
-              <VStack className="min-w-0 flex-1 gap-0.5">
-                <Text className="text-xs text-muted-foreground">Account</Text>
-                <Text
-                  className="font-sans-medium text-sm text-foreground"
-                  numberOfLines={1}
-                >
-                  {account.email}
-                </Text>
-              </VStack>
-            </HStack>
-          ) : null}
-        </VStack>
-
-        <GroupHeader title="Preferences" />
-        <VStack className="mx-4 gap-3 border-b border-border pt-1 pb-4">
-          <VStack className="gap-2">
-            <HStack className="items-center gap-2.5">
-              <BatteryCharging
-                color={
-                  isDataSaverActive
-                    ? themeColors.statusQueued
-                    : themeColors.mutedForeground
-                }
-                size={17}
-                strokeWidth={1.75}
-              />
-              <VStack className="min-w-0 flex-1 gap-0.5">
-                <Text className="font-sans-medium text-sm text-foreground">
-                  Data saver
-                </Text>
-                <Text className="text-xs text-muted-foreground">
-                  {settings.dataSaverMode === "auto"
-                    ? osLowPower
-                      ? "Active (following Low Power Mode)"
-                      : "Follows device Low Power Mode"
-                    : settings.dataSaverMode === "on"
-                      ? "Reduced polling and chart density"
-                      : "Standard live refresh intervals"}
-                </Text>
-              </VStack>
-            </HStack>
-
-            <SegmentedControl
-              options={DATA_SAVER_OPTIONS}
-              value={settings.dataSaverMode}
-              onChange={setDataSaverMode}
-              hapticsEnabled={settings.hapticsEnabled}
-            />
-          </VStack>
-
-          <HStack className="items-center justify-between gap-3 border-t border-border pt-3">
-            <HStack className="min-w-0 flex-1 items-center gap-2.5">
-              <Smartphone
-                color={themeColors.mutedForeground}
-                size={17}
-                strokeWidth={1.75}
-              />
-              <VStack className="min-w-0 flex-1 gap-0.5">
-                <Text className="font-sans-medium text-sm text-foreground">
-                  Haptic feedback
-                </Text>
-                <Text className="text-xs text-muted-foreground">
-                  Vibrate on taps and chart scrubs
-                </Text>
-              </VStack>
-            </HStack>
-            <Switch
-              accessibilityLabel="Haptic feedback"
-              value={settings.hapticsEnabled}
-              onValueChange={handleToggleHaptics}
-              trackColor={{
-                false: themeColors.secondary,
-                true: themeColors.primary,
-              }}
-              thumbColor={themeColors.foreground}
-            />
-          </HStack>
-        </VStack>
-
+      <PageGradient />
+      <View className="min-h-[61px] flex-row items-center gap-1 border-b border-border px-4 py-2">
+        {searching ? (
+          <SearchField
+            autoFocus
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search settings"
+          />
+        ) : (
+          <PageTitle className="flex-1">Settings</PageTitle>
+        )}
         <Pressable
           accessibilityRole="button"
-          onPress={handleUnpair}
-          disabled={unpairing}
-          className={`mx-4 mt-2 min-h-12 flex-row items-center gap-3 py-2 ${
-            unpairing ? "opacity-60" : "active:opacity-80"
-          }`}
+          accessibilityLabel={searching ? "Close search" : "Search settings"}
+          onPress={() => {
+            Keyboard.dismiss();
+            setQuery(searching ? null : "");
+          }}
+          className="h-11 w-11 items-center justify-center active:opacity-60"
         >
-          <LogOut color={themeColors.destructive} size={17} strokeWidth={2} />
-          <Text className="font-sans-medium text-sm text-destructive">
-            {unpairing ? "Unpairing..." : "Unpair device"}
-          </Text>
+          {searching ? (
+            <X size={19} color={themeColors.foreground} />
+          ) : (
+            <Search size={20} color={themeColors.foreground} />
+          )}
         </Pressable>
+      </View>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        contentContainerClassName="pb-8"
+      >
+        {!connection && !dataSaver && !haptics && (
+          <ListNotice
+            title="No matching settings"
+            action={{ label: "Clear search", onPress: () => setQuery("") }}
+          />
+        )}
+        {connection && (
+          <>
+            <SectionHeading title="Connection" />
+            <ConnectionSetting />
+          </>
+        )}
+        {(dataSaver || haptics) && (
+          <>
+            <SectionHeading title="Preferences" />
+            {storageWarning && (
+              <Text
+                accessibilityRole="alert"
+                className="px-4 py-2 text-sm text-primary"
+              >
+                {storageWarning}
+              </Text>
+            )}
+            {hydrated ? (
+              <>
+                {dataSaver && (
+                  <ChoiceSetting<DataSaverMode>
+                    title="Data saver"
+                    description={
+                      isDataSaverActive
+                        ? "Reduced refresh rate"
+                        : "Standard refresh rate"
+                    }
+                    value={settings.dataSaverMode}
+                    options={{
+                      auto: {
+                        label: "Auto",
+                        detail: `Turn on with ${powerMode}.`,
+                      },
+                      on: {
+                        label: "On",
+                        detail:
+                          "Refresh less often and use fewer chart points.",
+                      },
+                      off: {
+                        label: "Off",
+                        detail:
+                          "Keep the standard refresh rate and chart detail.",
+                      },
+                    }}
+                    onChange={(mode) => {
+                      setDataSaverMode(mode);
+                      if (settings.hapticsEnabled) playFeedback();
+                    }}
+                  />
+                )}
+                {dataSaver && haptics && (
+                  <View className="mx-4 h-px bg-border" />
+                )}
+                {haptics && (
+                  <SettingRow
+                    title="Haptic feedback"
+                    description="Taps and chart interactions"
+                    value={settings.hapticsEnabled}
+                    onChange={(enabled) => {
+                      setHapticsEnabled(enabled);
+                      if (enabled) playFeedback();
+                    }}
+                  />
+                )}
+              </>
+            ) : (
+              <Text
+                accessibilityLiveRegion="polite"
+                className="px-4 py-4 text-sm text-muted-foreground"
+              >
+                Loading preferences…
+              </Text>
+            )}
+          </>
+        )}
       </ScrollView>
     </SafeAreaView>
   );

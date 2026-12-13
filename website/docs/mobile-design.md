@@ -1,0 +1,67 @@
+---
+title: Mobile design guide
+description: Layout, interaction and accessibility patterns for the Mobius Expo app.
+unlisted: true
+---
+
+# Mobile design guide
+
+Design for someone checking a running session on a phone. They should be able to identify the project, understand what changed and reach the next action with one hand. Give the most space to the conversation, diff or measurement they came to see.
+
+## Build the screen around the task
+
+| Surface | First read | Interaction |
+| --- | --- | --- |
+| Sessions | Title, project, local time and any status requiring attention | Keep day groups and server order. Tap a row to resume. Use vertical three dots for secondary actions. |
+| Projects | Project name and recent activity | Reuse the Sessions list rhythm. Keep search, filtering and sorting in the header. |
+| Monitoring | Metric, value, unit and time range | Keep units visible while scrubbing. Distinguish missing samples from zero. |
+| Session | Session title, project and working state | Keep chat primary and the composer reachable above the keyboard. Open changes and review on demand. |
+| Settings | Setting name, current value and effect | Group by purpose. Search across groups and let people act directly in results. |
+
+Use the four main tabs for switching destinations. On detail screens, preserve a clear route back to the previous list and its scroll position. Keep persistent controls clear of system insets.
+
+## Visual language
+
+Use the semantic colors and Geist families in `mobile/src/core/theme/tokens.ts`. Keep native props and `mobile/global.css` aligned. The measurements below use React Native layout units and allow text to scale.
+
+| Element | Starting point |
+| --- | --- |
+| Canvas | Graphite background with one faint `PageGradient` behind the header. Reserve the raised card surface for inputs and sheets. |
+| Header | 16 horizontal inset, 60 minimum height, 23 semibold `PageTitle`. Keep actions aligned to the trailing edge. |
+| Section | 13 medium muted label, 20 space above, thin rule filling the remaining width. |
+| Row | 64 minimum height for two lines. Use 15 medium for the title, 13 regular for supporting text and 20 line height. Align dividers with text. |
+| Numbers and code | Geist Mono for paths, identifiers and values that benefit from aligned digits. Keep prose in Geist Sans. |
+| Accent | Coral for the primary action, selection or focus. Reserve destructive red for a destructive action or error. Pair status colors with words. |
+
+Prefer spacing and a single divider between neighbors. Repeated folder or chat glyphs add little when every row represents the same object. Use an icon when it distinguishes an action, a favorite or a change in state.
+
+## Choose a control
+
+| Intent | Pattern | Example |
+| --- | --- | --- |
+| Change a boolean immediately | One accessible switch. The row and switch share the same action and state. | Haptic feedback |
+| Select one of several modes | Show the value and a chevron. Open a sheet with short descriptions and one checked option. Apply on selection. | Data saver |
+| Inspect details | Show a compact summary. Make full values selectable in the detail view. | Server address |
+| Disconnect or remove | Separate the action from routine controls. Explain the consequence and offer Cancel before committing. | Unpair device |
+
+For example, **Auto** describes a saved preference. **Reduced refresh rate** describes its effect right now. Show both when the operating system can change the outcome. Keep the explanation of each mode in the sheet.
+
+Use `components/search-field.tsx` in place of the title while searching. Match familiar terms such as “vibration” as well as visible labels. Hide empty groups, offer a clear action for zero results and restore the full list on close. Preserve the query when a sheet closes.
+
+## Handle changing data
+
+- **Initial load** — reserve the content area and label what is loading. Wait for stored preferences before offering edits.
+- **Refresh or offline** — retain useful cached rows. Mark stale or offline data and keep local controls available. Pairing alone does not establish server reachability.
+- **Empty** — explain the first useful action. When filters hide existing data, offer to clear them.
+- **Failure** — isolate the affected region. Offer retry for failed reads and explain when an edit may only last until restart.
+- **Pending action** — prevent duplicate submissions, expose the busy state and restore the action if it fails.
+
+## Review on a phone
+
+1. Check a narrow screen and enlarged text. Let rows grow, keep values readable and make truncated identifiers available in full.
+2. Aim for touch targets of at least 44 points on iOS and 48 dp on Android. Check readable contrast, visible focus, control roles and announced checked states with VoiceOver or TalkBack.
+3. Open the keyboard, search, change a setting and dismiss the sheet using Back or Close. Verify focus, scrolling and the saved value after a restart.
+4. Try slow loading, an offline refresh and a failed action. Confirm that a retry cannot duplicate work.
+5. Respect disabled haptics and reduced motion. Every action needs visible feedback even when vibration and animation are off.
+
+Component paths above are relative to `mobile/src/`. Start with `components/list-layout.tsx`, `components/list-toolbar.tsx`, `components/bottom-sheet.tsx` and `features/settings/settings-layout.tsx` when extending these patterns.
