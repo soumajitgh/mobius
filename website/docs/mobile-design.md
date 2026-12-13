@@ -1,7 +1,6 @@
 ---
 title: Mobile design guide
 description: Layout, interaction and accessibility patterns for the Mobius Expo app.
-unlisted: true
 ---
 
 # Mobile design guide
