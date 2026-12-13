@@ -1,0 +1,21 @@
+{
+  "context": {
+    "fileName": ["AGENTS.md"]
+  },
+  "hooks": {
+    "AfterTool": [
+      {
+        "matcher": "write_file|replace",
+        "hooks": [
+          {
+            "name": "vale-docs",
+            "type": "command",
+            "command": "\"$GEMINI_PROJECT_DIR\"/scripts/vale-hook.sh --agent gemini",
+            "timeout": 120000,
+            "description": "Lint documentation pages with Vale"
+          }
+        ]
+      }
+    ]
+  }
+}

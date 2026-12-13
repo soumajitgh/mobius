@@ -6,7 +6,7 @@ SHELL := /bin/sh
 .PHONY: help doctor setup clean \
 	dev-backend dev-compose dev-mobile dev-android dev-ios web-watch \
 	build build-backend build-mobile backend-image sandbox-base sandbox-base-pull sandbox-base-version \
-	docs-setup docs docs-build docs-preview \
+	docs-setup docs docs-build docs-preview docs-lint \
 	fmt fmt-check lint typecheck generate generate-check check server-check \
 	migrate-up migrate-status migrate-down
 
@@ -86,6 +86,14 @@ docs-build: ## Typecheck and build the static website, failing on broken links
 docs-preview: ## Serve the built website locally
 	npm --prefix website run preview
 
+# Vale runs through `go run`, so it needs only Go. Set VALE=vale to use an installed binary.
+VALE_VERSION ?= v3.31.0
+VALE ?= go run github.com/vale-cli/vale/v3/cmd/vale@$(VALE_VERSION)
+
+docs-lint: ## Lint documentation prose with Vale against website/STYLE_GUIDE.md
+	$(VALE) sync
+	$(VALE) --minAlertLevel=warning --glob='!website/docs/reference/**' website/docs
+
 lint: ## Run Go vet and Expo ESLint
 	+$(MAKE) -C server lint
 	+$(MAKE) -C mobile lint
@@ -111,7 +119,7 @@ generate-check: ## Regenerate artifacts and fail on missing, untracked or stale 
 server-check: ## Check server generation, formatting, vet and build
 	+$(MAKE) -C server check
 
-check: generate-check test docs-build ## Verify generation, server, mobile and documentation
+check: generate-check test docs-lint docs-build ## Verify generation, server, mobile and documentation
 	+$(MAKE) -C server verify
 	+$(MAKE) -C mobile fmt-check lint typecheck doctor build
 

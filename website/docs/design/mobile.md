@@ -49,11 +49,11 @@ Use `components/search-field.tsx` in place of the title while searching. Match f
 
 ## Handle changing data
 
-- **Initial load** — reserve the content area and label what is loading. Wait for stored preferences before offering edits.
-- **Refresh or offline** — retain useful cached rows. Mark stale or offline data and keep local controls available. Pairing alone does not establish server reachability.
-- **Empty** — explain the first useful action. When filters hide existing data, offer to clear them.
-- **Failure** — isolate the affected region. Offer retry for failed reads and explain when an edit may only last until restart.
-- **Pending action** — prevent duplicate submissions, expose the busy state and restore the action if it fails.
+- **Initial load**: reserve the content area and label what is loading. Wait for stored preferences before offering edits.
+- **Refresh or offline**: retain useful cached rows. Mark stale or offline data and keep local controls available. Pairing alone does not establish server reachability.
+- **Empty**: explain the first useful action. When filters hide existing data, offer to clear them.
+- **Failure**: isolate the affected region. Offer retry for failed reads and explain when an edit may only last until restart.
+- **Pending action**: prevent duplicate submissions, expose the busy state and restore the action if it fails.
 
 ## Review on a phone
 
