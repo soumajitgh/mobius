@@ -1,182 +1,292 @@
 import {
   AlertCircle,
-  Brain,
-  Check,
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
   Circle,
-  FileEdit,
-  FileText,
-  Globe,
-  ListTodo,
-  Search,
   ShieldAlert,
-  Terminal,
-  Wrench,
-  XCircle,
 } from "lucide-react-native";
-import React, { useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
+import React, { useMemo, useState } from "react";
+import { Pressable, ScrollView, View } from "react-native";
 
 import { HStack } from "@/components/ui/hstack";
 import { Text } from "@/components/ui/text";
 import { themeColors } from "@/core/theme/tokens";
+import { StatusDot } from "@/features/projects/status";
 
 import { MarkdownText } from "./markdown-text";
+import { toolView, type ToolView } from "./tool-view";
 import type { ChatItem, SessionToolCall } from "./transcript";
 
-function ToolKindIcon({ kind }: { kind?: string }) {
-  switch (kind) {
-    case "execute":
-      return <Terminal size={15} color={themeColors.mutedForeground} />;
-    case "edit":
-    case "delete":
-    case "move":
-      return <FileEdit size={15} color={themeColors.mutedForeground} />;
-    case "read":
-      return <FileText size={15} color={themeColors.mutedForeground} />;
-    case "search":
-      return <Search size={15} color={themeColors.mutedForeground} />;
-    case "fetch":
-      return <Globe size={15} color={themeColors.mutedForeground} />;
-    default:
-      return <Wrench size={15} color={themeColors.mutedForeground} />;
-  }
-}
+const OUTPUT_MAX_HEIGHT = 384;
 
-function toolTitle(tool: SessionToolCall): string {
-  const raw = tool.title?.trim();
-  if (raw && raw.toLowerCase() !== (tool.kind ?? "").toLowerCase()) {
-    return raw;
-  }
-  const diffPath = tool.content?.find((c) => c.type === "diff" && c.path)?.path;
-  if (diffPath) return diffPath;
-  if (tool.locations?.[0]) return tool.locations[0];
-  return raw || tool.kind || "Tool";
-}
-
-function ToolCallCard({ tool }: { tool: SessionToolCall }) {
-  const [open, setOpen] = useState(false);
-  const title = toolTitle(tool);
-  const hasDetails =
-    (tool.content && tool.content.length > 0) ||
-    (tool.locations && tool.locations.length > 0);
-  const isRunning = tool.status === "in_progress" || tool.status === "pending";
-  const isFailed = tool.status === "failed";
-  const isDone = tool.status === "completed";
-
+function ToolBody({ view, flush }: { view: ToolView; flush: boolean }) {
   return (
-    <View className="overflow-hidden rounded-xl border border-border bg-card">
-      <Pressable
-        accessibilityRole="button"
-        disabled={!hasDetails}
-        onPress={() => setOpen((v) => !v)}
-        className="min-h-11 flex-row items-center gap-2.5 px-3 py-2 active:opacity-75"
-      >
-        <ToolKindIcon kind={tool.kind} />
-        <Text
-          numberOfLines={1}
-          className="flex-1 font-mono text-[12px] text-foreground"
-        >
-          {title}
-        </Text>
-        {isRunning ? (
-          <ActivityIndicator size="small" color={themeColors.statusBuilding} />
-        ) : isFailed ? (
-          <XCircle size={15} color={themeColors.destructive} />
-        ) : isDone ? (
-          <Check size={15} color={themeColors.statusReady} />
-        ) : null}
-        {hasDetails ? (
-          open ? (
-            <ChevronDown size={15} color={themeColors.mutedForeground} />
-          ) : (
-            <ChevronRight size={15} color={themeColors.mutedForeground} />
-          )
-        ) : null}
-      </Pressable>
-
-      {open && hasDetails ? (
-        <View className="gap-2 border-t border-border bg-background px-3 py-2.5">
-          {tool.content?.map((c, idx) => {
-            if (c.type === "diff") {
-              return (
-                <View key={idx} className="gap-1">
-                  {c.path ? (
-                    <Text className="font-mono text-[11px] text-muted-foreground">
-                      {c.path}
-                    </Text>
-                  ) : null}
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                    <View className="gap-0.5">
-                      {c.old_text ? (
-                        <Text
-                          selectable
-                          className="bg-destructive/15 px-1.5 py-0.5 font-mono text-[11px] text-destructive"
-                        >
-                          - {c.old_text}
-                        </Text>
-                      ) : null}
-                      {c.new_text ? (
-                        <Text
-                          selectable
-                          className="bg-status-ready/15 px-1.5 py-0.5 font-mono text-[11px] text-status-ready"
-                        >
-                          + {c.new_text}
-                        </Text>
-                      ) : null}
-                    </View>
-                  </ScrollView>
-                </View>
-              );
-            }
-            if (!c.text) return null;
-            return (
-              <ScrollView
-                key={idx}
-                horizontal
-                showsHorizontalScrollIndicator={false}
-              >
-                <Text
-                  selectable
-                  className="font-mono text-[11px] leading-[17px] text-muted-foreground"
-                >
-                  {c.text}
-                  {c.truncated ? "\n… (output shortened)" : ""}
-                </Text>
-              </ScrollView>
-            );
-          })}
+    <View
+      className={`mb-1 min-w-0 gap-2 ${flush ? "" : "ml-1 border-l border-border pl-3"}`}
+    >
+      {view.kind === "execute" && view.title ? (
+        <View className="rounded-md bg-muted/50 px-3 py-2">
+          <Text
+            selectable
+            className="font-mono text-[12px] leading-5 text-foreground"
+          >
+            <Text className="font-mono text-[12px] text-muted-foreground">
+              ${" "}
+            </Text>
+            {view.title}
+          </Text>
         </View>
       ) : null}
+      {view.locations.length > 0 ? (
+        <View accessibilityLabel="Files" className="flex-row flex-wrap gap-1.5">
+          {view.locations.map((path) => (
+            <Text
+              key={path}
+              selectable
+              className="rounded bg-muted px-1.5 py-0.5 font-mono text-[12px] text-foreground"
+            >
+              {path}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+      {view.outputs.map((out, idx) =>
+        out.type === "diff" ? (
+          <View key={idx} className="gap-1.5">
+            {view.outputs.length > 1 || out.newFile ? (
+              <Text className="text-[12px] text-muted-foreground">
+                <Text className="font-mono text-[12px] text-foreground">
+                  {out.path}
+                </Text>
+                {out.newFile ? "  new file" : ""}
+              </Text>
+            ) : null}
+            {out.lines.length === 0 ? (
+              <Text className="text-[12px] text-muted-foreground">
+                No changes.
+              </Text>
+            ) : (
+              <ScrollView
+                nestedScrollEnabled
+                style={{ maxHeight: OUTPUT_MAX_HEIGHT }}
+                className="rounded-lg bg-muted/40"
+              >
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <View className="min-w-full py-3">
+                    {out.lines.map((line, li) => (
+                      <View
+                        key={li}
+                        className={`flex-row px-3 ${
+                          line.op === "add"
+                            ? "bg-status-ready/15"
+                            : line.op === "remove"
+                              ? "bg-destructive/15"
+                              : ""
+                        }`}
+                      >
+                        <Text className="mr-2 w-2 font-mono text-[12px] leading-5 text-muted-foreground">
+                          {line.op === "add"
+                            ? "+"
+                            : line.op === "remove"
+                              ? "-"
+                              : line.op === "gap"
+                                ? "⋯"
+                                : " "}
+                        </Text>
+                        <Text
+                          selectable
+                          className={`font-mono text-[12px] leading-5 ${
+                            line.op === "gap"
+                              ? "italic text-muted-foreground"
+                              : "text-foreground"
+                          }`}
+                        >
+                          {line.text}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                </ScrollView>
+              </ScrollView>
+            )}
+            {out.truncated ? (
+              <Text className="text-[12px] text-muted-foreground">
+                The diff is shortened.
+              </Text>
+            ) : null}
+          </View>
+        ) : (
+          <View key={idx} className="gap-1">
+            <ScrollView
+              nestedScrollEnabled
+              style={{ maxHeight: OUTPUT_MAX_HEIGHT }}
+              className={`rounded-lg ${out.terminal ? "bg-black/40" : "bg-muted/40"}`}
+              contentContainerClassName="p-3"
+            >
+              <Text
+                selectable
+                className="font-mono text-[12px] leading-5 text-foreground"
+              >
+                {out.text}
+              </Text>
+            </ScrollView>
+            {out.truncated ? (
+              <Text className="text-[12px] text-muted-foreground">
+                The output is shortened.
+              </Text>
+            ) : null}
+          </View>
+        ),
+      )}
+      {view.locations.length === 0 && view.outputs.length === 0 ? (
+        <Text className="text-[12px] text-muted-foreground">
+          No output yet.
+        </Text>
+      ) : null}
     </View>
+  );
+}
+
+/**
+ * One line per tool call, as on the web: what it did and to what. A command
+ * or a read opens to show its output; an edit shows its diff right away.
+ */
+function ToolCallRow({ tool }: { tool: SessionToolCall }) {
+  const [open, setOpen] = useState(false);
+  const view = useMemo(() => toolView(tool), [tool]);
+  const hasDiff = view.outputs.some((out) => out.type === "diff");
+  const running = view.status === "pending" || view.status === "in_progress";
+  const failed = view.status === "failed";
+  const done = view.status === "completed";
+  const counts =
+    view.added > 0 || view.removed > 0
+      ? `, ${view.added} added, ${view.removed} removed`
+      : "";
+
+  const line = (
+    <>
+      {running || failed ? (
+        <StatusDot
+          size={6}
+          color={failed ? themeColors.destructive : themeColors.statusBuilding}
+          pulse={running}
+        />
+      ) : null}
+      <Text className="shrink-0 font-sans-medium text-[13px] text-foreground/90">
+        {view.kindLabel}
+      </Text>
+      <Text
+        numberOfLines={1}
+        className="shrink font-mono text-[12px] text-muted-foreground"
+      >
+        {view.title}
+      </Text>
+      {view.added > 0 || view.removed > 0 ? (
+        <View className="shrink-0 flex-row gap-1.5">
+          <Text className="font-mono text-[12px] text-status-ready">
+            +{view.added}
+          </Text>
+          <Text className="font-mono text-[12px] text-destructive">
+            −{view.removed}
+          </Text>
+        </View>
+      ) : null}
+      {!done ? (
+        <Text
+          className={`shrink-0 text-[12px] ${failed ? "text-destructive" : "text-muted-foreground"}`}
+        >
+          {view.statusLabel}
+        </Text>
+      ) : null}
+    </>
+  );
+  const label = `${view.kindLabel} ${view.title}, ${view.statusLabel}${counts}`;
+
+  if (hasDiff) {
+    return (
+      <View className="min-w-0">
+        <View
+          accessible
+          accessibilityLabel={label}
+          className="min-h-9 max-w-full flex-row items-center gap-2 self-start"
+        >
+          {line}
+        </View>
+        <ToolBody view={view} flush />
+      </View>
+    );
+  }
+
+  return (
+    <View className="min-w-0">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen((v) => !v)}
+        hitSlop={{ top: 4, bottom: 4 }}
+        className="min-h-9 max-w-full flex-row items-center gap-2 self-start active:opacity-60"
+      >
+        {line}
+        <View style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }}>
+          <ChevronRight size={13} color={themeColors.mutedForeground} />
+        </View>
+      </Pressable>
+      {open ? <ToolBody view={view} flush={false} /> : null}
+    </View>
+  );
+}
+
+/** A muted, tappable label with a turning chevron, like the web's summary lines. */
+function Disclosure({
+  label,
+  open,
+  onToggle,
+  leading,
+}: {
+  label: string;
+  open: boolean;
+  onToggle: () => void;
+  leading?: React.ReactNode;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ expanded: open }}
+      onPress={onToggle}
+      hitSlop={{ top: 4, bottom: 4 }}
+      className="min-h-9 max-w-full flex-row items-center gap-2 self-start active:opacity-60"
+    >
+      {leading}
+      <Text
+        numberOfLines={1}
+        className="shrink font-sans-medium text-[13px] text-muted-foreground"
+      >
+        {label}
+      </Text>
+      <View style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }}>
+        <ChevronRight size={13} color={themeColors.mutedForeground} />
+      </View>
+    </Pressable>
   );
 }
 
 function ThoughtBlock({ item }: { item: ChatItem }) {
   const [open, setOpen] = useState(false);
   return (
-    <View className="overflow-hidden rounded-xl border border-border/70 bg-card/50">
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => setOpen((v) => !v)}
-        className="min-h-10 flex-row items-center gap-2 px-3 py-2 active:opacity-75"
-      >
-        <Brain size={14} color={themeColors.mutedForeground} />
-        <Text className="flex-1 font-sans-medium text-[12px] text-muted-foreground">
-          {item.streaming ? "Thinking…" : "Thought"}
-        </Text>
-        {item.streaming ? (
-          <ActivityIndicator size="small" color={themeColors.mutedForeground} />
-        ) : open ? (
-          <ChevronDown size={14} color={themeColors.mutedForeground} />
-        ) : (
-          <ChevronRight size={14} color={themeColors.mutedForeground} />
-        )}
-      </Pressable>
+    <View className="min-w-0">
+      <Disclosure
+        label={item.streaming ? "Thinking…" : "Thought"}
+        open={open}
+        onToggle={() => setOpen((v) => !v)}
+        leading={
+          item.streaming ? (
+            <StatusDot size={6} color={themeColors.mutedForeground} pulse />
+          ) : null
+        }
+      />
       {open && item.text ? (
-        <View className="border-t border-border/60 px-3 py-2.5">
+        <View className="mb-1 ml-1 border-l border-border pl-3">
           <MarkdownText text={item.text} muted />
         </View>
       ) : null}
@@ -184,58 +294,53 @@ function ThoughtBlock({ item }: { item: ChatItem }) {
   );
 }
 
+const PLAN_STATUS: Record<string, string> = {
+  completed: "done",
+  in_progress: "in progress",
+  pending: "to do",
+};
+
 function PlanCard({ item }: { item: ChatItem }) {
   const steps = item.plan ?? [];
   const doneCount = steps.filter((step) => step.status === "completed").length;
   const [expanded, setExpanded] = useState<boolean>();
   const open = expanded ?? doneCount < steps.length;
   return (
-    <View className="gap-2 rounded-xl border border-border bg-card p-3">
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        onPress={() => setExpanded(!open)}
-        className="min-h-9 flex-row items-center gap-2"
-      >
-        <ListTodo size={15} color={themeColors.primary} />
-        <Text className="font-sans-semibold text-[13px] text-foreground">
-          Plan · {doneCount} of {steps.length} done
-        </Text>
-        <View className="flex-1 h-1 rounded-full bg-secondary overflow-hidden">
-          <View
-            className="h-full bg-primary"
-            style={{
-              width: `${(100 * doneCount) / Math.max(steps.length, 1)}%`,
-            }}
-          />
-        </View>
-        {open ? (
-          <ChevronDown size={16} color={themeColors.mutedForeground} />
-        ) : (
-          <ChevronRight size={16} color={themeColors.mutedForeground} />
-        )}
-      </Pressable>
+    <View className="min-w-0">
+      <Disclosure
+        label={`Plan · ${doneCount} of ${steps.length} done`}
+        open={open}
+        onToggle={() => setExpanded(!open)}
+      />
       {open && (
-        <View className="gap-1.5">
+        <View className="mb-1 ml-1 gap-1.5 border-l border-border py-0.5 pl-3">
           {steps.map((step, idx) => {
             const done = step.status === "completed";
             const active = step.status === "in_progress";
             return (
-              <HStack key={idx} className="items-start gap-2">
-                <View className="mt-0.5">
+              <HStack
+                key={idx}
+                accessible
+                accessibilityLabel={`${step.content}, ${PLAN_STATUS[step.status ?? "pending"] ?? "to do"}`}
+                className="items-start gap-2"
+              >
+                <View className="h-5 justify-center">
                   {done ? (
-                    <CheckCircle2 size={14} color={themeColors.statusReady} />
+                    <CheckCircle2 size={13} color={themeColors.statusReady} />
                   ) : active ? (
-                    <ActivityIndicator
-                      size="small"
-                      color={themeColors.statusBuilding}
-                    />
+                    <View className="w-[13px] items-center">
+                      <StatusDot
+                        size={7}
+                        color={themeColors.statusBuilding}
+                        pulse
+                      />
+                    </View>
                   ) : (
-                    <Circle size={14} color={themeColors.mutedForeground} />
+                    <Circle size={13} color={themeColors.mutedForeground} />
                   )}
                 </View>
                 <Text
-                  className={`flex-1 font-sans text-[13px] leading-[19px] ${
+                  className={`flex-1 font-sans text-[13px] leading-5 ${
                     done
                       ? "text-muted-foreground line-through"
                       : "text-foreground"
@@ -268,19 +373,27 @@ export function PermissionCard({
 
   return (
     <View
-      className={`gap-3 rounded-2xl border p-3.5 ${
-        pending ? "border-status-queued/60 bg-card" : "border-border bg-card/70"
-      }`}
+      className={
+        pending
+          ? "gap-3 rounded-2xl border border-status-queued/60 bg-card p-3.5"
+          : "gap-1 py-1"
+      }
     >
-      <HStack className="items-start gap-2.5">
+      <HStack className={`items-start ${pending ? "gap-2.5" : "gap-2"}`}>
         <ShieldAlert
-          size={17}
+          size={pending ? 17 : 14}
           color={
             pending ? themeColors.statusQueued : themeColors.mutedForeground
           }
         />
         <View className="flex-1 gap-0.5">
-          <Text className="font-sans-semibold text-[14px] text-foreground">
+          <Text
+            className={
+              pending
+                ? "font-sans-semibold text-[14px] text-foreground"
+                : "font-sans-medium text-[13px] text-foreground/90"
+            }
+          >
             {item.text}
           </Text>
           {item.tool?.locations?.[0] ? (
@@ -314,7 +427,7 @@ export function PermissionCard({
           ))}
         </View>
       ) : (
-        <Text className="font-sans text-[12px] text-muted-foreground">
+        <Text className="pl-[22px] font-sans text-[12px] text-muted-foreground">
           {selectedOpt
             ? `Answered: ${selectedOpt.name}`
             : perm.cancelled
@@ -348,28 +461,31 @@ export function ToolGroup({ tools }: { tools: SessionToolCall[] }) {
       `${n} ${label}${n === 1 ? "" : label.endsWith("ch") ? "es" : "s"}`,
   ).join(" · ");
   return (
-    <View className="gap-1">
+    <View className="min-w-0">
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen(!open)}
-        className="flex-row min-h-11 items-center gap-2 border-b border-border px-1"
+        hitSlop={{ top: 4, bottom: 4 }}
+        className="min-h-9 max-w-full flex-row items-center gap-2 self-start active:opacity-60"
       >
-        <CheckCircle2 size={15} color={themeColors.statusReady} />
         <Text
           numberOfLines={1}
-          className="flex-1 font-sans-medium text-[13px] text-foreground"
+          className="shrink font-sans-medium text-[13px] text-muted-foreground"
         >
           {summary}
         </Text>
-        {open ? (
-          <ChevronDown size={15} color={themeColors.mutedForeground} />
-        ) : (
-          <ChevronRight size={15} color={themeColors.mutedForeground} />
-        )}
+        <View style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }}>
+          <ChevronRight size={13} color={themeColors.mutedForeground} />
+        </View>
       </Pressable>
-      {open &&
-        tools.map((tool, index) => <ToolCallCard key={index} tool={tool} />)}
+      {open ? (
+        <View className="ml-1 border-l border-border pl-3">
+          {tools.map((tool, index) => (
+            <ToolCallRow key={index} tool={tool} />
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -392,8 +508,8 @@ export const ChatItemRow = React.memo(function ChatItemRow({
           onLongPress={() => onMessage(item.text)}
           className="items-end"
         >
-          <View className="max-w-[85%] rounded-2xl rounded-br-sm border border-border bg-secondary px-3.5 py-2.5">
-            <Text className="font-sans text-[14px] leading-[21px] text-foreground">
+          <View className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2.5">
+            <Text className="font-sans-semibold text-[14px] leading-[21px] text-primary-foreground">
               {item.text}
             </Text>
           </View>
@@ -420,7 +536,7 @@ export const ChatItemRow = React.memo(function ChatItemRow({
     case "thought":
       return <ThoughtBlock item={item} />;
     case "tool":
-      return item.tool ? <ToolCallCard tool={item.tool} /> : null;
+      return item.tool ? <ToolCallRow tool={item.tool} /> : null;
     case "plan":
       return <PlanCard item={item} />;
     case "permission":
@@ -433,8 +549,10 @@ export const ChatItemRow = React.memo(function ChatItemRow({
       );
     case "error":
       return (
-        <HStack className="items-start gap-2.5 rounded-xl border border-destructive/40 bg-destructive/10 p-3">
-          <AlertCircle size={16} color={themeColors.destructive} />
+        <HStack accessibilityRole="alert" className="items-start gap-2 py-1">
+          <View className="h-[19px] justify-center">
+            <AlertCircle size={14} color={themeColors.destructive} />
+          </View>
           <Text
             selectable
             className="flex-1 font-sans text-[13px] leading-[19px] text-destructive"
