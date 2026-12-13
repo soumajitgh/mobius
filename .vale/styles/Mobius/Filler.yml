@@ -1,0 +1,18 @@
+extends: existence
+message: "Remove '%s'; it adds no information."
+link: website/STYLE_GUIDE.md#voice-and-tone
+level: error
+ignorecase: true
+tokens:
+  - simply
+  - easily
+  - obviously
+  - of course
+  - basically
+  - please
+  - note that
+  - it is important to note
+  - in order to
+  - feel free to
+  - out of the box
+  - seamless(?:ly)?

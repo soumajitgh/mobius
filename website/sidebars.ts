@@ -5,7 +5,15 @@ import apiReference from './docs/reference/sidebar'
 const sidebars: SidebarsConfig = {
   docs: [
     { type: 'doc', id: 'index', label: 'Introduction' },
-    'mobile-design',
+    {
+      type: 'category',
+      label: 'UI design guides',
+      collapsible: false,
+      items: [
+        { type: 'doc', id: 'design/mobile', label: 'Mobile' },
+        { type: 'doc', id: 'design/web', label: 'Web' },
+      ],
+    },
     {
       type: 'category',
       label: 'API guides',

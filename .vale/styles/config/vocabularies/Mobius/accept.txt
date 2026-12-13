@@ -1,0 +1,15 @@
+Mobius
+[Dd]ownsampl(e|es|ed|ing)
+[Uu]nstar(s|red|ring)?
+ETag
+[Dd]eduplicate
+Docusaurus
+Diátaxis
+Expo
+[Ss]andbox(es)?
+templ
+htmx
+semibold
+[Uu]npair(s|ed|ing)?
+dp
+haptics
