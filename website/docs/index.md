@@ -6,6 +6,8 @@ The dashboard is available at `/web/` after you sign in. `GET /api/v1/system/sta
 
 For setup instructions and source code, see the [Mobius repository](https://github.com/soumajitgh/mobius#quick-start).
 
+If you’re building a screen for the Expo app, the [mobile design guide](./mobile-design.md) covers layout, controls, accessibility and how to handle loading and offline states.
+
 ## Build on the API
 
 The mobile app and the dashboard use the same REST and WebSocket API that you can call from your own tools.
