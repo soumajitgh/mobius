@@ -89,8 +89,8 @@ const config: Config = {
             // Mobius servers do not send CORS headers, so a browser on this site cannot call them.
             hideSendButton: true,
             showSchemas: true,
-            // The plugin's default page template with operation paths as sidebar labels;
-            // the page keeps the operation's summary as its title.
+            // The plugin's default page template, labelling each operation in the sidebar with its
+            // summary; keep summaries in api/openapi.yaml to two or three words.
             template: 'openapi/api.mustache',
             sidebarOptions: { groupPathsBy: 'tag', categoryLinkSource: 'tag' },
           } satisfies OpenApiPlugin.Options,
