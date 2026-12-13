@@ -4,6 +4,7 @@ import {
   FileCode,
   FileDiff,
   GitBranch,
+  MessageSquarePlus,
 } from "lucide-react-native";
 import React, { useState } from "react";
 import {
@@ -11,6 +12,7 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
+  TextInput,
   View,
 } from "react-native";
 
@@ -36,8 +38,16 @@ function statusBadge(status: SessionChangeFile["status"]) {
   }
 }
 
-function ChangeFileCard({ file }: { file: SessionChangeFile }) {
-  const [expanded, setExpanded] = useState(!file.hidden_reason);
+function ChangeFileCard({
+  file,
+  initial,
+  onAsk,
+}: {
+  file: SessionChangeFile;
+  initial: boolean;
+  onAsk: (path: string) => void;
+}) {
+  const [expanded, setExpanded] = useState(initial && !file.hidden_reason);
   const [revealed, setRevealed] = useState(!file.hidden_reason);
   const badge = statusBadge(file.status);
 
@@ -69,8 +79,17 @@ function ChangeFileCard({ file }: { file: SessionChangeFile }) {
             numberOfLines={1}
             className="font-mono text-[12px] text-foreground"
           >
-            {file.path}
+            {file.path.split("/").pop()}
           </Text>
+          {file.path.includes("/") && (
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="middle"
+              className="font-mono text-[11px] text-muted-foreground"
+            >
+              {file.path.slice(0, file.path.lastIndexOf("/"))}
+            </Text>
+          )}
           {file.old_path ? (
             <Text
               numberOfLines={1}
@@ -96,6 +115,16 @@ function ChangeFileCard({ file }: { file: SessionChangeFile }) {
 
       {expanded ? (
         <View className="border-t border-border bg-background">
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => onAsk(file.path)}
+            className="min-h-11 flex-row items-center gap-2 px-3"
+          >
+            <MessageSquarePlus size={15} color={themeColors.primary} />
+            <Text className="font-sans-medium text-[13px] text-primary">
+              Ask about this file
+            </Text>
+          </Pressable>
           {file.binary ? (
             <Text className="px-3 py-3 font-mono text-[12px] text-muted-foreground">
               Binary file changed.
@@ -127,8 +156,10 @@ function ChangeFileCard({ file }: { file: SessionChangeFile }) {
                       </Text>
                     </View>
                     {hunk.lines.map((line, li) => {
-                      const isAdd = line.op === "+";
-                      const isDel = line.op === "-";
+                      // Some servers return gitdiff names instead of OpenAPI symbols.
+                      const op: string = line.op;
+                      const isAdd = op === "+" || op === "add";
+                      const isDel = op === "-" || op === "remove";
                       return (
                         <View
                           key={li}
@@ -155,7 +186,7 @@ function ChangeFileCard({ file }: { file: SessionChangeFile }) {
                                   : "text-muted-foreground"
                             }`}
                           >
-                            {line.op}
+                            {isAdd ? "+" : isDel ? "-" : " "}
                           </Text>
                           <Text
                             selectable
@@ -196,6 +227,7 @@ export function ChangesTab({
   error,
   notReady,
   onRefresh,
+  onAsk,
 }: {
   changes?: SessionChanges;
   isPending: boolean;
@@ -203,7 +235,9 @@ export function ChangesTab({
   error: unknown;
   notReady: boolean;
   onRefresh: () => void;
+  onAsk: (path: string) => void;
 }) {
+  const [filter, setFilter] = useState("");
   if (notReady) {
     return (
       <View className="flex-1 justify-center px-6">
@@ -241,10 +275,17 @@ export function ChangesTab({
   }
 
   const files = changes?.files ?? [];
+  const query = filter.trim().toLowerCase();
+  const visible = files.filter(
+    (file) =>
+      file.path.toLowerCase().includes(query) ||
+      file.old_path?.toLowerCase().includes(query),
+  );
 
   return (
     <ScrollView
       className="flex-1"
+      keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ padding: 14, gap: 10, paddingBottom: 32 }}
       refreshControl={
         <RefreshControl
@@ -256,9 +297,12 @@ export function ChangesTab({
     >
       {changes ? (
         <HStack className="items-center justify-between rounded-xl border border-border bg-card px-3.5 py-2.5">
-          <HStack className="items-center gap-2">
+          <HStack className="flex-1 items-center gap-2">
             <GitBranch size={14} color={themeColors.mutedForeground} />
-            <Text className="font-mono text-[12px] text-muted-foreground">
+            <Text
+              numberOfLines={1}
+              className="shrink font-mono text-[12px] text-muted-foreground"
+            >
               vs {changes.base || "empty"}
             </Text>
           </HStack>
@@ -276,6 +320,19 @@ export function ChangesTab({
         </HStack>
       ) : null}
 
+      {files.length > 1 && (
+        <TextInput
+          value={filter}
+          onChangeText={setFilter}
+          accessibilityLabel="Filter files"
+          placeholder="Filter files by path…"
+          autoCorrect={false}
+          autoCapitalize="none"
+          clearButtonMode="while-editing"
+          placeholderTextColor={themeColors.mutedForeground}
+          className="min-h-11 px-3 rounded-xl border border-border text-foreground"
+        />
+      )}
       {changes?.truncated ? (
         <Text className="px-1 font-sans text-[12px] text-status-queued">
           Some large files were omitted to keep the diff fast on mobile.
@@ -290,8 +347,17 @@ export function ChangesTab({
             message="Edits made in this session's sandbox will appear here."
           />
         </View>
+      ) : visible.length === 0 ? (
+        <Text className="text-muted-foreground">No matching files</Text>
       ) : (
-        files.map((file) => <ChangeFileCard key={file.path} file={file} />)
+        visible.map((file, index) => (
+          <ChangeFileCard
+            key={file.path}
+            file={file}
+            initial={index === 0}
+            onAsk={onAsk}
+          />
+        ))
       )}
     </ScrollView>
   );

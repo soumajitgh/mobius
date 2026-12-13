@@ -186,50 +186,73 @@ function ThoughtBlock({ item }: { item: ChatItem }) {
 
 function PlanCard({ item }: { item: ChatItem }) {
   const steps = item.plan ?? [];
+  const doneCount = steps.filter((step) => step.status === "completed").length;
+  const [expanded, setExpanded] = useState<boolean>();
+  const open = expanded ?? doneCount < steps.length;
   return (
     <View className="gap-2 rounded-xl border border-border bg-card p-3">
-      <HStack className="items-center gap-2">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={() => setExpanded(!open)}
+        className="min-h-9 flex-row items-center gap-2"
+      >
         <ListTodo size={15} color={themeColors.primary} />
         <Text className="font-sans-semibold text-[13px] text-foreground">
-          Plan
+          Plan · {doneCount} of {steps.length} done
         </Text>
-      </HStack>
-      <View className="gap-1.5">
-        {steps.map((step, idx) => {
-          const done = step.status === "completed";
-          const active = step.status === "in_progress";
-          return (
-            <HStack key={idx} className="items-start gap-2">
-              <View className="mt-0.5">
-                {done ? (
-                  <CheckCircle2 size={14} color={themeColors.statusReady} />
-                ) : active ? (
-                  <ActivityIndicator
-                    size="small"
-                    color={themeColors.statusBuilding}
-                  />
-                ) : (
-                  <Circle size={14} color={themeColors.mutedForeground} />
-                )}
-              </View>
-              <Text
-                className={`flex-1 font-sans text-[13px] leading-[19px] ${
-                  done
-                    ? "text-muted-foreground line-through"
-                    : "text-foreground"
-                }`}
-              >
-                {step.content}
-              </Text>
-            </HStack>
-          );
-        })}
-      </View>
+        <View className="flex-1 h-1 rounded-full bg-secondary overflow-hidden">
+          <View
+            className="h-full bg-primary"
+            style={{
+              width: `${(100 * doneCount) / Math.max(steps.length, 1)}%`,
+            }}
+          />
+        </View>
+        {open ? (
+          <ChevronDown size={16} color={themeColors.mutedForeground} />
+        ) : (
+          <ChevronRight size={16} color={themeColors.mutedForeground} />
+        )}
+      </Pressable>
+      {open && (
+        <View className="gap-1.5">
+          {steps.map((step, idx) => {
+            const done = step.status === "completed";
+            const active = step.status === "in_progress";
+            return (
+              <HStack key={idx} className="items-start gap-2">
+                <View className="mt-0.5">
+                  {done ? (
+                    <CheckCircle2 size={14} color={themeColors.statusReady} />
+                  ) : active ? (
+                    <ActivityIndicator
+                      size="small"
+                      color={themeColors.statusBuilding}
+                    />
+                  ) : (
+                    <Circle size={14} color={themeColors.mutedForeground} />
+                  )}
+                </View>
+                <Text
+                  className={`flex-1 font-sans text-[13px] leading-[19px] ${
+                    done
+                      ? "text-muted-foreground line-through"
+                      : "text-foreground"
+                  }`}
+                >
+                  {step.content}
+                </Text>
+              </HStack>
+            );
+          })}
+        </View>
+      )}
     </View>
   );
 }
 
-function PermissionCard({
+export function PermissionCard({
   item,
   answering,
   onReply,
@@ -303,32 +326,86 @@ function PermissionCard({
   );
 }
 
+export function ToolGroup({ tools }: { tools: SessionToolCall[] }) {
+  const [open, setOpen] = useState(false);
+  const labels: Record<string, string> = {
+    execute: "command",
+    read: "read",
+    edit: "edit",
+    search: "search",
+    fetch: "fetch",
+    delete: "deletion",
+    move: "move",
+  };
+  const counts = new Map<string, number>();
+  for (const tool of tools) {
+    const label = labels[tool.kind ?? ""] ?? "tool";
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  const summary = Array.from(
+    counts,
+    ([label, n]) =>
+      `${n} ${label}${n === 1 ? "" : label.endsWith("ch") ? "es" : "s"}`,
+  ).join(" · ");
+  return (
+    <View className="gap-1">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen(!open)}
+        className="flex-row min-h-11 items-center gap-2 border-b border-border px-1"
+      >
+        <CheckCircle2 size={15} color={themeColors.statusReady} />
+        <Text
+          numberOfLines={1}
+          className="flex-1 font-sans-medium text-[13px] text-foreground"
+        >
+          {summary}
+        </Text>
+        {open ? (
+          <ChevronDown size={15} color={themeColors.mutedForeground} />
+        ) : (
+          <ChevronRight size={15} color={themeColors.mutedForeground} />
+        )}
+      </Pressable>
+      {open &&
+        tools.map((tool, index) => <ToolCallCard key={index} tool={tool} />)}
+    </View>
+  );
+}
+
 export const ChatItemRow = React.memo(function ChatItemRow({
   item,
+  onMessage,
   answeringPermission,
   onReplyPermission,
 }: {
   item: ChatItem;
+  onMessage: (message: string) => void;
   answeringPermission: boolean;
   onReplyPermission: (itemId: string, optionId: string) => void;
 }) {
   switch (item.kind) {
     case "user":
       return (
-        <View className="items-end">
+        <Pressable
+          onLongPress={() => onMessage(item.text)}
+          className="items-end"
+        >
           <View className="max-w-[85%] rounded-2xl rounded-br-sm border border-border bg-secondary px-3.5 py-2.5">
-            <Text
-              selectable
-              className="font-sans text-[14px] leading-[21px] text-foreground"
-            >
+            <Text className="font-sans text-[14px] leading-[21px] text-foreground">
               {item.text}
             </Text>
           </View>
-        </View>
+        </Pressable>
       );
     case "agent":
       return (
-        <View className="gap-1 px-0.5">
+        <Pressable
+          accessible={false}
+          onLongPress={() => onMessage(item.text)}
+          className="gap-1 px-0.5"
+        >
           <MarkdownText text={item.text} />
           {item.streaming ? (
             <View className="mt-1 h-2 w-2 rounded-full bg-primary" />
@@ -338,7 +415,7 @@ export const ChatItemRow = React.memo(function ChatItemRow({
               … (output shortened)
             </Text>
           ) : null}
-        </View>
+        </Pressable>
       );
     case "thought":
       return <ThoughtBlock item={item} />;

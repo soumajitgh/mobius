@@ -1,14 +1,8 @@
+import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import * as Linking from "expo-linking";
-import { useRouter } from "expo-router";
-import {
-  AlertCircle,
-  ChevronLeft,
-  EllipsisVertical,
-  MessageSquare,
-  RotateCw,
-  X,
-} from "lucide-react-native";
+import { Stack, useFocusEffect, useRouter } from "expo-router";
+import { AlertCircle, ArrowDown, RotateCw, X } from "lucide-react-native";
 import React, {
   useCallback,
   useEffect,
@@ -20,7 +14,10 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  BackHandler,
   KeyboardAvoidingView,
+  Keyboard,
+  ScrollView,
   Platform,
   Pressable,
   TextInput,
@@ -30,9 +27,13 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { BottomSheet } from "@/components/bottom-sheet";
 import { ErrorSnackbar } from "@/components/error-snackbar";
-import { IconButton } from "@/components/icon-button";
 import { OptionSheet, type Option } from "@/components/option-sheet";
-import { SegmentedControl } from "@/components/segmented-control";
+import {
+  SessionWelcome,
+  SessionSwitcher,
+  ReviewLink,
+} from "./session-controls";
+
 import { HStack } from "@/components/ui/hstack";
 import { Text } from "@/components/ui/text";
 import { isApiError } from "@/core/api";
@@ -40,13 +41,13 @@ import { useAuth } from "@/core/auth/auth-context";
 import { useSettings } from "@/core/settings";
 import { themeColors } from "@/core/theme/tokens";
 import { EmptyState } from "@/features/projects/list-parts";
-import { sessionState, StatusDot } from "@/features/projects/status";
 
 import { ChangesTab } from "./changes-tab";
-import { ChatItemRow } from "./chat-items";
+import { ChatItemRow, PermissionCard, ToolGroup } from "./chat-items";
 import { PullRequestTab } from "./pr-tab";
+import { SessionHeader, type SessionView } from "./session-header";
 import { SessionComposer } from "./session-composer";
-import type { ChatItem } from "./transcript";
+import { activityRows, type ActivityRow } from "./activity";
 import {
   useCancelTurn,
   useDeleteSession,
@@ -65,8 +66,8 @@ import {
   useUpdateSession,
 } from "./use-session";
 
-type SessionTab = "chat" | "changes" | "pr";
-type SessionMenuAction = "rename" | "star" | "restart" | "browser" | "delete";
+type SessionMenuAction =
+  "changes" | "activity" | "rename" | "star" | "restart" | "browser" | "delete";
 
 function errorText(error: unknown, fallback: string): string {
   return isApiError(error) ? error.message : fallback;
@@ -78,7 +79,23 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
   const { settings } = useSettings();
   const haptics = settings.hapticsEnabled;
 
-  const [tab, setTab] = useState<SessionTab>("chat");
+  const [path, setPath] = useState<SessionView[]>(["chat"]);
+  const screen = path[path.length - 1];
+  const cache = useQueryClient();
+  const draftKey = useMemo(() => ["session-draft", sessionId], [sessionId]);
+  const [draft, setDraft] = useState(
+    () => cache.getQueryData<string>(draftKey) ?? "",
+  );
+  const saveDraft = (value: string) => {
+    setDraft(value);
+    cache.setQueryData(draftKey, value);
+  };
+  const [switching, setSwitching] = useState(false);
+  const [compact, setCompact] = useState(true);
+  const [search, setSearch] = useState<string | null>(null);
+  const searchOpen = search !== null;
+  const [lastRead, setLastRead] = useState<number | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameDraft, setRenameDraft] = useState("");
@@ -95,11 +112,27 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
 
   const changesQuery = useSessionChanges(
     sessionId,
-    tab === "changes" && session?.status === "ready",
+    screen === "changes" && session?.status === "ready",
   );
+  const summary = useSessionChanges(
+    sessionId,
+    screen === "chat" && session?.status === "ready",
+    false,
+    busy,
+  );
+  const totals =
+    changesQuery.dataUpdatedAt > summary.dataUpdatedAt
+      ? changesQuery.data
+      : summary.data;
+  const pending = transcript.items.find((i) => i.permissionPending && i.itemId);
+  const rows = useMemo(
+    () => activityRows(transcript.items, search ?? "", compact),
+    [transcript.items, search, compact],
+  );
+  const started = busy ? transcript.turnStartedAt : undefined;
   const prQuery = useSessionPullRequest(
     sessionId,
-    tab === "pr" && session?.status === "ready",
+    screen === "pr" && session?.status === "ready",
   );
 
   const sendMessage = useSendMessage(sessionId);
@@ -113,25 +146,67 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
   const syncPR = useSyncPullRequest(sessionId);
   const pushBranch = usePushBranch(sessionId);
 
-  const listRef = useRef<FlatList<ChatItem>>(null);
-  const stickToBottom = useRef(true);
+  const listRef = useRef<FlatList<ActivityRow>>(null);
 
+  const navigate = useCallback((next: SessionView) => {
+    Keyboard.dismiss();
+    setSearch(null);
+    setLastRead(null);
+    setPath((current) => (next === "chat" ? ["chat"] : [...current, next]));
+  }, []);
+  const goBack = useCallback(() => {
+    Keyboard.dismiss();
+    if (screen !== "chat") {
+      setPath((current) => current.slice(0, -1));
+    } else if (searchOpen) {
+      setSearch(null);
+    } else {
+      router.back();
+    }
+  }, [router, screen, searchOpen]);
+  useFocusEffect(
+    useCallback(() => {
+      if (screen === "chat" && !searchOpen) return;
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        goBack();
+        return true;
+      });
+      return () => sub.remove();
+    }, [screen, searchOpen, goBack]),
+  );
+
+  // Anchor live chat to the newest item without estimating variable markdown heights.
+  const inverted = !searchOpen && rows.length > 0;
+  const displayedRows = useMemo(
+    () => (inverted ? [...rows].reverse() : rows),
+    [rows, inverted],
+  );
   const itemCount = transcript.items.length;
-  const lastTextLen =
-    transcript.items[transcript.items.length - 1]?.text.length ?? 0;
-
+  const jumpToLatest = useCallback(() => {
+    setLastRead(null);
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, []);
+  function appendDraft(text: string) {
+    if (sendMessage.isPending) {
+      setActionError("Wait for the current message to send.");
+      return;
+    }
+    const value = draft ? draft + "\n" + text : text;
+    if (value.length > 16384) {
+      setActionError("That would exceed the message length limit.");
+      return;
+    }
+    saveDraft(value);
+    composerRef.current?.focus();
+  }
   useEffect(() => {
-    if (tab !== "chat" || !stickToBottom.current || itemCount === 0) return;
-    const timer = setTimeout(() => {
-      listRef.current?.scrollToEnd({ animated: false });
-    }, 30);
-    return () => clearTimeout(timer);
-  }, [tab, itemCount, lastTextLen]);
+    if (pending) Keyboard.dismiss();
+  }, [pending]);
 
   const handleSend = useCallback(
     async (text: string) => {
       setActionError(null);
-      stickToBottom.current = true;
+      jumpToLatest();
       try {
         await sendMessage.mutateAsync(text);
       } catch (err) {
@@ -139,7 +214,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
         throw err;
       }
     },
-    [sendMessage],
+    [sendMessage, jumpToLatest],
   );
 
   const handleCancel = useCallback(() => {
@@ -170,6 +245,12 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
     (action: SessionMenuAction) => {
       if (!session) return;
       switch (action) {
+        case "changes":
+          navigate("changes");
+          break;
+        case "activity":
+          setCompact((v) => !v);
+          break;
         case "rename":
           setRenameDraft(session.title);
           setRenameOpen(true);
@@ -221,12 +302,27 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
           break;
       }
     },
-    [session, authSession, updateSession, startSession, deleteSession, router],
+    [
+      session,
+      authSession,
+      updateSession,
+      startSession,
+      deleteSession,
+      router,
+      navigate,
+    ],
   );
 
   const menuOptions = useMemo<readonly Option<SessionMenuAction>[]>(() => {
     if (!session) return [];
     return [
+      ...(screen === "chat"
+        ? [{ id: "changes" as const, label: "Review changes" }]
+        : []),
+      {
+        id: "activity",
+        label: compact ? "Expand tool activity" : "Group completed tools",
+      },
       { id: "rename", label: "Rename session" },
       {
         id: "star",
@@ -236,297 +332,360 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
       { id: "browser", label: "Open in browser" },
       { id: "delete", label: "Delete session", destructive: true },
     ];
-  }, [session]);
+  }, [session, compact, screen]);
 
-  const prNumber = session?.pull_request?.number;
-  const tabOptions = useMemo(
-    () =>
-      [
-        { id: "chat", label: "Chat" },
-        {
-          id: "changes",
-          label: "Changes",
-          count: changesQuery.data?.file_count,
-        },
-        {
-          id: "pr",
-          label: prNumber ? `PR #${prNumber}` : "PR",
-        },
-      ] as const,
-    [changesQuery.data?.file_count, prNumber],
-  );
-
-  const state = session
-    ? sessionState({ ...session, busy })
-    : {
-        label: "Loading",
-        color: themeColors.mutedForeground,
-        filled: false,
-        pulse: false,
-      };
-
+  const composerRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const snackbarMessage =
     actionError ??
     (loadError ? errorText(loadError, "Couldn't load transcript.") : null);
 
   return (
     <SafeAreaView
-      edges={["top", "left", "right"]}
+      edges={["top", "left", "right", "bottom"]}
       className="flex-1 bg-background"
     >
-      {/* Top Bar */}
-      <HStack className="min-h-14 items-center gap-1 border-b border-border px-2 py-1.5">
-        <IconButton
-          icon={ChevronLeft}
-          label="Back"
-          onPress={() => router.back()}
-        />
-        <View className="flex-1 px-1">
-          <HStack className="items-center gap-2">
-            <StatusDot
-              color={state.color}
-              filled={state.filled}
-              pulse={state.pulse}
-            />
-            <Text
-              numberOfLines={1}
-              className="flex-1 font-sans-semibold text-[15px] text-foreground"
-            >
-              {session?.title || "Session"}
-            </Text>
-          </HStack>
-          <HStack className="mt-0.5 items-center gap-2">
-            {session?.project_name ? (
-              <Text
-                numberOfLines={1}
-                className="shrink font-sans text-[12px] text-muted-foreground"
-              >
-                {session.project_name}
-              </Text>
-            ) : null}
-            {streamState === "reconnecting" ? (
-              <Text className="font-mono text-[11px] text-status-queued">
-                · Reconnecting…
-              </Text>
-            ) : session?.harness ? (
-              <Text
-                numberOfLines={1}
-                className="font-mono text-[11px] text-muted-foreground/80"
-              >
-                · {session.harness}
-              </Text>
-            ) : null}
-          </HStack>
-        </View>
-        <IconButton
-          icon={EllipsisVertical}
-          label="Session actions"
-          onPress={() => setMenuOpen(true)}
-        />
-      </HStack>
-
-      {/* Tabs */}
-      <SegmentedControl
-        options={tabOptions}
-        value={tab}
-        onChange={setTab}
-        hapticsEnabled={haptics}
+      <Stack.Screen
+        options={{ gestureEnabled: screen === "chat" && !searchOpen }}
+      />
+      <View
+        pointerEvents="none"
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 300,
+          backgroundImage: "linear-gradient(175deg, #1e1e24 0%, #10111400 96%)",
+        }}
+      />
+      <SessionHeader
+        session={session}
+        screen={screen}
+        busy={busy}
+        started={started}
+        pending={Boolean(pending)}
+        reconnecting={streamState === "reconnecting"}
+        cancelling={cancelTurn.isPending}
+        search={search}
+        matchCount={rows.length}
+        onSearch={(value) => {
+          setLastRead(null);
+          setSearch(value);
+        }}
+        onBack={goBack}
+        onSwitch={() => setSwitching(true)}
+        onReview={() => navigate("pr")}
+        onMenu={() => setMenuOpen(true)}
+        onCancel={handleCancel}
+        onReload={reload}
       />
 
-      {/* Body */}
-      {sessionQuery.isPending && !session ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color={themeColors.primary} />
-        </View>
-      ) : sessionQuery.isError && !session ? (
-        <View className="flex-1 justify-center px-6">
-          <EmptyState
-            icon={AlertCircle}
-            title="Session unavailable"
-            message={errorText(
-              sessionQuery.error,
-              "Could not load this session.",
-            )}
-            action={{
-              label: "Retry",
-              onPress: () => void sessionQuery.refetch(),
-            }}
-          />
-        </View>
-      ) : session ? (
-        tab === "chat" ? (
-          <KeyboardAvoidingView
-            className="flex-1"
-            behavior={Platform.OS === "ios" ? "padding" : undefined}
-          >
-            {session.status === "starting" ? (
-              <HStack className="items-center gap-2.5 border-b border-border bg-card px-4 py-2.5">
-                <ActivityIndicator
-                  size="small"
-                  color={themeColors.statusQueued}
-                />
-                <Text className="flex-1 font-sans text-[13px] text-muted-foreground">
-                  Preparing workspace and starting harness…
-                </Text>
-              </HStack>
-            ) : session.status === "failed" ? (
-              <HStack className="items-center justify-between gap-3 border-b border-destructive/30 bg-destructive/10 px-4 py-2.5">
-                <Text
-                  numberOfLines={2}
-                  className="flex-1 font-sans text-[12px] text-destructive"
-                >
-                  {session.last_error || "The session failed to start."}
-                </Text>
+      <KeyboardAvoidingView
+        className="flex-1"
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
+        {/* Body */}
+        {sessionQuery.isPending && !session ? (
+          <View className="flex-1 items-center justify-center">
+            <ActivityIndicator color={themeColors.primary} />
+          </View>
+        ) : sessionQuery.isError && !session ? (
+          <View className="flex-1 justify-center px-6">
+            <EmptyState
+              icon={AlertCircle}
+              title="Session unavailable"
+              message={errorText(
+                sessionQuery.error,
+                "Could not load this session.",
+              )}
+              action={{
+                label: "Retry",
+                onPress: () => void sessionQuery.refetch(),
+              }}
+            />
+          </View>
+        ) : session ? (
+          screen === "chat" ? (
+            <>
+              {session.status === "starting" ? (
+                <HStack className="items-center gap-2.5 border-b border-border bg-card px-4 py-2.5">
+                  <ActivityIndicator
+                    size="small"
+                    color={themeColors.statusQueued}
+                  />
+                  <Text className="flex-1 font-sans text-[13px] text-muted-foreground">
+                    Preparing workspace and starting harness…
+                  </Text>
+                </HStack>
+              ) : session.status === "failed" ? (
+                <HStack className="items-center justify-between gap-3 border-b border-destructive/30 bg-destructive/10 px-4 py-2.5">
+                  <Text
+                    numberOfLines={2}
+                    className="flex-1 font-sans text-[12px] text-destructive"
+                  >
+                    {session.last_error || "The session failed to start."}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={startSession.isPending}
+                    onPress={() => handleMenuAction("restart")}
+                    className="flex-row items-center gap-1.5 rounded-lg bg-destructive px-3 py-1.5 active:opacity-80"
+                  >
+                    <RotateCw size={13} color={themeColors.foreground} />
+                    <Text className="font-sans-medium text-[12px] text-foreground">
+                      Restart
+                    </Text>
+                  </Pressable>
+                </HStack>
+              ) : null}
+
+              <FlatList
+                ref={listRef}
+                key={inverted ? "timeline" : "results"}
+                inverted={inverted}
+                data={displayedRows}
+                maintainVisibleContentPosition={
+                  inverted
+                    ? { minIndexForVisible: 0, autoscrollToTopThreshold: 48 }
+                    : undefined
+                }
+                keyboardShouldPersistTaps="handled"
+                keyExtractor={(item) => item.id}
+                contentContainerStyle={{
+                  padding: 14,
+                  gap: 8,
+                  flexGrow: 1,
+                }}
+                keyboardDismissMode="interactive"
+                onScroll={(ev) => {
+                  if (!inverted) return;
+                  const nearLatest = ev.nativeEvent.contentOffset.y < 48;
+                  setLastRead((prev) =>
+                    nearLatest ? null : (prev ?? itemCount),
+                  );
+                }}
+                scrollEventThrottle={16}
+                renderItem={({ item }) =>
+                  item.kind === "group" ? (
+                    <ToolGroup tools={item.tools} />
+                  ) : (
+                    <ChatItemRow
+                      onMessage={setMessage}
+                      item={item}
+                      answeringPermission={replyPermission.isPending}
+                      onReplyPermission={handleReplyPermission}
+                    />
+                  )
+                }
+                ListEmptyComponent={
+                  search?.trim() ? (
+                    <Text className="text-center py-6 text-muted-foreground">
+                      No matches
+                    </Text>
+                  ) : loadingInitial ? (
+                    <View className="flex-1 items-center justify-center">
+                      <ActivityIndicator color={themeColors.primary} />
+                    </View>
+                  ) : (
+                    <SessionWelcome
+                      branch={session.branch}
+                      ready={
+                        !notReady &&
+                        !busy &&
+                        !sendMessage.isPending &&
+                        !searchOpen &&
+                        !draft
+                      }
+                      onChoose={appendDraft}
+                    />
+                  )
+                }
+              />
+
+              {lastRead !== null && !searchOpen && (
                 <Pressable
                   accessibilityRole="button"
-                  disabled={startSession.isPending}
-                  onPress={() => handleMenuAction("restart")}
-                  className="flex-row items-center gap-1.5 rounded-lg bg-destructive px-3 py-1.5 active:opacity-80"
+                  onPress={jumpToLatest}
+                  className="flex-row items-center justify-center self-center gap-2 px-4 rounded-full min-h-11 bg-secondary"
                 >
-                  <RotateCw size={13} color={themeColors.foreground} />
-                  <Text className="font-sans-medium text-[12px] text-foreground">
-                    Restart
+                  <ArrowDown size={14} color={themeColors.primary} />
+                  <Text className="text-sm text-primary">
+                    {itemCount > lastRead
+                      ? `${itemCount - lastRead} new · `
+                      : ""}
+                    Latest
                   </Text>
                 </Pressable>
-              </HStack>
-            ) : null}
-
-            <FlatList
-              ref={listRef}
-              data={transcript.items}
-              keyExtractor={(item) => item.id}
-              contentContainerStyle={{
-                padding: 14,
-                gap: 12,
-                flexGrow: 1,
-              }}
-              keyboardDismissMode="interactive"
-              onScroll={(ev) => {
-                const { contentOffset, contentSize, layoutMeasurement } =
-                  ev.nativeEvent;
-                const distanceFromBottom =
-                  contentSize.height -
-                  (contentOffset.y + layoutMeasurement.height);
-                stickToBottom.current = distanceFromBottom < 80;
-              }}
-              scrollEventThrottle={100}
-              renderItem={({ item }) => (
-                <ChatItemRow
-                  item={item}
-                  answeringPermission={replyPermission.isPending}
-                  onReplyPermission={handleReplyPermission}
-                />
               )}
-              ListEmptyComponent={
-                loadingInitial ? (
-                  <View className="flex-1 items-center justify-center">
-                    <ActivityIndicator color={themeColors.primary} />
-                  </View>
-                ) : (
-                  <View className="flex-1 justify-center px-6">
-                    <EmptyState
-                      icon={MessageSquare}
-                      title="Ready to code"
-                      message="Send a prompt below to start working in this session's sandbox."
-                    />
-                  </View>
-                )
+            </>
+          ) : screen === "changes" ? (
+            <ChangesTab
+              onAsk={(path) =>
+                appendDraft(`Regarding the changes in ${path}: `)
               }
+              changes={changesQuery.data}
+              isPending={changesQuery.isPending}
+              isRefetching={changesQuery.isRefetching}
+              error={changesQuery.error}
+              notReady={notReady}
+              onRefresh={() => void changesQuery.refetch()}
             />
-
-            <SessionComposer
-              session={session}
-              profiles={profilesQuery.data?.profiles ?? []}
+          ) : (
+            <PullRequestTab
+              prView={prQuery.data}
+              isPending={prQuery.isPending}
+              isRefetching={prQuery.isRefetching}
+              notReady={notReady}
               busy={busy}
-              sending={sendMessage.isPending}
-              cancelling={cancelTurn.isPending}
-              hapticsEnabled={haptics}
-              onSend={handleSend}
-              onCancel={handleCancel}
-              onChangeProfile={(profileId) => {
+              drafting={draftPR.isPending}
+              submittingPR={submitPR.isPending}
+              syncingPR={syncPR.isPending}
+              pushing={pushBranch.isPending}
+              onRefresh={() => void prQuery.refetch()}
+              onDraft={async () => {
                 setActionError(null);
-                updateSession.mutate(
-                  { profile_id: profileId },
-                  {
-                    onError: (err) =>
-                      setActionError(
-                        errorText(err, "Couldn't switch model profile."),
-                      ),
-                  },
-                );
+                try {
+                  return await draftPR.mutateAsync();
+                } catch (err) {
+                  setActionError(errorText(err, "Couldn't generate PR draft."));
+                  throw err;
+                }
               }}
-              onChangeApproval={(approval) => {
+              onSubmitPR={async (input) => {
                 setActionError(null);
-                updateSession.mutate(
-                  { approval },
-                  {
-                    onError: (err) =>
-                      setActionError(
-                        errorText(err, "Couldn't change approval mode."),
-                      ),
-                  },
-                );
+                try {
+                  await submitPR.mutateAsync(input);
+                  navigate("chat");
+                } catch (err) {
+                  setActionError(errorText(err, "Couldn't start PR workflow."));
+                }
+              }}
+              onSyncPR={() => {
+                setActionError(null);
+                syncPR.mutate(undefined, {
+                  onError: (err) =>
+                    setActionError(
+                      errorText(err, "Couldn't sync pull request."),
+                    ),
+                });
+              }}
+              onPush={async (commitMessage) => {
+                setActionError(null);
+                try {
+                  await pushBranch.mutateAsync(commitMessage);
+                  navigate("chat");
+                } catch (err) {
+                  setActionError(
+                    errorText(err, "Couldn't start push workflow."),
+                  );
+                }
               }}
             />
-          </KeyboardAvoidingView>
-        ) : tab === "changes" ? (
-          <ChangesTab
-            changes={changesQuery.data}
-            isPending={changesQuery.isPending}
-            isRefetching={changesQuery.isRefetching}
-            error={changesQuery.error}
-            notReady={notReady}
-            onRefresh={() => void changesQuery.refetch()}
-          />
-        ) : (
-          <PullRequestTab
-            prView={prQuery.data}
-            isPending={prQuery.isPending}
-            isRefetching={prQuery.isRefetching}
-            notReady={notReady}
-            busy={busy}
-            drafting={draftPR.isPending}
-            submittingPR={submitPR.isPending}
-            syncingPR={syncPR.isPending}
-            pushing={pushBranch.isPending}
-            onRefresh={() => void prQuery.refetch()}
-            onDraft={async () => {
-              setActionError(null);
-              try {
-                return await draftPR.mutateAsync();
-              } catch (err) {
-                setActionError(errorText(err, "Couldn't generate PR draft."));
-                throw err;
-              }
-            }}
-            onSubmitPR={async (input) => {
-              setActionError(null);
-              try {
-                await submitPR.mutateAsync(input);
-                setTab("chat");
-              } catch (err) {
-                setActionError(errorText(err, "Couldn't start PR workflow."));
-              }
-            }}
-            onSyncPR={() => {
-              setActionError(null);
-              syncPR.mutate(undefined, {
-                onError: (err) =>
-                  setActionError(errorText(err, "Couldn't sync pull request.")),
-              });
-            }}
-            onPush={async (commitMessage) => {
-              setActionError(null);
-              try {
-                await pushBranch.mutateAsync(commitMessage);
-                setTab("chat");
-              } catch (err) {
-                setActionError(errorText(err, "Couldn't start push workflow."));
-              }
-            }}
-          />
-        )
-      ) : null}
+          )
+        ) : null}
+
+        {screen === "chat" &&
+        !pending &&
+        !searchOpen &&
+        !notReady &&
+        totals?.file_count ? (
+          <ReviewLink changes={totals} onPress={() => navigate("changes")} />
+        ) : null}
+        {session &&
+          (pending ? (
+            <ScrollView
+              key={pending.id}
+              style={{ maxHeight: "42%", flexGrow: 0 }}
+              keyboardShouldPersistTaps="handled"
+              className="px-3"
+            >
+              <PermissionCard
+                item={pending}
+                answering={replyPermission.isPending}
+                onReply={handleReplyPermission}
+              />
+            </ScrollView>
+          ) : (
+            screen !== "pr" &&
+            !(screen === "chat" && searchOpen) && (
+              <SessionComposer
+                inputRef={composerRef}
+                text={draft}
+                setText={saveDraft}
+                reviewing={screen === "changes"}
+                session={session}
+                profiles={profilesQuery.data?.profiles ?? []}
+                busy={busy}
+                sending={sendMessage.isPending}
+                cancelling={cancelTurn.isPending}
+                hapticsEnabled={haptics}
+                onSend={handleSend}
+                onCancel={handleCancel}
+                onChangeProfile={(profileId) => {
+                  setActionError(null);
+                  updateSession.mutate(
+                    { profile_id: profileId },
+                    {
+                      onError: (err) =>
+                        setActionError(
+                          errorText(err, "Couldn't switch model profile."),
+                        ),
+                    },
+                  );
+                }}
+                onChangeApproval={(approval) => {
+                  setActionError(null);
+                  updateSession.mutate(
+                    { approval },
+                    {
+                      onError: (err) =>
+                        setActionError(
+                          errorText(err, "Couldn't change approval mode."),
+                        ),
+                    },
+                  );
+                }}
+              />
+            )
+          ))}
+      </KeyboardAvoidingView>
+      {switching && (
+        <SessionSwitcher
+          current={sessionId}
+          close={() => setSwitching(false)}
+        />
+      )}
+      {message !== null && (
+        <BottomSheet close={() => setMessage(null)}>
+          <Text className="py-3 text-xs text-muted-foreground">
+            Select text to copy
+          </Text>
+          <ScrollView style={{ maxHeight: 240 }}>
+            <Text selectable className="text-foreground">
+              {message}
+            </Text>
+          </ScrollView>
+          <HStack className="gap-2 py-3">
+            {["Quote", "Reuse"].map((action) => (
+              <Pressable
+                key={action}
+                className="min-h-11 flex-1 items-center justify-center bg-secondary rounded-xl"
+                onPress={() => {
+                  appendDraft(
+                    action === "Quote"
+                      ? message.replace(/^/gm, "> ") + "\n"
+                      : message,
+                  );
+                  setMessage(null);
+                  setSearch(null);
+                }}
+              >
+                <Text className="text-primary">{action}</Text>
+              </Pressable>
+            ))}
+          </HStack>
+        </BottomSheet>
+      )}
 
       <OptionSheet
         isOpen={menuOpen}

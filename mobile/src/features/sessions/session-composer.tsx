@@ -7,9 +7,14 @@ import {
   ShieldCheck,
   Square,
 } from "lucide-react-native";
-import React, { useState } from "react";
-import { ActivityIndicator, Pressable, TextInput, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import React, { useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Keyboard,
+  Pressable,
+  TextInput,
+  View,
+} from "react-native";
 
 import { OptionSheet, type Option } from "@/components/option-sheet";
 import { HStack } from "@/components/ui/hstack";
@@ -25,6 +30,10 @@ const APPROVAL_OPTIONS: readonly Option<"auto" | "ask">[] = [
 
 export function SessionComposer({
   session,
+  inputRef,
+  text,
+  setText,
+  reviewing,
   profiles,
   busy,
   sending,
@@ -36,6 +45,10 @@ export function SessionComposer({
   onChangeApproval,
 }: {
   session: Session;
+  inputRef: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
+  text: string;
+  setText: (text: string) => void;
+  reviewing: boolean;
   profiles: readonly LLMProfile[];
   busy: boolean;
   sending: boolean;
@@ -46,10 +59,16 @@ export function SessionComposer({
   onChangeProfile: (profileId: string) => void;
   onChangeApproval: (approval: "auto" | "ask") => void;
 }) {
-  const insets = useSafeAreaInsets();
-  const [text, setText] = useState("");
+  const [focused, setFocused] = useState(false);
   const [profileSheetOpen, setProfileSheetOpen] = useState(false);
   const [approvalSheetOpen, setApprovalSheetOpen] = useState(false);
+
+  useEffect(() => {
+    const hide = Keyboard.addListener("keyboardDidHide", () =>
+      inputRef.current?.blur(),
+    );
+    return () => hide.remove();
+  }, [inputRef]);
 
   const ready = session.status === "ready";
   const trimmed = text.trim();
@@ -68,7 +87,7 @@ export function SessionComposer({
   const handleSend = async () => {
     if (!canSend) return;
     const payload = trimmed;
-    setText("");
+
     if (hapticsEnabled) {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
         () => undefined,
@@ -76,9 +95,9 @@ export function SessionComposer({
     }
     try {
       await onSend(payload);
+      setText("");
     } catch {
-      // Restore draft if sending failed so user doesn't lose text.
-      setText(payload);
+      // Keep the draft while the screen displays the error.
     }
   };
 
@@ -88,134 +107,124 @@ export function SessionComposer({
       : session.status === "failed"
         ? "Session failed — restart to chat"
         : busy
-          ? "Agent is working…"
-          : "Message Mobius…";
+          ? "Draft a follow-up…"
+          : reviewing
+            ? "Ask about this diff…"
+            : "Message Mobius…";
 
   return (
     <View
-      className="border-t border-border bg-background px-3 pt-2"
-      style={{ paddingBottom: Math.max(insets.bottom, 10) }}
+      className="mx-3 mt-2 rounded-[24px] border bg-card px-2 pb-1.5 pt-1"
+      style={{
+        marginBottom: 10,
+        backgroundImage: "linear-gradient(155deg, #23242a 0%, #1b1c21 72%)",
+        borderColor: focused ? themeColors.primary + "99" : themeColors.input,
+      }}
     >
-      <View className="rounded-2xl border border-border bg-card px-3 pt-2.5 pb-2">
-        <TextInput
-          value={text}
-          onChangeText={setText}
-          placeholder={placeholder}
-          placeholderTextColor={themeColors.mutedForeground}
-          multiline
-          editable={ready && !busy}
-          maxLength={16384}
-          textAlignVertical="top"
-          style={{
-            color: themeColors.foreground,
-            maxHeight: 120,
-            minHeight: 36,
-            fontSize: 15,
-            lineHeight: 21,
-            fontFamily: "Geist_400Regular",
-          }}
-        />
-
-        <HStack className="mt-2 items-center justify-between gap-2">
-          <HStack className="flex-1 items-center gap-1.5">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Switch model profile"
-              disabled={busy || profiles.length === 0}
-              onPress={() => setProfileSheetOpen(true)}
-              className={`min-h-8 max-w-[60%] flex-row items-center gap-1.5 rounded-lg border border-border bg-secondary/70 px-2.5 py-1 ${
-                busy || profiles.length === 0
-                  ? "opacity-50"
-                  : "active:opacity-75"
-              }`}
-            >
-              <Cpu size={13} color={themeColors.mutedForeground} />
-              <Text
-                numberOfLines={1}
-                className="shrink font-sans-medium text-[12px] text-foreground"
-              >
-                {profileLabel}
-              </Text>
-              <ChevronDown size={12} color={themeColors.mutedForeground} />
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Change approval mode"
-              disabled={busy}
-              onPress={() => setApprovalSheetOpen(true)}
-              className={`min-h-8 flex-row items-center gap-1 rounded-lg border border-border bg-secondary/70 px-2.5 py-1 ${
-                busy ? "opacity-50" : "active:opacity-75"
-              }`}
-            >
-              {session.approval === "ask" ? (
-                <Shield size={13} color={themeColors.statusQueued} />
-              ) : (
-                <ShieldCheck size={13} color={themeColors.statusReady} />
-              )}
-              <Text className="font-sans-medium text-[12px] text-foreground">
-                {session.approval === "ask" ? "Ask" : "Auto"}
-              </Text>
-            </Pressable>
-          </HStack>
-
-          {busy ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Stop turn"
-              disabled={cancelling}
-              onPress={() => {
-                if (hapticsEnabled) {
-                  void Haptics.impactAsync(
-                    Haptics.ImpactFeedbackStyle.Medium,
-                  ).catch(() => undefined);
-                }
-                onCancel();
-              }}
-              className="h-9 w-9 items-center justify-center rounded-xl border border-destructive/40 bg-destructive/15 active:opacity-75"
-            >
-              {cancelling ? (
-                <ActivityIndicator
-                  size="small"
-                  color={themeColors.destructive}
-                />
-              ) : (
-                <Square
-                  size={14}
-                  color={themeColors.destructive}
-                  fill={themeColors.destructive}
-                />
-              )}
-            </Pressable>
+      <TextInput
+        ref={inputRef}
+        accessibilityLabel={reviewing ? "Ask about the diff" : "Message Mobius"}
+        value={text}
+        onChangeText={setText}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        placeholder={placeholder}
+        placeholderTextColor={themeColors.mutedForeground}
+        selectionColor={themeColors.primary}
+        multiline
+        editable={ready && !sending}
+        maxLength={16384}
+        textAlignVertical="center"
+        style={{
+          color: themeColors.foreground,
+          paddingHorizontal: 9,
+          paddingVertical: 10,
+          minHeight: 44,
+          maxHeight: 130,
+          fontSize: 16,
+          lineHeight: 22,
+          fontFamily: "Geist_400Regular",
+        }}
+      />
+      <HStack className="items-center gap-1">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Model profile: ${profileLabel}`}
+          disabled={busy || profiles.length === 0}
+          onPress={() => setProfileSheetOpen(true)}
+          className="min-h-11 shrink flex-row items-center gap-1.5 px-2 active:opacity-60"
+        >
+          <Cpu size={15} color={themeColors.mutedForeground} />
+          <Text
+            numberOfLines={1}
+            ellipsizeMode="middle"
+            className="shrink font-sans-medium text-[13px] text-foreground"
+          >
+            {profileLabel}
+          </Text>
+          <ChevronDown size={13} color={themeColors.mutedForeground} />
+        </Pressable>
+        <View className="h-4 w-px bg-input" />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Tool approval: ${session.approval}`}
+          disabled={busy}
+          onPress={() => setApprovalSheetOpen(true)}
+          className="min-h-11 flex-row items-center gap-1.5 px-2 active:opacity-60"
+        >
+          {session.approval === "ask" ? (
+            <Shield size={15} color={themeColors.statusQueued} />
           ) : (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Send message"
-              disabled={!canSend}
-              onPress={() => void handleSend()}
-              className={`h-9 w-9 items-center justify-center rounded-xl ${
-                canSend ? "bg-primary active:opacity-80" : "bg-secondary"
-              }`}
-            >
-              {sending ? (
-                <ActivityIndicator
-                  size="small"
-                  color={themeColors.primaryForeground}
-                />
-              ) : (
-                <ArrowUp
-                  size={18}
-                  color={
-                    canSend
-                      ? themeColors.primaryForeground
-                      : themeColors.mutedForeground
-                  }
-                />
-              )}
-            </Pressable>
+            <ShieldCheck size={15} color={themeColors.statusReady} />
           )}
-        </HStack>
-      </View>
+          <Text className="font-sans-medium text-[13px] text-foreground">
+            {session.approval === "ask" ? "Ask" : "Auto"}
+          </Text>
+          <ChevronDown size={13} color={themeColors.mutedForeground} />
+        </Pressable>
+        <View className="grow" />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={busy ? "Stop turn" : "Send message"}
+          disabled={busy ? cancelling : !canSend}
+          onPress={() => {
+            if (!busy) {
+              void handleSend();
+              return;
+            }
+            if (hapticsEnabled)
+              void Haptics.impactAsync(
+                Haptics.ImpactFeedbackStyle.Medium,
+              ).catch(() => undefined);
+            onCancel();
+          }}
+          className="h-11 w-11 items-center justify-center active:opacity-70"
+        >
+          <View
+            className={`h-10 w-10 rounded-full items-center justify-center ${canSend || busy ? "bg-primary" : "bg-input"}`}
+          >
+            {(busy ? cancelling : sending) ? (
+              <ActivityIndicator size="small" color={themeColors.foreground} />
+            ) : busy ? (
+              <Square
+                size={15}
+                fill={themeColors.primaryForeground}
+                color={themeColors.primaryForeground}
+              />
+            ) : (
+              <ArrowUp
+                size={21}
+                strokeWidth={2.4}
+                color={
+                  canSend
+                    ? themeColors.primaryForeground
+                    : themeColors.mutedForeground
+                }
+              />
+            )}
+          </View>
+        </Pressable>
+      </HStack>
 
       <OptionSheet
         isOpen={profileSheetOpen}

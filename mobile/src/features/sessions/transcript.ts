@@ -43,6 +43,7 @@ export type TranscriptState = {
   finalizedItemIds: Record<string, true>;
   latestSeq: number;
   running: boolean;
+  turnStartedAt?: string;
 };
 
 export const EMPTY_TRANSCRIPT: TranscriptState = {
@@ -154,6 +155,7 @@ export function foldTranscriptEvents(
   let finalizedItemIds = initial.finalizedItemIds;
   let latestSeq = initial.latestSeq;
   let running = initial.running;
+  let turnStartedAt = initial.turnStartedAt;
   let cloned = false;
 
   const ensureClone = () => {
@@ -172,8 +174,10 @@ export function foldTranscriptEvents(
 
     if (e.type === "turn_started") {
       running = true;
+      turnStartedAt = e.time;
     } else if (e.type === "turn_ended" || e.type === "error") {
       running = false;
+      turnStartedAt = undefined;
     }
 
     if (isPersisted) {
@@ -229,6 +233,7 @@ export function foldTranscriptEvents(
   if (
     !cloned &&
     latestSeq === initial.latestSeq &&
+    turnStartedAt === initial.turnStartedAt &&
     running === initial.running
   ) {
     return initial;
@@ -240,5 +245,6 @@ export function foldTranscriptEvents(
     finalizedItemIds,
     latestSeq,
     running,
+    turnStartedAt,
   };
 }

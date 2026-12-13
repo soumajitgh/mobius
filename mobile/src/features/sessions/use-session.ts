@@ -56,6 +56,7 @@ export function useSessionStream(sessionId: string) {
   const [streamState, setStreamState] = useState<SessionStreamState>("paused");
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [loadError, setLoadError] = useState<unknown>(null);
+  const [retry, setRetry] = useState(0);
   const [focused, setFocused] = useState(true);
   const [appActive, setAppActive] = useState(
     AppState.currentState === "active",
@@ -189,16 +190,21 @@ export function useSessionStream(sessionId: string) {
       controller.abort();
       stream?.stop();
     };
-  }, [canStream, sessionId, authSession?.serverUrl, api, cache, catchUp]);
+  }, [
+    canStream,
+    sessionId,
+    authSession?.serverUrl,
+    api,
+    cache,
+    catchUp,
+    retry,
+  ]);
 
-  const reload = useCallback(async () => {
+  const reload = () => {
     setLoadError(null);
-    try {
-      await catchUp(latestSeqRef.current);
-    } catch (err) {
-      setLoadError(err);
-    }
-  }, [catchUp]);
+    setLoadingInitial(true);
+    setRetry((value) => value + 1);
+  };
 
   return {
     transcript,
@@ -268,13 +274,20 @@ export function useDeleteSession(sessionId: string) {
   });
 }
 
-export function useSessionChanges(sessionId: string, enabled: boolean) {
+export function useSessionChanges(
+  sessionId: string,
+  enabled: boolean,
+  includeHunks = true,
+  running = false,
+) {
   const api = useApiClient();
   return useQuery({
-    queryKey: sessionKeys.changes(sessionId),
+    queryKey: [...sessionKeys.changes(sessionId), includeHunks],
+    // Only refresh the lightweight summary during a turn.
+    refetchInterval: running && !includeHunks ? 8000 : false,
     enabled: Boolean(sessionId) && enabled,
     queryFn: ({ signal }) =>
-      api.sessions.getChanges(sessionId, { includeHunks: true, signal }),
+      api.sessions.getChanges(sessionId, { includeHunks, signal }),
     staleTime: 10_000,
   });
 }
