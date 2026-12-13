@@ -2,10 +2,8 @@ import type { LucideIcon } from "lucide-react-native";
 import React from "react";
 import { ActivityIndicator, View } from "react-native";
 
-import { GroupedRow } from "@/components/grouped-list";
 import { Button, ButtonText } from "@/components/ui/button";
 
-import { HStack } from "@/components/ui/hstack";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
@@ -91,45 +89,46 @@ export function PageFooter({
   return null;
 }
 
-// Left padding, status dot and space before the session title.
-export const SESSION_INSET = 18 + 10;
+export function SessionSkeleton() {
+  return (
+    <View
+      accessible
+      accessibilityLabel="Loading sessions"
+      accessibilityRole="progressbar"
+      className="px-4"
+    >
+      {[2, 3, 1].map((length, day) => (
+        <View key={day}>
+          <Skeleton className="mt-5 mb-2 h-3 w-20 rounded bg-secondary" />
+          {Array.from({ length }, (_, index) => (
+            <View key={index} className="min-h-16 flex-row items-center gap-4">
+              <View className="flex-1 gap-2">
+                <Skeleton
+                  className="h-3.5 rounded bg-secondary"
+                  style={{ width: `${68 - ((index + day) % 3) * 12}%` }}
+                />
+                <Skeleton className="h-3 w-24 rounded bg-secondary" />
+              </View>
+              <Skeleton className="mr-9 h-3 w-12 rounded bg-secondary" />
+            </View>
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
 
-export function SkeletonRows({
-  count,
-  sessions = false,
-}: {
-  count: number;
-  sessions?: boolean;
-}) {
+export function SkeletonRows({ count }: { count: number }) {
   return (
     <View accessibilityLabel="Loading" accessibilityRole="progressbar">
-      {Array.from({ length: count }).map((_, i) =>
-        sessions ? (
-          <GroupedRow
-            key={i}
-            index={i}
-
-            separatorInset={SESSION_INSET}
-          >
-            <HStack className="h-11 items-center gap-2.5">
-              <Skeleton className="h-2 w-2 rounded-full bg-secondary" />
-              <Skeleton
-                className="h-3 rounded bg-secondary"
-                style={{ width: `${58 - (i % 3) * 14}%` }}
-              />
-              <View className="flex-1" />
-              <Skeleton className="h-2.5 w-6 rounded bg-secondary" />
-            </HStack>
-          </GroupedRow>
-        ) : (
-          <View key={i} className="mx-4 border-b border-border py-3">
-            <VStack className="flex-1 gap-2">
-              <Skeleton className="h-4 w-1/2 rounded bg-secondary" />
-              <Skeleton className="h-3 w-2/3 rounded bg-secondary" />
-            </VStack>
-          </View>
-        ),
-      )}
+      {Array.from({ length: count }).map((_, i) => (
+        <View key={i} className="mx-4 border-b border-border py-3">
+          <VStack className="flex-1 gap-2">
+            <Skeleton className="h-4 w-1/2 rounded bg-secondary" />
+            <Skeleton className="h-3 w-2/3 rounded bg-secondary" />
+          </VStack>
+        </View>
+      ))}
     </View>
   );
 }
