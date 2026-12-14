@@ -17,7 +17,7 @@ import (
 // fakeAgent is an in-memory ACP agent. A prompt "slow" waits for a cancel;
 // any other prompt streams one message chunk and ends the turn.
 func fakeAgent(t *testing.T) opener {
-	return func(ctx context.Context, req protocol.StartRequest, hooks harnessHooks) (*harness, error) {
+	return func(ctx context.Context, req protocol.StartRequest, hooks harnessHooks) (*harnessSession, error) {
 		clientIn, agentOut := io.Pipe()
 		agentIn, clientOut := io.Pipe()
 		var agent *acp.Connection
@@ -77,7 +77,7 @@ func fakeAgent(t *testing.T) opener {
 			_ = clientOut.Close()
 			_ = agentOut.Close()
 		}
-		return &harness{
+		return &harnessSession{
 			process: &acpProcess{conn: client, agent: "Fake 1.0", exited: exited, stop: stop},
 			session: "ses_1",
 			close:   stop,
@@ -199,5 +199,21 @@ func TestSessionHostRunsTurns(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("host did not shut down")
+	}
+}
+
+func TestReadRequest(t *testing.T) {
+	line := `{"session":"k3x9q2m7tz1a","model":"anthropic/m","config":{"a":1}}` + "\n"
+	var req protocol.StartRequest
+	err := readRequest(bufio.NewReader(strings.NewReader(line+"trailing input stays unread")), &req)
+	if err != nil || req.Model != "anthropic/m" || string(req.Config) != `{"a":1}` {
+		t.Fatalf("readRequest() = %+v, %v", req, err)
+	}
+	huge := `{"model":"` + strings.Repeat("x", protocol.MaxRequestBytes) + `"}` + "\n"
+	if err := readRequest(bufio.NewReaderSize(strings.NewReader(huge), 4096), &req); err == nil {
+		t.Fatal("readRequest accepted an oversized request")
+	}
+	if err := readRequest(bufio.NewReader(strings.NewReader("")), &req); err == nil {
+		t.Fatal("readRequest accepted empty input")
 	}
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/soumajitgh/mobius/server/internal/runner"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
+	"github.com/soumajitgh/mobius/server/internal/runner/terminal"
 )
 
 func main() {
@@ -31,7 +32,7 @@ func run(ctx context.Context, args []string) error {
 		return runner.SessionHost(ctx, os.Stdin, os.Stdout)
 	}
 	if len(args) == 1 && args[0] == protocol.TerminalCommand {
-		code, err := runner.Terminal(ctx, os.Stdin, os.Stdout, runner.TerminalOptions{
+		code, err := terminal.Run(ctx, os.Stdin, os.Stdout, terminal.Options{
 			Dir: protocol.WorkspaceRoot, Shell: []string{"bash", "-l"},
 		})
 		if err != nil {

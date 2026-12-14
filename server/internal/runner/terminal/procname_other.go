@@ -1,5 +1,5 @@
 //go:build !linux && !darwin
 
-package runner
+package terminal
 
 func processName(int) string { return "" }

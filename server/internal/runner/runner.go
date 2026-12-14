@@ -9,26 +9,24 @@
 //     or Codex, and drives it over ACP: it opens or resumes the harness
 //     session, runs turns, forwards permission requests and reports what the
 //     harness does as events, with secrets masked.
-//   - terminal (Terminal) runs an interactive shell on a pseudo-terminal for
-//     the session's web terminal.
+//   - terminal (package terminal) runs an interactive shell on a
+//     pseudo-terminal for the session's web terminal.
 //   - with no subcommand (Run), it serves the health check that Compose uses
 //     to confirm the sandbox image can start a harness.
 //
-// Files group the code by concern:
+// Files and subpackages group the code by concern:
 //
-//   - host.go: the session host's command loop and turn lifecycle.
-//   - session.go: opening or resuming the harness session, and the calls the
-//     host makes on it: prompt, cancel and set the model.
-//   - harness.go, harness_*.go: how to launch each harness. Everything
-//     specific to one harness lives in its harness_*.go file.
+//   - host.go: the session host's command loop, stdin reader and turn lifecycle.
+//   - session.go: session state paths/locking, opening or resuming the harness
+//     session, and the calls the host makes on it: prompt, cancel and set model.
 //   - acp.go: starting an ACP server process and the ACP requests the
 //     harness session is built on.
-//   - translate.go, emitter.go: turning ACP updates into protocol events and
-//     writing them with secrets masked.
+//   - translate.go: turning ACP updates into protocol events and writing them
+//     with secrets masked.
 //   - permission.go: forwarding the harness's permission requests.
-//   - secrets.go: the secret environment a harness gets, and what to mask.
-//   - state.go: the session's persistent files in the container.
-//   - input.go: reading request and command lines.
-//   - terminal.go, reap_*.go, procname_*.go: the terminal and process helpers.
-//   - health.go, connectivity.go: the health endpoint and the Compose mode.
+//   - health.go: the health endpoint, health check client and Compose mode.
+//   - harness/: how to launch each harness and isolate its credentials/secrets.
+//   - terminal/: the interactive PTY shell and foreground process helpers.
+//   - proc/: Linux child-subreaper helpers shared by session-host and terminal.
+//   - protocol/: wire protocol types shared with the Mobius server.
 package runner
