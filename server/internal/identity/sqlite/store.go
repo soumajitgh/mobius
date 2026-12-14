@@ -124,7 +124,11 @@ func (s *Store) SyncRoot(c context.Context, email, name string, hash func() stri
 }
 func accounts(db *gorm.DB) *gorm.DB { return db.Table("users").Where("deleted_at IS NULL") }
 func (s *Store) ByEmail(c context.Context, email string) (u identity.Credentials, e error) {
-	e = dbError(accounts(s.db.WithContext(c)).Where("lower(email)=? AND id=(SELECT owner_id FROM instance_state WHERE id=1)", email).Take(&u).Error)
+	e = dbError(accounts(s.db.WithContext(c)).
+		Select("users.*,coalesce(user_settings.git_author_name,'') AS git_author_name,coalesce(user_settings.git_author_email,'') AS git_author_email").
+		Joins("LEFT JOIN user_settings ON user_settings.owner_id=users.id").
+		Where("lower(users.email)=? AND users.id=(SELECT owner_id FROM instance_state WHERE id=1)", email).
+		Take(&u).Error)
 	return
 }
 func (s *Store) Open(c context.Context, u identity.Credentials, id uuid.UUID, hash, agent, ip, replacement string) error {
@@ -148,7 +152,12 @@ func (s *Store) Open(c context.Context, u identity.Credentials, id uuid.UUID, ha
 	})
 }
 func current(db *gorm.DB, id uuid.UUID) (u identity.Account, e error) {
-	e = db.Table("users").Select("users.id,users.name,users.email,users.role,users.is_active,users.git_author_name,users.git_author_email").Joins("JOIN sessions ON sessions.user_id=users.id").Where("sessions.id=? AND revoked_at IS NULL AND expires_at>? AND is_active AND deleted_at IS NULL AND users.id=(SELECT owner_id FROM instance_state WHERE id=1)", id, time.Now().UTC().Format(database.SQLiteTimestamp)).Take(&u).Error
+	e = db.Table("users").
+		Select("users.id,users.name,users.email,users.role,users.is_active,coalesce(user_settings.git_author_name,'') AS git_author_name,coalesce(user_settings.git_author_email,'') AS git_author_email").
+		Joins("JOIN sessions ON sessions.user_id=users.id").
+		Joins("LEFT JOIN user_settings ON user_settings.owner_id=users.id").
+		Where("sessions.id=? AND revoked_at IS NULL AND expires_at>? AND is_active AND deleted_at IS NULL AND users.id=(SELECT owner_id FROM instance_state WHERE id=1)", id, time.Now().UTC().Format(database.SQLiteTimestamp)).
+		Take(&u).Error
 	if errors.Is(e, gorm.ErrRecordNotFound) {
 		e = identity.ErrDenied
 	}
@@ -196,7 +205,11 @@ func (s *Store) Close(c context.Context, id uuid.UUID) error {
 
 // Owner returns the sole account, while keeping archived rows available to foreign keys.
 func (s *Store) Owner(c context.Context) (u identity.Account, e error) {
-	e = dbError(accounts(s.db.WithContext(c)).Where("id=(SELECT owner_id FROM instance_state WHERE id=1) AND is_active AND role='admin'").Take(&u).Error)
+	e = dbError(accounts(s.db.WithContext(c)).
+		Select("users.id,users.name,users.email,users.role,users.is_active,users.last_login_at,coalesce(user_settings.git_author_name,'') AS git_author_name,coalesce(user_settings.git_author_email,'') AS git_author_email").
+		Joins("LEFT JOIN user_settings ON user_settings.owner_id=users.id").
+		Where("users.id=(SELECT owner_id FROM instance_state WHERE id=1) AND users.is_active AND users.role='admin'").
+		Take(&u).Error)
 	return
 }
 
@@ -208,8 +221,9 @@ func (s *Store) GitIdentity(c context.Context, owner uuid.UUID) (name, email str
 	}
 	var u identity.Account
 	err := accounts(s.db.WithContext(c)).
-		Select("id,name,email,git_author_name,git_author_email").
-		Where("id=?", owner).
+		Select("users.id,users.name,users.email,coalesce(user_settings.git_author_name,'') AS git_author_name,coalesce(user_settings.git_author_email,'') AS git_author_email").
+		Joins("LEFT JOIN user_settings ON user_settings.owner_id=users.id").
+		Where("users.id=?", owner).
 		Take(&u).Error
 	if err != nil {
 		return "", ""
@@ -227,12 +241,6 @@ func (s *Store) Update(c context.Context, id uuid.UUID, change identity.Changes)
 		if change.Email != nil {
 			values["email"] = *change.Email
 		}
-		if change.GitAuthorName != nil {
-			values["git_author_name"] = *change.GitAuthorName
-		}
-		if change.GitAuthorEmail != nil {
-			values["git_author_email"] = *change.GitAuthorEmail
-		}
 		if change.PasswordHash != nil {
 			values["password_hash"] = *change.PasswordHash
 			values["password_changed_at"] = now
@@ -243,6 +251,37 @@ func (s *Store) Update(c context.Context, id uuid.UUID, change identity.Changes)
 		}
 		if updated.RowsAffected != 1 {
 			return identity.ErrMissing
+		}
+		if change.GitAuthorName != nil || change.GitAuthorEmail != nil {
+			var existing struct {
+				GitAuthorName  string
+				GitAuthorEmail string
+			}
+			err := tx.Table("user_settings").
+				Select("git_author_name, git_author_email").
+				Where("owner_id=?", id.String()).
+				Take(&existing).Error
+			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+				return dbError(err)
+			}
+			gitName := existing.GitAuthorName
+			if change.GitAuthorName != nil {
+				gitName = *change.GitAuthorName
+			}
+			gitEmail := existing.GitAuthorEmail
+			if change.GitAuthorEmail != nil {
+				gitEmail = *change.GitAuthorEmail
+			}
+			if err := tx.Exec(`
+				INSERT INTO user_settings (owner_id, git_author_name, git_author_email, updated_at)
+				VALUES (?, ?, ?, ?)
+				ON CONFLICT(owner_id) DO UPDATE SET
+					git_author_name=excluded.git_author_name,
+					git_author_email=excluded.git_author_email,
+					updated_at=excluded.updated_at`,
+				id.String(), gitName, gitEmail, now).Error; err != nil {
+				return dbError(err)
+			}
 		}
 		if change.PasswordHash != nil {
 			return tx.Exec("UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL", now, id).Error

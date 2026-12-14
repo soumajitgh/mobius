@@ -100,6 +100,10 @@ func newFixture(t *testing.T, oauth llm.ChatGPTAuthenticator, projects int) fixt
 
 // newMonitoredFixture is newFixture with a metrics collector.
 func newMonitoredFixture(t *testing.T, oauth llm.ChatGPTAuthenticator, projects int, monitor web.Monitor) fixture {
+	return newFixtureWithGit(t, oauth, projects, monitor, gitStub{})
+}
+
+func newFixtureWithGit(t *testing.T, oauth llm.ChatGPTAuthenticator, projects int, monitor web.Monitor, providers ...gitprovider.Provider) fixture {
 	t.Helper()
 	ctx := t.Context()
 	dir := t.TempDir()
@@ -140,7 +144,7 @@ func newMonitoredFixture(t *testing.T, oauth llm.ChatGPTAuthenticator, projects 
 	}
 	sdk := llm.NewService(store, validator{}, oauth)
 	journal := event.New(50)
-	git, err := gitprovider.New(db.Pool, secret, gitprovider.NewRegistry(gitStub{}))
+	git, err := gitprovider.New(db.Pool, secret, gitprovider.NewRegistry(providers...))
 	if err != nil {
 		t.Fatal(err)
 	}

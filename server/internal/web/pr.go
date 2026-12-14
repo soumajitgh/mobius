@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 	"github.com/soumajitgh/mobius/server/internal/session"
@@ -60,20 +59,17 @@ func prBadgeFrom(pr *session.PullRequest) *pages.PRBadge {
 	}
 }
 
-func (a projectAdmin) hasGitHub(ctx context.Context, owner uuid.UUID) bool {
+func (a projectAdmin) hasGitConnection(ctx context.Context, owner uuid.UUID, projectID string) bool {
 	if a.git == nil {
 		return false
 	}
-	conns, err := a.git.Connections(ctx, owner)
-	if err != nil {
-		return false
-	}
-	for _, c := range conns {
-		if c.Provider == gitprovider.GitHub && c.Status != gitprovider.StatusInvalid {
-			return true
+	var repoURL string
+	if a.Manager != nil && projectID != "" {
+		if p, err := a.Manager.Get(ctx, projectID); err == nil && p != nil {
+			repoURL = p.RepositoryURL
 		}
 	}
-	return false
+	return a.git.HasConnectionForRemote(ctx, owner, repoURL)
 }
 
 func (a projectAdmin) prDialogView(r *http.Request, s *session.Session, regenerate bool) pages.PRDialogView {
@@ -87,7 +83,7 @@ func (a projectAdmin) prDialogView(r *http.Request, s *session.Session, regenera
 		PushAction:    baseURL + "/push",
 		DraftAction:   baseURL + "/pr/draft",
 		RefreshAction: baseURL + "/pr/refresh",
-		GitConnected:  a.hasGitHub(r.Context(), middleware.Principal(r).User.ID),
+		GitConnected:  a.hasGitConnection(r.Context(), middleware.Principal(r).User.ID, s.ProjectID),
 		GitSettings:   gitProvidersPath,
 	}
 	if activity, ok := a.Sessions.(sessionActivity); ok && activity.Running(s.ID) {
@@ -252,7 +248,7 @@ func (a projectAdmin) renderPRFormError(w http.ResponseWriter, r *http.Request, 
 		PushAction:    baseURL + "/push",
 		DraftAction:   baseURL + "/pr/draft",
 		RefreshAction: baseURL + "/pr/refresh",
-		GitConnected:  a.hasGitHub(r.Context(), middleware.Principal(r).User.ID),
+		GitConnected:  a.hasGitConnection(r.Context(), middleware.Principal(r).User.ID, s.ProjectID),
 		GitSettings:   gitProvidersPath,
 		Problem:       msg,
 	}

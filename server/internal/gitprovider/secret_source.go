@@ -12,9 +12,9 @@ import (
 )
 
 // SecretSource returns a secretstore.Source that dynamically resolves the
-// owner's connected Git provider token for a session's repository (for example,
-// GITHUB_TOKEN and GH_TOKEN for GitHub remotes). When no provider matches or
-// none is connected, it returns no secrets without error.
+// owner's connected Git provider token for a session's repository (delegating
+// variable names to providers implementing SandboxCredentials). When no
+// provider matches or none is connected, it returns no secrets without error.
 func (s *Service) SecretSource() secretstore.Source {
 	return secretstore.SourceFunc(func(ctx context.Context, req secretstore.ResolveRequest) ([]secretstore.ResolvedSecret, error) {
 		if req.OwnerID == uuid.Nil {
@@ -24,28 +24,35 @@ func (s *Service) SecretSource() secretstore.Source {
 		if err != nil || provider == nil || token == "" {
 			return nil, err
 		}
-		switch provider.Kind() {
-		case GitHub:
-			return []secretstore.ResolvedSecret{
-				{
-					Name:        "GITHUB_TOKEN",
-					Value:       token,
-					Description: "GitHub access token for git and API operations",
-					Origin:      "gitprovider",
-					Redact:      true,
-				},
-				{
-					Name:        "GH_TOKEN",
-					Value:       token,
-					Description: "GitHub CLI access token",
-					Origin:      "gitprovider",
-					Redact:      true,
-				},
-			}, nil
-		default:
+		creds, ok := provider.(SandboxCredentials)
+		if !ok {
 			return nil, nil
 		}
+		return creds.SandboxSecrets(token), nil
 	})
+}
+
+// SandboxGitAuth returns the GIT_ASKPASS username and token variable for the
+// connected provider matching remote (or the owner's default provider when
+// remote is empty). Returns (nil, nil) when no matching provider has sandbox
+// credentials connected.
+func (s *Service) SandboxGitAuth(ctx context.Context, owner uuid.UUID, remote string) (*GitAuthSpec, error) {
+	if owner == uuid.Nil {
+		return nil, nil
+	}
+	provider, token, err := s.resolveProviderToken(ctx, owner, remote)
+	if err != nil || provider == nil || token == "" {
+		return nil, err
+	}
+	creds, ok := provider.(SandboxCredentials)
+	if !ok {
+		return nil, nil
+	}
+	spec := creds.GitAuth()
+	if spec.TokenEnv == "" {
+		return nil, nil
+	}
+	return &spec, nil
 }
 
 func (s *Service) resolveProviderToken(ctx context.Context, owner uuid.UUID, remote string) (Provider, string, error) {
@@ -63,7 +70,11 @@ func (s *Service) resolveProviderToken(ctx context.Context, owner uuid.UUID, rem
 		}
 		return provider, token, nil
 	}
-	provider, err := s.registry.Get(GitHub)
+	def, err := s.DefaultProvider(ctx, owner)
+	if err != nil || def == "" {
+		return nil, "", err
+	}
+	provider, err := s.registry.Get(def)
 	if err != nil {
 		return nil, "", nil
 	}
@@ -77,37 +88,26 @@ func (s *Service) resolveProviderToken(ctx context.Context, owner uuid.UUID, rem
 	return provider, token, nil
 }
 
-// GitIdentity returns a commit author name and noreply email for the owner's
+// GitIdentity returns a fallback commit author name and email for the owner's
 // connected Git provider matching remote, or empty strings when unavailable.
 func (s *Service) GitIdentity(ctx context.Context, owner uuid.UUID, remote string) (name, email string) {
 	if owner == uuid.Nil || remote == "" {
 		return "", ""
 	}
-	u, err := url.Parse(remote)
-	if err != nil || u.Scheme != "https" || u.Host == "" {
-		return "", ""
-	}
-	host := strings.ToLower(u.Host)
-	var kind Kind
-	for _, p := range s.registry.Providers() {
-		if p.Host() == host {
-			kind = p.Kind()
-			break
-		}
-	}
-	if kind == "" {
+	provider, ok := s.ProviderForRemote(remote)
+	if !ok {
 		return "", ""
 	}
 	var login string
-	err = s.db.QueryRowContext(ctx,
+	err := s.db.QueryRowContext(ctx,
 		"SELECT account_login FROM git_provider_tokens WHERE owner_id=? AND provider=? AND status!=?",
-		owner.String(), string(kind), StatusInvalid,
+		owner.String(), string(provider.Kind()), StatusInvalid,
 	).Scan(&login)
 	if errors.Is(err, sql.ErrNoRows) || err != nil || login == "" {
 		return "", ""
 	}
-	if kind == GitHub {
-		return login, login + "@users.noreply.github.com"
+	if formatter, ok := provider.(IdentityFormatter); ok {
+		return formatter.GitIdentity(login)
 	}
 	return login, ""
 }

@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/soumajitgh/mobius/server/internal/secretstore"
 )
 
 const githubHost = "github.com"
@@ -136,6 +138,41 @@ func (g *GitHubProvider) Repository(ctx context.Context, token string, repo Repo
 // AuthHeader uses Basic authentication, which Git sends on the first request.
 func (*GitHubProvider) AuthHeader(token string) string {
 	return "Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+token))
+}
+
+var (
+	_ SandboxCredentials = (*GitHubProvider)(nil)
+	_ IdentityFormatter  = (*GitHubProvider)(nil)
+)
+
+func (*GitHubProvider) SandboxSecrets(token string) []secretstore.ResolvedSecret {
+	return []secretstore.ResolvedSecret{
+		{
+			Name:        "GITHUB_TOKEN",
+			Value:       token,
+			Description: "GitHub access token for git and API operations",
+			Origin:      "gitprovider",
+			Redact:      true,
+		},
+		{
+			Name:        "GH_TOKEN",
+			Value:       token,
+			Description: "GitHub CLI access token",
+			Origin:      "gitprovider",
+			Redact:      true,
+		},
+	}
+}
+
+func (*GitHubProvider) GitAuth() GitAuthSpec {
+	return GitAuthSpec{Username: "x-access-token", TokenEnv: "GITHUB_TOKEN"}
+}
+
+func (*GitHubProvider) GitIdentity(login string) (name, email string) {
+	if login == "" {
+		return "", ""
+	}
+	return login, login + "@users.noreply.github.com"
 }
 
 func (g *GitHubProvider) get(ctx context.Context, token, path string, out any) (http.Header, error) {

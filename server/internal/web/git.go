@@ -43,23 +43,29 @@ func (a llmAdmin) gitRoutes(r chi.Router, limit func(http.Handler) http.Handler)
 	r.Get("/settings/git/new", a.newGitProvider)
 	r.Get("/settings/git/{provider}/replace", a.replaceGitToken)
 	r.With(limit).Post("/settings/git/connect", a.connectGit)
+	r.Post("/settings/git/{provider}/default", a.setDefaultGitProvider)
 	r.Post("/settings/git/{provider}/disconnect", a.disconnectGit)
 }
 
 var gitKind = regexp.MustCompile(`^[a-z_]{1,32}$`)
 
-func gitSaved(r *http.Request) string {
-	if kind := r.URL.Query().Get("git"); gitKind.MatchString(kind) {
+func gitQueryKind(r *http.Request, key string) string {
+	if kind := r.URL.Query().Get(key); gitKind.MatchString(kind) {
 		return kind
 	}
 	return ""
 }
+
+func gitSaved(r *http.Request) string { return gitQueryKind(r, "git") }
 
 // gitOptions marks which catalog entries this server supports.
 func (a llmAdmin) gitOptions() []pages.GitProviderOption {
 	options := make([]pages.GitProviderOption, len(gitProviderCatalog))
 	for i, option := range gitProviderCatalog {
 		option.Available = a.supports(gitprovider.Kind(option.ID))
+		if option.TokenLabel == "" {
+			option.TokenLabel = "Personal access token"
+		}
 		options[i] = option
 	}
 	return options
@@ -98,10 +104,11 @@ func (a llmAdmin) renderGit(w http.ResponseWriter, r *http.Request, status int, 
 	}
 	options := a.gitOptions()
 	view.Saved = gitSaved(r)
+	view.Defaulted = gitQueryKind(r, "default")
 	view.Connections = gitRows(options, connections, time.Now())
 	view.CanAdd = len(view.Connections) < len(a.git.Providers())
 	if view.Form.Action == "" {
-		view.Form = addForm(options, connections)
+		view.Form = addForm(options, connections, "")
 	}
 	a.render(w, r, status, pages.GitSettingsPage(view))
 }
@@ -125,11 +132,18 @@ func tokenProblem(err error, provider string) string {
 }
 
 func gitRows(options []pages.GitProviderOption, connections []gitprovider.Connection, now time.Time) []pages.GitProviderRow {
+	usableCount := 0
+	for _, c := range connections {
+		if c.Status != gitprovider.StatusInvalid {
+			usableCount++
+		}
+	}
 	rows := make([]pages.GitProviderRow, 0, len(connections))
 	for _, c := range connections {
 		row := pages.GitProviderRow{
 			ID: string(c.Provider), Name: c.ProviderName, Login: c.Login, Host: c.Host, TokenHint: c.TokenHint, Scopes: c.Scopes,
-			Updated: c.UpdatedAt.Format("Jan 2, 2006"), Status: "Connected",
+			Updated: c.UpdatedAt.Format("Jan 2, 2006"), Status: "Connected", Default: c.Default,
+			CanSetDefault: usableCount > 1 && !c.Default && c.Status != gitprovider.StatusInvalid,
 		}
 		if option, ok := gitOption(options, row.ID); ok {
 			row.Name = option.Name
@@ -165,9 +179,16 @@ func gitRows(options []pages.GitProviderOption, connections []gitprovider.Connec
 	return rows
 }
 
-// addForm preselects the first supported provider that is not connected yet.
-func addForm(options []pages.GitProviderOption, connections []gitprovider.Connection) pages.GitProviderSetup {
+// addForm preselects requested if available, otherwise the first supported
+// provider that is not connected yet.
+func addForm(options []pages.GitProviderOption, connections []gitprovider.Connection, requested string) pages.GitProviderSetup {
 	form := pages.GitProviderSetup{Options: options, Action: gitConnectPath}
+	if requested != "" {
+		if opt, ok := gitOption(options, requested); ok {
+			form.Provider = opt
+			return form
+		}
+	}
 	for _, option := range options {
 		if !option.Available {
 			continue
@@ -189,7 +210,25 @@ func (a llmAdmin) newGitProvider(w http.ResponseWriter, r *http.Request) {
 		Error(w, r, http.StatusServiceUnavailable)
 		return
 	}
-	a.renderGitDialog(w, r, http.StatusOK, addForm(a.gitOptions(), connections))
+	a.renderGitDialog(w, r, http.StatusOK, addForm(a.gitOptions(), connections, gitQueryKind(r, "provider")))
+}
+
+func (a llmAdmin) setDefaultGitProvider(w http.ResponseWriter, r *http.Request) {
+	option, ok := gitOption(a.gitOptions(), chi.URLParam(r, "provider"))
+	if !ok {
+		Error(w, r, http.StatusNotFound)
+		return
+	}
+	err := a.git.SetDefaultProvider(r.Context(), middleware.Principal(r).User.ID, gitprovider.Kind(option.ID))
+	switch {
+	case err == nil:
+		redirectAdmin(w, r, gitProvidersPath+"?default="+option.ID)
+	case errors.Is(err, gitprovider.ErrNotConnected):
+		Error(w, r, http.StatusNotFound)
+	default:
+		a.logger.Errorw("set default Git provider", "provider", option.ID, "error", err)
+		Error(w, r, http.StatusServiceUnavailable)
+	}
 }
 
 func (a llmAdmin) connection(ctx context.Context, owner uuid.UUID, kind string) (gitprovider.Connection, bool, error) {

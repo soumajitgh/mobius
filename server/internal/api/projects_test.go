@@ -370,9 +370,12 @@ func TestGitRepositoryPicker(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := decodeBody[api.GitSourceList](t, f.expect(f.do("GET", sources, f.token, ""), 200, ""))
-	if !after.Sources[0].Connected || after.Sources[0].Login == nil || *after.Sources[0].Login != "octocat" {
+	if !after.Sources[0].Connected || after.Sources[0].Login == nil || *after.Sources[0].Login != "octocat" || after.Sources[0].Default == nil || !*after.Sources[0].Default || after.Sources[0].Host == nil || *after.Sources[0].Host != "github.com" {
 		t.Fatalf("sources after connecting = %+v", after)
 	}
+	f.expect(f.do("PUT", "/api/v1/git/default", f.token, `{"provider":"github"}`), 204, "")
+	f.expect(f.do("PUT", "/api/v1/git/default", f.token, `{"provider":"gitlab"}`), 404, "not_found")
+	f.expect(f.do("PUT", "/api/v1/git/default", f.token, `{"provider":"BAD!"}`), 400, `"provider":"invalid"`)
 	if strings.Contains(f.do("GET", sources, f.token, "").Body.String(), browserToken) {
 		t.Fatal("sources disclosed the token")
 	}

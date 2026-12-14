@@ -286,3 +286,25 @@ func TestAttachSecretsGitIdentityPrecedence(t *testing.T) {
 		}
 	})
 }
+
+func TestSummarizeChangesForDraftIncludesDiffLines(t *testing.T) {
+	summary := summarizeChangesForDraft(Changes{
+		Files: []gitdiff.File{{
+			NewPath:   "main.go",
+			Status:    gitdiff.Modified,
+			Additions: 1,
+			Deletions: 1,
+			Hunks: []gitdiff.Hunk{{
+				OldStart: 1, OldLines: 2, NewStart: 1, NewLines: 2,
+				Lines: []gitdiff.Line{
+					{Op: gitdiff.Context, Text: "package main"},
+					{Op: gitdiff.Remove, Text: "oldLine()"},
+					{Op: gitdiff.Add, Text: "newLine()"},
+				},
+			}},
+		}},
+	})
+	if !strings.Contains(summary, "  -oldLine()\n") || !strings.Contains(summary, "  +newLine()\n") {
+		t.Fatalf("summarizeChangesForDraft omitted diff lines:\n%s", summary)
+	}
+}
