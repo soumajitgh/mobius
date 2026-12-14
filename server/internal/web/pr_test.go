@@ -45,7 +45,7 @@ func TestSessionPRUIAndWorkflow(t *testing.T) {
 	expect(t, dialog, http.StatusOK, `name="draft"`)
 	expect(t, dialog, http.StatusOK, "Push branch")
 	expect(t, dialog, http.StatusOK, "Create pull request")
-	expect(t, dialog, http.StatusOK, "Connect a GitHub token")
+	expect(t, dialog, http.StatusOK, "Connect a Git provider token in")
 
 	// Submitting an empty PR title returns 422 with inline validation error.
 	bad := f.request(http.MethodPost, location+"/pr", f.first, url.Values{"title": {"   "}}, true)
@@ -67,4 +67,26 @@ func TestSessionPRUIAndWorkflow(t *testing.T) {
 	if refreshed.Code != http.StatusOK || refreshed.Header().Get("HX-Refresh") != "true" {
 		t.Fatalf("POST /pr/refresh returned %d hx-refresh=%q", refreshed.Code, refreshed.Header().Get("HX-Refresh"))
 	}
+}
+
+func TestSessionPRNoticeMatchesProjectProvider(t *testing.T) {
+	f := newFixtureWithGit(t, nil, withProjects, nil, gitStub{}, gitlabStub{})
+	saveProfile(t, f)
+	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{
+		Name:          "gl-app",
+		RepositoryURL: "https://gitlab.com/acme/team/backend.git",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := f.request(http.MethodPost, "/web/projects/"+p.ID+"/sessions", f.first, nil, false)
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("create session returned %d", w.Code)
+	}
+	location := w.Header().Get("Location")
+	f.waitFor(t, location+"/status", "Session ready")
+
+	dialog := f.request(http.MethodGet, location+"/pr", f.first, nil, true)
+	expect(t, dialog, http.StatusOK, "Connect a GitLab token in")
+	expect(t, dialog, http.StatusOK, "merge requests")
 }

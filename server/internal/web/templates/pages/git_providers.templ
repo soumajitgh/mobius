@@ -9,6 +9,7 @@ type GitProviderOption struct {
 	Name               string
 	DefaultHost        string
 	Available          bool
+	Connected          bool
 	SupportsCustomHost bool
 	HostPlaceholder    string
 	HostHelp           string
@@ -84,7 +85,7 @@ templ GitProviders(git GitSettings) {
 		<header class="settings-section-header">
 			<div>
 				<h2 id="git-providers-title" class="text-base font-semibold tracking-tight">Connected providers</h2>
-				<p class="mt-1 text-sm text-muted-foreground">Connect an access token to clone private repositories. Mobius uses the token for repositories on the provider's host.</p>
+				<p class="mt-1 text-sm text-muted-foreground">Connect access tokens for GitHub, GitLab, or Gitea (including self-hosted instances) to browse repositories, clone private repos, push branches, and sync pull or merge requests.</p>
 			</div>
 			if git.CanAdd {
 				@gitDialogTrigger("/web/settings/git/new", "btn w-fit", "") {
@@ -378,6 +379,8 @@ templ gitProviderPicker(form GitProviderSetup) {
 						<span class="block text-sm font-medium">{ option.Name }</span>
 						if !option.Available {
 							<span class="block text-xs text-muted-foreground">Coming soon</span>
+						} else if option.Connected {
+							<span class="block text-xs text-muted-foreground">Connected</span>
 						}
 					</span>
 				</label>

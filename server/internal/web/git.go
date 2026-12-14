@@ -203,21 +203,28 @@ func gitRows(options []pages.GitProviderOption, connections []gitprovider.Connec
 // addForm preselects requested if available, otherwise the first supported
 // provider that is not connected yet.
 func addForm(options []pages.GitProviderOption, connections []gitprovider.Connection, requested string) pages.GitProviderSetup {
-	form := pages.GitProviderSetup{Options: options, Action: gitConnectPath}
+	marked := make([]pages.GitProviderOption, len(options))
+	for i, option := range options {
+		option.Connected = slices.ContainsFunc(connections, func(c gitprovider.Connection) bool {
+			return string(c.Provider) == option.ID
+		})
+		marked[i] = option
+	}
+	form := pages.GitProviderSetup{Options: marked, Action: gitConnectPath}
 	if requested != "" {
-		if opt, ok := gitOption(options, requested); ok {
+		if opt, ok := gitOption(marked, requested); ok {
 			form.Provider = opt
 			return form
 		}
 	}
-	for _, option := range options {
+	for _, option := range marked {
 		if !option.Available {
 			continue
 		}
 		if form.Provider.ID == "" {
 			form.Provider = option
 		}
-		if !slices.ContainsFunc(connections, func(c gitprovider.Connection) bool { return string(c.Provider) == option.ID }) {
+		if !option.Connected {
 			form.Provider = option
 			break
 		}

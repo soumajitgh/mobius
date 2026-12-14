@@ -350,6 +350,8 @@ func TestAdminMultiGitProviderDefaultAndProjectSelector(t *testing.T) {
 	expect(t, w, 200, `name="switch" value="url"`)
 	expect(t, w, 200, `name="pick" value="acme/team/backend"`)
 	expect(t, w, 200, "Default")
+	expect(t, w, 200, "Manage providers")
+	expect(t, w, 200, `(@gluser on gitlab.com)`)
 
 	// Switching to GitHub dynamically updates the repository selector to GitHub repositories.
 	switched := f.request("GET", page+"?source=gitlab&switch=github", f.first, nil, true)
