@@ -48,8 +48,9 @@ Validation errors name the fields that failed:
 | `403 Forbidden` | Not allowed, such as plain HTTP in production or a cross-origin request. |
 | `404 Not Found` | The resource does not exist or does not belong to you. |
 | `409 Conflict` | The resource is in a state that does not allow the request. |
-| `413 Content Too Large` | The request body is too large. |
-| `422 Unprocessable Content` | Well-formed, but the values are not acceptable. |
+| `413 Content Too Large` | The request body or uploaded attachment is too large. |
+| `415 Unsupported Media Type` | The uploaded attachment is not a supported image format. |
+| `422 Unprocessable Content` | Well-formed, but the values or capabilities are not acceptable. |
 | `429 Too Many Requests` | Rate limited. See [Rate limits](./rate-limits.md). |
 | `500 Internal Server Error` | Unexpected server error. Report it with the `X-Request-ID`. |
 | `502 Bad Gateway` | An upstream LLM or Git provider failed. |
@@ -109,6 +110,17 @@ Validation errors name the fields that failed:
 | `git_provider_not_connected` | 409 | The account has no usable token for the provider. Connect it on the dashboard's Git providers page. |
 | `git_token_rejected` | 409 | The provider rejected the saved token. Replace it on the dashboard's Git providers page. |
 | `git_provider_unavailable` | 502 | The Git provider could not be reached or failed. Retry later. |
+
+### Sessions
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `session_busy` | 409 | Another turn, start or profile switch is already running in this session. |
+| `session_not_ready` | 503 | The session sandbox or harness is not ready yet. |
+| `message_too_large` | 413 | The message text exceeds 16 KiB. |
+| `attachment_too_large` | 413 | The uploaded image exceeds 8 MiB. |
+| `unsupported_media_type` | 415 | The uploaded file is not a valid PNG, JPEG, WebP or GIF image. |
+| `unsupported_capability` | 422 | The request attaches images, but the session's active harness does not advertise image input. |
 
 Project validation errors use `invalid_input`, with `fields` naming `name`, `description`, `repository_url`, `default_branch` or `setup_instructions`: `required`, `max` (too long) or `invalid`. An invalid `limit`, `query`, `sort` or `filter` on a project, session or repository list is `invalid_input` with `fields` naming the parameter.
 

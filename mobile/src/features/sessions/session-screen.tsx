@@ -39,15 +39,33 @@ import { Text } from "@/components/ui/text";
 import { isApiError } from "@/core/api";
 import { useAuth } from "@/core/auth/auth-context";
 import { useSettings } from "@/core/settings";
+import {
+  loadCommandUsage,
+  recordCommandUsage,
+  type CommandUsageRecord,
+} from "@/core/settings/db";
 import { themeColors } from "@/core/theme/tokens";
 import { EmptyState } from "@/features/projects/list-parts";
 
 import { ChangesTab } from "./changes-tab";
 import { ChatItemRow, PermissionCard, ToolGroup } from "./chat-items";
+import { CommandsSheet } from "./commands-sheet";
+import { FilePickerSheet } from "./file-picker-sheet";
+import type {
+  TranscriptToolSignal,
+  WorkspaceReference,
+} from "./file-tree-model";
+import { ImagePreviewModal } from "./image-preview-modal";
+import {
+  captureImageFromCamera,
+  pickImagesFromLibrary,
+  type PickedImage,
+} from "./image-utils";
 import { PullRequestTab } from "./pr-tab";
 import { SessionHeader, type SessionView } from "./session-header";
-import { SessionComposer } from "./session-composer";
+import { SessionComposer, type PendingImage } from "./session-composer";
 import { activityRows, type ActivityRow } from "./activity";
+import type { SessionAttachment, SessionCommand } from "./transcript";
 import {
   useCancelTurn,
   useDeleteSession,
@@ -58,12 +76,15 @@ import {
   useSendMessage,
   useSession,
   useSessionChanges,
+  useSessionCommands,
+  useSessionFiles,
   useSessionPullRequest,
   useSessionStream,
   useStartSession,
   useSubmitPullRequest,
   useSyncPullRequest,
   useUpdateSession,
+  useUploadAttachment,
 } from "./use-session";
 
 type SessionMenuAction =
@@ -86,10 +107,13 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
   const [draft, setDraft] = useState(
     () => cache.getQueryData<string>(draftKey) ?? "",
   );
-  const saveDraft = (value: string) => {
-    setDraft(value);
-    cache.setQueryData(draftKey, value);
-  };
+  const saveDraft = useCallback(
+    (value: string) => {
+      setDraft(value);
+      cache.setQueryData(draftKey, value);
+    },
+    [cache, draftKey],
+  );
   const [switching, setSwitching] = useState(false);
   const [compact, setCompact] = useState(true);
   const [search, setSearch] = useState<string | null>(null);
@@ -100,6 +124,14 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameDraft, setRenameDraft] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
+  const [references, setReferences] = useState<WorkspaceReference[]>([]);
+  const [pendingImages, setPendingImages] = useState<PendingImage[]>([]);
+  const [filePickerOpen, setFilePickerOpen] = useState(false);
+  const [commandsOpen, setCommandsOpen] = useState(false);
+  const [commandUsage, setCommandUsage] = useState<CommandUsageRecord[]>([]);
+  const [previewImage, setPreviewImage] = useState<SessionAttachment | null>(
+    null,
+  );
 
   const sessionQuery = useSession(sessionId);
   const profilesQuery = useLLMProfiles();
@@ -134,8 +166,17 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
     sessionId,
     screen === "pr" && session?.status === "ready",
   );
+  const commandsQuery = useSessionCommands(
+    sessionId,
+    session?.status === "ready",
+  );
+  const filesQuery = useSessionFiles(
+    sessionId,
+    filePickerOpen && session?.status === "ready",
+  );
 
   const sendMessage = useSendMessage(sessionId);
+  const uploadAttachment = useUploadAttachment(sessionId);
   const cancelTurn = useCancelTurn(sessionId);
   const replyPermission = useReplyPermission(sessionId);
   const updateSession = useUpdateSession(sessionId);
@@ -203,18 +244,181 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
     if (pending) Keyboard.dismiss();
   }, [pending]);
 
+  const sessionHarnessKind = session?.harness_kind;
+  const sessionProjectId = session?.project_id;
+  useEffect(() => {
+    if (!sessionHarnessKind) return;
+    let mounted = true;
+    void loadCommandUsage(sessionHarnessKind).then((rows) => {
+      if (mounted) setCommandUsage(rows);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [sessionHarnessKind]);
+
+  const commands = useMemo<readonly SessionCommand[]>(
+    () => commandsQuery.data?.commands ?? [],
+    [commandsQuery.data?.commands],
+  );
+
+  const transcriptTools = useMemo<TranscriptToolSignal[]>(() => {
+    const out: TranscriptToolSignal[] = [];
+    for (const item of transcript.items) {
+      if (item.kind === "tool" && item.tool?.locations?.length) {
+        out.push({ kind: item.tool.kind, locations: item.tool.locations });
+      }
+    }
+    return out;
+  }, [transcript.items]);
+
+  const trackCommandUsage = useCallback(
+    (commandName: string) => {
+      if (!sessionHarnessKind || !sessionProjectId) return;
+      void recordCommandUsage(
+        sessionHarnessKind,
+        sessionProjectId,
+        commandName,
+      ).then((updated) => {
+        setCommandUsage((prev) => {
+          const rest = prev.filter(
+            (r) =>
+              !(
+                r.harnessKind === updated.harnessKind &&
+                r.projectId === updated.projectId &&
+                r.commandName === updated.commandName
+              ),
+          );
+          return [...rest, updated];
+        });
+      });
+    },
+    [sessionHarnessKind, sessionProjectId],
+  );
+
   const handleSend = useCallback(
-    async (text: string) => {
+    async ({
+      text,
+      references: refs,
+      attachmentIds,
+    }: {
+      text: string;
+      references: WorkspaceReference[];
+      attachmentIds: string[];
+    }) => {
       setActionError(null);
       jumpToLatest();
       try {
-        await sendMessage.mutateAsync(text);
+        await sendMessage.mutateAsync({
+          text: text || undefined,
+          references: refs.length > 0 ? refs : undefined,
+          attachment_ids: attachmentIds.length > 0 ? attachmentIds : undefined,
+        });
+        const slashMatch = /^\/([^\s]+)/.exec(text);
+        if (slashMatch) {
+          const matched = commands.find(
+            (c) => c.name.toLowerCase() === slashMatch[1].toLowerCase(),
+          );
+          if (matched) trackCommandUsage(matched.name);
+        }
+        saveDraft("");
+        setReferences([]);
+        setPendingImages([]);
       } catch (err) {
         setActionError(errorText(err, "Couldn't send message."));
         throw err;
       }
     },
-    [sendMessage, jumpToLatest],
+    [sendMessage, jumpToLatest, commands, trackCommandUsage, saveDraft],
+  );
+
+  const uploadPickedImages = useCallback(
+    async (picked: PickedImage[]) => {
+      if (picked.length === 0) return;
+      const entries = picked.map((img, i) => ({
+        localId: `${Date.now()}-${i}-${Math.random().toString(36).slice(2, 7)}`,
+        img,
+      }));
+      setPendingImages((prev) => [
+        ...prev,
+        ...entries.map((e) => ({
+          localId: e.localId,
+          localUri: e.img.uri,
+          uploading: true,
+        })),
+      ]);
+      for (const entry of entries) {
+        try {
+          const uploaded = await uploadAttachment.mutateAsync({
+            uri: entry.img.uri,
+            name: entry.img.name,
+            type: entry.img.type,
+          });
+          setPendingImages((prev) =>
+            prev.map((item) =>
+              item.localId === entry.localId
+                ? { ...item, attachment: uploaded, uploading: false }
+                : item,
+            ),
+          );
+        } catch (err) {
+          const msg = errorText(err, "Couldn't upload image.");
+          setActionError(msg);
+          setPendingImages((prev) =>
+            prev.map((item) =>
+              item.localId === entry.localId
+                ? { ...item, uploading: false, error: msg }
+                : item,
+            ),
+          );
+        }
+      }
+    },
+    [uploadAttachment],
+  );
+
+  const handlePickPhotos = useCallback(() => {
+    const remaining = Math.max(0, 4 - pendingImages.length);
+    if (remaining === 0) return;
+    setActionError(null);
+    void pickImagesFromLibrary(remaining)
+      .then((picked) => uploadPickedImages(picked))
+      .catch((err) =>
+        setActionError(
+          err instanceof Error ? err.message : "Couldn't open photo library.",
+        ),
+      );
+  }, [pendingImages.length, uploadPickedImages]);
+
+  const handleTakePhoto = useCallback(() => {
+    if (pendingImages.length >= 4) return;
+    setActionError(null);
+    void captureImageFromCamera()
+      .then((picked) => (picked ? uploadPickedImages([picked]) : undefined))
+      .catch((err) =>
+        setActionError(
+          err instanceof Error ? err.message : "Couldn't open camera.",
+        ),
+      );
+  }, [pendingImages.length, uploadPickedImages]);
+
+  const handleSelectCommand = useCallback(
+    (command: SessionCommand, runNow: boolean) => {
+      trackCommandUsage(command.name);
+      if (runNow) {
+        void handleSend({
+          text: `/${command.name}`,
+          references,
+          attachmentIds: pendingImages
+            .map((p) => p.attachment?.id)
+            .filter((id): id is string => Boolean(id)),
+        }).catch(() => undefined);
+        return;
+      }
+      saveDraft(`/${command.name} `);
+      setTimeout(() => composerRef.current?.focus(), 60);
+    },
+    [trackCommandUsage, handleSend, references, pendingImages, saveDraft],
   );
 
   const handleCancel = useCallback(() => {
@@ -471,6 +675,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
                   ) : (
                     <ChatItemRow
                       onMessage={setMessage}
+                      onImagePress={setPreviewImage}
                       item={item}
                       answeringPermission={replyPermission.isPending}
                       onReplyPermission={handleReplyPermission}
@@ -520,9 +725,15 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
             </>
           ) : screen === "changes" ? (
             <ChangesTab
-              onAsk={(path) =>
-                appendDraft(`Regarding the changes in ${path}: `)
-              }
+              onAsk={(path) => {
+                setReferences((prev) =>
+                  prev.some((r) => r.kind === "file" && r.path === path)
+                    ? prev
+                    : [...prev, { path, kind: "file" }],
+                );
+                navigate("chat");
+                setTimeout(() => composerRef.current?.focus(), 60);
+              }}
               changes={changesQuery.data}
               isPending={changesQuery.isPending}
               isRefetching={changesQuery.isRefetching}
@@ -613,6 +824,22 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
                 inputRef={composerRef}
                 text={draft}
                 setText={saveDraft}
+                references={references}
+                onRemoveReference={(target) =>
+                  setReferences((prev) =>
+                    prev.filter(
+                      (r) =>
+                        !(r.kind === target.kind && r.path === target.path),
+                    ),
+                  )
+                }
+                images={pendingImages}
+                onRemoveImage={(localId) =>
+                  setPendingImages((prev) =>
+                    prev.filter((img) => img.localId !== localId),
+                  )
+                }
+                commands={commands}
                 reviewing={screen === "changes"}
                 session={session}
                 profiles={profilesQuery.data?.profiles ?? []}
@@ -620,6 +847,10 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
                 sending={sendMessage.isPending}
                 cancelling={cancelTurn.isPending}
                 hapticsEnabled={haptics}
+                onOpenFilePicker={() => setFilePickerOpen(true)}
+                onOpenCommands={() => setCommandsOpen(true)}
+                onPickPhotos={handlePickPhotos}
+                onTakePhoto={handleTakePhoto}
                 onSend={handleSend}
                 onCancel={handleCancel}
                 onChangeProfile={(profileId) => {
@@ -695,6 +926,54 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
         options={menuOptions}
         onChange={handleMenuAction}
         hapticsEnabled={haptics}
+      />
+
+      {session ? (
+        <>
+          <FilePickerSheet
+            isOpen={filePickerOpen}
+            onClose={() => setFilePickerOpen(false)}
+            files={filesQuery.data?.files ?? []}
+            truncated={filesQuery.data?.truncated}
+            isPending={filesQuery.isPending}
+            error={filesQuery.error}
+            onRetry={() => void filesQuery.refetch()}
+            transcriptTools={transcriptTools}
+            changedFiles={totals?.files ?? []}
+            selected={references}
+            hapticsEnabled={haptics}
+            onConfirm={setReferences}
+          />
+
+          <CommandsSheet
+            isOpen={commandsOpen}
+            onClose={() => setCommandsOpen(false)}
+            commands={commands}
+            usage={commandUsage}
+            rankingContext={{
+              harnessKind: session.harness_kind,
+              projectId: session.project_id,
+              transcriptLength: transcript.items.length,
+              changedFileCount: totals?.file_count ?? 0,
+            }}
+            isPending={commandsQuery.isPending}
+            error={commandsQuery.error}
+            canRunImmediately={
+              session.status === "ready" &&
+              !busy &&
+              !sendMessage.isPending &&
+              draft.trim().length === 0
+            }
+            hapticsEnabled={haptics}
+            onRetry={() => void commandsQuery.refetch()}
+            onSelectCommand={handleSelectCommand}
+          />
+        </>
+      ) : null}
+
+      <ImagePreviewModal
+        attachment={previewImage}
+        onClose={() => setPreviewImage(null)}
       />
 
       {renameOpen ? (

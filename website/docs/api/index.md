@@ -50,8 +50,8 @@ A breaking change ships under a new prefix such as `/api/v2`. `/healthz` and `/r
 
 ## Requests and responses
 
-- Send request bodies as `application/json`. Request objects reject unknown fields, so do not send extra properties.
-- Successful responses are `application/json`. Operations with nothing to return answer `204 No Content`.
+- Send JSON request bodies as `application/json`. Request objects reject unknown fields, so do not send extra properties. Upload session image attachments as `multipart/form-data`.
+- Successful responses are `application/json`, except image attachment downloads which return the image's media type. Operations with nothing to return answer `204 No Content`.
 - Errors are `application/problem+json`. See [Errors](./errors.md).
 - Timestamps are UTC RFC 3339 strings, such as `2026-12-11T08:00:00Z`.
 - Every response carries an `X-Request-ID` header. Include it when you report a problem; the server logs the same ID.
@@ -72,6 +72,7 @@ Public operations need no token: `/healthz`, `/readyz`, system status, system ev
 | [Agent Credentials](/docs/reference/agent-credentials) | LLM provider API keys |
 | [Monitoring](/docs/reference/monitoring) | Host, server and sandbox resource usage |
 | [Projects](/docs/reference/projects) | Projects and their sessions, with session counts and last activity |
+| [Sessions](/docs/reference/sessions) | Session transcripts, slash commands, workspace files, image attachments and pull requests |
 | [Git](/docs/reference/git) | Repository sources and search for choosing a project's repository |
 
 ## Generated clients

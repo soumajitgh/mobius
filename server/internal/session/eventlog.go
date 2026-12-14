@@ -148,7 +148,11 @@ func (m *Manager) Subscribe(ctx context.Context, id string, after int64) (<-chan
 // record stores an event with the session's next sequence number and
 // publishes it.
 func (m *Manager) record(ctx context.Context, id string, e Event) (Event, error) {
-	data, err := json.Marshal(eventData{Text: e.Text, Tool: e.Tool, Plan: e.Plan, StopReason: e.StopReason, Profile: e.Profile, Permission: e.Permission})
+	data, err := json.Marshal(eventData{
+		Text: e.Text, Tool: e.Tool, Plan: e.Plan,
+		References: e.References, Images: e.Images,
+		StopReason: e.StopReason, Profile: e.Profile, Permission: e.Permission,
+	})
 	if err != nil {
 		return e, err
 	}
@@ -180,12 +184,14 @@ func (m *Manager) publish(id string, e Event) {
 
 // eventData is the stored form of an event's content.
 type eventData struct {
-	Text       string      `json:"text,omitempty"`
-	Tool       *ToolCall   `json:"tool,omitempty"`
-	Plan       []PlanEntry `json:"plan,omitempty"`
-	StopReason string      `json:"stop_reason,omitempty"`
-	Profile    *ProfileRef `json:"profile,omitempty"`
-	Permission *Permission `json:"permission,omitempty"`
+	Text       string            `json:"text,omitempty"`
+	Tool       *ToolCall         `json:"tool,omitempty"`
+	Plan       []PlanEntry       `json:"plan,omitempty"`
+	References []FileReference   `json:"references,omitempty"`
+	Images     []ImageAttachment `json:"images,omitempty"`
+	StopReason string            `json:"stop_reason,omitempty"`
+	Profile    *ProfileRef       `json:"profile,omitempty"`
+	Permission *Permission       `json:"permission,omitempty"`
 }
 
 func loadEvents(ctx context.Context, q queryer, id string, after int64) ([]Event, error) {
@@ -205,7 +211,7 @@ func loadEvents(ctx context.Context, q queryer, id string, after int64) ([]Event
 		if err := json.Unmarshal([]byte(data), &d); err != nil {
 			return nil, fmt.Errorf("session %s event %d: %w", id, e.Seq, err)
 		}
-		e.Text, e.Tool, e.Plan, e.StopReason, e.Profile, e.Permission = d.Text, d.Tool, d.Plan, d.StopReason, d.Profile, d.Permission
+		e.Text, e.Tool, e.Plan, e.References, e.Images, e.StopReason, e.Profile, e.Permission = d.Text, d.Tool, d.Plan, d.References, d.Images, d.StopReason, d.Profile, d.Permission
 		if e.Time, err = time.Parse(time.RFC3339Nano, created); err != nil {
 			return nil, err
 		}

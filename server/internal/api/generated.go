@@ -154,25 +154,25 @@ func (e SessionApproval) Valid() bool {
 
 // Defines values for SessionChangeFileStatus.
 const (
-	Added    SessionChangeFileStatus = "added"
-	Copied   SessionChangeFileStatus = "copied"
-	Deleted  SessionChangeFileStatus = "deleted"
-	Modified SessionChangeFileStatus = "modified"
-	Renamed  SessionChangeFileStatus = "renamed"
+	SessionChangeFileStatusAdded    SessionChangeFileStatus = "added"
+	SessionChangeFileStatusCopied   SessionChangeFileStatus = "copied"
+	SessionChangeFileStatusDeleted  SessionChangeFileStatus = "deleted"
+	SessionChangeFileStatusModified SessionChangeFileStatus = "modified"
+	SessionChangeFileStatusRenamed  SessionChangeFileStatus = "renamed"
 )
 
 // Valid indicates whether the value is a known member of the SessionChangeFileStatus enum.
 func (e SessionChangeFileStatus) Valid() bool {
 	switch e {
-	case Added:
+	case SessionChangeFileStatusAdded:
 		return true
-	case Copied:
+	case SessionChangeFileStatusCopied:
 		return true
-	case Deleted:
+	case SessionChangeFileStatusDeleted:
 		return true
-	case Modified:
+	case SessionChangeFileStatusModified:
 		return true
-	case Renamed:
+	case SessionChangeFileStatusRenamed:
 		return true
 	default:
 		return false
@@ -194,6 +194,24 @@ func (e SessionChangeLineOp) Valid() bool {
 	case Minus:
 		return true
 	case Plus:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SessionFileReferenceKind.
+const (
+	Directory SessionFileReferenceKind = "directory"
+	File      SessionFileReferenceKind = "file"
+)
+
+// Valid indicates whether the value is a known member of the SessionFileReferenceKind enum.
+func (e SessionFileReferenceKind) Valid() bool {
+	switch e {
+	case Directory:
+		return true
+	case File:
 		return true
 	default:
 		return false
@@ -311,6 +329,33 @@ func (e SessionToolContentType) Valid() bool {
 	case Terminal:
 		return true
 	case Text:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SessionWorkspaceFileGitStatus.
+const (
+	SessionWorkspaceFileGitStatusAdded     SessionWorkspaceFileGitStatus = "added"
+	SessionWorkspaceFileGitStatusDeleted   SessionWorkspaceFileGitStatus = "deleted"
+	SessionWorkspaceFileGitStatusModified  SessionWorkspaceFileGitStatus = "modified"
+	SessionWorkspaceFileGitStatusRenamed   SessionWorkspaceFileGitStatus = "renamed"
+	SessionWorkspaceFileGitStatusUntracked SessionWorkspaceFileGitStatus = "untracked"
+)
+
+// Valid indicates whether the value is a known member of the SessionWorkspaceFileGitStatus enum.
+func (e SessionWorkspaceFileGitStatus) Valid() bool {
+	switch e {
+	case SessionWorkspaceFileGitStatusAdded:
+		return true
+	case SessionWorkspaceFileGitStatusDeleted:
+		return true
+	case SessionWorkspaceFileGitStatusModified:
+		return true
+	case SessionWorkspaceFileGitStatusRenamed:
+		return true
+	case SessionWorkspaceFileGitStatusUntracked:
 		return true
 	default:
 		return false
@@ -712,7 +757,9 @@ type SaveAgentCredentialInputProvider string
 
 // SendMessageInput defines model for SendMessageInput.
 type SendMessageInput struct {
-	Text string `json:"text"`
+	AttachmentIds *[]string               `json:"attachment_ids,omitempty"`
+	References    *[]SessionFileReference `json:"references,omitempty"`
+	Text          *string                 `json:"text,omitempty"`
 }
 
 // Session defines model for Session.
@@ -750,7 +797,8 @@ type Session struct {
 	ProjectId string `json:"project_id"`
 
 	// ProjectName Name of the project this session belongs to, when available.
-	ProjectName *string `json:"project_name,omitempty"`
+	ProjectName        *string                    `json:"project_name,omitempty"`
+	PromptCapabilities *SessionPromptCapabilities `json:"prompt_capabilities,omitempty"`
 
 	// PullRequest Pull request opened from the session's branch, if any.
 	PullRequest *SessionPullRequest `json:"pull_request"`
@@ -771,6 +819,18 @@ type Session struct {
 
 // SessionApproval auto runs allowed tools without asking; ask requests user confirmation before shell commands and edits.
 type SessionApproval string
+
+// SessionAttachment defines model for SessionAttachment.
+type SessionAttachment struct {
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+	Height    int        `json:"height"`
+	Id        string     `json:"id"`
+	MimeType  string     `json:"mime_type"`
+	Name      string     `json:"name"`
+	Size      int64      `json:"size"`
+	Url       string     `json:"url"`
+	Width     int        `json:"width"`
+}
 
 // SessionChangeFile defines model for SessionChangeFile.
 type SessionChangeFile struct {
@@ -821,13 +881,32 @@ type SessionChanges struct {
 	Truncated bool                `json:"truncated"`
 }
 
+// SessionCommand defines model for SessionCommand.
+type SessionCommand struct {
+	Description *string `json:"description,omitempty"`
+
+	// InputHint Optional argument hint advertised by the ACP harness.
+	InputHint *string `json:"input_hint,omitempty"`
+
+	// Name Command name without leading slash, such as compact or review.
+	Name string `json:"name"`
+}
+
+// SessionCommandList defines model for SessionCommandList.
+type SessionCommandList struct {
+	Commands []SessionCommand `json:"commands"`
+}
+
 // SessionEvent defines model for SessionEvent.
 type SessionEvent struct {
-	Delta      *bool               `json:"delta,omitempty"`
-	ItemId     *string             `json:"item_id,omitempty"`
-	Permission *SessionPermission  `json:"permission,omitempty"`
-	Plan       *[]SessionPlanEntry `json:"plan,omitempty"`
-	Profile    *SessionProfileRef  `json:"profile,omitempty"`
+	Commands   *[]SessionCommand       `json:"commands,omitempty"`
+	Delta      *bool                   `json:"delta,omitempty"`
+	Images     *[]SessionAttachment    `json:"images,omitempty"`
+	ItemId     *string                 `json:"item_id,omitempty"`
+	Permission *SessionPermission      `json:"permission,omitempty"`
+	Plan       *[]SessionPlanEntry     `json:"plan,omitempty"`
+	Profile    *SessionProfileRef      `json:"profile,omitempty"`
+	References *[]SessionFileReference `json:"references,omitempty"`
 
 	// Seq Monotonically increasing sequence number for persisted events; 0 for ephemeral deltas and transients.
 	Seq        int64            `json:"seq"`
@@ -838,7 +917,7 @@ type SessionEvent struct {
 	Transient  *bool            `json:"transient,omitempty"`
 	Truncated  *bool            `json:"truncated,omitempty"`
 
-	// Type Event type such as user_message, agent_message, agent_thought, tool_call, plan, turn_started, turn_ended, error, profile_changed, approval_changed, permission_requested, permission_resolved, title_changed.
+	// Type Event type such as user_message, agent_message, agent_thought, tool_call, plan, turn_started, turn_ended, error, profile_changed, approval_changed, permission_requested, permission_resolved, title_changed, commands_updated.
 	Type string `json:"type"`
 }
 
@@ -852,6 +931,21 @@ type SessionEventPage struct {
 	// Status starting while the workspace and harness start, ready once the harness runs, failed when the latest start failed.
 	Status SessionStatus `json:"status"`
 }
+
+// SessionFileList defines model for SessionFileList.
+type SessionFileList struct {
+	Files     []SessionWorkspaceFile `json:"files"`
+	Truncated bool                   `json:"truncated"`
+}
+
+// SessionFileReference defines model for SessionFileReference.
+type SessionFileReference struct {
+	Kind SessionFileReferenceKind `json:"kind"`
+	Path string                   `json:"path"`
+}
+
+// SessionFileReferenceKind defines model for SessionFileReference.Kind.
+type SessionFileReferenceKind string
 
 // SessionGitCommit defines model for SessionGitCommit.
 type SessionGitCommit struct {
@@ -933,6 +1027,13 @@ type SessionProfileRef struct {
 	Name  *string `json:"name,omitempty"`
 }
 
+// SessionPromptCapabilities defines model for SessionPromptCapabilities.
+type SessionPromptCapabilities struct {
+	Audio           bool `json:"audio"`
+	EmbeddedContext bool `json:"embedded_context"`
+	Image           bool `json:"image"`
+}
+
 // SessionPullRequest defines model for SessionPullRequest.
 type SessionPullRequest struct {
 	// Base Target base branch of the pull request.
@@ -999,6 +1100,20 @@ type SessionToolContent struct {
 
 // SessionToolContentType defines model for SessionToolContent.Type.
 type SessionToolContentType string
+
+// SessionWorkspaceFile defines model for SessionWorkspaceFile.
+type SessionWorkspaceFile struct {
+	GitStatus  *SessionWorkspaceFileGitStatus `json:"git_status,omitempty"`
+	ModifiedAt *time.Time                     `json:"modified_at,omitempty"`
+	Path       string                         `json:"path"`
+
+	// RecentRank 1-based recency rank from recent commits when present.
+	RecentRank *int   `json:"recent_rank,omitempty"`
+	Size       *int64 `json:"size,omitempty"`
+}
+
+// SessionWorkspaceFileGitStatus defines model for SessionWorkspaceFile.GitStatus.
+type SessionWorkspaceFileGitStatus string
 
 // SetupInput defines model for SetupInput.
 type SetupInput struct {

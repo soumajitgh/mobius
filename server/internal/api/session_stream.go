@@ -231,7 +231,7 @@ func (h sessionHandlers) stream(w http.ResponseWriter, r *http.Request) {
 		if pendingDelta == nil {
 			return true
 		}
-		ev := sessionEventView(*pendingDelta)
+		ev := sessionEventView(sess.ID, *pendingDelta)
 		pendingDelta = nil
 		return writeFrame(SessionStreamFrame{Frame: Delta, Event: &ev})
 	}
@@ -296,7 +296,7 @@ func (h sessionHandlers) stream(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 
-			ev := sessionEventView(e)
+			ev := sessionEventView(sess.ID, e)
 			frameType := Event
 			if e.Transient {
 				frameType = Transient

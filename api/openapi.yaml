@@ -870,9 +870,12 @@ paths:
       tags: [Sessions]
       summary: Send message to session
       description: >-
-        Records the user's message and starts an agent turn. Fails with 409
-        session_busy while a turn is running or 503 session_not_ready while the
-        session is not ready.
+        Records the user's message (with optional workspace file/folder
+        references and uploaded image attachments) and starts an agent turn.
+        Fails with 409 session_busy while a turn is running, 422
+        unsupported_capability when images are attached for a harness that does
+        not advertise image input, or 503 session_not_ready while the session
+        is not ready.
       security: [{ Bearer: [] }]
       requestBody:
         required: true
@@ -891,7 +894,142 @@ paths:
           $ref: "#/components/responses/Problem"
         "413":
           $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
         "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/sessions/{sessionId}/commands:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      operationId: listSessionCommands
+      tags: [Sessions]
+      summary: List session slash commands
+      description: >-
+        Returns the latest slash commands advertised by the session's ACP
+        harness.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Available ACP slash commands for the session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionCommandList"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/sessions/{sessionId}/files:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      operationId: listSessionFiles
+      tags: [Sessions]
+      summary: List session workspace files
+      description: >-
+        Lists tracked and non-ignored untracked files inside the session's
+        sandbox workspace with Git status and recent-edit metadata for file
+        pickers and context suggestions.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Bounded listing of session workspace files.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionFileList"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/sessions/{sessionId}/attachments:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      operationId: uploadSessionAttachment
+      tags: [Sessions]
+      summary: Upload session image attachment
+      description: >-
+        Uploads a PNG, JPEG, WebP or GIF image (up to 8 MiB) into the session's
+        state directory so it can be attached to a subsequent prompt via
+        attachment_ids.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: Image attachment stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionAttachment"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "413":
+          $ref: "#/components/responses/Problem"
+        "415":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/sessions/{sessionId}/attachments/{attachmentId}:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+      - name: attachmentId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: "^[0-9a-z]{12}$"
+        description: 12-character attachment ID.
+    get:
+      operationId: getSessionAttachment
+      tags: [Sessions]
+      summary: Download session image attachment
+      description: Streams a previously uploaded image attachment for the session.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Image binary content.
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            image/gif:
+              schema:
+                type: string
+                format: binary
+        "404":
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
@@ -1580,6 +1718,8 @@ components:
             - $ref: "#/components/schemas/SessionPullRequest"
           nullable: true
           description: Pull request opened from the session's branch, if any.
+        prompt_capabilities:
+          $ref: "#/components/schemas/SessionPromptCapabilities"
         started_at:
           type: string
           format: date-time
@@ -1593,6 +1733,98 @@ components:
           format: date-time
     ProjectSession:
       $ref: "#/components/schemas/Session"
+    SessionPromptCapabilities:
+      type: object
+      required: [image, audio, embedded_context]
+      properties:
+        image:
+          type: boolean
+        audio:
+          type: boolean
+        embedded_context:
+          type: boolean
+    SessionCommand:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          description: Command name without leading slash, such as compact or review.
+        description:
+          type: string
+        input_hint:
+          type: string
+          description: Optional argument hint advertised by the ACP harness.
+    SessionCommandList:
+      type: object
+      required: [commands]
+      properties:
+        commands:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionCommand"
+    SessionWorkspaceFile:
+      type: object
+      required: [path]
+      properties:
+        path:
+          type: string
+        size:
+          type: integer
+          format: int64
+        git_status:
+          type: string
+          enum: [modified, added, untracked, renamed, deleted]
+        modified_at:
+          type: string
+          format: date-time
+        recent_rank:
+          type: integer
+          description: 1-based recency rank from recent commits when present.
+    SessionFileList:
+      type: object
+      required: [files, truncated]
+      properties:
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionWorkspaceFile"
+        truncated:
+          type: boolean
+    SessionFileReference:
+      type: object
+      additionalProperties: false
+      required: [path, kind]
+      properties:
+        path:
+          type: string
+          minLength: 1
+          maxLength: 1024
+        kind:
+          type: string
+          enum: [file, directory]
+    SessionAttachment:
+      type: object
+      required: [id, mime_type, name, size, width, height, url]
+      properties:
+        id:
+          type: string
+        mime_type:
+          type: string
+        name:
+          type: string
+        size:
+          type: integer
+          format: int64
+        width:
+          type: integer
+        height:
+          type: integer
+        url:
+          type: string
+        created_at:
+          type: string
+          format: date-time
     SessionPullRequest:
       type: object
       required: [number, url, state, title]
@@ -1783,7 +2015,7 @@ components:
           description: Monotonically increasing sequence number for persisted events; 0 for ephemeral deltas and transients.
         type:
           type: string
-          description: Event type such as user_message, agent_message, agent_thought, tool_call, plan, turn_started, turn_ended, error, profile_changed, approval_changed, permission_requested, permission_resolved, title_changed.
+          description: Event type such as user_message, agent_message, agent_thought, tool_call, plan, turn_started, turn_ended, error, profile_changed, approval_changed, permission_requested, permission_resolved, title_changed, commands_updated.
         item_id:
           type: string
         text:
@@ -1800,6 +2032,18 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/SessionPlanEntry"
+        references:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionFileReference"
+        images:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionAttachment"
+        commands:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionCommand"
         profile:
           $ref: "#/components/schemas/SessionProfileRef"
         permission:
@@ -1845,12 +2089,21 @@ components:
     SendMessageInput:
       type: object
       additionalProperties: false
-      required: [text]
       properties:
         text:
           type: string
-          minLength: 1
           maxLength: 16384
+        references:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/SessionFileReference"
+        attachment_ids:
+          type: array
+          maxItems: 4
+          items:
+            type: string
+            pattern: "^[0-9a-z]{12}$"
     ReplyPermissionInput:
       type: object
       additionalProperties: false

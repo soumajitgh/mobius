@@ -10,7 +10,9 @@ export type {
   SessionStreamState,
 } from "./session-stream";
 export type {
+  AttachmentUploadFile,
   MobiusApiClient,
   MobiusApiClientConfig,
+  SendMessagePayload,
   SessionListParams,
 } from "./http-client";

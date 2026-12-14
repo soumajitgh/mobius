@@ -26,8 +26,12 @@ type loginRequest struct {
 }
 
 func decode[T any](w http.ResponseWriter, r *http.Request) (T, error) {
+	return decodeLimit[T](w, r, 16384)
+}
+
+func decodeLimit[T any](w http.ResponseWriter, r *http.Request, maxBytes int64) (T, error) {
 	var v *T
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBytes))
 	d.DisallowUnknownFields()
 	e := d.Decode(&v)
 	if e != nil || v == nil || d.Decode(new(any)) != io.EOF {

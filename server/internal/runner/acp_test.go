@@ -33,7 +33,7 @@ func TestInitializeACP(t *testing.T) {
 			agentResult := make(chan error, 1)
 			go func() { agentResult <- replyToInitialize(agent, test.version) }()
 
-			connection, _, err := initializeACP(ctx, client, client, nil)
+			connection, _, caps, err := initializeACP(ctx, client, client, nil)
 			if err := <-agentResult; err != nil {
 				t.Fatal(err)
 			}
@@ -43,6 +43,8 @@ func TestInitializeACP(t *testing.T) {
 				}
 			} else if err != nil || connection == nil {
 				t.Fatalf("initializeACP() = %v, %v, want a connection", connection, err)
+			} else if !caps.Image || !caps.EmbeddedContext || caps.Audio {
+				t.Fatalf("caps = %+v, want image & embedded_context true", caps)
 			}
 		})
 	}
@@ -63,7 +65,7 @@ func replyToInitialize(agent net.Conn, version int) error {
 	if request.JSONRPC != "2.0" || request.Method != "initialize" || request.Params.ProtocolVersion != 1 {
 		return fmt.Errorf("unexpected initialize request: %+v", request)
 	}
-	_, err := fmt.Fprintf(agent, "{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"protocolVersion\":%d}}\n", request.ID, version)
+	_, err := fmt.Fprintf(agent, "{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"protocolVersion\":%d,\"agentCapabilities\":{\"promptCapabilities\":{\"image\":true,\"embeddedContext\":true}}}}\n", request.ID, version)
 	return err
 }
 

@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -22,6 +23,7 @@ var columns = []string{
 	"harness", "harness_session_id", "container_id", "approval", "started_at", "starred_at",
 	"pr_number", "pr_url", "pr_state", "pr_title", "pr_base", "pr_synced_at",
 	"created_at", "updated_at", "harness_kind",
+	"commands_json", "prompt_capabilities_json",
 }
 
 func selectColumns(prefix string) string {
@@ -35,10 +37,12 @@ func scanSession(row scanner) (*Session, error) {
 	var owner, started, starred, created, updated string
 	var prNumber int
 	var prURL, prState, prTitle, prBase, prSynced string
+	var commandsJSON, capsJSON string
 	err := row.Scan(&s.ID, &s.ProjectID, &owner, &s.ProfileID, &s.Title, &s.Status, &s.LastError,
 		&s.Harness, &s.HarnessSessionID, &s.ContainerID, &s.Approval, &started, &starred,
 		&prNumber, &prURL, &prState, &prTitle, &prBase, &prSynced,
-		&created, &updated, &s.HarnessKind)
+		&created, &updated, &s.HarnessKind,
+		&commandsJSON, &capsJSON)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -72,6 +76,12 @@ func scanSession(row scanner) (*Session, error) {
 			}
 		}
 		s.PR = pr
+	}
+	if commandsJSON != "" {
+		_ = json.Unmarshal([]byte(commandsJSON), &s.Commands)
+	}
+	if capsJSON != "" {
+		_ = json.Unmarshal([]byte(capsJSON), &s.PromptCapabilities)
 	}
 	if s.CreatedAt, err = time.Parse(time.RFC3339Nano, created); err != nil {
 		return nil, err
@@ -131,12 +141,23 @@ func insertSession(ctx context.Context, q queryer, s *Session) error {
 	if s.PR != nil {
 		prNumber, prURL, prState, prTitle, prBase, prSynced = s.PR.Number, s.PR.URL, s.PR.State, s.PR.Title, s.PR.Base, formatTime(s.PR.SyncedAt)
 	}
-	_, err := q.ExecContext(ctx, "INSERT INTO project_sessions ("+selectColumns("")+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+	commandsJSON := marshalJSONOr(s.Commands, "[]")
+	capsJSON := marshalJSONOr(s.PromptCapabilities, "{}")
+	_, err := q.ExecContext(ctx, "INSERT INTO project_sessions ("+selectColumns("")+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		s.ID, s.ProjectID, s.OwnerID.String(), s.ProfileID, s.Title, s.Status, s.LastError,
 		s.Harness, s.HarnessSessionID, s.ContainerID, s.Approval, formatTime(s.StartedAt), formatTime(s.StarredAt),
 		prNumber, prURL, prState, prTitle, prBase, prSynced,
-		formatTime(s.CreatedAt), formatTime(s.UpdatedAt), s.HarnessKind)
+		formatTime(s.CreatedAt), formatTime(s.UpdatedAt), s.HarnessKind,
+		commandsJSON, capsJSON)
 	return err
+}
+
+func marshalJSONOr(v any, fallback string) string {
+	b, err := json.Marshal(v)
+	if err != nil || len(b) == 0 || string(b) == "null" {
+		return fallback
+	}
+	return string(b)
 }
 
 func updateSessionPR(ctx context.Context, q queryer, id string, pr *PullRequest, now time.Time) error {
@@ -153,8 +174,16 @@ func updateSessionPR(ctx context.Context, q queryer, id string, pr *PullRequest,
 }
 
 func updateSession(ctx context.Context, q queryer, s *Session) error {
-	_, err := q.ExecContext(ctx, "UPDATE project_sessions SET title=?, status=?, last_error=?, harness=?, harness_session_id=?, started_at=?, updated_at=? WHERE id=?",
-		s.Title, s.Status, s.LastError, s.Harness, s.HarnessSessionID, formatTime(s.StartedAt), formatTime(s.UpdatedAt), s.ID)
+	_, err := q.ExecContext(ctx, "UPDATE project_sessions SET title=?, status=?, last_error=?, harness=?, harness_session_id=?, started_at=?, commands_json=?, prompt_capabilities_json=?, updated_at=? WHERE id=?",
+		s.Title, s.Status, s.LastError, s.Harness, s.HarnessSessionID, formatTime(s.StartedAt),
+		marshalJSONOr(s.Commands, "[]"), marshalJSONOr(s.PromptCapabilities, "{}"),
+		formatTime(s.UpdatedAt), s.ID)
+	return err
+}
+
+func updateSessionCommands(ctx context.Context, q queryer, id string, cmds []AvailableCommand, now time.Time) error {
+	_, err := q.ExecContext(ctx, "UPDATE project_sessions SET commands_json=?, updated_at=? WHERE id=?",
+		marshalJSONOr(cmds, "[]"), formatTime(now), id)
 	return err
 }
 

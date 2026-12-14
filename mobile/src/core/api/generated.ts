@@ -502,9 +502,103 @@ export interface paths {
         put?: never;
         /**
          * Send message to session
-         * @description Records the user's message and starts an agent turn. Fails with 409 session_busy while a turn is running or 503 session_not_ready while the session is not ready.
+         * @description Records the user's message (with optional workspace file/folder references and uploaded image attachments) and starts an agent turn. Fails with 409 session_busy while a turn is running, 422 unsupported_capability when images are attached for a harness that does not advertise image input, or 503 session_not_ready while the session is not ready.
          */
         post: operations["sendSessionMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List session slash commands
+         * @description Returns the latest slash commands advertised by the session's ACP harness.
+         */
+        get: operations["listSessionCommands"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List session workspace files
+         * @description Lists tracked and non-ignored untracked files inside the session's sandbox workspace with Git status and recent-edit metadata for file pickers and context suggestions.
+         */
+        get: operations["listSessionFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload session image attachment
+         * @description Uploads a PNG, JPEG, WebP or GIF image (up to 8 MiB) into the session's state directory so it can be attached to a subsequent prompt via attachment_ids.
+         */
+        post: operations["uploadSessionAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/attachments/{attachmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: components["parameters"]["SessionId"];
+                /** @description 12-character attachment ID. */
+                attachmentId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Download session image attachment
+         * @description Streams a previously uploaded image attachment for the session.
+         */
+        get: operations["getSessionAttachment"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -910,6 +1004,7 @@ export interface components {
             last_error: string;
             /** @description Pull request opened from the session's branch, if any. */
             pull_request: components["schemas"]["SessionPullRequest"] | null;
+            prompt_capabilities?: components["schemas"]["SessionPromptCapabilities"];
             /**
              * Format: date-time
              * @description When the harness last started; null if it never has.
@@ -921,6 +1016,53 @@ export interface components {
             updated_at: string;
         };
         ProjectSession: components["schemas"]["Session"];
+        SessionPromptCapabilities: {
+            image: boolean;
+            audio: boolean;
+            embedded_context: boolean;
+        };
+        SessionCommand: {
+            /** @description Command name without leading slash, such as compact or review. */
+            name: string;
+            description?: string;
+            /** @description Optional argument hint advertised by the ACP harness. */
+            input_hint?: string;
+        };
+        SessionCommandList: {
+            commands: components["schemas"]["SessionCommand"][];
+        };
+        SessionWorkspaceFile: {
+            path: string;
+            /** Format: int64 */
+            size?: number;
+            /** @enum {string} */
+            git_status?: "modified" | "added" | "untracked" | "renamed" | "deleted";
+            /** Format: date-time */
+            modified_at?: string;
+            /** @description 1-based recency rank from recent commits when present. */
+            recent_rank?: number;
+        };
+        SessionFileList: {
+            files: components["schemas"]["SessionWorkspaceFile"][];
+            truncated: boolean;
+        };
+        SessionFileReference: {
+            path: string;
+            /** @enum {string} */
+            kind: "file" | "directory";
+        };
+        SessionAttachment: {
+            id: string;
+            mime_type: string;
+            name: string;
+            /** Format: int64 */
+            size: number;
+            width: number;
+            height: number;
+            url: string;
+            /** Format: date-time */
+            created_at?: string;
+        };
         SessionPullRequest: {
             number: number;
             url: string;
@@ -1013,7 +1155,7 @@ export interface components {
              * @description Monotonically increasing sequence number for persisted events; 0 for ephemeral deltas and transients.
              */
             seq: number;
-            /** @description Event type such as user_message, agent_message, agent_thought, tool_call, plan, turn_started, turn_ended, error, profile_changed, approval_changed, permission_requested, permission_resolved, title_changed. */
+            /** @description Event type such as user_message, agent_message, agent_thought, tool_call, plan, turn_started, turn_ended, error, profile_changed, approval_changed, permission_requested, permission_resolved, title_changed, commands_updated. */
             type: string;
             item_id?: string;
             text?: string;
@@ -1022,6 +1164,9 @@ export interface components {
             transient?: boolean;
             tool?: components["schemas"]["SessionToolCall"];
             plan?: components["schemas"]["SessionPlanEntry"][];
+            references?: components["schemas"]["SessionFileReference"][];
+            images?: components["schemas"]["SessionAttachment"][];
+            commands?: components["schemas"]["SessionCommand"][];
             profile?: components["schemas"]["SessionProfileRef"];
             permission?: components["schemas"]["SessionPermission"];
             stop_reason?: string;
@@ -1046,7 +1191,9 @@ export interface components {
             event?: components["schemas"]["SessionEvent"];
         };
         SendMessageInput: {
-            text: string;
+            text?: string;
+            references?: components["schemas"]["SessionFileReference"][];
+            attachment_ids?: string[];
         };
         ReplyPermissionInput: {
             option_id: string;
@@ -2256,7 +2403,125 @@ export interface operations {
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSessionCommands: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Available ACP slash commands for the session. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionCommandList"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSessionFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded listing of session workspace files. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionFileList"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    uploadSessionAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Image attachment stored. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionAttachment"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            415: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSessionAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: components["parameters"]["SessionId"];
+                /** @description 12-character attachment ID. */
+                attachmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Image binary content. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                    "image/webp": string;
+                    "image/gif": string;
+                };
+            };
+            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

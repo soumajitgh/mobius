@@ -13,6 +13,7 @@ import (
 	"time"
 
 	acp "github.com/coder/acp-go-sdk"
+	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 )
 
 const (
@@ -25,8 +26,9 @@ const (
 type acpProcess struct {
 	conn *acp.Connection
 	// agent names the harness, such as "OpenCode 2.4.5" or "Codex 2.14.1".
-	agent  string
-	exited <-chan struct{}
+	agent        string
+	capabilities protocol.PromptCapabilities
+	exited       <-chan struct{}
 	// stop ends the child, waits for it and releases its pipes.
 	stop func()
 }
@@ -76,7 +78,7 @@ func startACP(ctx context.Context, argv []string, dir string, env []string, hand
 	}}
 
 	startup, cancelStartup := context.WithTimeout(ctx, harnessStartupTimeout)
-	p.conn, p.agent, err = initializeACP(startup, stdin, stdout, handler)
+	p.conn, p.agent, p.capabilities, err = initializeACP(startup, stdin, stdout, handler)
 	cancelStartup()
 	if err != nil {
 		p.stop()
@@ -85,10 +87,10 @@ func startACP(ctx context.Context, argv []string, dir string, env []string, hand
 	return p, nil
 }
 
-// initializeACP returns the connection and the agent's display name and
-// version, such as "OpenCode 2.4.5" or "Codex 2.14.1", when the agent reports
-// them. The title is preferred to the name, which may be a package name.
-func initializeACP(ctx context.Context, stdin io.Writer, stdout io.Reader, handler acp.MethodHandler) (*acp.Connection, string, error) {
+// initializeACP returns the connection, the agent's display name and version
+// (such as "OpenCode 2.4.5" or "Codex 2.14.1"), and its advertised prompt
+// capabilities. The title is preferred to the name, which may be a package name.
+func initializeACP(ctx context.Context, stdin io.Writer, stdout io.Reader, handler acp.MethodHandler) (*acp.Connection, string, protocol.PromptCapabilities, error) {
 	if handler == nil {
 		handler = func(_ context.Context, method string, _ json.RawMessage) (any, *acp.RequestError) {
 			return nil, acp.NewMethodNotFound(method)
@@ -104,12 +106,12 @@ func initializeACP(ctx context.Context, stdin io.Writer, stdout io.Reader, handl
 	if err != nil {
 		var rpcError *acp.RequestError
 		if errors.As(err, &rpcError) {
-			return nil, "", fmt.Errorf("initialize harness ACP: JSON-RPC error %d", rpcError.Code)
+			return nil, "", protocol.PromptCapabilities{}, fmt.Errorf("initialize harness ACP: JSON-RPC error %d", rpcError.Code)
 		}
-		return nil, "", fmt.Errorf("initialize harness ACP: %w", err)
+		return nil, "", protocol.PromptCapabilities{}, fmt.Errorf("initialize harness ACP: %w", err)
 	}
 	if response.ProtocolVersion != acp.ProtocolVersionNumber {
-		return nil, "", fmt.Errorf("initialize harness ACP: unsupported protocol version %d", response.ProtocolVersion)
+		return nil, "", protocol.PromptCapabilities{}, fmt.Errorf("initialize harness ACP: unsupported protocol version %d", response.ProtocolVersion)
 	}
 	var agent string
 	if info := response.AgentInfo; info != nil {
@@ -119,7 +121,12 @@ func initializeACP(ctx context.Context, stdin io.Writer, stdout io.Reader, handl
 		}
 		agent = strings.TrimSpace(name + " " + info.Version)
 	}
-	return connection, agent, nil
+	caps := protocol.PromptCapabilities{
+		Image:           response.AgentCapabilities.PromptCapabilities.Image,
+		Audio:           response.AgentCapabilities.PromptCapabilities.Audio,
+		EmbeddedContext: response.AgentCapabilities.PromptCapabilities.EmbeddedContext,
+	}
+	return connection, agent, caps, nil
 }
 
 // selectModel selects the session's model through the model config option,

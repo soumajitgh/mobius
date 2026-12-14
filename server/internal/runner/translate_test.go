@@ -123,3 +123,23 @@ func TestEmitterRedactsSecrets(t *testing.T) {
 		t.Fatalf("expected %s marker in output:\n%s", secretstore.Redacted, raw)
 	}
 }
+
+func TestParseAvailableCommandsUpdate(t *testing.T) {
+	raw := json.RawMessage(`{"sessionId":"ses_1","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"/compact","description":"Summarize history"},{"name":"review","description":"Review changes","input":{"hint":"branch or path"}},{"name":"compact","description":"duplicate"},{"name":"   ","description":"empty"}]}}`)
+	cmds, ok := parseAvailableCommandsUpdate(raw)
+	if !ok {
+		t.Fatal("expected available_commands_update to parse")
+	}
+	if len(cmds) != 2 {
+		t.Fatalf("len(cmds) = %d, want 2: %+v", len(cmds), cmds)
+	}
+	if cmds[0].Name != "compact" || cmds[0].Description != "Summarize history" || cmds[0].InputHint != "" {
+		t.Fatalf("cmds[0] = %+v", cmds[0])
+	}
+	if cmds[1].Name != "review" || cmds[1].InputHint != "branch or path" {
+		t.Fatalf("cmds[1] = %+v", cmds[1])
+	}
+	if _, ok := parseAvailableCommandsUpdate(json.RawMessage(`{"update":{"sessionUpdate":"plan"}}`)); ok {
+		t.Fatal("expected non-command update to return false")
+	}
+}
