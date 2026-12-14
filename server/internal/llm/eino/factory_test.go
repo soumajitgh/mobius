@@ -41,7 +41,7 @@ func TestFactoryUsesSavedProviderSettings(t *testing.T) {
 		{providers.OpenAI, "", "api.openai.com", "/v1/chat/completions", "Authorization", "Bearer test-key", completion, "max_completion_tokens"},
 		{providers.Anthropic, "", "api.anthropic.com", "/v1/messages", "X-Api-Key", "test-key",
 			`{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":"hello"}],"stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":1}}`, "max_tokens"},
-		{providers.Gemini, "", "generativelanguage.googleapis.com", "/v1beta/models/test-model:generateContent", "X-Goog-Api-Key", "test-key",
+		{providers.Gemini, "", "generativelanguage.googleapis.com", "/v1/models/test-model:generateContent", "X-Goog-Api-Key", "test-key",
 			`{"candidates":[{"content":{"role":"model","parts":[{"text":"hello"}]},"finishReason":"STOP"}]}`, "maxOutputTokens"},
 		{providers.OpenRouter, "", "openrouter.ai", "/api/v1/chat/completions", "Authorization", "Bearer test-key", completion, "max_completion_tokens"},
 		{llm.ProviderOpenAICompatible, "https://custom.example/llm/v1", "custom.example", "/llm/v1/chat/completions", "Authorization", "Bearer test-key", completion, "max_tokens"},
