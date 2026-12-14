@@ -96,7 +96,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	secretRegistry := secretstore.NewRegistry(secretStore, gitService.SecretSource())
 	identityStore := identitysqlite.New(db.DB)
 	syncKeys := syncEnvironmentKeysHook(identityStore, llmService, cfg.LLMEnvironment)
-	syncGit := syncGitTokensHook(identityStore, gitService, cfg.GitEnvironment, logger)
+	syncGit := syncGitTokensHook(identityStore, gitService, cfg.GitEnvironment, cfg.GitHosts, logger)
 	identityService := identity.New(identityStore, cfg.Secret, logger, syncKeys, syncGit)
 
 	// Docker is required: every session runs in its own sandbox container.
@@ -290,7 +290,7 @@ func syncEnvironmentKeysHook(identityStore *identitysqlite.Store, llmService *ll
 // sole account. It runs at startup and after onboarding. A token the provider
 // refuses or cannot verify is logged and shown in Settings without stopping
 // the server.
-func syncGitTokensHook(identityStore *identitysqlite.Store, git *gitprovider.Service, tokens gitprovider.EnvironmentTokens, logger *zap.SugaredLogger) StartupHook {
+func syncGitTokensHook(identityStore *identitysqlite.Store, git *gitprovider.Service, tokens gitprovider.EnvironmentTokens, hosts gitprovider.EnvironmentHosts, logger *zap.SugaredLogger) StartupHook {
 	return func(ctx context.Context) error {
 		owner := uuid.Nil
 		if len(tokens) != 0 {
@@ -302,7 +302,7 @@ func syncGitTokensHook(identityStore *identitysqlite.Store, git *gitprovider.Ser
 				owner = account.ID
 			}
 		}
-		synced, err := git.SyncEnvironment(ctx, owner, tokens)
+		synced, err := git.SyncEnvironmentWithHosts(ctx, owner, tokens, hosts)
 		if err != nil {
 			return fmt.Errorf("sync environment Git provider tokens: %w", err)
 		}

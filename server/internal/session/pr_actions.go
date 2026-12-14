@@ -29,6 +29,12 @@ type prReader interface {
 	PullRequestByBranch(ctx context.Context, owner uuid.UUID, remote, branch string) (*gitprovider.PullRequest, error)
 }
 
+// prInstructionProvider is optionally implemented by GitCredentials
+// (gitprovider.Service) to supply provider-specific PR/MR creation steps.
+type prInstructionProvider interface {
+	PRInstructions(ctx context.Context, owner uuid.UUID, remote string, existingNumber int, base, branch string, draft bool) (string, bool)
+}
+
 const gitMetaScript = `set -eu
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
 cd /workspace
@@ -245,15 +251,23 @@ func (m *Manager) PushBranch(ctx context.Context, id, commitMessage string) erro
 
 // CreateOrUpdatePR instructs the session's agent (OpenHands style) to commit
 // any uncommitted work, push the session branch, and create or update the pull
-// request via `gh`.
+// or merge request using the connected Git provider's workflow.
 func (m *Manager) CreateOrUpdatePR(ctx context.Context, id string, req PRRequest) error {
 	s, err := m.Get(ctx, id)
 	if err != nil {
 		return err
 	}
+	prompt, err := m.buildPRPrompt(ctx, s, req)
+	if err != nil {
+		return err
+	}
+	return m.Send(ctx, id, prompt)
+}
+
+func (m *Manager) buildPRPrompt(ctx context.Context, s *Session, req PRRequest) (string, error) {
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
-		return fmt.Errorf("%w: pull request title is required", ErrInvalid)
+		return "", fmt.Errorf("%w: pull request title is required", ErrInvalid)
 	}
 	base := strings.TrimSpace(req.Base)
 	if base == "" {
@@ -266,9 +280,34 @@ func (m *Manager) CreateOrUpdatePR(ctx context.Context, id string, req PRRequest
 	}
 	body := strings.TrimSpace(req.Body)
 
-	var b strings.Builder
+	existingNumber := 0
 	if s.PR != nil && s.PR.Number > 0 {
-		fmt.Fprintf(&b, "Push latest changes on `%s` and update Pull Request #%d.\n\n", branch, s.PR.Number)
+		existingNumber = s.PR.Number
+	}
+
+	var step3 string
+	if prompter, ok := m.git.(prInstructionProvider); ok && m.projects != nil {
+		if p, err := m.projects.Get(ctx, s.ProjectID); err == nil && p != nil && p.RepositoryURL != "" {
+			if custom, ok := prompter.PRInstructions(ctx, s.OwnerID, p.RepositoryURL, existingNumber, base, branch, req.Draft); ok {
+				step3 = custom
+			}
+		}
+	}
+	if step3 == "" {
+		if existingNumber > 0 {
+			step3 = fmt.Sprintf("Update Pull Request #%d using `gh pr edit %d` with the title and body below.", existingNumber, existingNumber)
+		} else {
+			draftFlag := ""
+			if req.Draft {
+				draftFlag = " --draft"
+			}
+			step3 = fmt.Sprintf("Create the Pull Request using `gh pr create --base %s --head %s%s` with the title and body below (if a PR already exists for this branch, update it with `gh pr edit` instead).", base, branch, draftFlag)
+		}
+	}
+
+	var b strings.Builder
+	if existingNumber > 0 {
+		fmt.Fprintf(&b, "Push latest changes on `%s` and update Pull Request #%d.\n\n", branch, existingNumber)
 	} else if req.Draft {
 		fmt.Fprintf(&b, "Push branch `%s` and open a Draft Pull Request targeting `%s`.\n\n", branch, base)
 	} else {
@@ -277,21 +316,13 @@ func (m *Manager) CreateOrUpdatePR(ctx context.Context, id string, req PRRequest
 	b.WriteString("Steps:\n")
 	fmt.Fprintf(&b, "1. If there are uncommitted or untracked changes, stage them and commit with message: %q\n", commitMessage)
 	fmt.Fprintf(&b, "2. Push the branch with `git push -u origin %s`.\n", branch)
-	if s.PR != nil && s.PR.Number > 0 {
-		fmt.Fprintf(&b, "3. Update Pull Request #%d using `gh pr edit %d` with the title and body below.\n", s.PR.Number, s.PR.Number)
-	} else {
-		draftFlag := ""
-		if req.Draft {
-			draftFlag = " --draft"
-		}
-		fmt.Fprintf(&b, "3. Create the Pull Request using `gh pr create --base %s --head %s%s` with the title and body below (if a PR already exists for this branch, update it with `gh pr edit` instead).\n", base, branch, draftFlag)
-	}
+	fmt.Fprintf(&b, "3. %s\n", step3)
 	b.WriteString("4. Reply with the Pull Request URL.\n\n")
 	fmt.Fprintf(&b, "Title: %s\n", title)
 	if body != "" {
 		fmt.Fprintf(&b, "\nBody:\n%s\n", body)
 	}
-	return m.Send(ctx, id, b.String())
+	return b.String(), nil
 }
 
 // SyncPR queries the connected Git provider for a pull request matching the

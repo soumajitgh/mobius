@@ -299,14 +299,21 @@ func TestSyncEnvironment(t *testing.T) {
 	}
 
 	// A refused token is kept for Settings, but clones fall back to anonymous.
-	for value, want := range map[string]error{"ghp_demo_replace_me": gitprovider.ErrRejected, fineGrained: gitprovider.ErrTokenType, readOnly: gitprovider.ErrMissingScopes} {
-		synced, err := svc.SyncEnvironment(t.Context(), owner, gitprovider.EnvironmentTokens{gitprovider.GitHub: value})
-		if err != nil || len(synced) != 1 || synced[0].Status != gitprovider.StatusInvalid || !errors.Is(synced[0].Problem, want) {
-			t.Fatalf("sync %q = %+v, %v", value, synced, err)
+	for _, tc := range []struct {
+		value string
+		want  error
+	}{
+		{"ghp_demo_replace_me", gitprovider.ErrRejected},
+		{fineGrained, gitprovider.ErrTokenType},
+		{readOnly, gitprovider.ErrMissingScopes},
+	} {
+		synced, err := svc.SyncEnvironment(t.Context(), owner, gitprovider.EnvironmentTokens{gitprovider.GitHub: tc.value})
+		if err != nil || len(synced) != 1 || synced[0].Status != gitprovider.StatusInvalid || !errors.Is(synced[0].Problem, tc.want) {
+			t.Fatalf("sync %q = %+v, %v", tc.value, synced, err)
 		}
 		list, err := svc.Connections(t.Context(), owner)
-		if err != nil || len(list) != 1 || list[0].Status != gitprovider.StatusInvalid || !errors.Is(list[0].Problem, want) || !list[0].Managed {
-			t.Fatalf("Connections after %q = %+v, %v", value, list, err)
+		if err != nil || len(list) != 1 || list[0].Status != gitprovider.StatusInvalid || !errors.Is(list[0].Problem, tc.want) || !list[0].Managed {
+			t.Fatalf("Connections after %q = %+v, %v", tc.value, list, err)
 		}
 		if auth, err := svc.RepositoryAuth(t.Context(), owner, remote); auth != nil || err != nil {
 			t.Fatalf("invalid token was used: %+v, %v", auth, err)

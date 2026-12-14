@@ -87,9 +87,20 @@ func tokenAAD(owner, provider string) []byte {
 func (s *Service) Providers() []Provider { return s.registry.Providers() }
 
 // Connect verifies the token with the provider and replaces any token the
-// owner saved for that provider.
+// owner saved for that provider, using the provider's default host.
 func (s *Service) Connect(ctx context.Context, owner uuid.UUID, kind Kind, token string) (Connection, error) {
+	return s.ConnectWithHost(ctx, owner, kind, token, "")
+}
+
+// ConnectWithHost verifies the token with the provider (optionally targeting a
+// custom self-hosted HTTPS host for HostConfigurable providers) and replaces
+// any token the owner saved for that provider.
+func (s *Service) ConnectWithHost(ctx context.Context, owner uuid.UUID, kind Kind, token, host string) (Connection, error) {
 	provider, err := s.registry.Get(kind)
+	if err != nil {
+		return Connection{}, err
+	}
+	scoped, storedHost, err := scopeProvider(provider, host)
 	if err != nil {
 		return Connection{}, err
 	}
@@ -104,19 +115,42 @@ func (s *Service) Connect(ctx context.Context, owner uuid.UUID, kind Kind, token
 	if managed {
 		return Connection{}, ErrManaged
 	}
-	account, err := provider.Verify(ctx, token)
+	account, err := scoped.Verify(ctx, token)
 	if err != nil {
 		return Connection{}, err
 	}
-	return s.save(ctx, owner, provider, token, account, false, nil)
+	return s.save(ctx, owner, scoped, storedHost, token, account, false, nil)
+}
+
+func scopeProvider(provider Provider, rawHost string) (Provider, string, error) {
+	normalized, err := NormalizeHost(rawHost)
+	if err != nil {
+		return nil, "", err
+	}
+	if normalized == "" || strings.EqualFold(normalized, provider.Host()) {
+		return provider, "", nil
+	}
+	configurable, ok := provider.(HostConfigurable)
+	if !ok {
+		return nil, "", ErrInvalidHost
+	}
+	scoped, err := configurable.WithHost(normalized)
+	if err != nil {
+		return nil, "", err
+	}
+	return scoped, normalized, nil
 }
 
 // save upserts a token. A non-nil problem records why it is not verified.
-func (s *Service) save(ctx context.Context, owner uuid.UUID, provider Provider, token string, account Account, managed bool, problem error) (Connection, error) {
+func (s *Service) save(ctx context.Context, owner uuid.UUID, provider Provider, storedHost, token string, account Account, managed bool, problem error) (Connection, error) {
 	now := s.now().UTC()
 	kind := provider.Kind()
+	effectiveHost := provider.Host()
+	if storedHost != "" {
+		effectiveHost = storedHost
+	}
 	c := Connection{
-		Provider: kind, ProviderName: provider.Name(), Host: provider.Host(), Login: account.Login,
+		Provider: kind, ProviderName: provider.Name(), Host: effectiveHost, Login: account.Login,
 		Scopes: account.Scopes, TokenHint: hint(token), ExpiresAt: account.ExpiresAt, UpdatedAt: now,
 		Managed: managed, Status: status(problem), Problem: problem,
 	}
@@ -126,14 +160,14 @@ func (s *Service) save(ctx context.Context, owner uuid.UUID, provider Provider, 
 		expires = c.ExpiresAt.Format(time.RFC3339Nano)
 	}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO git_provider_tokens (owner_id, provider, account_login, scopes, token_hint, sealed_token, expires_at, managed, status, status_reason, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO git_provider_tokens (owner_id, provider, host, account_login, scopes, token_hint, sealed_token, expires_at, managed, status, status_reason, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (owner_id, provider) DO UPDATE SET
-			account_login=excluded.account_login, scopes=excluded.scopes,
+			host=excluded.host, account_login=excluded.account_login, scopes=excluded.scopes,
 			token_hint=excluded.token_hint, sealed_token=excluded.sealed_token,
 			expires_at=excluded.expires_at, managed=excluded.managed, status=excluded.status,
 			status_reason=excluded.status_reason, updated_at=excluded.updated_at`,
-		owner.String(), string(kind), c.Login, strings.Join(c.Scopes, ","), c.TokenHint, sealed, expires,
+		owner.String(), string(kind), storedHost, c.Login, strings.Join(c.Scopes, ","), c.TokenHint, sealed, expires,
 		managed, c.Status, reason(problem), now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
 	if err != nil {
 		return Connection{}, fmt.Errorf("save Git provider token: %w", err)
@@ -145,7 +179,7 @@ func status(problem error) string {
 	switch {
 	case problem == nil:
 		return StatusVerified
-	case errors.Is(problem, ErrRejected), errors.Is(problem, ErrTokenType), errors.Is(problem, ErrMissingScopes), errors.Is(problem, ErrInvalidToken):
+	case errors.Is(problem, ErrRejected), errors.Is(problem, ErrTokenType), errors.Is(problem, ErrMissingScopes), errors.Is(problem, ErrInvalidToken), errors.Is(problem, ErrInvalidHost):
 		return StatusInvalid
 	default:
 		return StatusUnverified
@@ -166,6 +200,8 @@ func reason(problem error) string {
 		return "token_type"
 	case errors.Is(problem, ErrInvalidToken):
 		return "invalid_token"
+	case errors.Is(problem, ErrInvalidHost):
+		return "invalid_host"
 	default:
 		return "unavailable"
 	}
@@ -183,6 +219,8 @@ func problemFrom(code string) error {
 		return ErrTokenType
 	case code == "invalid_token":
 		return ErrInvalidToken
+	case code == "invalid_host":
+		return ErrInvalidHost
 	default:
 		return ErrUnavailable
 	}
@@ -195,6 +233,13 @@ func problemFrom(code string) error {
 // ignore it. Verification problems never fail the sync. Without an owner, only
 // deletions apply.
 func (s *Service) SyncEnvironment(ctx context.Context, owner uuid.UUID, tokens EnvironmentTokens) ([]Connection, error) {
+	return s.SyncEnvironmentWithHosts(ctx, owner, tokens, nil)
+}
+
+// SyncEnvironmentWithHosts behaves like SyncEnvironment and additionally
+// applies optional custom host overrides (such as MOBIUS_GITLAB_HOST or
+// MOBIUS_GITEA_HOST) for self-hosted instances.
+func (s *Service) SyncEnvironmentWithHosts(ctx context.Context, owner uuid.UUID, tokens EnvironmentTokens, hosts EnvironmentHosts) ([]Connection, error) {
 	var synced []Connection
 	for _, provider := range s.registry.Providers() {
 		kind := provider.Kind()
@@ -206,13 +251,21 @@ func (s *Service) SyncEnvironment(ctx context.Context, owner uuid.UUID, tokens E
 		if token == "" || owner == uuid.Nil {
 			continue
 		}
-		check, cancel := context.WithTimeout(ctx, 10*time.Second)
-		account, problem := provider.Verify(check, token)
-		cancel()
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+		scoped, storedHost, scopeErr := scopeProvider(provider, hosts[kind])
+		var account Account
+		var problem error
+		if scopeErr != nil {
+			scoped = provider
+			problem = scopeErr
+		} else {
+			check, cancel := context.WithTimeout(ctx, 10*time.Second)
+			account, problem = scoped.Verify(check, token)
+			cancel()
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 		}
-		c, err := s.save(ctx, owner, provider, token, account, true, problem)
+		c, err := s.save(ctx, owner, scoped, storedHost, token, account, true, problem)
 		if err != nil {
 			return nil, err
 		}
@@ -231,7 +284,7 @@ func hint(token string) string {
 // Connections lists the owner's saved provider tokens for supported providers.
 func (s *Service) Connections(ctx context.Context, owner uuid.UUID) ([]Connection, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT provider, account_login, scopes, token_hint, expires_at, managed, status, status_reason, updated_at
+		SELECT provider, host, account_login, scopes, token_hint, expires_at, managed, status, status_reason, updated_at
 		FROM git_provider_tokens WHERE owner_id=? ORDER BY provider`, owner.String())
 	if err != nil {
 		return nil, err
@@ -240,9 +293,9 @@ func (s *Service) Connections(ctx context.Context, owner uuid.UUID) ([]Connectio
 	var out []Connection
 	for rows.Next() {
 		var c Connection
-		var kind, scopes, code, updated string
+		var kind, storedHost, scopes, code, updated string
 		var expires sql.NullString
-		if err := rows.Scan(&kind, &c.Login, &scopes, &c.TokenHint, &expires, &c.Managed, &c.Status, &code, &updated); err != nil {
+		if err := rows.Scan(&kind, &storedHost, &c.Login, &scopes, &c.TokenHint, &expires, &c.Managed, &c.Status, &code, &updated); err != nil {
 			return nil, err
 		}
 		c.Problem = problemFrom(code)
@@ -250,7 +303,11 @@ func (s *Service) Connections(ctx context.Context, owner uuid.UUID) ([]Connectio
 		if err != nil {
 			continue
 		}
-		c.Provider, c.ProviderName, c.Host = provider.Kind(), provider.Name(), provider.Host()
+		effectiveHost := provider.Host()
+		if storedHost != "" {
+			effectiveHost = storedHost
+		}
+		c.Provider, c.ProviderName, c.Host = provider.Kind(), provider.Name(), effectiveHost
 		if scopes != "" {
 			c.Scopes = strings.Split(scopes, ",")
 		}
@@ -334,7 +391,7 @@ func (s *Service) SetDefaultProvider(ctx context.Context, owner uuid.UUID, kind 
 	if err != nil {
 		return err
 	}
-	if _, _, err := s.tokenFor(ctx, owner, provider); err != nil {
+	if _, _, _, err := s.tokenFor(ctx, owner, provider); err != nil {
 		return err
 	}
 	now := s.now().UTC().Format(time.RFC3339Nano)
@@ -348,8 +405,8 @@ func (s *Service) SetDefaultProvider(ctx context.Context, owner uuid.UUID, kind 
 	return err
 }
 
-// ProviderForRemote returns the registered provider whose host matches an
-// HTTPS remote URL.
+// ProviderForRemote returns the registered provider whose default host matches
+// an HTTPS remote URL.
 func (s *Service) ProviderForRemote(remote string) (Provider, bool) {
 	u, err := url.Parse(remote)
 	if err != nil || u.Scheme != "https" || u.Host == "" {
@@ -359,21 +416,69 @@ func (s *Service) ProviderForRemote(remote string) (Provider, bool) {
 }
 
 // HasConnectionForRemote reports whether owner has a usable token for the
-// provider matching remote, or any usable Git provider when remote is empty.
+// provider matching remote (including custom self-hosted hosts), or any usable
+// Git provider when remote is empty.
 func (s *Service) HasConnectionForRemote(ctx context.Context, owner uuid.UUID, remote string) bool {
 	if owner == uuid.Nil {
 		return false
 	}
 	if remote != "" {
-		provider, ok := s.ProviderForRemote(remote)
-		if !ok {
+		u, err := url.Parse(remote)
+		if err != nil || u.Scheme != "https" || u.Host == "" {
 			return false
 		}
-		_, _, err := s.tokenFor(ctx, owner, provider)
+		_, _, _, err = s.token(ctx, owner, strings.ToLower(u.Host))
 		return err == nil
 	}
 	def, err := s.DefaultProvider(ctx, owner)
 	return err == nil && def != ""
+}
+
+// PRInstructions returns provider-specific pull/merge request agent
+// instructions for remote (honoring any self-hosted provider host connected by
+// owner).
+func (s *Service) PRInstructions(ctx context.Context, owner uuid.UUID, remote string, existingNumber int, base, branch string, draft bool) (string, bool) {
+	if remote == "" {
+		return "", false
+	}
+	u, err := url.Parse(remote)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return "", false
+	}
+	var provider Provider
+	if owner != uuid.Nil {
+		if p, _, _, err := s.token(ctx, owner, strings.ToLower(u.Host)); err == nil {
+			provider = p
+		}
+	}
+	if provider == nil {
+		if p, ok := s.registry.ForHost(u.Host); ok {
+			provider = p
+		}
+	}
+	if provider == nil {
+		return "", false
+	}
+	prompter, ok := provider.(PullRequestPrompt)
+	if !ok {
+		return "", false
+	}
+	repo, err := provider.ParseRepository(u)
+	if err != nil {
+		return "", false
+	}
+	return prompter.PRInstructions(repo, existingNumber, base, branch, draft), true
+}
+
+// SupportsCustomHost reports whether a registered provider supports custom
+// self-hosted HTTPS hosts.
+func (s *Service) SupportsCustomHost(kind Kind) bool {
+	p, err := s.registry.Get(kind)
+	if err != nil {
+		return false
+	}
+	_, ok := p.(HostConfigurable)
+	return ok
 }
 
 // Disconnect deletes the owner's token for a provider. A token managed by the
@@ -400,33 +505,77 @@ func (s *Service) Disconnect(ctx context.Context, owner uuid.UUID, kind Kind) er
 	return err
 }
 
-// token returns the provider for a Git host and the owner's usable token for it.
-// A token the provider refused counts as not connected.
+// token returns the host-scoped provider for a Git host and the owner's usable
+// token for it. Matches both default provider hosts and custom self-hosted
+// hosts saved in git_provider_tokens. A token the provider refused counts as
+// not connected.
 func (s *Service) token(ctx context.Context, owner uuid.UUID, host string) (Provider, string, bool, error) {
-	p, ok := s.registry.ForHost(host)
-	if !ok {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" {
 		return nil, "", false, ErrNotConnected
 	}
-	token, managed, err := s.tokenFor(ctx, owner, p)
-	return p, token, managed, err
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT provider, host, sealed_token, managed FROM git_provider_tokens WHERE owner_id=? AND status<>? ORDER BY provider",
+		owner.String(), StatusInvalid)
+	if err != nil {
+		return nil, "", false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var kind, storedHost string
+		var sealed []byte
+		var managed bool
+		if err := rows.Scan(&kind, &storedHost, &sealed, &managed); err != nil {
+			return nil, "", false, err
+		}
+		p, err := s.registry.Get(Kind(kind))
+		if err != nil {
+			continue
+		}
+		effectiveHost := p.Host()
+		if storedHost != "" {
+			effectiveHost = storedHost
+		}
+		if !strings.EqualFold(effectiveHost, host) {
+			continue
+		}
+		scoped, _, err := scopeProvider(p, storedHost)
+		if err != nil {
+			return nil, "", false, err
+		}
+		plain, err := s.aead.Open(nil, nil, sealed, tokenAAD(owner.String(), kind))
+		if err != nil {
+			return nil, "", false, fmt.Errorf("decrypt %s token: check MOBIUS_SECRET_TOKEN", scoped.Name())
+		}
+		return scoped, string(plain), managed, nil
+	}
+	if err := rows.Err(); err != nil {
+		return nil, "", false, err
+	}
+	return nil, "", false, ErrNotConnected
 }
 
-// tokenFor returns the owner's usable token for a provider.
-func (s *Service) tokenFor(ctx context.Context, owner uuid.UUID, provider Provider) (string, bool, error) {
+// tokenFor returns the host-scoped provider and the owner's usable token for it.
+func (s *Service) tokenFor(ctx context.Context, owner uuid.UUID, provider Provider) (Provider, string, bool, error) {
+	var storedHost string
 	var sealed []byte
 	var managed bool
-	err := s.db.QueryRowContext(ctx, "SELECT sealed_token, managed FROM git_provider_tokens WHERE owner_id=? AND provider=? AND status<>?", owner.String(), string(provider.Kind()), StatusInvalid).Scan(&sealed, &managed)
+	err := s.db.QueryRowContext(ctx, "SELECT host, sealed_token, managed FROM git_provider_tokens WHERE owner_id=? AND provider=? AND status<>?", owner.String(), string(provider.Kind()), StatusInvalid).Scan(&storedHost, &sealed, &managed)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, ErrNotConnected
+		return nil, "", false, ErrNotConnected
 	}
 	if err != nil {
-		return "", false, err
+		return nil, "", false, err
+	}
+	scoped, _, err := scopeProvider(provider, storedHost)
+	if err != nil {
+		return nil, "", false, err
 	}
 	plain, err := s.aead.Open(nil, nil, sealed, tokenAAD(owner.String(), string(provider.Kind())))
 	if err != nil {
-		return "", false, fmt.Errorf("decrypt %s token: check MOBIUS_SECRET_TOKEN", provider.Name())
+		return nil, "", false, fmt.Errorf("decrypt %s token: check MOBIUS_SECRET_TOKEN", scoped.Name())
 	}
-	return string(plain), managed, nil
+	return scoped, string(plain), managed, nil
 }
 
 // Browsable reports whether a provider can list repositories for the picker.
@@ -439,21 +588,24 @@ func (s *Service) Browsable(kind Kind) bool {
 	return ok
 }
 
-// browser returns a browsable provider and the owner's usable token for it.
+// browser returns a host-scoped browsable provider and the owner's usable token for it.
 func (s *Service) browser(ctx context.Context, owner uuid.UUID, kind Kind) (Provider, RepositoryBrowser, string, error) {
 	provider, err := s.registry.Get(kind)
 	if err != nil {
 		return nil, nil, "", err
 	}
-	browser, ok := provider.(RepositoryBrowser)
-	if !ok {
+	if _, ok := provider.(RepositoryBrowser); !ok {
 		return nil, nil, "", ErrUnsupported
 	}
-	token, _, err := s.tokenFor(ctx, owner, provider)
+	scoped, token, _, err := s.tokenFor(ctx, owner, provider)
 	if err != nil {
 		return nil, nil, "", err
 	}
-	return provider, browser, token, nil
+	browser, ok := scoped.(RepositoryBrowser)
+	if !ok {
+		return nil, nil, "", ErrUnsupported
+	}
+	return scoped, browser, token, nil
 }
 
 // Repositories lists repositories the owner's token for a provider can read,

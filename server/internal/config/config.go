@@ -40,6 +40,7 @@ type Config struct {
 	DevAutolink    bool
 	LLMEnvironment llm.EnvironmentKeys
 	GitEnvironment gitprovider.EnvironmentTokens
+	GitHosts       gitprovider.EnvironmentHosts
 	// ExpoPush turns on push notifications through Expo's push service.
 	ExpoPush bool
 }
@@ -73,6 +74,10 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, err
 	}
 	cfg.GitEnvironment, err = gitprovider.LoadEnvironmentTokens(lookup)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.GitHosts, err = gitprovider.LoadEnvironmentHosts(lookup)
 	if err != nil {
 		return Config{}, err
 	}
