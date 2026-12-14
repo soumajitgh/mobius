@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/llm"
+	"github.com/soumajitgh/mobius/server/internal/session"
 	"go.uber.org/zap"
 )
 
@@ -68,7 +69,16 @@ func usableLLMProfiles(ctx context.Context, service *llm.Service, owner uuid.UUI
 		if c.AuthType != llm.AuthAPIKey || c.Disabled || c.NeedsSignIn {
 			continue
 		}
+		kinds := session.ProfileHarnesses(c, p)
+		if len(kinds) == 0 {
+			continue
+		}
+		harnesses := make([]SessionHarness, len(kinds))
+		for i, kind := range kinds {
+			harnesses[i] = SessionHarness(kind)
+		}
 		item := LLMProfile{
+			Harnesses:    harnesses,
 			Id:           p.ID,
 			Name:         p.Name,
 			Model:        p.Model,
@@ -90,13 +100,17 @@ func usableLLMProfiles(ctx context.Context, service *llm.Service, owner uuid.UUI
 	return out, nil
 }
 
-// resolveSessionProfile picks the requested profile if usable, else the
-// account's default usable profile, else the first usable profile.
-func resolveSessionProfile(ctx context.Context, service *llm.Service, owner uuid.UUID, requested string) (string, bool, error) {
+// resolveSessionProfile picks the requested profile if the harness can run
+// it, else the account's default profile when the harness can run it, else
+// the first profile the harness can run.
+func resolveSessionProfile(ctx context.Context, service *llm.Service, owner uuid.UUID, requested, harness string) (string, bool, error) {
 	profiles, err := usableLLMProfiles(ctx, service, owner)
 	if err != nil {
 		return "", false, err
 	}
+	profiles = slices.DeleteFunc(profiles, func(p LLMProfile) bool {
+		return !slices.Contains(p.Harnesses, SessionHarness(harness))
+	})
 	if requested != "" {
 		if slices.ContainsFunc(profiles, func(p LLMProfile) bool { return p.Id == requested }) {
 			return requested, true, nil

@@ -69,6 +69,23 @@ type LLMView struct {
 	ProviderOptions []ProviderOption
 	ProviderEditor  templ.Component
 	ProfileEditor   templ.Component
+	// Harness is nil when the server runs no sessions.
+	Harness *HarnessSettings
+}
+
+// HarnessSettings is the default harness setting: the coding agent the
+// account's new sessions run.
+type HarnessSettings struct {
+	Default string
+	Options []HarnessOption
+	Saved   bool
+}
+
+// HarnessOption is a harness new sessions can run.
+type HarnessOption struct {
+	ID          string
+	Name        string
+	Description string
 }
 
 const (
@@ -99,6 +116,9 @@ templ LLMSettings(view LLMView) {
 		<div class="settings-content">
 			@providersSection(view)
 			@profilesSection(view)
+			if view.Harness != nil {
+				@harnessSection(*view.Harness)
+			}
 		</div>
 	}
 }
@@ -144,6 +164,37 @@ templ providersSection(view LLMView) {
 				}
 			</ul>
 		}
+	</section>
+}
+
+templ harnessSection(h HarnessSettings) {
+	<section id="harness" class="settings-section" aria-labelledby="harness-title" tabindex="-1">
+		<header class="settings-section-header">
+			<div>
+				<h2 id="harness-title" class="text-base font-semibold tracking-tight">Default harness</h2>
+				<p class="mt-1 text-sm text-muted-foreground">The coding agent new sessions run. A session keeps its harness, so this changes only new sessions.</p>
+			</div>
+		</header>
+		<form method="post" action="/web/settings/harness" class="grid gap-3">
+			<fieldset class="settings-list">
+				<legend class="sr-only">Default harness</legend>
+				for _, option := range h.Options {
+					<label class="harness-option">
+						<input type="radio" name="harness" value={ option.ID } checked?={ option.ID == h.Default } required class="mt-0.5 size-4 shrink-0 accent-primary"/>
+						<span class="grid gap-1">
+							<span class="text-sm font-medium">{ option.Name }</span>
+							<span class="text-sm text-muted-foreground">{ option.Description }</span>
+						</span>
+					</label>
+				}
+			</fieldset>
+			<div class="flex flex-wrap items-center gap-3">
+				<button type="submit" class="btn w-fit" data-size="sm">Save default harness</button>
+				if h.Saved {
+					<p class="text-sm text-muted-foreground" role="status">Saved.</p>
+				}
+			</div>
+		</form>
 	</section>
 }
 

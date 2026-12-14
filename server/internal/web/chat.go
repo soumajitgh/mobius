@@ -416,7 +416,7 @@ func (a projectAdmin) setProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	// Only the owner's own profiles that can run in a sandbox are offered.
 	id := r.PostForm.Get("profile")
-	profiles, err := a.profiles(r.Context(), s.OwnerID)
+	profiles, err := a.profiles(r.Context(), s.OwnerID, sessionHarness(*s))
 	if err != nil {
 		a.logger.Errorw("list profiles", "session", s.ID, "error", err)
 		chatReply(w, r, s, http.StatusServiceUnavailable, "failed")

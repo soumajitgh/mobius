@@ -455,6 +455,9 @@ func TestSetProfileRestartsHarness(t *testing.T) {
 // switch models in place.
 type modelHarness struct{}
 
+func (modelHarness) Supports(llm.ConnectionMetadata, llm.Profile) error { return nil }
+func (modelHarness) Approves(session.Approval) error                    { return nil }
+
 func (modelHarness) Launch(p llm.ResolvedProfile, opts session.LaunchOptions) (protocol.StartRequest, error) {
 	config, _ := json.Marshal(map[string]string{"approval": string(opts.Approval)})
 	return protocol.StartRequest{Harness: "test", Model: p.Profile.Model, Config: config, Key: p.Connection.APIKey}, nil
@@ -462,7 +465,9 @@ func (modelHarness) Launch(p llm.ResolvedProfile, opts session.LaunchOptions) (p
 
 func TestSetProfileSwitchesModelInPlace(t *testing.T) {
 	rt := &hostRuntime{turn: endTurn}
-	m, s := readyHostSession(t, rt, func(o *session.Options) { o.Harness = modelHarness{} })
+	m, s := readyHostSession(t, rt, func(o *session.Options) {
+		o.Harnesses = map[string]session.Harness{session.HarnessOpenCode: modelHarness{}}
+	})
 	if err := m.SetProfile(t.Context(), s.ID, "fast"); err != nil {
 		t.Fatal(err)
 	}
@@ -697,7 +702,9 @@ func TestPermissionRequestSettledWhenHarnessExits(t *testing.T) {
 
 func TestSetApprovalRestartsHarness(t *testing.T) {
 	rt := &hostRuntime{turn: endTurn}
-	m, s := readyHostSession(t, rt, func(o *session.Options) { o.Harness = modelHarness{} })
+	m, s := readyHostSession(t, rt, func(o *session.Options) {
+		o.Harnesses = map[string]session.Harness{session.HarnessOpenCode: modelHarness{}}
+	})
 	if got, _ := m.Get(t.Context(), s.ID); got.Approval != session.ApprovalAuto {
 		t.Fatalf("default approval = %q", got.Approval)
 	}

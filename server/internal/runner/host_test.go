@@ -70,16 +70,7 @@ func fakeAgent(t *testing.T) opener {
 			return nil, acp.NewMethodNotFound(method)
 		}, agentOut, agentIn)
 		agent.SetLogger(slog.New(slog.DiscardHandler))
-		client := acp.NewConnection(func(reqCtx context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
-			switch method {
-			case acp.ClientMethodSessionUpdate:
-				hooks.updates(params)
-				return nil, nil
-			case acp.ClientMethodSessionRequestPermission:
-				return hooks.permission(reqCtx, params), nil
-			}
-			return nil, acp.NewMethodNotFound(method)
-		}, clientOut, clientIn)
+		client := acp.NewConnection(hooks.handler(), clientOut, clientIn)
 		client.SetLogger(slog.New(slog.DiscardHandler))
 		exited := make(chan struct{})
 		stop := func() {

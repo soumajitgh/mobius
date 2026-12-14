@@ -33,6 +33,7 @@ const (
 // Harnesses the runner can start.
 const (
 	HarnessOpenCode = "opencode"
+	HarnessCodex    = "codex"
 )
 
 // GitIdentity configures the Git author and committer identity inside the
@@ -46,12 +47,14 @@ type GitIdentity struct {
 type StartRequest struct {
 	// Session is the Mobius session ID, a canonical UUID.
 	Session string `json:"session"`
-	// Harness selects the harness adapter, such as "opencode". Empty means
-	// OpenCode.
+	// Harness selects the harness adapter: "opencode" or "codex". Empty
+	// means OpenCode.
 	Harness string `json:"harness,omitempty"`
-	// Model is the harness's model ID, such as "anthropic/claude-sonnet-5-5".
+	// Model is the harness's model ID, such as "anthropic/claude-sonnet-5-5"
+	// for OpenCode or "gpt-5.5" for Codex.
 	Model string `json:"model"`
-	// Agent selects the harness agent or mode, when the harness has them.
+	// Agent selects the harness agent or mode, when the harness has them,
+	// through the session's "mode" option.
 	Agent string `json:"agent,omitempty"`
 	// Config is the harness configuration. It never contains the key.
 	Config json.RawMessage `json:"config"`

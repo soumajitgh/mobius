@@ -83,7 +83,7 @@ func ProjectRoutes(
 	r chi.Router,
 	projects ProjectManager,
 	sessions ProjectSessions,
-	profile func(context.Context, uuid.UUID) (string, error),
+	profile func(ctx context.Context, owner uuid.UUID, harness string) (string, error),
 	auth, limit, readLimit func(http.Handler) http.Handler,
 	logger *zap.SugaredLogger,
 ) {
@@ -110,7 +110,7 @@ func ProjectRoutes(
 type projectHandlers struct {
 	projects ProjectManager
 	sessions ProjectSessions
-	profile  func(context.Context, uuid.UUID) (string, error)
+	profile  func(ctx context.Context, owner uuid.UUID, harness string) (string, error)
 	logger   *zap.SugaredLogger
 }
 
@@ -274,7 +274,12 @@ func (h projectHandlers) createSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner := middleware.Principal(r).User.ID
-	profile, err := h.profile(ctx, owner)
+	harness, err := newSessionHarness(ctx, h.sessions, owner, nil)
+	if err != nil {
+		h.fail(w, "resolve session harness", err)
+		return
+	}
+	profile, err := h.profile(ctx, owner, harness)
 	if err != nil {
 		h.fail(w, "resolve session profile", err)
 		return
@@ -283,7 +288,7 @@ func (h projectHandlers) createSession(w http.ResponseWriter, r *http.Request) {
 		WriteProblem(w, 409, "profile_required")
 		return
 	}
-	item, err := h.sessions.Create(ctx, session.CreateRequest{ProjectID: p.ID, OwnerID: owner, ProfileID: profile})
+	item, err := h.sessions.Create(ctx, session.CreateRequest{ProjectID: p.ID, OwnerID: owner, ProfileID: profile, Harness: harness})
 	if err != nil {
 		h.fail(w, "create session", err)
 		return

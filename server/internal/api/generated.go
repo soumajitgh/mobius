@@ -200,6 +200,24 @@ func (e SessionChangeLineOp) Valid() bool {
 	}
 }
 
+// Defines values for SessionHarness.
+const (
+	Codex    SessionHarness = "codex"
+	Opencode SessionHarness = "opencode"
+)
+
+// Valid indicates whether the value is a known member of the SessionHarness enum.
+func (e SessionHarness) Valid() bool {
+	switch e {
+	case Codex:
+		return true
+	case Opencode:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SessionLifecycle.
 const (
 	SessionLifecycleFailed   SessionLifecycle = "failed"
@@ -354,7 +372,10 @@ type CreateSessionInput struct {
 	// Approval auto runs allowed tools without asking; ask requests user confirmation before shell commands and edits.
 	Approval *SessionApproval `json:"approval,omitempty"`
 
-	// ProfileId Optional LLM profile ID; defaults to the account default or first usable profile.
+	// HarnessKind Optional harness; defaults to the account's default harness. It cannot change later.
+	HarnessKind *SessionHarness `json:"harness_kind,omitempty"`
+
+	// ProfileId Optional LLM profile ID; defaults to the account default or first profile the harness can run.
 	ProfileId *string `json:"profile_id,omitempty"`
 	ProjectId string  `json:"project_id"`
 }
@@ -432,13 +453,16 @@ type InstanceStatus struct {
 
 // LLMProfile defines model for LLMProfile.
 type LLMProfile struct {
-	ConnectionId string  `json:"connection_id"`
-	Id           string  `json:"id"`
-	IsDefault    bool    `json:"is_default"`
-	Model        string  `json:"model"`
-	Name         string  `json:"name"`
-	Provider     string  `json:"provider"`
-	Thinking     *string `json:"thinking,omitempty"`
+	ConnectionId string `json:"connection_id"`
+
+	// Harnesses Harnesses that can run this profile.
+	Harnesses []SessionHarness `json:"harnesses"`
+	Id        string           `json:"id"`
+	IsDefault bool             `json:"is_default"`
+	Model     string           `json:"model"`
+	Name      string           `json:"name"`
+	Provider  string           `json:"provider"`
+	Thinking  *string          `json:"thinking,omitempty"`
 }
 
 // LLMProfileList defines model for LLMProfileList.
@@ -685,6 +709,9 @@ type Session struct {
 	// Harness Harness that last started, such as "OpenCode 2.4.5"; empty if none has.
 	Harness string `json:"harness"`
 
+	// HarnessKind Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy.
+	HarnessKind SessionHarness `json:"harness_kind"`
+
 	// Id 12-character session ID.
 	Id string `json:"id"`
 
@@ -812,6 +839,9 @@ type SessionGitCommit struct {
 	RelativeTime string `json:"relative_time"`
 	Subject      string `json:"subject"`
 }
+
+// SessionHarness Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy.
+type SessionHarness string
 
 // SessionLifecycle Live sandbox lifecycle state: starting while provisioning, working while a turn runs, live when the harness is warm and ready, idle when ready with a stopped container, failed when the last start failed.
 type SessionLifecycle string

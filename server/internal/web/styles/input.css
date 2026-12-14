@@ -260,6 +260,11 @@
     @apply bg-muted;
   }
 
+  /* Default harness: one radio row per harness in a settings list. */
+  .harness-option {
+    @apply flex cursor-pointer items-start gap-3 px-4 py-3 first-of-type:rounded-t-xl last-of-type:rounded-b-xl has-checked:bg-muted lg:px-5;
+  }
+
   /* Item lists: one row per thing, with a logo, its name and details, an
      optional setting, then icon buttons. Providers and profiles share it. */
   .item-list {

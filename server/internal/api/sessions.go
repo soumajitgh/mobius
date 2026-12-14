@@ -81,12 +81,14 @@ type SessionDependencies struct {
 	Sessions      ProjectSessions
 	Conversations SessionConversation
 	LLM           *llm.Service
-	Profile       func(context.Context, uuid.UUID) (string, error)
-	Git           *gitprovider.Service
-	Monitor       web.Monitor
-	Identity      *identity.Service
-	Stopping      context.Context
-	Logger        *zap.SugaredLogger
+	// Profile picks the LLM profile of a new session on the harness kind
+	// when the server has no LLM service.
+	Profile  func(ctx context.Context, owner uuid.UUID, harness string) (string, error)
+	Git      *gitprovider.Service
+	Monitor  web.Monitor
+	Identity *identity.Service
+	Stopping context.Context
+	Logger   *zap.SugaredLogger
 }
 
 // SessionRoutes mounts the standard-timeout Sessions REST routes.
@@ -167,6 +169,24 @@ func newSessionHandlers(deps SessionDependencies) sessionHandlers {
 	return sessionHandlers{SessionDependencies: deps}
 }
 
+// harnessDefaults reports the harness kind an owner's new sessions run when
+// the request names none. The session manager implements it.
+type harnessDefaults interface {
+	DefaultHarness(ctx context.Context, owner uuid.UUID) (string, error)
+}
+
+// newSessionHarness returns the requested harness kind, else the owner's
+// default.
+func newSessionHarness(ctx context.Context, sessions any, owner uuid.UUID, requested *SessionHarness) (string, error) {
+	if requested != nil {
+		return string(*requested), nil
+	}
+	if d, ok := sessions.(harnessDefaults); ok && d != nil {
+		return d.DefaultHarness(ctx, owner)
+	}
+	return session.DefaultHarness, nil
+}
+
 // sessionViewFor builds the first-class Session API representation.
 func sessionViewFor(s session.Session, sessions any, projectName string) Session {
 	var busy, live bool
@@ -181,21 +201,22 @@ func sessionViewFor(s session.Session, sessions any, projectName string) Session
 		approval = Auto
 	}
 	view := Session{
-		Id:        s.ID,
-		ProjectId: s.ProjectID,
-		Title:     s.Title,
-		Status:    SessionStatus(s.Status),
-		Busy:      busy,
-		Live:      live,
-		Lifecycle: computeSessionLifecycle(s, busy, live, sessions != nil),
-		Starred:   s.Starred(),
-		Branch:    protocol.Branch(s.ID),
-		Harness:   s.Harness,
-		ProfileId: s.ProfileID,
-		Approval:  approval,
-		LastError: s.LastError,
-		CreatedAt: s.CreatedAt.UTC(),
-		UpdatedAt: s.UpdatedAt.UTC(),
+		HarnessKind: SessionHarness(sessionHarnessKind(s)),
+		Id:          s.ID,
+		ProjectId:   s.ProjectID,
+		Title:       s.Title,
+		Status:      SessionStatus(s.Status),
+		Busy:        busy,
+		Live:        live,
+		Lifecycle:   computeSessionLifecycle(s, busy, live, sessions != nil),
+		Starred:     s.Starred(),
+		Branch:      protocol.Branch(s.ID),
+		Harness:     s.Harness,
+		ProfileId:   s.ProfileID,
+		Approval:    approval,
+		LastError:   s.LastError,
+		CreatedAt:   s.CreatedAt.UTC(),
+		UpdatedAt:   s.UpdatedAt.UTC(),
 	}
 	if projectName != "" {
 		name := projectName
@@ -369,6 +390,9 @@ func (h sessionHandlers) create(w http.ResponseWriter, r *http.Request) {
 			approval = session.Approval(*input.Approval)
 		}
 	}
+	if input.HarnessKind != nil && !input.HarnessKind.Valid() {
+		fields["harness_kind"] = "invalid"
+	}
 	requestedProfile := trimmed(input.ProfileId)
 	if len(fields) > 0 {
 		failure(w, fields)
@@ -385,9 +409,20 @@ func (h sessionHandlers) create(w http.ResponseWriter, r *http.Request) {
 		projectName = p.Name
 	}
 	owner := middleware.Principal(r).User.ID
+	harness, err := newSessionHarness(ctx, h.Sessions, owner, input.HarnessKind)
+	if err != nil {
+		h.fail(w, "resolve session harness", err)
+		return
+	}
+	if approval != "" {
+		if hn, ok := session.Harnesses()[harness]; ok && hn.Approves(approval) != nil {
+			failure(w, identity.Fields{"approval": "invalid"})
+			return
+		}
+	}
 	var profileID string
 	if h.LLM != nil {
-		resolved, ok, err := resolveSessionProfile(ctx, h.LLM, owner, requestedProfile)
+		resolved, ok, err := resolveSessionProfile(ctx, h.LLM, owner, requestedProfile, harness)
 		if err != nil {
 			h.fail(w, "resolve session profile", err)
 			return
@@ -405,7 +440,7 @@ func (h sessionHandlers) create(w http.ResponseWriter, r *http.Request) {
 		if requestedProfile != "" {
 			profileID = requestedProfile
 		} else {
-			resolved, err := h.Profile(ctx, owner)
+			resolved, err := h.Profile(ctx, owner, harness)
 			if err != nil {
 				h.fail(w, "resolve session profile", err)
 				return
@@ -425,6 +460,7 @@ func (h sessionHandlers) create(w http.ResponseWriter, r *http.Request) {
 		OwnerID:   owner,
 		ProfileID: profileID,
 		Approval:  approval,
+		Harness:   harness,
 	})
 	if err != nil {
 		h.fail(w, "create session", err)
@@ -466,13 +502,17 @@ func (h sessionHandlers) update(w http.ResponseWriter, r *http.Request) {
 	}
 	if input.Approval != nil && !input.Approval.Valid() {
 		fields["approval"] = "invalid"
+	} else if input.Approval != nil {
+		if hn, ok := session.Harnesses()[sessionHarnessKind(*s)]; ok && hn.Approves(session.Approval(*input.Approval)) != nil {
+			fields["approval"] = "invalid"
+		}
 	}
 	if input.ProfileId != nil {
 		pid := strings.TrimSpace(*input.ProfileId)
 		if pid == "" {
 			fields["profile_id"] = "required"
 		} else if h.LLM != nil {
-			_, usable, err := resolveSessionProfile(r.Context(), h.LLM, s.OwnerID, pid)
+			_, usable, err := resolveSessionProfile(r.Context(), h.LLM, s.OwnerID, pid, sessionHarnessKind(*s))
 			if err != nil {
 				h.fail(w, "validate session profile", err)
 				return
@@ -920,4 +960,13 @@ func clipEventText(s string) (string, bool) {
 		cut--
 	}
 	return s[:cut], true
+}
+
+// sessionHarnessKind returns the session's harness kind; sessions created
+// before harness kinds existed run OpenCode.
+func sessionHarnessKind(s session.Session) string {
+	if s.HarnessKind == "" {
+		return session.DefaultHarness
+	}
+	return s.HarnessKind
 }

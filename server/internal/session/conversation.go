@@ -238,7 +238,14 @@ func (m *Manager) SetProfile(ctx context.Context, id, profileID string) error {
 	if err != nil {
 		return fmt.Errorf("%w: the LLM profile is unavailable", ErrInvalid)
 	}
-	launch, err := m.harness.Launch(resolved, LaunchOptions{Approval: s.Approval})
+	h, err := m.harnessFor(*s)
+	if err != nil {
+		return err
+	}
+	if err := h.Supports(resolved.Connection.Metadata, resolved.Profile); err != nil {
+		return fmt.Errorf("%w: %s", ErrInvalid, err.Error())
+	}
+	launch, err := h.Launch(resolved, LaunchOptions{Approval: s.Approval})
 	if err != nil {
 		return fmt.Errorf("%w: the LLM profile cannot run in a sandbox: %s", ErrInvalid, err.Error())
 	}
@@ -257,6 +264,13 @@ func (m *Manager) SetApproval(ctx context.Context, id string, approval Approval)
 	}
 	if s.Approval == approval {
 		return nil
+	}
+	h, err := m.harnessFor(*s)
+	if err != nil {
+		return err
+	}
+	if err := h.Approves(approval); err != nil {
+		return fmt.Errorf("%w: %s", ErrInvalid, err.Error())
 	}
 	s.Approval = approval
 	launch, _, problem := m.harnessLaunch(ctx, *s)
@@ -336,7 +350,11 @@ func (m *Manager) harnessLaunch(ctx context.Context, s Session) (protocol.StartR
 		m.logger.Warnw("resolve session profile", "session", s.ID, "error", err)
 		return protocol.StartRequest{}, &ProfileRef{ID: s.ProfileID}, "The session's LLM profile is unavailable. Choose another profile or check it under Settings."
 	}
-	launch, err := m.harness.Launch(profile, LaunchOptions{Approval: s.Approval})
+	h, err := m.harnessFor(s)
+	if err != nil {
+		return protocol.StartRequest{}, profileRef(profile), "The session's harness is unavailable on this server."
+	}
+	launch, err := h.Launch(profile, LaunchOptions{Approval: s.Approval})
 	if err != nil {
 		return protocol.StartRequest{}, profileRef(profile), "The session's LLM profile cannot run in a sandbox: " + err.Error() + "."
 	}

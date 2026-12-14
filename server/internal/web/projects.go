@@ -175,7 +175,9 @@ func pickSource(sources []pages.ProjectSource, id string) pages.ProjectSource {
 
 // profiles lists LLM profiles that can build sandboxes: those whose
 // connection uses an API key and is usable.
-func (a projectAdmin) profiles(ctx context.Context, owner uuid.UUID) ([]pages.ProfileOption, error) {
+// profiles lists the owner's LLM profiles a session on the harness kind can
+// run.
+func (a projectAdmin) profiles(ctx context.Context, owner uuid.UUID, harness string) ([]pages.ProfileOption, error) {
 	if a.llm == nil {
 		return nil, nil
 	}
@@ -194,7 +196,7 @@ func (a projectAdmin) profiles(ctx context.Context, owner uuid.UUID) ([]pages.Pr
 			continue
 		}
 		c := connections[i]
-		if c.AuthType != llm.AuthAPIKey || c.Disabled || c.NeedsSignIn {
+		if c.AuthType != llm.AuthAPIKey || c.Disabled || c.NeedsSignIn || !session.SupportsProfile(harness, c, p) {
 			continue
 		}
 		out = append(out, pages.ProfileOption{ID: p.ID, Label: p.Name + " · " + p.Model, Name: p.Name, Model: p.Model})

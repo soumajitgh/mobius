@@ -162,6 +162,9 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 		r.Use(pairing.withPairing)
 	}
 	settings := llmAdmin{llm: llmService, git: gitService, identity: identityService, logger: logger}
+	if prefs, ok := projects.Sessions.(HarnessPreferences); ok {
+		settings.harness = prefs
+	}
 	forms(r, identityService, limit, func(p identity.Principal) {
 		if settings.oauth != nil {
 			settings.oauth.cancelSession(p)
@@ -188,6 +191,10 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 	if llmService != nil {
 		settings.oauth = newOAuthAttempts(ctx)
 		settings.routes(r, limit)
+		// The default harness is set on the LLM configuration page.
+		if settings.harness != nil {
+			r.With(limit).Post("/settings/harness", settings.setDefaultHarness)
+		}
 	} else {
 		r.Get("/settings/llm", func(w http.ResponseWriter, r *http.Request) {
 			settings.render(w, r, http.StatusOK, pages.LLMUnavailable())

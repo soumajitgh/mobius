@@ -189,17 +189,18 @@ func sandboxLifecycle(s session.Session, activity sessionActivity) string {
 }
 
 // DefaultSessionProfile shares the dashboard's profile selection with mobile.
-func DefaultSessionProfile(service *llm.Service) func(context.Context, uuid.UUID) (string, error) {
+func DefaultSessionProfile(service *llm.Service) func(ctx context.Context, owner uuid.UUID, harness string) (string, error) {
 	a := projectAdmin{llm: service}
-	return func(ctx context.Context, owner uuid.UUID) (string, error) {
-		return a.sessionProfile(ctx, owner, "")
+	return func(ctx context.Context, owner uuid.UUID, harness string) (string, error) {
+		return a.sessionProfile(ctx, owner, "", harness)
 	}
 }
 
-// sessionProfile picks the LLM profile for a new session: the one the form
-// names, else the account's default profile when usable, else the first usable one.
-func (a projectAdmin) sessionProfile(ctx context.Context, owner uuid.UUID, requested string) (string, error) {
-	profiles, err := a.profiles(ctx, owner)
+// sessionProfile picks the LLM profile for a new session on the harness
+// kind: the one the form names, else the account's default profile when the
+// harness can run it, else the first one it can run.
+func (a projectAdmin) sessionProfile(ctx context.Context, owner uuid.UUID, requested, harness string) (string, error) {
+	profiles, err := a.profiles(ctx, owner, harness)
 	if err != nil {
 		return "", err
 	}
@@ -229,7 +230,13 @@ func (a projectAdmin) createSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner := middleware.Principal(r).User.ID
-	profile, err := a.sessionProfile(r.Context(), owner, r.PostForm.Get("profile"))
+	harness, err := a.defaultHarness(r.Context(), owner)
+	if err != nil {
+		a.logger.Errorw("read default harness", "project", p.ID, "error", err)
+		Error(w, r, http.StatusServiceUnavailable)
+		return
+	}
+	profile, err := a.sessionProfile(r.Context(), owner, r.PostForm.Get("profile"), harness)
 	if err != nil {
 		Error(w, r, http.StatusServiceUnavailable)
 		return
@@ -238,7 +245,7 @@ func (a projectAdmin) createSession(w http.ResponseWriter, r *http.Request) {
 		redirectAdmin(w, r, projectsPath+"?notice=profile")
 		return
 	}
-	s, err := a.Sessions.Create(r.Context(), session.CreateRequest{ProjectID: p.ID, OwnerID: owner, ProfileID: profile})
+	s, err := a.Sessions.Create(r.Context(), session.CreateRequest{ProjectID: p.ID, OwnerID: owner, ProfileID: profile, Harness: harness})
 	if err != nil {
 		a.logger.Errorw("create session", "project", p.ID, "error", err)
 		Error(w, r, http.StatusServiceUnavailable)
@@ -288,7 +295,7 @@ func (a projectAdmin) sessionView(r *http.Request, s *session.Session) pages.Ses
 	}
 	view.ProfileID = s.ProfileID
 	view.Approval = string(s.Approval)
-	if profiles, err := a.profiles(r.Context(), s.OwnerID); err == nil {
+	if profiles, err := a.profiles(r.Context(), s.OwnerID, sessionHarness(*s)); err == nil {
 		view.Profiles = profiles
 	}
 	return view
@@ -461,4 +468,28 @@ func (a projectAdmin) starSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirectAdmin(w, r, returnTo(r, ""))
+}
+
+// HarnessPreferences reads and sets the harness kind an owner's new sessions
+// run. The session manager implements it.
+type HarnessPreferences interface {
+	DefaultHarness(ctx context.Context, owner uuid.UUID) (string, error)
+	SetDefaultHarness(ctx context.Context, owner uuid.UUID, kind string) error
+}
+
+// defaultHarness returns the harness kind the owner's new sessions run.
+func (a projectAdmin) defaultHarness(ctx context.Context, owner uuid.UUID) (string, error) {
+	if prefs, ok := a.Sessions.(HarnessPreferences); ok {
+		return prefs.DefaultHarness(ctx, owner)
+	}
+	return session.DefaultHarness, nil
+}
+
+// sessionHarness returns the session's harness kind; sessions created before
+// harness kinds existed run OpenCode.
+func sessionHarness(s session.Session) string {
+	if s.HarnessKind == "" {
+		return session.DefaultHarness
+	}
+	return s.HarnessKind
 }

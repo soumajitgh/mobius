@@ -79,10 +79,18 @@ export function SessionComposer({
     ? activeProfile.name || activeProfile.model
     : session.profile_id || "Model";
 
-  const profileOptions: Option<string>[] = profiles.map((p) => ({
-    id: p.id,
-    label: `${p.name} · ${p.model}${p.is_default ? " (default)" : ""}`,
-  }));
+  // A session keeps its harness, so offer only the profiles and approval
+  // policies that harness can run.
+  const profileOptions: Option<string>[] = profiles
+    .filter((p) => p.harnesses.includes(session.harness_kind))
+    .map((p) => ({
+      id: p.id,
+      label: `${p.name} · ${p.model}${p.is_default ? " (default)" : ""}`,
+    }));
+  const approvalOptions =
+    session.harness_kind === "codex"
+      ? APPROVAL_OPTIONS.filter((o) => o.id === "auto")
+      : APPROVAL_OPTIONS;
 
   const handleSend = async () => {
     if (!canSend) return;
@@ -240,7 +248,7 @@ export function SessionComposer({
         isOpen={approvalSheetOpen}
         onClose={() => setApprovalSheetOpen(false)}
         title="Tool approval"
-        options={APPROVAL_OPTIONS}
+        options={approvalOptions}
         value={session.approval}
         onChange={onChangeApproval}
         hapticsEnabled={hapticsEnabled}

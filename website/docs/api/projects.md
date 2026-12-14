@@ -24,6 +24,21 @@ Each project list page also includes `running_sessions`, the three most recently
 
 Send `PATCH /api/v1/projects/{projectId}/sessions/{sessionId}` with `{"starred":true}` to star a session or `{"starred":false}` to unstar it. Send `DELETE` to the same path to stop the running turn and remove the session, sandbox and workspace. Both operations return 204 on success and 404 if the session does not belong to the project. Each session is updated independently.
 
+## Choosing a harness
+
+A session runs one harness, the coding agent inside its sandbox, for its whole life: `opencode` or `codex`. Each harness keeps its own conversation memory, which the other cannot load, so the harness cannot change after the session starts.
+
+Pass `harness_kind` to [`POST /api/v1/sessions`](/docs/reference/create-session) to choose the harness. Without it, and for [`POST /api/v1/projects/{projectId}/sessions`](/docs/reference/create-project-session), the session runs the account's default harness. Choose the default under **Default harness** on the **LLM configuration** settings page of the web dashboard; it starts as `opencode`. Changing it does not affect existing sessions. [`PATCH /api/v1/sessions/{sessionId}`](/docs/reference/update-session) does not accept `harness_kind`.
+
+| Harness | LLM profiles it runs | Approval policies |
+| --- | --- | --- |
+| `opencode` | API key profiles from every supported provider | `auto`, `ask` |
+| `codex` | OpenAI API key profiles without a temperature or an output limit | `auto` |
+
+Codex runs in its full access mode, without its own sandbox, because that sandbox cannot start inside the session container. The session container isolates it instead. For the same reason a Codex session cannot ask before it acts.
+
+Each profile from [`GET /api/v1/llm-profiles`](/docs/reference/list-llm-profiles) lists the harnesses that can run it in `harnesses`. A new session without `profile_id` uses the account's default profile when its harness can run it, else the first profile it can run. Choosing a profile or an approval policy that the harness cannot run fails with `400 invalid_input`, naming `profile_id` or `approval` in `fields`. A session's `harness_kind` reports its harness, and `harness` names the harness build that last started, such as `Codex 2.14.1`.
+
 ## Listing a project's sessions
 
 [`GET /api/v1/projects/{projectId}/sessions`](/docs/reference/list-project-sessions) returns a project's sessions, most recently changed first. Each session reports what a list row needs:

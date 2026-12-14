@@ -615,7 +615,8 @@ paths:
       summary: List usable LLM profiles
       description: >-
         Lists the signed-in account's LLM profiles that are backed by an active
-        provider connection and can run coding sessions.
+        provider connection and can run coding sessions. Each profile lists the
+        harnesses that can run it.
       security: [{ Bearer: [] }]
       responses:
         "200":
@@ -696,9 +697,12 @@ paths:
       tags: [Sessions]
       summary: Create a session
       description: >-
-        Creates and starts a new coding session in the requested project. Uses
-        profile_id when given, otherwise the account's default or first usable
-        LLM profile.
+        Creates and starts a new coding session in the requested project. The
+        session runs harness_kind when given, otherwise the account's default
+        harness, and keeps it for its lifetime. Uses profile_id when given,
+        otherwise the account's default or first LLM profile the harness can
+        run. Fails with 400 invalid_input when the harness cannot run the
+        profile or the approval policy.
       security: [{ Bearer: [] }]
       requestBody:
         required: true
@@ -753,7 +757,8 @@ paths:
       description: >-
         Partially updates a session's title, starred state, LLM profile, or
         approval policy. Changing profile_id or approval while a turn is
-        running fails with 409 session_busy.
+        running fails with 409 session_busy. The harness cannot change; a
+        profile or policy it cannot run fails with 400 invalid_input.
       security: [{ Bearer: [] }]
       requestBody:
         required: true
@@ -1151,7 +1156,9 @@ paths:
       operationId: createProjectSession
       tags: [Projects]
       summary: Start session
-      description: Starts a session using the default or first available model profile.
+      description: >-
+        Starts a session on the account's default harness, using the default
+        or first model profile that harness can run.
       security: [{ Bearer: [] }]
       responses:
         "201":
@@ -1475,6 +1482,13 @@ components:
       description: >-
         auto runs allowed tools without asking; ask requests user confirmation
         before shell commands and edits.
+    SessionHarness:
+      type: string
+      enum: [opencode, codex]
+      description: >-
+        Harness a session runs. A session keeps the harness it was created
+        with. codex runs only on OpenAI API key profiles without a temperature
+        or output limit, and only with the auto approval policy.
     Session:
       type: object
       required:
@@ -1487,6 +1501,7 @@ components:
         - lifecycle
         - starred
         - branch
+        - harness_kind
         - harness
         - profile_id
         - approval
@@ -1523,6 +1538,8 @@ components:
         branch:
           type: string
           description: Git branch name dedicated to this session.
+        harness_kind:
+          $ref: "#/components/schemas/SessionHarness"
         harness:
           type: string
           description: Harness that last started, such as "OpenCode 2.4.5"; empty if none has.
@@ -1598,9 +1615,13 @@ components:
         profile_id:
           type: string
           maxLength: 128
-          description: Optional LLM profile ID; defaults to the account default or first usable profile.
+          description: Optional LLM profile ID; defaults to the account default or first profile the harness can run.
         approval:
           $ref: "#/components/schemas/SessionApproval"
+        harness_kind:
+          allOf:
+            - $ref: "#/components/schemas/SessionHarness"
+          description: Optional harness; defaults to the account's default harness. It cannot change later.
     UpdateSessionInput:
       type: object
       additionalProperties: false
@@ -1619,7 +1640,7 @@ components:
           $ref: "#/components/schemas/SessionApproval"
     LLMProfile:
       type: object
-      required: [id, name, model, provider, connection_id, is_default]
+      required: [id, name, model, provider, connection_id, is_default, harnesses]
       properties:
         id:
           type: string
@@ -1635,6 +1656,11 @@ components:
           type: string
         is_default:
           type: boolean
+        harnesses:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionHarness"
+          description: Harnesses that can run this profile.
     LLMProfileList:
       type: object
       required: [profiles]

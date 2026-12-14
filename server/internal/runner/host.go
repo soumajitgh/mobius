@@ -9,7 +9,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	acp "github.com/coder/acp-go-sdk"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 	"github.com/soumajitgh/mobius/server/internal/secretstore"
 )
@@ -77,17 +76,16 @@ func sessionHost(ctx context.Context, input *bufio.Reader, out *emitter, open op
 	go readCommands(input, commands)
 
 	host := &sessionHostState{ctx: ctx, h: h, out: out, current: &current, perms: perms}
+	gone := h.gone()
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-h.process.exited:
-			return errors.New("the harness exited")
-		case <-h.process.conn.Done():
-			return errors.New("the harness closed its connection")
-		case <-host.turnDone:
+		case err := <-gone:
+			return err
+		case <-host.turn.finishedChan():
 			host.endTurn()
-		case <-host.abandoned:
+		case <-host.turn.abandonedChan():
 			return errors.New("the harness did not stop the cancelled turn")
 		case c, open := <-commands:
 			if !open || c.Type == protocol.CommandShutdown {
@@ -99,48 +97,51 @@ func sessionHost(ctx context.Context, input *bufio.Reader, out *emitter, open op
 	}
 }
 
-// readCommands sends each command line until input ends.
-func readCommands(input *bufio.Reader, commands chan<- protocol.Command) {
-	defer close(commands)
-	for {
-		var c protocol.Command
-		err := readRequest(input, &c)
-		var syntax *json.SyntaxError
-		var mistyped *json.UnmarshalTypeError
-		switch {
-		case err == nil:
-			commands <- c
-		case errors.As(err, &syntax), errors.As(err, &mistyped), errors.Is(err, errTooLarge):
-			// A line that does not decode is skipped.
-		default:
-			// Input ended or broke.
-			return
-		}
-	}
-}
-
-// sessionHostState is the host's command loop state. Only the loop touches
-// it, except for the channels the turn goroutine closes.
+// sessionHostState is the host's command loop state. Only the loop reads or
+// changes it; a turn's goroutine reports through the turn's channels.
 type sessionHostState struct {
 	ctx     context.Context
 	h       *harness
 	out     *emitter
 	current *atomic.Pointer[translator]
 	perms   *permissions
+	// turn is the running turn, or nil.
+	turn *turn
+}
 
-	// The running turn, if any.
-	turnDone  chan struct{}
-	stopTurn  context.CancelFunc
+// turn is one prompt running in the harness.
+type turn struct {
+	// stop cancels the prompt request.
+	stop context.CancelFunc
+	// finished is closed once the prompt returns; ended is set before.
+	finished chan struct{}
+	ended    protocol.Event
+	// cancelled is set once the turn was asked to stop.
 	cancelled bool
+	// abandoned is closed if a cancelled turn does not stop in time.
 	abandoned chan struct{}
 }
 
-func (s *sessionHostState) running() bool { return s.stopTurn != nil }
+// finishedChan and abandonedChan return nil, which blocks forever in a
+// select, when no turn is running.
+func (t *turn) finishedChan() <-chan struct{} {
+	if t == nil {
+		return nil
+	}
+	return t.finished
+}
+
+func (t *turn) abandonedChan() <-chan struct{} {
+	if t == nil {
+		return nil
+	}
+	return t.abandoned
+}
 
 func (s *sessionHostState) run(c protocol.Command) {
 	switch c.Type {
 	case protocol.CommandPrompt:
-		if s.running() {
+		if s.turn != nil {
 			s.out.emit(protocol.Event{Type: protocol.EventTurnEnded, Error: "a turn is already running"})
 			return
 		}
@@ -152,46 +153,40 @@ func (s *sessionHostState) run(c protocol.Command) {
 		// server learns the outcome from permission_resolved.
 		s.perms.reply(c.Item, c.Option)
 	case protocol.CommandSetModel:
-		if s.running() {
-			s.out.emit(protocol.Event{Type: protocol.EventModelSet, Error: "a turn is running"})
-			return
-		}
-		if c.Model == "" {
-			s.out.emit(protocol.Event{Type: protocol.EventModelSet, Error: "no model was given"})
-			return
-		}
-		ctx, cancel := context.WithTimeout(s.ctx, setModelTimeout)
-		err := selectModel(ctx, s.h.process.conn, s.h.session, c.Model)
-		cancel()
-		if err != nil {
-			s.out.emit(protocol.Event{Type: protocol.EventModelSet, Error: err.Error()})
-			return
-		}
-		s.out.emit(protocol.Event{Type: protocol.EventModelSet, Model: c.Model})
+		s.out.emit(s.setModel(c.Model))
 	}
 }
 
+func (s *sessionHostState) setModel(model string) protocol.Event {
+	switch {
+	case s.turn != nil:
+		return protocol.Event{Type: protocol.EventModelSet, Error: "a turn is running"}
+	case model == "":
+		return protocol.Event{Type: protocol.EventModelSet, Error: "no model was given"}
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, setModelTimeout)
+	defer cancel()
+	if err := s.h.setModel(ctx, model); err != nil {
+		return protocol.Event{Type: protocol.EventModelSet, Error: err.Error()}
+	}
+	return protocol.Event{Type: protocol.EventModelSet, Model: model}
+}
+
 func (s *sessionHostState) startTurn(text string) {
-	turn, stop := context.WithCancel(s.ctx)
-	done := make(chan struct{})
-	s.turnDone, s.stopTurn, s.cancelled = done, stop, false
-	t := newTranslator(s.out)
-	s.current.Store(t)
+	ctx, stop := context.WithCancel(s.ctx)
+	t := &turn{stop: stop, finished: make(chan struct{})}
+	s.turn = t
+	s.current.Store(newTranslator(s.out))
 	go func() {
-		defer close(done)
-		response, err := acp.SendRequest[struct {
-			StopReason string `json:"stopReason"`
-		}](s.h.process.conn, turn, acp.AgentMethodSessionPrompt, map[string]any{
-			"sessionId": s.h.session,
-			"prompt":    []map[string]string{{"type": "text", "text": text}},
-		})
+		defer close(t.finished)
+		reason, err := s.h.prompt(ctx, text)
 		switch {
-		case err != nil && turn.Err() != nil && s.ctx.Err() == nil:
-			s.out.emit(protocol.Event{Type: protocol.EventTurnEnded, StopReason: "cancelled"})
+		case err != nil && ctx.Err() != nil && s.ctx.Err() == nil:
+			t.ended = protocol.Event{Type: protocol.EventTurnEnded, StopReason: "cancelled"}
 		case err != nil:
-			s.out.emit(protocol.Event{Type: protocol.EventTurnEnded, Error: describe(err).Error()})
+			t.ended = protocol.Event{Type: protocol.EventTurnEnded, Error: err.Error()}
 		default:
-			s.out.emit(protocol.Event{Type: protocol.EventTurnEnded, StopReason: response.StopReason})
+			t.ended = protocol.Event{Type: protocol.EventTurnEnded, StopReason: reason}
 		}
 	}()
 }
@@ -199,56 +194,47 @@ func (s *sessionHostState) startTurn(text string) {
 // cancel asks the harness to stop the turn. A harness that does not stop
 // within cancelGrace leaves the host unusable, so the host then exits.
 func (s *sessionHostState) cancel() {
-	if !s.running() || s.cancelled {
+	t := s.turn
+	if t == nil || t.cancelled {
 		return
 	}
-	s.cancelled = true
+	t.cancelled = true
 	s.perms.cancelAll()
-	_ = s.h.process.conn.SendNotification(s.ctx, acp.AgentMethodSessionCancel, map[string]string{"sessionId": s.h.session})
+	s.h.cancel(s.ctx)
 	abandoned := make(chan struct{})
-	s.abandoned = abandoned
-	done, stop := s.turnDone, s.stopTurn
+	t.abandoned = abandoned
 	go func() {
 		select {
-		case <-done:
+		case <-t.finished:
 		case <-time.After(cancelGrace):
-			stop()
+			t.stop()
 			close(abandoned)
 		}
 	}()
 }
 
+// endTurn clears the finished turn and then reports how it ended, so a
+// command sent after turn_ended never finds the turn still running.
 func (s *sessionHostState) endTurn() {
+	t := s.turn
+	s.turn = nil
 	s.current.Store(nil)
 	s.perms.cancelAll()
-	s.stopTurn()
-	s.turnDone, s.stopTurn, s.abandoned = nil, nil, nil
+	t.stop()
+	s.out.emit(t.ended)
 }
 
 // shutdown cancels a running turn and waits briefly for it to end.
 func (s *sessionHostState) shutdown() {
-	if !s.running() {
+	t := s.turn
+	if t == nil {
 		return
 	}
-	done := s.turnDone
 	s.cancel()
 	select {
-	case <-done:
+	case <-t.finished:
+		s.endTurn()
 	case <-time.After(shutdownGrace):
+		t.stop()
 	}
-	s.stopTurn()
-}
-
-func requestSecretValues(req protocol.StartRequest) []string {
-	vals := make([]string, 0, 1+len(req.Secrets)+len(req.Redact))
-	if req.Key != "" {
-		vals = append(vals, req.Key)
-	}
-	for _, v := range req.Secrets {
-		if v != "" {
-			vals = append(vals, v)
-		}
-	}
-	vals = append(vals, req.Redact...)
-	return vals
 }

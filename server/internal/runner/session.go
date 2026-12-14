@@ -1,42 +1,17 @@
 package runner
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 
 	acp "github.com/coder/acp-go-sdk"
-	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
-	"golang.org/x/sys/unix"
 )
-
-const defaultPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-
-// sessionPaths locates a session's files inside its sandbox container.
-type sessionPaths struct {
-	ID, Workspace, State string
-}
-
-func pathsFor(id string) (sessionPaths, error) {
-	if !nanoid.Valid(id) {
-		return sessionPaths{}, errors.New("session ID must be a 12-character nano ID")
-	}
-	return sessionPaths{
-		ID:        id,
-		Workspace: protocol.WorkspaceRoot,
-		State:     protocol.SessionStatePath,
-	}, nil
-}
-
-func (p sessionPaths) home() string      { return filepath.Join(p.State, "home") }
-func (p sessionPaths) harnessID() string { return filepath.Join(p.State, "harness-session") }
 
 // harnessHooks receive what the harness sends during its session: updates
 // gets session/update notifications, and permission answers
@@ -46,6 +21,25 @@ type harnessHooks struct {
 	permission func(context.Context, json.RawMessage) any
 }
 
+// handler answers the harness's ACP requests and notifications with the hooks.
+func (hooks harnessHooks) handler() acp.MethodHandler {
+	return func(ctx context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
+		switch method {
+		case acp.ClientMethodSessionUpdate:
+			if hooks.updates != nil {
+				hooks.updates(params)
+			}
+			return nil, nil
+		case acp.ClientMethodSessionRequestPermission:
+			if hooks.permission == nil {
+				return refusePermission(params), nil
+			}
+			return hooks.permission(ctx, params), nil
+		}
+		return nil, acp.NewMethodNotFound(method)
+	}
+}
+
 // harness is a session's harness process with its harness session open and
 // the requested model and agent selected.
 type harness struct {
@@ -53,6 +47,46 @@ type harness struct {
 	session string
 	ready   protocol.Event
 	close   func()
+}
+
+// prompt runs one turn and returns the harness's stop reason.
+func (h *harness) prompt(ctx context.Context, text string) (string, error) {
+	response, err := acp.SendRequest[struct {
+		StopReason string `json:"stopReason"`
+	}](h.process.conn, ctx, acp.AgentMethodSessionPrompt, map[string]any{
+		"sessionId": h.session,
+		"prompt":    []map[string]string{{"type": "text", "text": text}},
+	})
+	if err != nil {
+		return "", describe(err)
+	}
+	return response.StopReason, nil
+}
+
+// cancel asks the harness to stop the running turn. The turn's prompt
+// returns once it has.
+func (h *harness) cancel(ctx context.Context) {
+	_ = h.process.conn.SendNotification(ctx, acp.AgentMethodSessionCancel, map[string]string{"sessionId": h.session})
+}
+
+// setModel switches the session's model.
+func (h *harness) setModel(ctx context.Context, model string) error {
+	return selectModel(ctx, h.process.conn, h.session, model)
+}
+
+// gone returns why the harness can no longer be used once it exits or closes
+// its connection; it blocks until then.
+func (h *harness) gone() <-chan error {
+	lost := make(chan error, 1)
+	go func() {
+		select {
+		case <-h.process.exited:
+			lost <- errors.New("the harness exited")
+		case <-h.process.conn.Done():
+			lost <- errors.New("the harness closed its connection")
+		}
+	}()
+	return lost
 }
 
 // openHarness locks the session for the harness's lifetime, starts the harness and
@@ -97,24 +131,14 @@ func openHarness(ctx context.Context, req protocol.StartRequest, hooks harnessHo
 		return nil, err
 	}
 	cleanup = append(cleanup, func() { os.RemoveAll(scratch) })
+	// A harness that crashed may have left state behind; clear it first.
+	adapter.cleanup(paths)
+	cleanup = append(cleanup, func() { adapter.cleanup(paths) })
 	argv, env, err := adapter.launch(req, paths, scratch)
 	if err != nil {
 		return nil, err
 	}
-	handler := func(reqCtx context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
-		switch method {
-		case acp.ClientMethodSessionUpdate:
-			hooks.updates(params)
-			return nil, nil
-		case acp.ClientMethodSessionRequestPermission:
-			if hooks.permission == nil {
-				return refusePermission(params), nil
-			}
-			return hooks.permission(reqCtx, params), nil
-		}
-		return nil, acp.NewMethodNotFound(method)
-	}
-	process, err := startACP(ctx, argv, paths.Workspace, env, handler)
+	process, err := startACP(ctx, argv, paths.Workspace, env, hooks.handler())
 	if err != nil {
 		return nil, err
 	}
@@ -140,46 +164,6 @@ func openHarness(ctx context.Context, req protocol.StartRequest, hooks harnessHo
 			Harness: process.agent, HarnessSession: harnessSession, Resumed: resumed,
 		},
 	}, nil
-}
-
-var errTooLarge = errors.New("request is too large")
-
-// readRequest decodes the first line of input into req.
-func readRequest(input *bufio.Reader, req any) error {
-	var line []byte
-	for {
-		chunk, more, err := input.ReadLine()
-		if err != nil {
-			return fmt.Errorf("read request: %w", err)
-		}
-		line = append(line, chunk...)
-		if len(line) > protocol.MaxRequestBytes {
-			return errTooLarge
-		}
-		if !more {
-			break
-		}
-	}
-	if err := json.Unmarshal(line, req); err != nil {
-		return fmt.Errorf("decode request: %w", err)
-	}
-	return nil
-}
-
-// lockSession keeps two commands from sharing one harness state directory.
-func lockSession(paths sessionPaths) (func(), error) {
-	f, err := os.OpenFile(filepath.Join(paths.State, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		f.Close()
-		if errors.Is(err, unix.EWOULDBLOCK) {
-			return nil, errors.New("another turn is running in this session")
-		}
-		return nil, err
-	}
-	return func() { f.Close() }, nil
 }
 
 // openHarnessSession resumes the session's harness conversation, or starts a
@@ -212,64 +196,4 @@ func openHarnessSession(ctx context.Context, conn *acp.Connection, paths session
 		return "", false, err
 	}
 	return created.SessionID, false, nil
-}
-
-// selectModel selects the session's model through the model config option,
-// or through session/set_model for harnesses that offer only that.
-func selectModel(ctx context.Context, conn *acp.Connection, session, model string) error {
-	err := setOption(ctx, conn, session, "model", model)
-	if err == nil {
-		return nil
-	}
-	_, fallback := acp.SendRequest[json.RawMessage](conn, ctx, "session/set_model", map[string]string{
-		"sessionId": session, "modelId": model,
-	})
-	if fallback == nil {
-		return nil
-	}
-	return err
-}
-
-func setOption(ctx context.Context, conn *acp.Connection, session, option, value string) error {
-	_, err := acp.SendRequest[json.RawMessage](conn, ctx, acp.AgentMethodSessionSetConfigOption, map[string]string{
-		"sessionId": session, "configId": option, "value": value,
-	})
-	if err != nil {
-		return fmt.Errorf("select harness %s %q: %w", option, value, describe(err))
-	}
-	return nil
-}
-
-// refusePermission declines a tool the configured agent did not already allow.
-func refusePermission(params json.RawMessage) any {
-	var req struct {
-		Options []struct {
-			OptionID string `json:"optionId"`
-			Kind     string `json:"kind"`
-		} `json:"options"`
-	}
-	_ = json.Unmarshal(params, &req)
-	for _, option := range req.Options {
-		if option.Kind == "reject_once" || option.Kind == "reject_always" {
-			return map[string]any{"outcome": map[string]string{"outcome": "selected", "optionId": option.OptionID}}
-		}
-	}
-	return map[string]any{"outcome": map[string]string{"outcome": "cancelled"}}
-}
-
-// describe keeps the JSON-RPC message of a harness error.
-func describe(err error) error {
-	var rpc *acp.RequestError
-	if errors.As(err, &rpc) {
-		return fmt.Errorf("JSON-RPC error %d: %s", rpc.Code, rpc.Message)
-	}
-	return err
-}
-
-func writeFileAtomic(path string, data []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
 }

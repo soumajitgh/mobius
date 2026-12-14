@@ -21,7 +21,7 @@ var columns = []string{
 	"id", "project_id", "owner_id", "profile_id", "title", "status", "last_error",
 	"harness", "harness_session_id", "container_id", "approval", "started_at", "starred_at",
 	"pr_number", "pr_url", "pr_state", "pr_title", "pr_base", "pr_synced_at",
-	"created_at", "updated_at",
+	"created_at", "updated_at", "harness_kind",
 }
 
 func selectColumns(prefix string) string {
@@ -38,7 +38,7 @@ func scanSession(row scanner) (*Session, error) {
 	err := row.Scan(&s.ID, &s.ProjectID, &owner, &s.ProfileID, &s.Title, &s.Status, &s.LastError,
 		&s.Harness, &s.HarnessSessionID, &s.ContainerID, &s.Approval, &started, &starred,
 		&prNumber, &prURL, &prState, &prTitle, &prBase, &prSynced,
-		&created, &updated)
+		&created, &updated, &s.HarnessKind)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -123,16 +123,19 @@ func insertSession(ctx context.Context, q queryer, s *Session) error {
 	if s.Approval == "" {
 		s.Approval = ApprovalAuto
 	}
+	if s.HarnessKind == "" {
+		s.HarnessKind = DefaultHarness
+	}
 	var prNumber int
 	var prURL, prState, prTitle, prBase, prSynced string
 	if s.PR != nil {
 		prNumber, prURL, prState, prTitle, prBase, prSynced = s.PR.Number, s.PR.URL, s.PR.State, s.PR.Title, s.PR.Base, formatTime(s.PR.SyncedAt)
 	}
-	_, err := q.ExecContext(ctx, "INSERT INTO project_sessions ("+selectColumns("")+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+	_, err := q.ExecContext(ctx, "INSERT INTO project_sessions ("+selectColumns("")+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		s.ID, s.ProjectID, s.OwnerID.String(), s.ProfileID, s.Title, s.Status, s.LastError,
 		s.Harness, s.HarnessSessionID, s.ContainerID, s.Approval, formatTime(s.StartedAt), formatTime(s.StarredAt),
 		prNumber, prURL, prState, prTitle, prBase, prSynced,
-		formatTime(s.CreatedAt), formatTime(s.UpdatedAt))
+		formatTime(s.CreatedAt), formatTime(s.UpdatedAt), s.HarnessKind)
 	return err
 }
 
