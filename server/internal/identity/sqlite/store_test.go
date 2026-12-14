@@ -75,11 +75,14 @@ func TestIdentityLifecycle(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 	page := request("GET", "/web/onboarding", "", "", nil)
-	if page.Code != http.StatusOK || strings.Contains(page.Body.String(), "setup_credential") || strings.Contains(page.Body.String(), `name="name"`) {
+	if page.Code != http.StatusOK || strings.Contains(page.Body.String(), "setup_credential") || !strings.Contains(page.Body.String(), `name="name"`) {
 		t.Fatal("unexpected onboarding fields")
 	}
-	i := identity.BootstrapInput{Email: " ada@Example.com ", Password: " an adequate 🔐 password ", Confirmation: " an adequate 🔐 password "}
-	if w := request("POST", "/api/v1/onboarding", `{"email":"ada@example.com","password":"an adequate password","password_confirmation":"mismatch"}`, "", nil); w.Code != http.StatusBadRequest {
+	i := identity.BootstrapInput{Name: " Ada Lovelace ", Email: " ada@Example.com ", Password: " an adequate 🔐 password ", Confirmation: " an adequate 🔐 password "}
+	if w := request("POST", "/api/v1/onboarding", `{"email":"ada@example.com","password":"an adequate password","password_confirmation":"an adequate password"}`, "", nil); w.Code != http.StatusBadRequest {
+		t.Fatalf("missing name got status %d", w.Code)
+	}
+	if w := request("POST", "/api/v1/onboarding", `{"name":"Ada Lovelace","email":"ada@example.com","password":"an adequate password","password_confirmation":"mismatch"}`, "", nil); w.Code != http.StatusBadRequest {
 		t.Fatalf("mismatched confirmation got status %d", w.Code)
 	}
 	results := make(chan error, 2)
@@ -170,8 +173,26 @@ func TestIdentityLifecycle(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 
-	if w := request("GET", "/api/v1/auth/me", "", pair.Access, nil); w.Code != 200 || strings.Contains(w.Body.String(), "password") {
-		t.Fatal(w.Code)
+	if w := request("GET", "/api/v1/auth/me", "", pair.Access, nil); w.Code != 200 || strings.Contains(w.Body.String(), "password") || !strings.Contains(w.Body.String(), `"name":"Ada Lovelace"`) {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if name, email := repo.GitIdentity(c, p.User.ID); name != "Ada Lovelace" || email != "ada@example.com" {
+		t.Fatalf("default repo.GitIdentity = (%q, %q)", name, email)
+	}
+	if w := request("PATCH", "/api/v1/auth/me", `{"git_author_name":"Ada Bot","git_author_email":"ada@users.noreply.github.com"}`, pair.Access, nil); w.Code != 204 {
+		t.Fatalf("update git author identity got %d: %s", w.Code, w.Body.String())
+	}
+	if name, email := repo.GitIdentity(c, p.User.ID); name != "Ada Bot" || email != "ada@users.noreply.github.com" {
+		t.Fatalf("override repo.GitIdentity = (%q, %q)", name, email)
+	}
+	if w := request("GET", "/api/v1/auth/me", "", pair.Access, nil); w.Code != 200 || !strings.Contains(w.Body.String(), `"git_author_name":"Ada Bot"`) || !strings.Contains(w.Body.String(), `"git_author_email":"ada@users.noreply.github.com"`) {
+		t.Fatalf("GET /me missing git author overrides: %d %s", w.Code, w.Body.String())
+	}
+	if w := request("PATCH", "/api/v1/auth/me", `{"git_author_name":"","git_author_email":""}`, pair.Access, nil); w.Code != 204 {
+		t.Fatalf("clear git author identity got %d: %s", w.Code, w.Body.String())
+	}
+	if name, email := repo.GitIdentity(c, p.User.ID); name != "Ada Lovelace" || email != "ada@example.com" {
+		t.Fatalf("cleared repo.GitIdentity = (%q, %q)", name, email)
 	}
 	if w := request("POST", "/api/v1/auth/logout", "", "", []*http.Cookie{{Name: "mobius_access", Value: pair.Access}}); w.Code != 401 {
 		t.Fatal(w.Code)

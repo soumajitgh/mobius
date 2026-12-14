@@ -334,11 +334,17 @@ func (e SystemStatusStatus) Valid() bool {
 
 // Account defines model for Account.
 type Account struct {
-	Email    openapi_types.Email `json:"email"`
-	Id       openapi_types.UUID  `json:"id"`
-	IsActive bool                `json:"is_active"`
-	Name     string              `json:"name"`
-	Role     AccountRole         `json:"role"`
+	Email openapi_types.Email `json:"email"`
+
+	// GitAuthorEmail Optional Git commit author email override; empty means the account email is used.
+	GitAuthorEmail *string `json:"git_author_email,omitempty"`
+
+	// GitAuthorName Optional Git commit author name override; empty means the account name is used.
+	GitAuthorName *string            `json:"git_author_name,omitempty"`
+	Id            openapi_types.UUID `json:"id"`
+	IsActive      bool               `json:"is_active"`
+	Name          string             `json:"name"`
+	Role          AccountRole        `json:"role"`
 }
 
 // AccountRole defines model for Account.Role.
@@ -982,6 +988,7 @@ type SessionToolContentType string
 // SetupInput defines model for SetupInput.
 type SetupInput struct {
 	Email                openapi_types.Email `json:"email"`
+	Name                 string              `json:"name"`
 	Password             string              `json:"password"`
 	PasswordConfirmation string              `json:"password_confirmation"`
 }
@@ -1030,9 +1037,15 @@ type TokenPair struct {
 
 // UpdateAccountInput defines model for UpdateAccountInput.
 type UpdateAccountInput struct {
-	Email    *openapi_types.Email `json:"email,omitempty"`
-	Name     *string              `json:"name,omitempty"`
-	Password *string              `json:"password,omitempty"`
+	Email *openapi_types.Email `json:"email,omitempty"`
+
+	// GitAuthorEmail Optional Git commit author email override. Pass an empty string to revert to the account email.
+	GitAuthorEmail *string `json:"git_author_email,omitempty"`
+
+	// GitAuthorName Optional Git commit author name override. Pass an empty string to revert to the account name.
+	GitAuthorName *string `json:"git_author_name,omitempty"`
+	Name          *string `json:"name,omitempty"`
+	Password      *string `json:"password,omitempty"`
 }
 
 // UpdateProjectInput defines model for UpdateProjectInput.

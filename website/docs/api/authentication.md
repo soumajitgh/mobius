@@ -9,7 +9,7 @@ Mobius uses short-lived bearer access tokens and rotating refresh tokens. A clie
 
 ## The installation account
 
-A Mobius installation has one account. Until it exists, [`GET /api/v1/onboarding/status`](/docs/reference/onboarding-status) returns `{"initialized": false}` and authenticated operations answer `409 onboarding_required`. Create the account once with [`POST /api/v1/onboarding`](/docs/reference/complete-onboarding), or in the dashboard at `/web/onboarding`. Restrict network access to the server until you do.
+A Mobius installation has one account. Until it exists, [`GET /api/v1/onboarding/status`](/docs/reference/onboarding-status) returns `{"initialized": false}` and authenticated operations answer `409 onboarding_required`. Create the account once with [`POST /api/v1/onboarding`](/docs/reference/complete-onboarding) (supplying your name, email, and password), or in the dashboard at `/web/onboarding`. Restrict network access to the server until you do. Your account name and email also serve as the default Git commit author identity for session sandboxes, and you can override them with [`PATCH /api/v1/auth/me`](/docs/reference/update-account).
 
 ## Get a token pair
 

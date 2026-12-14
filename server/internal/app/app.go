@@ -139,7 +139,8 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	}
 	sessions, err := session.New(ctx, db.Pool, session.Options{
 		Runtime: sandboxes, Workspace: workspace, Projects: projects, Git: gitService,
-		Secrets: secretRegistry, Profiles: llmService,
+		GitIdentity: identityStore.GitIdentity,
+		Secrets:     secretRegistry, Profiles: llmService,
 		TitleGenerator:   session.NewEinoTitleGenerator(llmService, llmService),
 		PRDraftGenerator: session.NewEinoPRDraftGenerator(llmService, llmService),
 		Notifier:         notifier, Logger: logger,

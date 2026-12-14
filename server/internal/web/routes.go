@@ -14,7 +14,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/soumajitgh/mobius/server/internal/gitprovider"
-	authmw "github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/system"
@@ -175,9 +174,8 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 	}
 	// Git providers and LLM configuration have pages of their own; the rest
 	// is here.
-	r.Get("/settings", func(w http.ResponseWriter, r *http.Request) {
-		settings.render(w, r, http.StatusOK, pages.MoreSettings(pages.MoreSettingsView{Email: authmw.Principal(r).User.Email}))
-	})
+	r.Get("/settings", settings.moreSettings)
+	r.With(limit).Post("/settings/account", settings.updateAccountSettings)
 	if gitService != nil {
 		settings.gitRoutes(r, limit)
 	} else {

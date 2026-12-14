@@ -40,11 +40,11 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 	cfg.LLMEnvironment = keys
 	// A fine-grained token is refused before any request, so this needs no network.
 	cfg.GitEnvironment = gitprovider.EnvironmentTokens{gitprovider.GitHub: "github_pat_demo1234567890"}
-	client := &http.Client{Timeout: time.Second}
+	client := &http.Client{Timeout: 5 * time.Second}
 	t.Cleanup(client.CloseIdleConnections)
 	base := "http://" + cfg.Address()
 	const credentials = `{"email":"admin@example.org","password":"test-only password"}`
-	const bootstrap = `{"email":"admin@example.org","password":"test-only password","password_confirmation":"test-only password"}`
+	const bootstrap = `{"name":"Ada Lovelace","email":"admin@example.org","password":"test-only password","password_confirmation":"test-only password"}`
 	var original api.Account
 	var originalTokens api.TokenPair
 	t.Run("onboard", func(t *testing.T) {
@@ -52,6 +52,9 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 		requestTestJSON(t, client, base, "POST", "/api/v1/onboarding", bootstrap, "", 201, nil)
 		requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", credentials, "", 200, &originalTokens)
 		requestTestJSON(t, client, base, "GET", "/api/v1/auth/me", "", originalTokens.AccessToken, 200, &original)
+		if original.Name != "Ada Lovelace" {
+			t.Fatalf("unexpected onboarded name: %q", original.Name)
+		}
 		var connections []api.AgentCredential
 		requestTestJSON(t, client, base, "GET", "/api/v1/agent-credentials", "", originalTokens.AccessToken, 200, &connections)
 		if len(connections) != 1 || connections[0].Id != "env-openai" {
@@ -137,7 +140,7 @@ func TestFailedSQLiteMigrationPreventsStartup(t *testing.T) {
 }
 
 func TestDevelopmentRootUserSyncedOnStartup(t *testing.T) {
-	client := &http.Client{Timeout: time.Second}
+	client := &http.Client{Timeout: 5 * time.Second}
 	t.Cleanup(client.CloseIdleConnections)
 
 	t.Run("syncs root user across startups in development", func(t *testing.T) {

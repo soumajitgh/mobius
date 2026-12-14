@@ -119,7 +119,7 @@ func newMonitoredFixture(t *testing.T, oauth llm.ChatGPTAuthenticator, projects 
 	}
 	ids := identity.New(identitysqlite.New(db.DB), secret, log)
 	const first, password = "first@example.test", "example test password"
-	if err := ids.Bootstrap(ctx, identity.BootstrapInput{Email: first, Password: password, Confirmation: password}); err != nil {
+	if err := ids.Bootstrap(ctx, identity.BootstrapInput{Name: "First Admin", Email: first, Password: password, Confirmation: password}); err != nil {
 		t.Fatal(err)
 	}
 	login := func(email string) adminSession {

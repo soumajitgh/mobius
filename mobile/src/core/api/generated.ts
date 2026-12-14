@@ -1191,6 +1191,7 @@ export interface components {
             api_key: string;
         };
         SetupInput: {
+            name: string;
             /** Format: email */
             email: string;
             password: string;
@@ -1206,6 +1207,10 @@ export interface components {
             /** Format: email */
             email?: string;
             password?: string;
+            /** @description Optional Git commit author name override. Pass an empty string to revert to the account name. */
+            git_author_name?: string;
+            /** @description Optional Git commit author email override. Pass an empty string to revert to the account email. */
+            git_author_email?: string;
         };
         PairInput: {
             code: string;
@@ -1229,6 +1234,10 @@ export interface components {
             /** @enum {string} */
             role: "admin" | "user";
             is_active: boolean;
+            /** @description Optional Git commit author name override; empty means the account name is used. */
+            git_author_name?: string;
+            /** @description Optional Git commit author email override; empty means the account email is used. */
+            git_author_email?: string;
         };
         Health: {
             /** @enum {string} */

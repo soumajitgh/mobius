@@ -145,7 +145,7 @@ func newProjectFixture(t *testing.T) *projectFixture {
 	}
 	users := identity.New(identitysqlite.New(db.DB), make([]byte, 32), log)
 	const email, password = "admin@example.org", "correct horse battery staple"
-	if err := users.Bootstrap(ctx, identity.BootstrapInput{Email: email, Password: password, Confirmation: password}); err != nil {
+	if err := users.Bootstrap(ctx, identity.BootstrapInput{Name: "Admin User", Email: email, Password: password, Confirmation: password}); err != nil {
 		t.Fatal(err)
 	}
 	pair, err := users.Login(ctx, identity.LoginInput{Email: email, Password: password}, "mobius-mobile", "127.0.0.1", false)

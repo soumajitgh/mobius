@@ -9,10 +9,26 @@ import (
 )
 
 type Account struct {
-	ID                uuid.UUID
-	Name, Email, Role string
-	IsActive          bool
-	LastLoginAt       *time.Time
+	ID                            uuid.UUID
+	Name, Email, Role             string
+	GitAuthorName, GitAuthorEmail string
+	IsActive                      bool
+	LastLoginAt                   *time.Time
+}
+
+// GitIdentity returns the effective Git author name and email for commits made
+// on behalf of this account, falling back to the account's name and email when
+// no explicit override is configured.
+func (a Account) GitIdentity() (name, email string) {
+	name = a.GitAuthorName
+	if name == "" {
+		name = a.Name
+	}
+	email = a.GitAuthorEmail
+	if email == "" {
+		email = a.Email
+	}
+	return name, email
 }
 
 type Credentials struct {
@@ -22,11 +38,12 @@ type Credentials struct {
 
 // Changes contains validated account attributes. PasswordHash holds a PHC string.
 type Changes struct {
-	Name, Email, PasswordHash *string
+	Name, Email, PasswordHash     *string
+	GitAuthorName, GitAuthorEmail *string
 }
 
-func newCredentials(email, hash string) Credentials {
-	return Credentials{Account: Account{ID: uuid.New(), Name: "Administrator", Email: email, Role: "admin", IsActive: true}, PasswordHash: hash}
+func newCredentials(name, email, hash string) Credentials {
+	return Credentials{Account: Account{ID: uuid.New(), Name: name, Email: email, Role: "admin", IsActive: true}, PasswordHash: hash}
 }
 
 func (s *Service) Update(c context.Context, id uuid.UUID, i UpdateAccountInput) error {
@@ -36,10 +53,21 @@ func (s *Service) Update(c context.Context, id uuid.UUID, i UpdateAccountInput) 
 	if i.Name != nil {
 		*i.Name = strings.TrimSpace(*i.Name)
 	}
+	if i.GitAuthorName != nil {
+		*i.GitAuthorName = strings.TrimSpace(*i.GitAuthorName)
+	}
+	if i.GitAuthorEmail != nil {
+		*i.GitAuthorEmail = normalizeEmail(*i.GitAuthorEmail)
+	}
 	if e := validate(s.v, i); e != nil {
 		return e
 	}
-	changes := Changes{Name: i.Name, Email: i.Email}
+	changes := Changes{
+		Name:           i.Name,
+		Email:          i.Email,
+		GitAuthorName:  i.GitAuthorName,
+		GitAuthorEmail: i.GitAuthorEmail,
+	}
 	if i.Password != nil {
 		hash := s.passwords.Hash(*i.Password)
 		changes.PasswordHash = &hash
