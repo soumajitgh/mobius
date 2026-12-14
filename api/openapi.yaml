@@ -1277,8 +1277,9 @@ paths:
       summary: List repository sources
       description: >-
         Lists the Git providers whose repositories can be browsed when
-        creating a project, and whether the signed-in account has connected
-        each one. Connect providers from the server dashboard's settings.
+        creating a project, whether the signed-in account has connected each
+        one, and which connected provider is the default. Connect providers
+        from the server dashboard's settings.
       security: [{ Bearer: [] }]
       responses:
         "200":
@@ -1287,6 +1288,27 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/GitSourceList"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/git/default:
+    put:
+      operationId: setDefaultGitProvider
+      tags: [Git]
+      summary: Set default Git provider
+      description: >-
+        Sets the signed-in account's default Git provider for new projects and
+        sessions without a remote. The provider must be supported and have a
+        usable connection.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DefaultGitProviderInput"
+      responses:
+        "204":
+          description: Default Git provider updated.
         default:
           $ref: "#/components/responses/Problem"
   /api/v1/git/sources/{provider}/repositories:
@@ -2089,6 +2111,15 @@ components:
         starred:
           type: boolean
           description: Stars or unstars the project.
+    DefaultGitProviderInput:
+      type: object
+      additionalProperties: false
+      required: [provider]
+      properties:
+        provider:
+          type: string
+          pattern: "^[a-z0-9_-]{1,32}$"
+          description: Connected Git provider ID to set as default, such as github.
     GitSource:
       type: object
       required: [provider, name, connected]
@@ -2099,9 +2130,15 @@ components:
         name:
           type: string
           description: Display name, such as GitHub.
+        host:
+          type: string
+          description: Git host served by this provider, such as github.com.
         connected:
           type: boolean
           description: Whether the account has a usable token for this provider.
+        default:
+          type: boolean
+          description: Whether this connected provider is the account's default Git source.
         login:
           type: string
           description: Account the token belongs to, when connected.

@@ -24,12 +24,14 @@ type GitProviderRow struct {
 	// Expires is blank when the provider reports no expiry.
 	Expires string
 	// Updated is when the token was last saved.
-	Updated  string
-	Status   string
-	Warning  bool
-	Managed  bool
-	Variable string
-	Problem  string
+	Updated       string
+	Status        string
+	Warning       bool
+	Managed       bool
+	Default       bool
+	CanSetDefault bool
+	Variable      string
+	Problem       string
 }
 
 type GitProviderSetup struct {
@@ -47,6 +49,7 @@ type GitSettings struct {
 	Connections []GitProviderRow
 	CanAdd      bool
 	Saved       string
+	Defaulted   string
 	Form        GitProviderSetup
 	DialogOpen  bool
 }
@@ -92,7 +95,7 @@ templ GitProviders(git GitSettings) {
 		} else {
 			<ul class="grid gap-4" aria-label="Connected Git providers">
 				for _, c := range git.Connections {
-					@gitProviderRow(c, c.ID == git.Saved)
+					@gitProviderRow(c, c.ID == git.Saved, c.ID == git.Defaulted)
 				}
 			</ul>
 		}
@@ -100,8 +103,8 @@ templ GitProviders(git GitSettings) {
 	</section>
 }
 
-templ gitProviderRow(c GitProviderRow, saved bool) {
-	<li class={ "git-connection", templ.KV("git-connection-saved", saved) }>
+templ gitProviderRow(c GitProviderRow, saved, defaulted bool) {
+	<li class={ "git-connection", templ.KV("git-connection-saved", saved || defaulted) }>
 		<header class="git-connection-header">
 			<div class="flex min-w-0 items-center gap-3">
 				<span class="llm-logo llm-logo-tile" aria-hidden="true">
@@ -110,6 +113,9 @@ templ gitProviderRow(c GitProviderRow, saved bool) {
 				<div class="min-w-0">
 					<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
 						<h3 class="text-sm font-semibold">{ c.Name }</h3>
+						if c.Default {
+							<span class="badge" data-variant="outline">Default</span>
+						}
 						if c.Warning {
 							<span class="badge" data-variant="destructive">{ c.Status }</span>
 						} else {
@@ -125,10 +131,17 @@ templ gitProviderRow(c GitProviderRow, saved bool) {
 					</p>
 					if saved {
 						<p class="mt-1 text-xs text-muted-foreground" role="status">Token verified and saved.</p>
+					} else if defaulted {
+						<p class="mt-1 text-xs text-muted-foreground" role="status">Set as default Git provider.</p>
 					}
 				</div>
 			</div>
 			<div class="flex flex-wrap items-center gap-2">
+				if c.CanSetDefault {
+					<form method="post" action={ templ.SafeURL("/web/settings/git/" + c.ID + "/default") }>
+						<button class="btn" data-variant="outline" type="submit">Set as default</button>
+					</form>
+				}
 				if !c.Managed {
 					@gitDialogTrigger("/web/settings/git/"+c.ID+"/replace", "btn", "outline") {
 						Replace token
@@ -320,6 +333,11 @@ templ gitProviderPicker(form GitProviderSetup) {
 						class="sr-only"
 						disabled?={ !option.Available }
 						checked?={ option.ID == form.Provider.ID }
+						if option.Available {
+							hx-get={ "/web/settings/git/new?provider=" + option.ID }
+							hx-target="#git-provider-form"
+							hx-swap="outerHTML"
+						}
 						required
 					/>
 					<span class="grid size-7 shrink-0 place-items-center" aria-hidden="true">

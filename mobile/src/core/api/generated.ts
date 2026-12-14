@@ -766,10 +766,30 @@ export interface paths {
         };
         /**
          * List repository sources
-         * @description Lists the Git providers whose repositories can be browsed when creating a project, and whether the signed-in account has connected each one. Connect providers from the server dashboard's settings.
+         * @description Lists the Git providers whose repositories can be browsed when creating a project, whether the signed-in account has connected each one, and which connected provider is the default. Connect providers from the server dashboard's settings.
          */
         get: operations["listGitSources"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/git/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set default Git provider
+         * @description Sets the signed-in account's default Git provider for new projects and sessions without a remote. The provider must be supported and have a usable connection.
+         */
+        put: operations["setDefaultGitProvider"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1143,13 +1163,21 @@ export interface components {
             /** @description Stars or unstars the project. */
             starred?: boolean;
         };
+        DefaultGitProviderInput: {
+            /** @description Connected Git provider ID to set as default, such as github. */
+            provider: string;
+        };
         GitSource: {
             /** @description Provider ID used in repository search paths, such as github. */
             provider: string;
             /** @description Display name, such as GitHub. */
             name: string;
+            /** @description Git host served by this provider, such as github.com. */
+            host?: string;
             /** @description Whether the account has a usable token for this provider. */
             connected: boolean;
+            /** @description Whether this connected provider is the account's default Git source. */
+            default?: boolean;
             /** @description Account the token belongs to, when connected. */
             login?: string;
         };
@@ -2621,6 +2649,29 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["GitSourceList"];
                 };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setDefaultGitProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DefaultGitProviderInput"];
+            };
+        };
+        responses: {
+            /** @description Default Git provider updated. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };

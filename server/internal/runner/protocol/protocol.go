@@ -44,6 +44,16 @@ type GitIdentity struct {
 	Email string `json:"email,omitempty"`
 }
 
+// GitAuth configures the ephemeral GIT_ASKPASS helper inside the session
+// sandbox for a connected Git provider.
+type GitAuth struct {
+	// Username is returned when Git prompts for a username (for example,
+	// "x-access-token" on GitHub or "oauth2" on GitLab).
+	Username string `json:"username,omitempty"`
+	// TokenEnv names the environment variable in Secrets that holds the token.
+	TokenEnv string `json:"token_env,omitempty"`
+}
+
 // StartRequest starts a session host.
 type StartRequest struct {
 	// Session is the Mobius session ID, a canonical UUID.
@@ -68,6 +78,8 @@ type StartRequest struct {
 	Redact []string `json:"redact,omitempty"`
 	// GitUser sets the Git author and committer identity for sandbox commits.
 	GitUser *GitIdentity `json:"git_user,omitempty"`
+	// GitAuth configures GIT_ASKPASS for any connected Git provider.
+	GitAuth *GitAuth `json:"git_auth,omitempty"`
 }
 
 // CommandType names a command a session host reads.

@@ -389,6 +389,12 @@ type CreateSessionInput struct {
 	ProjectId string  `json:"project_id"`
 }
 
+// DefaultGitProviderInput defines model for DefaultGitProviderInput.
+type DefaultGitProviderInput struct {
+	// Provider Connected Git provider ID to set as default, such as github.
+	Provider string `json:"provider"`
+}
+
 // EventPage defines model for EventPage.
 type EventPage struct {
 	Events  []SystemEvent `json:"events"`
@@ -431,6 +437,12 @@ type GitRepositoryList struct {
 type GitSource struct {
 	// Connected Whether the account has a usable token for this provider.
 	Connected bool `json:"connected"`
+
+	// Default Whether this connected provider is the account's default Git source.
+	Default *bool `json:"default,omitempty"`
+
+	// Host Git host served by this provider, such as github.com.
+	Host *string `json:"host,omitempty"`
 
 	// Login Account the token belongs to, when connected.
 	Login *string `json:"login,omitempty"`

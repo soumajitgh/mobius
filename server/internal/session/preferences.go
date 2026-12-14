@@ -31,7 +31,7 @@ func (m *Manager) DefaultHarness(ctx context.Context, owner uuid.UUID) (string, 
 		return "", fmt.Errorf("%w: owner is required", ErrInvalid)
 	}
 	var kind string
-	err := m.db.QueryRowContext(ctx, "SELECT default_harness FROM session_preferences WHERE owner_id=?", owner.String()).Scan(&kind)
+	err := m.db.QueryRowContext(ctx, "SELECT default_harness FROM user_settings WHERE owner_id=?", owner.String()).Scan(&kind)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && !ValidHarness(kind) {
 		return DefaultHarness, nil
 	}
@@ -50,7 +50,7 @@ func (m *Manager) SetDefaultHarness(ctx context.Context, owner uuid.UUID, kind s
 	if !ValidHarness(kind) {
 		return fmt.Errorf("%w: unknown harness", ErrInvalid)
 	}
-	_, err := m.db.ExecContext(ctx, `INSERT INTO session_preferences (owner_id, default_harness, updated_at) VALUES (?, ?, ?)
+	_, err := m.db.ExecContext(ctx, `INSERT INTO user_settings (owner_id, default_harness, updated_at) VALUES (?, ?, ?)
 		ON CONFLICT(owner_id) DO UPDATE SET default_harness=excluded.default_harness, updated_at=excluded.updated_at`,
 		owner.String(), kind, formatTime(time.Now().UTC()))
 	if err != nil {

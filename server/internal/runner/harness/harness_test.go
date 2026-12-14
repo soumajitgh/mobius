@@ -220,3 +220,49 @@ func TestSecretEnvAndGitAskPass(t *testing.T) {
 		t.Fatalf("askpass password = %q, want token", string(passOut))
 	}
 }
+
+func TestSecretEnvCustomProviderGitAskPass(t *testing.T) {
+	scratch := t.TempDir()
+	req := protocol.StartRequest{
+		Secrets: map[string]string{
+			"GITLAB_TOKEN": "glpat_provider_secret_99",
+		},
+		GitAuth: &protocol.GitAuth{
+			Username: "oauth2",
+			TokenEnv: "GITLAB_TOKEN",
+		},
+	}
+	env, err := secretEnv(req, scratch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var askpass string
+	for _, entry := range env {
+		if k, v, _ := strings.Cut(entry, "="); k == "GIT_ASKPASS" {
+			askpass = v
+		}
+	}
+	if askpass == "" {
+		t.Fatal("expected GIT_ASKPASS to be configured for custom provider")
+	}
+
+	cmdUser := exec.Command(askpass, "Username for 'https://gitlab.com':")
+	cmdUser.Env = env
+	userOut, err := cmdUser.Output()
+	if err != nil {
+		t.Fatalf("run askpass username: %v", err)
+	}
+	if strings.TrimSpace(string(userOut)) != "oauth2" {
+		t.Fatalf("askpass username = %q, want oauth2", string(userOut))
+	}
+
+	cmdPass := exec.Command(askpass, "Password for 'https://oauth2@gitlab.com':")
+	cmdPass.Env = env
+	passOut, err := cmdPass.Output()
+	if err != nil {
+		t.Fatalf("run askpass password: %v", err)
+	}
+	if strings.TrimSpace(string(passOut)) != "glpat_provider_secret_99" {
+		t.Fatalf("askpass password = %q, want token", string(passOut))
+	}
+}

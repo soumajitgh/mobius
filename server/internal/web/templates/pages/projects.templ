@@ -10,8 +10,11 @@ const SourceURL = "url"
 
 // ProjectSource is a tab in the repository picker: a connected Git provider or a URL.
 type ProjectSource struct {
-	ID   string
-	Name string
+	ID      string
+	Name    string
+	Login   string
+	Host    string
+	Default bool
 }
 
 type RepositoryOption struct {
@@ -114,7 +117,7 @@ templ NewProjectFields(form NewProjectForm) {
 				</div>
 			</header>
 			if len(form.Sources) > 1 {
-				<div class="source-tabs" role="group" aria-label="Repository source">
+				<div class="source-tabs" role="group" aria-label="Git provider">
 					for _, source := range form.Sources {
 						@refreshButton("switch", source.ID, "source-tab", templ.Attributes{"aria-pressed": fmt.Sprint(source.ID == form.Source.ID)}) {
 							<span class="grid size-5 place-items-center" aria-hidden="true">
@@ -125,6 +128,9 @@ templ NewProjectFields(form NewProjectForm) {
 								}
 							</span>
 							<span>{ source.Name }</span>
+							if source.Default && len(form.Sources) > 2 {
+								<span class="repo-tag">Default</span>
+							}
 						}
 					}
 				</div>
@@ -245,7 +251,12 @@ templ repositoryURLField(form NewProjectForm) {
 
 templ repositoryCombobox(form NewProjectForm) {
 	<div class="repo-combobox" data-combobox>
-		<label for="repository-query" class="text-sm font-medium">{ form.Source.Name } repository</label>
+		<label for="repository-query" class="text-sm font-medium">
+			{ form.Source.Name } repository
+			if form.Source.Login != "" {
+				<span class="font-normal text-muted-foreground">({ "@" + form.Source.Login })</span>
+			}
+		</label>
 		<div class="repo-search">
 			@searchIcon()
 			<input
@@ -260,7 +271,7 @@ templ repositoryCombobox(form NewProjectForm) {
 				aria-autocomplete="list"
 				autocomplete="off"
 				spellcheck="false"
-				placeholder="Search by name or owner"
+				placeholder={ "Search " + form.Source.Name + " by name or owner" }
 				hx-get="/web/projects/new/repositories"
 				hx-trigger="input changed delay:250ms, search"
 				hx-include="closest form"

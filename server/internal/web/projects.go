@@ -142,7 +142,7 @@ func (a projectAdmin) list(w http.ResponseWriter, r *http.Request) {
 }
 
 // sources lists the repository picker tabs: each provider the owner has
-// connected and this server can browse, then a public URL.
+// connected and this server can browse (default provider first), then a public URL.
 func (a projectAdmin) sources(r *http.Request) ([]pages.ProjectSource, error) {
 	var sources []pages.ProjectSource
 	if a.git != nil {
@@ -150,13 +150,29 @@ func (a projectAdmin) sources(r *http.Request) ([]pages.ProjectSource, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, option := range gitProviderCatalog {
-			kind := gitprovider.Kind(option.ID)
-			connected := slices.ContainsFunc(connections, func(c gitprovider.Connection) bool {
+		for _, p := range a.git.Providers() {
+			kind := p.Kind()
+			if !a.git.Browsable(kind) {
+				continue
+			}
+			i := slices.IndexFunc(connections, func(c gitprovider.Connection) bool {
 				return c.Provider == kind && c.Status != gitprovider.StatusInvalid
 			})
-			if connected && a.git.Browsable(kind) {
-				sources = append(sources, pages.ProjectSource{ID: option.ID, Name: option.Name})
+			if i < 0 {
+				continue
+			}
+			c := connections[i]
+			src := pages.ProjectSource{
+				ID:      string(kind),
+				Name:    p.Name(),
+				Login:   c.Login,
+				Host:    p.Host(),
+				Default: c.Default,
+			}
+			if c.Default {
+				sources = append([]pages.ProjectSource{src}, sources...)
+			} else {
+				sources = append(sources, src)
 			}
 		}
 	}

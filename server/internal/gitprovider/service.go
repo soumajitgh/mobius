@@ -37,6 +37,8 @@ type Connection struct {
 	UpdatedAt    time.Time
 	// Managed marks a token synced from EnvironmentVariable(Provider).
 	Managed bool
+	// Default reports whether this connection is the owner's default Git provider.
+	Default bool
 	Status  string
 	// Problem explains a status other than verified.
 	Problem error
@@ -264,7 +266,114 @@ func (s *Service) Connections(ctx context.Context, owner uuid.UUID) ([]Connectio
 		}
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	def, err := s.resolveDefaultProvider(ctx, owner, out)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Default = def != "" && out[i].Provider == def
+	}
+	return out, nil
+}
+
+// DefaultProvider returns the owner's default connected Git provider: the one
+// stored in user_settings if it is connected and usable, otherwise the first
+// usable connected provider in registry order, or empty when none is connected.
+func (s *Service) DefaultProvider(ctx context.Context, owner uuid.UUID) (Kind, error) {
+	if owner == uuid.Nil {
+		return "", nil
+	}
+	connections, err := s.Connections(ctx, owner)
+	if err != nil {
+		return "", err
+	}
+	for _, c := range connections {
+		if c.Default {
+			return c.Provider, nil
+		}
+	}
+	return "", nil
+}
+
+func (s *Service) resolveDefaultProvider(ctx context.Context, owner uuid.UUID, connections []Connection) (Kind, error) {
+	if owner == uuid.Nil || len(connections) == 0 {
+		return "", nil
+	}
+	usable := make(map[Kind]bool, len(connections))
+	for _, c := range connections {
+		if c.Status != StatusInvalid {
+			usable[c.Provider] = true
+		}
+	}
+	if len(usable) == 0 {
+		return "", nil
+	}
+	var stored string
+	err := s.db.QueryRowContext(ctx, "SELECT default_git_provider FROM user_settings WHERE owner_id=?", owner.String()).Scan(&stored)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	if stored != "" && usable[Kind(stored)] {
+		return Kind(stored), nil
+	}
+	for _, p := range s.registry.Providers() {
+		if usable[p.Kind()] {
+			return p.Kind(), nil
+		}
+	}
+	return "", nil
+}
+
+// SetDefaultProvider stores kind as the owner's default Git provider. The
+// provider must be supported and have a usable connection for owner.
+func (s *Service) SetDefaultProvider(ctx context.Context, owner uuid.UUID, kind Kind) error {
+	provider, err := s.registry.Get(kind)
+	if err != nil {
+		return err
+	}
+	if _, _, err := s.tokenFor(ctx, owner, provider); err != nil {
+		return err
+	}
+	now := s.now().UTC().Format(time.RFC3339Nano)
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO user_settings (owner_id, default_git_provider, updated_at)
+		VALUES (?, ?, ?)
+		ON CONFLICT(owner_id) DO UPDATE SET
+			default_git_provider=excluded.default_git_provider,
+			updated_at=excluded.updated_at`,
+		owner.String(), string(kind), now)
+	return err
+}
+
+// ProviderForRemote returns the registered provider whose host matches an
+// HTTPS remote URL.
+func (s *Service) ProviderForRemote(remote string) (Provider, bool) {
+	u, err := url.Parse(remote)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return nil, false
+	}
+	return s.registry.ForHost(u.Host)
+}
+
+// HasConnectionForRemote reports whether owner has a usable token for the
+// provider matching remote, or any usable Git provider when remote is empty.
+func (s *Service) HasConnectionForRemote(ctx context.Context, owner uuid.UUID, remote string) bool {
+	if owner == uuid.Nil {
+		return false
+	}
+	if remote != "" {
+		provider, ok := s.ProviderForRemote(remote)
+		if !ok {
+			return false
+		}
+		_, _, err := s.tokenFor(ctx, owner, provider)
+		return err == nil
+	}
+	def, err := s.DefaultProvider(ctx, owner)
+	return err == nil && def != ""
 }
 
 // Disconnect deletes the owner's token for a provider. A token managed by the
@@ -283,20 +392,23 @@ func (s *Service) Disconnect(ctx context.Context, owner uuid.UUID, kind Kind) er
 	case managed:
 		return ErrManaged
 	}
-	_, err = s.db.ExecContext(ctx, "DELETE FROM git_provider_tokens WHERE owner_id=? AND provider=? AND managed=0", owner.String(), string(kind))
+	if _, err = s.db.ExecContext(ctx, "DELETE FROM git_provider_tokens WHERE owner_id=? AND provider=? AND managed=0", owner.String(), string(kind)); err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, "UPDATE user_settings SET default_git_provider='', updated_at=? WHERE owner_id=? AND default_git_provider=?",
+		s.now().UTC().Format(time.RFC3339Nano), owner.String(), string(kind))
 	return err
 }
 
 // token returns the provider for a Git host and the owner's usable token for it.
 // A token the provider refused counts as not connected.
 func (s *Service) token(ctx context.Context, owner uuid.UUID, host string) (Provider, string, bool, error) {
-	for _, p := range s.registry.Providers() {
-		if p.Host() == host {
-			token, managed, err := s.tokenFor(ctx, owner, p)
-			return p, token, managed, err
-		}
+	p, ok := s.registry.ForHost(host)
+	if !ok {
+		return nil, "", false, ErrNotConnected
 	}
-	return nil, "", false, ErrNotConnected
+	token, managed, err := s.tokenFor(ctx, owner, p)
+	return p, token, managed, err
 }
 
 // tokenFor returns the owner's usable token for a provider.

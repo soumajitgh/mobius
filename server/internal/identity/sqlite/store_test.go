@@ -355,3 +355,62 @@ func TestMigrateToSingleAccount(t *testing.T) {
 		t.Fatal("SQLite accepted a second live account")
 	}
 }
+
+func TestUserSettingsMigrationConsolidatesSettings(t *testing.T) {
+	ctx := t.Context()
+	db, err := database.OpenSQLite(ctx, filepath.Join(t.TempDir(), "user-settings.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Pool.Close()
+	migration, err := migrations.Provider(db.Pool, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Apply up through 20261219010000 (when session_preferences and users.git_author_* still exist).
+	if _, err := migration.UpTo(ctx, 20261219010000); err != nil {
+		t.Fatal(err)
+	}
+	owner := uuid.New()
+	now := time.Now().UTC().Format(database.SQLiteTimestamp)
+	if _, err := db.Pool.ExecContext(ctx, `
+		INSERT INTO users(id,name,email,password_hash,role,git_author_name,git_author_email)
+		VALUES(?,'Ada Lovelace','ada@example.org','unused','admin','Ada Commits','ada@users.noreply.github.com')
+	`, owner.String()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Pool.ExecContext(ctx, `
+		UPDATE instance_state SET initialized=1, initialized_at=?, owner_id=?, updated_at=? WHERE id=1
+	`, now, owner.String(), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Pool.ExecContext(ctx, `
+		INSERT INTO session_preferences(owner_id,default_harness,updated_at) VALUES(?,'codex',?)
+	`, owner.String(), now); err != nil {
+		t.Fatal(err)
+	}
+
+	// Apply the consolidation migration (20261220000000_user_settings.sql).
+	if _, err := migration.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	var harness, gitProvider, gitName, gitEmail string
+	if err := db.Pool.QueryRowContext(ctx, `
+		SELECT default_harness, default_git_provider, git_author_name, git_author_email
+		FROM user_settings WHERE owner_id=?
+	`, owner.String()).Scan(&harness, &gitProvider, &gitName, &gitEmail); err != nil {
+		t.Fatalf("read migrated user_settings: %v", err)
+	}
+	if harness != "codex" || gitProvider != "" || gitName != "Ada Commits" || gitEmail != "ada@users.noreply.github.com" {
+		t.Fatalf("migrated user_settings = (%q, %q, %q, %q)", harness, gitProvider, gitName, gitEmail)
+	}
+	var legacyTables int
+	if err := db.Pool.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE name='session_preferences'`).Scan(&legacyTables); err != nil || legacyTables != 0 {
+		t.Fatalf("session_preferences still exists: count=%d err=%v", legacyTables, err)
+	}
+	repo := identitysqlite.New(db.DB)
+	if name, email := repo.GitIdentity(ctx, owner); name != "Ada Commits" || email != "ada@users.noreply.github.com" {
+		t.Fatalf("repo.GitIdentity after migration = (%q, %q)", name, email)
+	}
+}

@@ -181,6 +181,8 @@ var reservedNames = map[string]struct{}{
 	"GIT_TERMINAL_PROMPT":               {},
 	"MOBIUS_MODEL_KEY":                  {},
 	"MOBIUS_SECRET_TOKEN":               {},
+	"MOBIUS_GIT_AUTH_USER":              {},
+	"MOBIUS_GIT_TOKEN_ENV":              {},
 	"OPENCODE_CONFIG":                   {},
 	"BUN_RUNTIME_TRANSPILER_CACHE_PATH": {},
 	// The Codex ACP adapter reads its configuration, login and executable

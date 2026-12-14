@@ -287,3 +287,80 @@ func TestAdminNewSessionNeedsProfile(t *testing.T) {
 	expect(t, page, 200, "Add an LLM profile to start a session")
 	expect(t, page, 200, `href="/web/settings/llm-profiles/new"`)
 }
+
+type gitlabStub struct{}
+
+func (gitlabStub) Kind() gitprovider.Kind { return "gitlab" }
+func (gitlabStub) Name() string           { return "GitLab" }
+func (gitlabStub) Host() string           { return "gitlab.com" }
+func (gitlabStub) ParseRepository(u *url.URL) (gitprovider.Repository, error) {
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(parts) < 2 {
+		return gitprovider.Repository{}, gitprovider.ErrInvalidRemote
+	}
+	return gitprovider.Repository{Owner: strings.Join(parts[:len(parts)-1], "/"), Name: parts[len(parts)-1]}, nil
+}
+func (gitlabStub) Verify(_ context.Context, tok string) (gitprovider.Account, error) {
+	if tok != "glpat_example1234567890" {
+		return gitprovider.Account{}, gitprovider.ErrRejected
+	}
+	return gitprovider.Account{Login: "gluser", Scopes: []string{"api"}}, nil
+}
+func (gitlabStub) Repository(context.Context, string, gitprovider.Repository) (gitprovider.RepositoryInfo, error) {
+	return gitprovider.RepositoryInfo{DefaultBranch: "main"}, nil
+}
+func (gitlabStub) AuthHeader(tok string) string { return "Authorization: Bearer " + tok }
+func (gitlabStub) Repositories(_ context.Context, _ string, query string, limit int) ([]gitprovider.RepositorySummary, error) {
+	repos := []gitprovider.RepositorySummary{
+		{Repository: gitprovider.Repository{Owner: "acme/team", Name: "backend"}, Description: "GitLab service", DefaultBranch: "main"},
+	}
+	return gitprovider.RankRepositories(repos, query, limit), nil
+}
+func (gitlabStub) CloneURL(repo gitprovider.Repository) string {
+	return "https://gitlab.com/" + repo.String() + ".git"
+}
+
+func TestAdminMultiGitProviderDefaultAndProjectSelector(t *testing.T) {
+	f := newFixtureWithGit(t, nil, withProjects, nil, gitStub{}, gitlabStub{})
+	if _, err := f.git.Connect(t.Context(), f.first.owner, gitprovider.GitHub, gitToken); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.git.Connect(t.Context(), f.first.owner, "gitlab", "glpat_example1234567890"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Settings page shows Default badge on GitHub and Set as default action on GitLab.
+	settingsPage := f.request("GET", "/web/settings/git", f.first, nil, false)
+	expect(t, settingsPage, 200, "Default")
+	expect(t, settingsPage, 200, `action="/web/settings/git/gitlab/default"`)
+
+	// Set GitLab as the default Git provider.
+	setDef := f.request("POST", "/web/settings/git/gitlab/default", f.first, nil, false)
+	if setDef.Code != 303 || setDef.Header().Get("Location") != "/web/settings/git?default=gitlab" {
+		t.Fatalf("set default provider = %d %q", setDef.Code, setDef.Header().Get("Location"))
+	}
+	expect(t, f.request("GET", "/web/settings/git?default=gitlab", f.first, nil, false), 200, "Set as default Git provider.")
+
+	// New project page defaults to GitLab (the default provider) and lists GitLab projects.
+	const page = "/web/projects/new"
+	w := f.request("GET", page, f.first, nil, false)
+	expect(t, w, 200, `name="source" value="gitlab"`)
+	expect(t, w, 200, `name="switch" value="gitlab"`)
+	expect(t, w, 200, `name="switch" value="github"`)
+	expect(t, w, 200, `name="switch" value="url"`)
+	expect(t, w, 200, `name="pick" value="acme/team/backend"`)
+	expect(t, w, 200, "Default")
+
+	// Switching to GitHub dynamically updates the repository selector to GitHub repositories.
+	switched := f.request("GET", page+"?source=gitlab&switch=github", f.first, nil, true)
+	expect(t, switched, 200, `name="source" value="github"`)
+	expect(t, switched, 200, `name="pick" value="octocat/website"`)
+	if strings.Contains(switched.Body.String(), "acme/team/backend") {
+		t.Fatal("switching to GitHub kept GitLab repositories")
+	}
+
+	// Switching to Public URL swaps to the HTTPS URL field.
+	urlMode := f.request("GET", page+"?source=github&switch=url", f.first, nil, true)
+	expect(t, urlMode, 200, `name="source" value="url"`)
+	expect(t, urlMode, 200, `name="repository_url"`)
+}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/server/internal/gitdiff"
 	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 )
@@ -204,8 +205,11 @@ func summarizeChangesForDraft(changes Changes) string {
 			}
 			fmt.Fprintf(&b, "  %s\n", h.Header())
 			for _, l := range h.Lines {
-				if l.Op == "+" || l.Op == "-" {
-					fmt.Fprintf(&b, "  %s%s\n", l.Op, l.Text)
+				switch l.Op {
+				case gitdiff.Add:
+					fmt.Fprintf(&b, "  +%s\n", l.Text)
+				case gitdiff.Remove:
+					fmt.Fprintf(&b, "  -%s\n", l.Text)
 				}
 				if b.Len() >= maxPRDraftInput {
 					return b.String()

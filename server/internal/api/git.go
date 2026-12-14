@@ -27,26 +27,36 @@ type GitBrowser interface {
 	Repositories(ctx context.Context, owner uuid.UUID, kind gitprovider.Kind, query string, limit int) ([]gitprovider.RepositorySummary, error)
 }
 
+// gitDefaultSetter is optionally implemented by GitBrowser (gitprovider.Service)
+// to persist the account's default Git provider.
+type gitDefaultSetter interface {
+	SetDefaultProvider(ctx context.Context, owner uuid.UUID, kind gitprovider.Kind) error
+}
+
 const (
 	gitSourcesPath       = "/api/v1/git/sources"
+	gitDefaultPath       = "/api/v1/git/default"
 	defaultRepositories  = 20
 	maxRepositories      = 50
 	maxRepositoryQuery   = 200
 	repositoriesTemplate = gitSourcesPath + "/{provider}/repositories"
 )
 
-var providerID = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
+var providerID = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
 
 // GitRoutes mounts the authenticated repository picker: the Git providers an
-// account can browse, and repository search on one of them.
+// account can browse, repository search on one of them, and default provider
+// selection.
 func GitRoutes(r chi.Router, git GitBrowser, auth, readLimit func(http.Handler) http.Handler, logger *zap.SugaredLogger) {
 	h := gitHandlers{git: git, logger: logger}
-	reads := r.With(auth)
+	authed := r.With(auth)
+	reads := authed
 	if readLimit != nil {
 		reads = reads.With(readLimit)
 	}
 	reads.Get(gitSourcesPath, h.sources)
 	reads.Get(repositoriesTemplate, h.repositories)
+	authed.Put(gitDefaultPath, h.setDefault)
 }
 
 type gitHandlers struct {
@@ -70,12 +80,17 @@ func (h gitHandlers) sources(w http.ResponseWriter, r *http.Request) {
 		if !h.git.Browsable(p.Kind()) {
 			continue
 		}
-		source := GitSource{Provider: string(p.Kind()), Name: p.Name()}
+		host := p.Host()
+		source := GitSource{Provider: string(p.Kind()), Name: p.Name(), Host: &host}
 		i := slices.IndexFunc(connections, func(c gitprovider.Connection) bool {
 			return c.Provider == p.Kind() && c.Status != gitprovider.StatusInvalid
 		})
 		if i >= 0 {
 			source.Connected = true
+			if connections[i].Default {
+				isDefault := true
+				source.Default = &isDefault
+			}
 			if login := connections[i].Login; login != "" {
 				source.Login = &login
 			}
@@ -83,6 +98,29 @@ func (h gitHandlers) sources(w http.ResponseWriter, r *http.Request) {
 		out.Sources = append(out.Sources, source)
 	}
 	writeJSON(w, out)
+}
+
+func (h gitHandlers) setDefault(w http.ResponseWriter, r *http.Request) {
+	setter, ok := h.git.(gitDefaultSetter)
+	if !ok {
+		WriteProblem(w, http.StatusNotFound, "not_found")
+		return
+	}
+	input, err := decode[DefaultGitProviderInput](w, r)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	kind := strings.TrimSpace(input.Provider)
+	if !providerID.MatchString(kind) {
+		failure(w, identity.Fields{"provider": "invalid"})
+		return
+	}
+	if err := setter.SetDefaultProvider(r.Context(), middleware.Principal(r).User.ID, gitprovider.Kind(kind)); err != nil {
+		h.fail(w, kind, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h gitHandlers) repositories(w http.ResponseWriter, r *http.Request) {

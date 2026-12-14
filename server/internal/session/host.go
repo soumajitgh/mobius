@@ -237,9 +237,15 @@ type gitIdentityProvider interface {
 	GitIdentity(ctx context.Context, owner uuid.UUID, remote string) (name, email string)
 }
 
-// attachSecrets resolves runtime secrets and Git author identity for the
-// session and attaches them to launch. Failures are logged without blocking
-// startup of sessions that do not need secrets.
+// sandboxGitAuthProvider is optionally implemented by GitCredentials to supply
+// provider-specific GIT_ASKPASS credentials for sandbox sessions.
+type sandboxGitAuthProvider interface {
+	SandboxGitAuth(ctx context.Context, owner uuid.UUID, remote string) (*gitprovider.GitAuthSpec, error)
+}
+
+// attachSecrets resolves runtime secrets, Git HTTPS auth, and Git author
+// identity for the session and attaches them to launch. Failures are logged
+// without blocking startup of sessions that do not need secrets.
 func (m *Manager) attachSecrets(ctx context.Context, s Session, launch *protocol.StartRequest) {
 	var repoURL string
 	if m.projects != nil {
@@ -259,6 +265,13 @@ func (m *Manager) attachSecrets(ctx context.Context, s Session, launch *protocol
 		} else if bundle != nil {
 			launch.Secrets = bundle.Env()
 			launch.Redact = bundle.Values()
+		}
+	}
+	if authp, ok := m.git.(sandboxGitAuthProvider); ok {
+		if spec, err := authp.SandboxGitAuth(ctx, s.OwnerID, repoURL); err != nil {
+			m.logger.Warnw("resolve sandbox git auth", "session", s.ID, "error", err)
+		} else if spec != nil {
+			launch.GitAuth = &protocol.GitAuth{Username: spec.Username, TokenEnv: spec.TokenEnv}
 		}
 	}
 	var gitName, gitEmail string

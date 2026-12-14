@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	"github.com/soumajitgh/mobius/server/internal/metrics"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
@@ -19,20 +18,17 @@ import (
 
 const sessionMetricsSpan = 5 * time.Minute
 
-func (h sessionHandlers) hasGitHub(ctx context.Context, owner uuid.UUID) bool {
+func (h sessionHandlers) hasGitConnection(ctx context.Context, owner uuid.UUID, projectID string) bool {
 	if h.Git == nil {
 		return false
 	}
-	conns, err := h.Git.Connections(ctx, owner)
-	if err != nil {
-		return false
-	}
-	for _, c := range conns {
-		if c.Provider == gitprovider.GitHub && c.Status != gitprovider.StatusInvalid {
-			return true
+	var repoURL string
+	if h.Projects != nil && projectID != "" {
+		if p, err := h.Projects.Get(ctx, projectID); err == nil && p != nil {
+			repoURL = p.RepositoryURL
 		}
 	}
-	return false
+	return h.Git.HasConnectionForRemote(ctx, owner, repoURL)
 }
 
 func gitCommitsView(commits []session.GitCommit) []SessionGitCommit {
@@ -69,7 +65,7 @@ func (h sessionHandlers) getPR(w http.ResponseWriter, r *http.Request) {
 		Branch:       protocol.Branch(s.ID),
 		Base:         base,
 		Busy:         busy,
-		GitConnected: h.hasGitHub(r.Context(), s.OwnerID),
+		GitConnected: h.hasGitConnection(r.Context(), s.OwnerID, s.ProjectID),
 		PullRequest:  pullRequestView(s.PR),
 		Commits:      []SessionGitCommit{},
 	}

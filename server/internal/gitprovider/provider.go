@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/soumajitgh/mobius/server/internal/secretstore"
 )
 
 // Kind identifies a Git hosting provider.
@@ -133,6 +135,32 @@ type PullRequestReader interface {
 	PullRequest(ctx context.Context, token string, repo Repository, number int) (*PullRequest, error)
 }
 
+// GitAuthSpec describes how Git inside a session sandbox authenticates HTTPS
+// operations for a provider without writing tokens into .git/config.
+type GitAuthSpec struct {
+	// Username is the HTTP Basic username GIT_ASKPASS supplies (for example,
+	// "x-access-token" on GitHub, "oauth2" on GitLab, "x-token-auth" on Bitbucket).
+	Username string
+	// TokenEnv is the environment variable name holding the provider's token
+	// (for example, "GITHUB_TOKEN" or "GITLAB_TOKEN").
+	TokenEnv string
+}
+
+// SandboxCredentials is optionally implemented by providers that inject
+// credentials and Git HTTPS auth metadata into session sandboxes.
+type SandboxCredentials interface {
+	// SandboxSecrets returns the environment secrets to inject for token.
+	SandboxSecrets(token string) []secretstore.ResolvedSecret
+	// GitAuth returns the GIT_ASKPASS username and token variable for HTTPS Git.
+	GitAuth() GitAuthSpec
+}
+
+// IdentityFormatter is optionally implemented by providers that can derive a
+// fallback Git commit author identity from an account login.
+type IdentityFormatter interface {
+	GitIdentity(login string) (name, email string)
+}
+
 // Registry lists the providers this server supports, in display order.
 type Registry struct{ providers []Provider }
 
@@ -152,6 +180,17 @@ func (r *Registry) Get(kind Kind) (Provider, error) {
 		}
 	}
 	return nil, ErrUnsupported
+}
+
+// ForHost finds the registered provider matching host (case-insensitive).
+func (r *Registry) ForHost(host string) (Provider, bool) {
+	host = strings.ToLower(strings.TrimSpace(host))
+	for _, p := range r.providers {
+		if strings.EqualFold(p.Host(), host) {
+			return p, true
+		}
+	}
+	return nil, false
 }
 
 // HTTPAuth carries Git configuration that adds an authorization header to
