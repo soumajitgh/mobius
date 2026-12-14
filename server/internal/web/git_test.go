@@ -204,15 +204,21 @@ func TestAdminGitLabAndGiteaCustomHost(t *testing.T) {
 
 	giteaForm := f.request("GET", add+"?provider=gitea", f.first, nil, true)
 	expect(t, giteaForm, 200, `value="gitea" class="sr-only" checked`)
+	expect(t, giteaForm, 200, `<details class="project-advanced"><summary>Advanced settings</summary>`)
 	expect(t, giteaForm, 200, `name="host"`)
 	expect(t, giteaForm, 200, `placeholder="gitea.com"`)
+	expect(t, giteaForm, 200, `fill="#E24329"`)
+	expect(t, giteaForm, 200, `fill="#609926"`)
+	expect(t, giteaForm, 200, `fill="#2684FF"`)
+	expect(t, giteaForm, 200, `fill="#0078D7"`)
 
-	// Invalid custom host shows a field error and preserves the typed value.
+	// Invalid custom host opens the Advanced settings dropdown, shows a field error, and preserves the typed value.
 	badHost := f.request("POST", connect, f.first, url.Values{
 		"provider": {"gitea"},
 		"host":     {"http://insecure.local"},
 		"token":    {"gitea_valid_token_9876"},
 	}, true)
+	expect(t, badHost, 200, `<details class="project-advanced" open><summary>Advanced settings</summary>`)
 	expect(t, badHost, 200, "Enter a valid HTTPS hostname")
 	expect(t, badHost, 200, `value="http://insecure.local"`)
 
@@ -230,7 +236,8 @@ func TestAdminGitLabAndGiteaCustomHost(t *testing.T) {
 	expect(t, page, 200, `<span class="font-medium text-foreground">@bob</span> on git.corp.example`)
 	expect(t, page, 200, `<dd class="font-mono">git.corp.example</dd>`)
 
-	// Replace dialog prefills the saved custom host.
+	// Replace dialog opens Advanced settings and prefills the saved custom host.
 	replace := f.request("GET", settings+"/gitea/replace", f.first, nil, true)
+	expect(t, replace, 200, `<details class="project-advanced" open><summary>Advanced settings</summary>`)
 	expect(t, replace, 200, `name="host" value="git.corp.example"`)
 }
