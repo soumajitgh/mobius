@@ -72,6 +72,9 @@ type Options struct {
 	Projects  Projects
 	// Git, if set, lets sessions clone private repositories.
 	Git GitCredentials
+	// GitIdentity, if set, returns the owner's configured Git author name and
+	// email for commits made inside session sandboxes.
+	GitIdentity func(ctx context.Context, owner uuid.UUID) (name, email string)
 	// Secrets, if set, resolves runtime secrets (such as Git provider tokens
 	// and user/project secrets) to inject into each session host.
 	Secrets  *secretstore.Registry
@@ -93,18 +96,19 @@ type Options struct {
 }
 
 type Manager struct {
-	db        *sql.DB
-	runtime   Runtime
-	workspace Workspace
-	projects  Projects
-	git       GitCredentials
-	secrets   *secretstore.Registry
-	profiles  llm.ProfileResolver
-	harnesses map[string]Harness
-	notifier  Notifier
-	namer     TitleGenerator
-	prDrafter PRDraftGenerator
-	logger    *zap.SugaredLogger
+	db          *sql.DB
+	runtime     Runtime
+	workspace   Workspace
+	projects    Projects
+	git         GitCredentials
+	gitIdentity func(ctx context.Context, owner uuid.UUID) (name, email string)
+	secrets     *secretstore.Registry
+	profiles    llm.ProfileResolver
+	harnesses   map[string]Harness
+	notifier    Notifier
+	namer       TitleGenerator
+	prDrafter   PRDraftGenerator
+	logger      *zap.SugaredLogger
 
 	ctx  context.Context
 	stop context.CancelFunc
@@ -151,7 +155,7 @@ func New(ctx context.Context, db *sql.DB, opts Options) (*Manager, error) {
 	}
 	base, stop := context.WithCancel(context.WithoutCancel(ctx))
 	m := &Manager{
-		db: db, runtime: opts.Runtime, workspace: opts.Workspace, projects: opts.Projects, git: opts.Git, secrets: opts.Secrets, profiles: opts.Profiles, harnesses: opts.Harnesses, notifier: opts.Notifier, namer: opts.TitleGenerator, prDrafter: opts.PRDraftGenerator, logger: opts.Logger,
+		db: db, runtime: opts.Runtime, workspace: opts.Workspace, projects: opts.Projects, git: opts.Git, gitIdentity: opts.GitIdentity, secrets: opts.Secrets, profiles: opts.Profiles, harnesses: opts.Harnesses, notifier: opts.Notifier, namer: opts.TitleGenerator, prDrafter: opts.PRDraftGenerator, logger: opts.Logger,
 		ctx: base, stop: stop, starts: map[string]chan struct{}{}, turns: map[string]*turn{},
 		hosts: map[string]*host{}, switching: map[string]bool{}, termGrace: opts.TerminalGrace,
 	}

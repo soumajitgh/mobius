@@ -261,10 +261,23 @@ func (m *Manager) attachSecrets(ctx context.Context, s Session, launch *protocol
 			launch.Redact = bundle.Values()
 		}
 	}
-	if idp, ok := m.git.(gitIdentityProvider); ok && repoURL != "" {
-		if name, email := idp.GitIdentity(ctx, s.OwnerID, repoURL); name != "" || email != "" {
-			launch.GitUser = &protocol.GitIdentity{Name: name, Email: email}
+	var gitName, gitEmail string
+	if m.gitIdentity != nil {
+		gitName, gitEmail = m.gitIdentity(ctx, s.OwnerID)
+	}
+	if (gitName == "" || gitEmail == "") && repoURL != "" {
+		if idp, ok := m.git.(gitIdentityProvider); ok {
+			pName, pEmail := idp.GitIdentity(ctx, s.OwnerID, repoURL)
+			if gitName == "" {
+				gitName = pName
+			}
+			if gitEmail == "" {
+				gitEmail = pEmail
+			}
 		}
+	}
+	if gitName != "" || gitEmail != "" {
+		launch.GitUser = &protocol.GitIdentity{Name: gitName, Email: gitEmail}
 	}
 }
 

@@ -278,7 +278,7 @@ func TestMonitoringAuthLifecycle(t *testing.T) {
 	users := identity.New(identitysqlite.New(db.DB), make([]byte, 32), log)
 	const email, password = "admin@example.org", "correct horse battery staple"
 	if err := users.Bootstrap(ctx, identity.BootstrapInput{
-		Email: email, Password: password, Confirmation: password,
+		Name: "Admin User", Email: email, Password: password, Confirmation: password,
 	}); err != nil {
 		t.Fatal(err)
 	}

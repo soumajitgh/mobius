@@ -16,6 +16,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/project"
+	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 	"github.com/soumajitgh/mobius/server/migrations"
 )
 
@@ -205,4 +206,83 @@ func TestParseGitMeta(t *testing.T) {
 	if log != "a1b2c3d docs: update README" {
 		t.Fatalf("commitLog = %q", log)
 	}
+}
+
+type stubIdentityGit struct {
+	name, email string
+}
+
+func (s stubIdentityGit) RepositoryAuth(context.Context, uuid.UUID, string) (*gitprovider.HTTPAuth, error) {
+	return nil, nil
+}
+
+func (s stubIdentityGit) GitIdentity(context.Context, uuid.UUID, string) (string, string) {
+	return s.name, s.email
+}
+
+func TestAttachSecretsGitIdentityPrecedence(t *testing.T) {
+	db, owner, projectID := openTestPRDB(t)
+	sess := Session{ID: "sess-id", ProjectID: projectID, OwnerID: owner}
+
+	t.Run("user identity overrides provider identity", func(t *testing.T) {
+		mgr, err := New(t.Context(), db, Options{
+			Runtime:  noopRuntime{},
+			Profiles: noopProfiles{},
+			Projects: stubProjects{p: &project.Project{ID: projectID, RepositoryURL: "https://github.com/octocat/app.git"}},
+			Git:      stubIdentityGit{name: "octocat", email: "octocat@users.noreply.github.com"},
+			GitIdentity: func(context.Context, uuid.UUID) (string, string) {
+				return "Ada Lovelace", "ada@example.org"
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer mgr.Close()
+
+		var launch protocol.StartRequest
+		mgr.attachSecrets(t.Context(), sess, &launch)
+		if launch.GitUser == nil || launch.GitUser.Name != "Ada Lovelace" || launch.GitUser.Email != "ada@example.org" {
+			t.Fatalf("GitUser = %+v", launch.GitUser)
+		}
+	})
+
+	t.Run("user identity works without repository URL", func(t *testing.T) {
+		mgr, err := New(t.Context(), db, Options{
+			Runtime:  noopRuntime{},
+			Profiles: noopProfiles{},
+			Projects: stubProjects{p: &project.Project{ID: projectID, RepositoryURL: ""}},
+			GitIdentity: func(context.Context, uuid.UUID) (string, string) {
+				return "Ada Lovelace", "ada@example.org"
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer mgr.Close()
+
+		var launch protocol.StartRequest
+		mgr.attachSecrets(t.Context(), sess, &launch)
+		if launch.GitUser == nil || launch.GitUser.Name != "Ada Lovelace" || launch.GitUser.Email != "ada@example.org" {
+			t.Fatalf("GitUser = %+v", launch.GitUser)
+		}
+	})
+
+	t.Run("falls back to provider identity when user identity is absent", func(t *testing.T) {
+		mgr, err := New(t.Context(), db, Options{
+			Runtime:  noopRuntime{},
+			Profiles: noopProfiles{},
+			Projects: stubProjects{p: &project.Project{ID: projectID, RepositoryURL: "https://github.com/octocat/app.git"}},
+			Git:      stubIdentityGit{name: "octocat", email: "octocat@users.noreply.github.com"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer mgr.Close()
+
+		var launch protocol.StartRequest
+		mgr.attachSecrets(t.Context(), sess, &launch)
+		if launch.GitUser == nil || launch.GitUser.Name != "octocat" || launch.GitUser.Email != "octocat@users.noreply.github.com" {
+			t.Fatalf("GitUser = %+v", launch.GitUser)
+		}
+	})
 }

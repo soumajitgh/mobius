@@ -49,7 +49,7 @@ func TestOpenAIProviderConnection(t *testing.T) {
 	}
 	users := identity.New(identitysqlite.New(db.DB), key, log)
 	const adminEmail, password = "admin@example.org", "example test password"
-	if err := users.Bootstrap(ctx, identity.BootstrapInput{Email: adminEmail, Password: password, Confirmation: password}); err != nil {
+	if err := users.Bootstrap(ctx, identity.BootstrapInput{Name: "Admin User", Email: adminEmail, Password: password, Confirmation: password}); err != nil {
 		t.Fatal(err)
 	}
 	signIn := func(email string) (identity.Pair, identity.Principal) {

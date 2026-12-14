@@ -105,6 +105,7 @@ func forms(r chi.Router, s *identity.Service, limit func(http.Handler) http.Hand
 	for _, page := range []string{"onboarding", "signin"} {
 		handler := func(w http.ResponseWriter, r *http.Request) {
 			fields := identity.Fields{}
+			values := map[string]string{}
 			msg := ""
 			on := page == "onboarding"
 			if r.Method == "POST" {
@@ -114,9 +115,16 @@ func forms(r chi.Router, s *identity.Service, limit func(http.Handler) http.Hand
 					return
 				}
 				v := r.PostForm
+				values["name"] = strings.TrimSpace(v.Get("name"))
+				values["email"] = strings.TrimSpace(v.Get("email"))
 				var e error
 				if on {
-					e = s.Bootstrap(r.Context(), identity.BootstrapInput{Email: v.Get("email"), Password: v.Get("password"), Confirmation: v.Get("password_confirmation")})
+					e = s.Bootstrap(r.Context(), identity.BootstrapInput{
+						Name:         v.Get("name"),
+						Email:        v.Get("email"),
+						Password:     v.Get("password"),
+						Confirmation: v.Get("password_confirmation"),
+					})
 					if e == nil {
 						redirect(w, r, "signin")
 						return
@@ -145,7 +153,7 @@ func forms(r chi.Router, s *identity.Service, limit func(http.Handler) http.Hand
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
 				w.WriteHeader(status)
 			}
-			_ = pages.IdentityForm(on, msg, fields).Render(r.Context(), w)
+			_ = pages.IdentityForm(on, msg, values, fields).Render(r.Context(), w)
 		}
 		r.Get("/"+page, handler)
 		r.With(limit).Post("/"+page, handler)

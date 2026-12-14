@@ -148,7 +148,7 @@ func (s *Store) Open(c context.Context, u identity.Credentials, id uuid.UUID, ha
 	})
 }
 func current(db *gorm.DB, id uuid.UUID) (u identity.Account, e error) {
-	e = db.Table("users").Select("users.id,users.name,users.email,users.role,users.is_active").Joins("JOIN sessions ON sessions.user_id=users.id").Where("sessions.id=? AND revoked_at IS NULL AND expires_at>? AND is_active AND deleted_at IS NULL AND users.id=(SELECT owner_id FROM instance_state WHERE id=1)", id, time.Now().UTC().Format(database.SQLiteTimestamp)).Take(&u).Error
+	e = db.Table("users").Select("users.id,users.name,users.email,users.role,users.is_active,users.git_author_name,users.git_author_email").Joins("JOIN sessions ON sessions.user_id=users.id").Where("sessions.id=? AND revoked_at IS NULL AND expires_at>? AND is_active AND deleted_at IS NULL AND users.id=(SELECT owner_id FROM instance_state WHERE id=1)", id, time.Now().UTC().Format(database.SQLiteTimestamp)).Take(&u).Error
 	if errors.Is(e, gorm.ErrRecordNotFound) {
 		e = identity.ErrDenied
 	}
@@ -200,6 +200,23 @@ func (s *Store) Owner(c context.Context) (u identity.Account, e error) {
 	return
 }
 
+// GitIdentity returns the effective Git author name and email configured for
+// owner, falling back to the account's name and email when no override is set.
+func (s *Store) GitIdentity(c context.Context, owner uuid.UUID) (name, email string) {
+	if owner == uuid.Nil {
+		return "", ""
+	}
+	var u identity.Account
+	err := accounts(s.db.WithContext(c)).
+		Select("id,name,email,git_author_name,git_author_email").
+		Where("id=?", owner).
+		Take(&u).Error
+	if err != nil {
+		return "", ""
+	}
+	return u.GitIdentity()
+}
+
 func (s *Store) Update(c context.Context, id uuid.UUID, change identity.Changes) error {
 	return s.db.WithContext(c).Transaction(func(tx *gorm.DB) error {
 		now := time.Now().UTC().Format(database.SQLiteTimestamp)
@@ -209,6 +226,12 @@ func (s *Store) Update(c context.Context, id uuid.UUID, change identity.Changes)
 		}
 		if change.Email != nil {
 			values["email"] = *change.Email
+		}
+		if change.GitAuthorName != nil {
+			values["git_author_name"] = *change.GitAuthorName
+		}
+		if change.GitAuthorEmail != nil {
+			values["git_author_email"] = *change.GitAuthorEmail
 		}
 		if change.PasswordHash != nil {
 			values["password_hash"] = *change.PasswordHash

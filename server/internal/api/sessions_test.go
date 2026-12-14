@@ -465,7 +465,7 @@ func newSessionsFixture(t *testing.T) *sessionsFixture {
 	idStore := identitysqlite.New(db.DB)
 	idSvc := identity.New(idStore, secret, zap.NewNop().Sugar())
 	if err := idSvc.Bootstrap(ctx, identity.BootstrapInput{
-		Email: "dev@example.com", Password: "password123", Confirmation: "password123",
+		Name: "Dev User", Email: "dev@example.com", Password: "password123", Confirmation: "password123",
 	}); err != nil {
 		t.Fatal(err)
 	}

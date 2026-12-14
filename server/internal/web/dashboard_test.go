@@ -3,6 +3,7 @@ package web_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -32,8 +33,30 @@ func TestDashboardAndSidebar(t *testing.T) {
 	more := f.request("GET", "/web/settings", f.first, nil, false)
 	expect(t, more, 200, "<title>Mobius · More settings</title>")
 	expect(t, more, 200, `href="/web/settings" class="admin-nav-link" title="More settings" aria-current="page"`)
+	expect(t, more, 200, "Account and Git author identity")
+	expect(t, more, 200, `value="First Admin"`)
 	expect(t, more, 200, "Danger zone")
 	expect(t, more, 200, `<form method="post" action="/web/logout"><button class="btn danger-zone-button"`)
+
+	saved := f.request("POST", "/web/settings/account", f.first, url.Values{
+		"name":             {"Ada Lovelace"},
+		"git_author_name":  {"Ada Commits"},
+		"git_author_email": {"ada@users.noreply.github.com"},
+	}, false)
+	if saved.Code != http.StatusSeeOther || saved.Header().Get("Location") != "/web/settings?saved=1#account" {
+		t.Fatalf("save account settings = %d (%s): %s", saved.Code, saved.Header().Get("Location"), saved.Body.String())
+	}
+	reloaded := f.request("GET", "/web/settings?saved=1", f.first, nil, false)
+	expect(t, reloaded, 200, "Account and Git author settings saved.")
+	expect(t, reloaded, 200, `value="Ada Lovelace"`)
+	expect(t, reloaded, 200, `value="Ada Commits"`)
+	expect(t, reloaded, 200, `value="ada@users.noreply.github.com"`)
+
+	bad := f.request("POST", "/web/settings/account", f.first, url.Values{
+		"name":             {"Ada Lovelace"},
+		"git_author_email": {"not-an-email"},
+	}, false)
+	expect(t, bad, http.StatusUnprocessableEntity, "Enter a valid email address or leave blank.")
 	if w := f.request("GET", "/settings", f.first, nil, false); w.Code != 307 || w.Header().Get("Location") != "/web/settings" {
 		t.Fatal("settings shortcut did not redirect to More settings")
 	}

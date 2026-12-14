@@ -14,6 +14,7 @@ import (
 
 // Keep incoming email as a string so the identity service can normalize it before validation.
 type bootstrapRequest struct {
+	Name         string `json:"name"`
 	Email        string `json:"email"`
 	Password     string `json:"password"`
 	Confirmation string `json:"password_confirmation"`
@@ -71,7 +72,16 @@ func endpoint(code int, f action) http.HandlerFunc {
 }
 
 func view(u identity.Account) Account {
-	return Account{Id: u.ID, Name: u.Name, Email: openapi_types.Email(u.Email), Role: AccountRole(u.Role), IsActive: u.IsActive}
+	out := Account{Id: u.ID, Name: u.Name, Email: openapi_types.Email(u.Email), Role: AccountRole(u.Role), IsActive: u.IsActive}
+	if u.GitAuthorName != "" {
+		v := u.GitAuthorName
+		out.GitAuthorName = &v
+	}
+	if u.GitAuthorEmail != "" {
+		v := u.GitAuthorEmail
+		out.GitAuthorEmail = &v
+	}
+	return out
 }
 
 func tokenView(pair identity.Pair) TokenPair {
@@ -131,14 +141,22 @@ func Identity(r chi.Router, s *identity.Service, limit func(http.Handler) http.H
 	}))
 	protected.Patch("/api/v1/auth/me", endpoint(204, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		i, err := decode[struct {
-			Name     *string `json:"name"`
-			Email    *string `json:"email"`
-			Password *string `json:"password"`
+			Name           *string `json:"name"`
+			Email          *string `json:"email"`
+			Password       *string `json:"password"`
+			GitAuthorName  *string `json:"git_author_name"`
+			GitAuthorEmail *string `json:"git_author_email"`
 		}](w, r)
 		if err != nil {
 			return nil, err
 		}
-		return nil, s.Update(r.Context(), middleware.Principal(r).User.ID, identity.UpdateAccountInput{Name: i.Name, Email: i.Email, Password: i.Password})
+		return nil, s.Update(r.Context(), middleware.Principal(r).User.ID, identity.UpdateAccountInput{
+			Name:           i.Name,
+			Email:          i.Email,
+			Password:       i.Password,
+			GitAuthorName:  i.GitAuthorName,
+			GitAuthorEmail: i.GitAuthorEmail,
+		})
 	}))
 }
 
