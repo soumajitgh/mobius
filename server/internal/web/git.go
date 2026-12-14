@@ -26,12 +26,29 @@ const (
 // server registry does not implement appear as coming soon.
 var gitProviderCatalog = []pages.GitProviderOption{
 	{
-		ID: string(gitprovider.GitHub), Name: "GitHub", TokenLabel: "Classic personal access token", TokenPlaceholder: "ghp_…",
+		ID: string(gitprovider.GitHub), Name: "GitHub", DefaultHost: "github.com", TokenLabel: "Classic personal access token", TokenPlaceholder: "ghp_…",
 		// Opens GitHub's classic token form with the required scope selected.
 		TokenURL:  "https://github.com/settings/tokens/new?description=Mobius&scopes=" + strings.Join(gitprovider.GitHubRequiredScopes, ","),
 		TokenHelp: "Use a classic token with the repo scope, which lets Mobius clone now and push branches and open pull requests later. Add the workflow scope only if agents should edit GitHub Actions workflows. Fine-grained tokens are not supported.",
 	},
-	{ID: "gitlab", Name: "GitLab"},
+	{
+		ID: string(gitprovider.GitLab), Name: "GitLab", DefaultHost: "gitlab.com",
+		HostPlaceholder:  "gitlab.com",
+		HostHelp:         "Leave blank for gitlab.com, or enter your self-hosted GitLab hostname (for example, gitlab.example.com).",
+		TokenLabel:       "Personal access token",
+		TokenPlaceholder: "glpat-…",
+		TokenURL:         "https://gitlab.com/-/user_settings/personal_access_tokens?name=Mobius&scopes=" + strings.Join(gitprovider.GitLabRequiredScopes, ","),
+		TokenHelp:        "Use a personal access token with the api scope so Mobius can browse repositories, clone, push branches, and sync merge requests.",
+	},
+	{
+		ID: string(gitprovider.Gitea), Name: "Gitea", DefaultHost: "gitea.com",
+		HostPlaceholder:  "gitea.com",
+		HostHelp:         "Leave blank for gitea.com, or enter your self-hosted Gitea or Forgejo hostname (for example, git.example.com).",
+		TokenLabel:       "Access token",
+		TokenPlaceholder: "Personal access token",
+		TokenURL:         "https://gitea.com/user/settings/applications",
+		TokenHelp:        "Create an access token with repository read/write and user read permissions so Mobius can browse repositories, clone, push branches, and sync pull requests.",
+	},
 	{ID: "bitbucket", Name: "Bitbucket"},
 	{ID: "azure_devops", Name: "Azure DevOps"},
 }
@@ -62,7 +79,9 @@ func gitSaved(r *http.Request) string { return gitQueryKind(r, "git") }
 func (a llmAdmin) gitOptions() []pages.GitProviderOption {
 	options := make([]pages.GitProviderOption, len(gitProviderCatalog))
 	for i, option := range gitProviderCatalog {
-		option.Available = a.supports(gitprovider.Kind(option.ID))
+		kind := gitprovider.Kind(option.ID)
+		option.Available = a.supports(kind)
+		option.SupportsCustomHost = a.git.SupportsCustomHost(kind)
 		if option.TokenLabel == "" {
 			option.TokenLabel = "Personal access token"
 		}
@@ -119,6 +138,8 @@ func tokenProblem(err error, provider string) string {
 	switch {
 	case errors.Is(err, gitprovider.ErrInvalidToken):
 		return "Enter a valid access token."
+	case errors.Is(err, gitprovider.ErrInvalidHost):
+		return "Enter a valid HTTPS hostname (for example, git.example.com), without a path or credentials."
 	case errors.Is(err, gitprovider.ErrTokenType):
 		return "Use a classic personal access token. Fine-grained and app tokens are not supported."
 	case errors.As(err, &missing):
@@ -182,21 +203,28 @@ func gitRows(options []pages.GitProviderOption, connections []gitprovider.Connec
 // addForm preselects requested if available, otherwise the first supported
 // provider that is not connected yet.
 func addForm(options []pages.GitProviderOption, connections []gitprovider.Connection, requested string) pages.GitProviderSetup {
-	form := pages.GitProviderSetup{Options: options, Action: gitConnectPath}
+	marked := make([]pages.GitProviderOption, len(options))
+	for i, option := range options {
+		option.Connected = slices.ContainsFunc(connections, func(c gitprovider.Connection) bool {
+			return string(c.Provider) == option.ID
+		})
+		marked[i] = option
+	}
+	form := pages.GitProviderSetup{Options: marked, Action: gitConnectPath}
 	if requested != "" {
-		if opt, ok := gitOption(options, requested); ok {
+		if opt, ok := gitOption(marked, requested); ok {
 			form.Provider = opt
 			return form
 		}
 	}
-	for _, option := range options {
+	for _, option := range marked {
 		if !option.Available {
 			continue
 		}
 		if form.Provider.ID == "" {
 			form.Provider = option
 		}
-		if !slices.ContainsFunc(connections, func(c gitprovider.Connection) bool { return string(c.Provider) == option.ID }) {
+		if !option.Connected {
 			form.Provider = option
 			break
 		}
@@ -245,7 +273,11 @@ func (a llmAdmin) connection(ctx context.Context, owner uuid.UUID, kind string) 
 }
 
 func replaceForm(option pages.GitProviderOption, c gitprovider.Connection) pages.GitProviderSetup {
-	return pages.GitProviderSetup{Provider: option, Action: gitConnectPath, Replace: true, Login: c.Login}
+	host := ""
+	if option.SupportsCustomHost && c.Host != "" && !strings.EqualFold(c.Host, option.DefaultHost) {
+		host = c.Host
+	}
+	return pages.GitProviderSetup{Provider: option, Action: gitConnectPath, Replace: true, Login: c.Login, Host: host}
 }
 
 func (a llmAdmin) replaceGitToken(w http.ResponseWriter, r *http.Request) {
@@ -288,14 +320,22 @@ func (a llmAdmin) connectGit(w http.ResponseWriter, r *http.Request) {
 			form = replaceForm(option, c)
 		}
 	}
+	host := strings.TrimSpace(r.PostForm.Get("host"))
+	if option.SupportsCustomHost {
+		form.Host = host
+	} else {
+		host = ""
+	}
 	token := strings.TrimSpace(r.PostForm.Get("token"))
-	_, err := a.git.Connect(r.Context(), owner, gitprovider.Kind(option.ID), token)
+	_, err := a.git.ConnectWithHost(r.Context(), owner, gitprovider.Kind(option.ID), token, host)
 	switch {
 	case err == nil:
 		redirectAdmin(w, r, gitProvidersPath+"?git="+option.ID)
 		return
 	case errors.Is(err, gitprovider.ErrManaged):
 		form.Error = option.Name + " is managed by " + gitprovider.EnvironmentVariable(gitprovider.Kind(option.ID)) + ". Change it in the server environment and restart."
+	case errors.Is(err, gitprovider.ErrInvalidHost):
+		form.HostError = tokenProblem(err, option.Name)
 	case errors.Is(err, gitprovider.ErrUnavailable):
 		form.Error = tokenProblem(err, option.Name)
 	case tokenProblem(err, option.Name) != "":

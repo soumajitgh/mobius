@@ -87,6 +87,17 @@ func (g *GitHubProvider) PullRequest(ctx context.Context, token string, repo Rep
 	return pr.toPullRequest(), nil
 }
 
+func (*GitHubProvider) PRInstructions(_ Repository, existingNumber int, base, branch string, draft bool) string {
+	if existingNumber > 0 {
+		return fmt.Sprintf("Update Pull Request #%d using `gh pr edit %d` with the title and body below.", existingNumber, existingNumber)
+	}
+	draftFlag := ""
+	if draft {
+		draftFlag = " --draft"
+	}
+	return fmt.Sprintf("Create the Pull Request using `gh pr create --base %s --head %s%s` with the title and body below (if a PR already exists for this branch, update it with `gh pr edit` instead).", base, branch, draftFlag)
+}
+
 // PullRequestByBranch looks up the latest pull request for branch on remote
 // using the owner's connected provider token. Returns (nil, nil) when no
 // matching provider is connected, the provider does not support PR lookups,

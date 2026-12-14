@@ -3,11 +3,9 @@ package gitprovider
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -15,26 +13,9 @@ const (
 	// GitHub lists at most this many of the token's most recently pushed repositories.
 	githubPageSize = 50
 	githubMaxPages = 10
-	// githubListingTTL bounds how stale the picker can be. It also keeps a
-	// typing user from spending one API request per keystroke.
-	githubListingTTL = 2 * time.Minute
 )
 
 var _ RepositoryBrowser = (*GitHubProvider)(nil)
-
-// githubListing is one cached /user/repos listing. Concurrent callers share
-// the fetch that ready closes.
-type githubListing struct {
-	ready   chan struct{}
-	repos   []RepositorySummary
-	err     error
-	expires time.Time
-}
-
-type githubListings struct {
-	mu      sync.Mutex
-	entries map[[32]byte]*githubListing
-}
 
 func (*GitHubProvider) CloneURL(repo Repository) string {
 	return "https://" + githubHost + "/" + repo.Owner + "/" + repo.Name + ".git"
@@ -44,54 +25,16 @@ func (*GitHubProvider) CloneURL(repo Repository) string {
 // search API has a low rate limit and inconsistent coverage of private
 // organization repositories, so it is not used.
 func (g *GitHubProvider) Repositories(ctx context.Context, token, query string, limit int) ([]RepositorySummary, error) {
-	repos, err := g.listing(ctx, token)
+	if g.listings == nil {
+		g.listings = &repoListings{}
+	}
+	repos, err := g.listings.get(ctx, g.Host(), token, func(fetchCtx context.Context) ([]RepositorySummary, error) {
+		return g.fetchRepositories(fetchCtx, token)
+	})
 	if err != nil {
 		return nil, err
 	}
 	return RankRepositories(repos, query, limit), nil
-}
-
-func (g *GitHubProvider) listing(ctx context.Context, token string) ([]RepositorySummary, error) {
-	key := sha256.Sum256([]byte(token))
-	g.listings.mu.Lock()
-	if g.listings.entries == nil {
-		g.listings.entries = map[[32]byte]*githubListing{}
-	}
-	entry := g.listings.entries[key]
-	if entry == nil || entry.expired(time.Now()) {
-		entry = &githubListing{ready: make(chan struct{})}
-		g.listings.entries[key] = entry
-		// The fetch outlives the request that started it, so a user who
-		// keeps typing still benefits from the result.
-		fetch, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		go func() {
-			defer cancel()
-			repos, err := g.fetchRepositories(fetch, token)
-			g.listings.mu.Lock()
-			entry.repos, entry.err, entry.expires = repos, err, time.Now().Add(githubListingTTL)
-			if err != nil {
-				delete(g.listings.entries, key)
-			}
-			g.listings.mu.Unlock()
-			close(entry.ready)
-		}()
-	}
-	g.listings.mu.Unlock()
-	select {
-	case <-entry.ready:
-		return entry.repos, entry.err
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
-func (l *githubListing) expired(now time.Time) bool {
-	select {
-	case <-l.ready:
-		return !now.Before(l.expires)
-	default:
-		return false
-	}
 }
 
 type githubRepository struct {

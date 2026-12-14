@@ -111,8 +111,13 @@ templ NewProjectFields(form NewProjectForm) {
 		<section class="project-card" aria-labelledby="project-repository-title">
 			<header class="project-card-header">
 				<span class="project-step-number" aria-hidden="true">1</span>
-				<div>
-					<h3 id="project-repository-title" class="text-sm font-semibold">Repository</h3>
+				<div class="min-w-0 flex-1">
+					<div class="flex flex-wrap items-center justify-between gap-2">
+						<h3 id="project-repository-title" class="text-sm font-semibold">Repository</h3>
+						if len(form.Sources) > 1 {
+							<a class="text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" href="/web/settings/git">Manage providers</a>
+						}
+					</div>
 					<p class="text-sm text-muted-foreground">Choose where Mobius clones the code from.</p>
 				</div>
 			</header>
@@ -253,8 +258,12 @@ templ repositoryCombobox(form NewProjectForm) {
 	<div class="repo-combobox" data-combobox>
 		<label for="repository-query" class="text-sm font-medium">
 			{ form.Source.Name } repository
-			if form.Source.Login != "" {
+			if form.Source.Login != "" && form.Source.Host != "" {
+				<span class="font-normal text-muted-foreground">({ "@" + form.Source.Login } on { form.Source.Host })</span>
+			} else if form.Source.Login != "" {
 				<span class="font-normal text-muted-foreground">({ "@" + form.Source.Login })</span>
+			} else if form.Source.Host != "" {
+				<span class="font-normal text-muted-foreground">({ form.Source.Host })</span>
 			}
 		</label>
 		<div class="repo-search">
@@ -370,6 +379,9 @@ templ selectedRepository(form NewProjectForm) {
 			</div>
 			<p class="text-xs text-muted-foreground">
 				{ form.Source.Name }
+				if form.Source.Host != "" {
+					· <span class="font-mono">{ form.Source.Host }</span>
+				}
 				if form.Selected.DefaultBranch != "" {
 					· default branch <code class="font-mono">{ form.Selected.DefaultBranch }</code>
 				}

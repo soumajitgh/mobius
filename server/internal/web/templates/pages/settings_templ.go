@@ -202,7 +202,7 @@ func MoreSettings(view MoreSettingsView) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "<span class=\"text-xs text-muted-foreground\">Leave blank to use your account email (or enter e.g. a GitHub noreply address).</span></label></div><div><button class=\"btn\" type=\"submit\">Save changes</button></div></form></section><section class=\"settings-section\" aria-labelledby=\"danger-zone-title\"><h2 id=\"danger-zone-title\" class=\"text-base font-semibold tracking-tight\">Danger zone</h2><ul class=\"danger-zone\"><li class=\"danger-zone-row\"><div class=\"min-w-0\"><h3 class=\"text-sm font-semibold\">Sign out</h3><p class=\"mt-1 text-sm text-muted-foreground\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "<span class=\"text-xs text-muted-foreground\">Leave blank to use your account email (or enter a provider noreply address).</span></label></div><div><button class=\"btn\" type=\"submit\">Save changes</button></div></form></section><section class=\"settings-section\" aria-labelledby=\"danger-zone-title\"><h2 id=\"danger-zone-title\" class=\"text-base font-semibold tracking-tight\">Danger zone</h2><ul class=\"danger-zone\"><li class=\"danger-zone-row\"><div class=\"min-w-0\"><h3 class=\"text-sm font-semibold\">Sign out</h3><p class=\"mt-1 text-sm text-muted-foreground\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

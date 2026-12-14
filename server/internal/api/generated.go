@@ -391,7 +391,7 @@ type CreateSessionInput struct {
 
 // DefaultGitProviderInput defines model for DefaultGitProviderInput.
 type DefaultGitProviderInput struct {
-	// Provider Connected Git provider ID to set as default, such as github.
+	// Provider Connected Git provider ID to set as default, such as github, gitlab or gitea.
 	Provider string `json:"provider"`
 }
 
@@ -441,16 +441,16 @@ type GitSource struct {
 	// Default Whether this connected provider is the account's default Git source.
 	Default *bool `json:"default,omitempty"`
 
-	// Host Git host served by this provider, such as github.com.
+	// Host Git host served by this provider, including any configured self-hosted hostname (such as github.com, gitlab.com or git.example.com).
 	Host *string `json:"host,omitempty"`
 
 	// Login Account the token belongs to, when connected.
 	Login *string `json:"login,omitempty"`
 
-	// Name Display name, such as GitHub.
+	// Name Display name, such as GitHub, GitLab or Gitea.
 	Name string `json:"name"`
 
-	// Provider Provider ID used in repository search paths, such as github.
+	// Provider Provider ID used in repository search paths, such as github, gitlab or gitea.
 	Provider string `json:"provider"`
 }
 

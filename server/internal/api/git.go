@@ -87,6 +87,10 @@ func (h gitHandlers) sources(w http.ResponseWriter, r *http.Request) {
 		})
 		if i >= 0 {
 			source.Connected = true
+			if connections[i].Host != "" {
+				connectedHost := connections[i].Host
+				source.Host = &connectedHost
+			}
 			if connections[i].Default {
 				isDefault := true
 				source.Default = &isDefault

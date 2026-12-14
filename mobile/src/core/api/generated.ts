@@ -1164,15 +1164,15 @@ export interface components {
             starred?: boolean;
         };
         DefaultGitProviderInput: {
-            /** @description Connected Git provider ID to set as default, such as github. */
+            /** @description Connected Git provider ID to set as default, such as github, gitlab or gitea. */
             provider: string;
         };
         GitSource: {
-            /** @description Provider ID used in repository search paths, such as github. */
+            /** @description Provider ID used in repository search paths, such as github, gitlab or gitea. */
             provider: string;
-            /** @description Display name, such as GitHub. */
+            /** @description Display name, such as GitHub, GitLab or Gitea. */
             name: string;
-            /** @description Git host served by this provider, such as github.com. */
+            /** @description Git host served by this provider, including any configured self-hosted hostname (such as github.com, gitlab.com or git.example.com). */
             host?: string;
             /** @description Whether the account has a usable token for this provider. */
             connected: boolean;
@@ -2686,7 +2686,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description Provider ID from the sources list, such as github. */
+                /** @description Provider ID from the sources list, such as github, gitlab or gitea. */
                 provider: string;
             };
             cookie?: never;

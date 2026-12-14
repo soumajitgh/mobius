@@ -9,7 +9,10 @@ package gitprovider
 import (
 	"context"
 	"errors"
+	"net"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -20,11 +23,16 @@ import (
 // Kind identifies a Git hosting provider.
 type Kind string
 
-const GitHub Kind = "github"
+const (
+	GitHub Kind = "github"
+	GitLab Kind = "gitlab"
+	Gitea  Kind = "gitea"
+)
 
 var (
 	ErrUnsupported      = errors.New("unsupported Git provider")
 	ErrInvalidToken     = errors.New("invalid access token")
+	ErrInvalidHost      = errors.New("invalid Git host")
 	ErrTokenType        = errors.New("unsupported access token type")
 	ErrMissingScopes    = errors.New("the access token is missing required scopes")
 	ErrInvalidRemote    = errors.New("repository URL does not name a provider repository")
@@ -161,6 +169,23 @@ type IdentityFormatter interface {
 	GitIdentity(login string) (name, email string)
 }
 
+// HostConfigurable is optionally implemented by providers that support
+// self-hosted instances on a custom HTTPS host (for example, self-hosted
+// GitLab or Gitea).
+type HostConfigurable interface {
+	// WithHost returns a provider scoped to host (hostname or hostname:port,
+	// without scheme or path). When host is empty or matches the default host,
+	// it returns the receiver.
+	WithHost(host string) (Provider, error)
+}
+
+// PullRequestPrompt is optionally implemented by providers that supply
+// provider-specific instructions to a session agent for opening or updating a
+// pull/merge request inside a sandbox.
+type PullRequestPrompt interface {
+	PRInstructions(repo Repository, existingNumber int, base, branch string, draft bool) string
+}
+
 // Registry lists the providers this server supports, in display order.
 type Registry struct{ providers []Provider }
 
@@ -169,7 +194,9 @@ func NewRegistry(providers ...Provider) *Registry {
 }
 
 // DefaultRegistry contains every provider Mobius supports.
-func DefaultRegistry() *Registry { return NewRegistry(NewGitHub(nil)) }
+func DefaultRegistry() *Registry {
+	return NewRegistry(NewGitHub(nil), NewGitLab(nil), NewGitea(nil))
+}
 
 func (r *Registry) Providers() []Provider { return append([]Provider(nil), r.providers...) }
 
@@ -205,4 +232,78 @@ func ValidToken(token string) bool {
 	return token != "" && len(token) <= 1024 && !strings.ContainsFunc(token, func(r rune) bool {
 		return unicode.IsSpace(r) || unicode.IsControl(r) || r > unicode.MaxASCII
 	})
+}
+
+var hostLabelPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+func hostWithoutPort(host string) string {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		return h
+	}
+	return strings.Trim(host, "[]")
+}
+
+// NormalizeHost validates and normalizes an optional HTTPS Git host (such as
+// "gitlab.example.com", "https://git.example.com", or "gitea.example.com:8443").
+// Empty input returns ("", nil). Non-HTTPS schemes, credentials, paths, query
+// strings, fragments, and invalid hostnames return ErrInvalidHost.
+func NormalizeHost(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	if len(raw) > 255 || strings.ContainsFunc(raw, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r) || r > unicode.MaxASCII
+	}) {
+		return "", ErrInvalidHost
+	}
+	candidate := raw
+	if strings.Contains(candidate, "://") {
+		u, err := url.Parse(candidate)
+		if err != nil || !strings.EqualFold(u.Scheme, "https") {
+			return "", ErrInvalidHost
+		}
+		candidate = "https://" + u.Host + u.Path
+		if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return "", ErrInvalidHost
+		}
+	} else {
+		candidate = "https://" + candidate
+	}
+	u, err := url.Parse(candidate)
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", ErrInvalidHost
+	}
+	if u.Path != "" && u.Path != "/" {
+		return "", ErrInvalidHost
+	}
+	hostname := strings.ToLower(u.Hostname())
+	if hostname == "" || len(hostname) > 253 {
+		return "", ErrInvalidHost
+	}
+	if net.ParseIP(hostname) == nil {
+		labels := strings.Split(hostname, ".")
+		for _, label := range labels {
+			if !hostLabelPattern.MatchString(label) {
+				return "", ErrInvalidHost
+			}
+		}
+	}
+	port := u.Port()
+	if port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 {
+			return "", ErrInvalidHost
+		}
+		if n == 443 {
+			port = ""
+		}
+	}
+	if port != "" {
+		return net.JoinHostPort(hostname, port), nil
+	}
+	if strings.Contains(hostname, ":") {
+		return "[" + hostname + "]", nil
+	}
+	return hostname, nil
 }

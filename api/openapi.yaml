@@ -1329,8 +1329,8 @@ paths:
           required: true
           schema:
             type: string
-            pattern: "^[a-z0-9-]{1,32}$"
-          description: Provider ID from the sources list, such as github.
+            pattern: "^[a-z0-9_-]{1,32}$"
+          description: Provider ID from the sources list, such as github, gitlab or gitea.
         - name: query
           in: query
           schema:
@@ -2119,20 +2119,20 @@ components:
         provider:
           type: string
           pattern: "^[a-z0-9_-]{1,32}$"
-          description: Connected Git provider ID to set as default, such as github.
+          description: Connected Git provider ID to set as default, such as github, gitlab or gitea.
     GitSource:
       type: object
       required: [provider, name, connected]
       properties:
         provider:
           type: string
-          description: Provider ID used in repository search paths, such as github.
+          description: Provider ID used in repository search paths, such as github, gitlab or gitea.
         name:
           type: string
-          description: Display name, such as GitHub.
+          description: Display name, such as GitHub, GitLab or Gitea.
         host:
           type: string
-          description: Git host served by this provider, such as github.com.
+          description: Git host served by this provider, including any configured self-hosted hostname (such as github.com, gitlab.com or git.example.com).
         connected:
           type: boolean
           description: Whether the account has a usable token for this provider.

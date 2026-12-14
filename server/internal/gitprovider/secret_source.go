@@ -2,7 +2,6 @@ package gitprovider
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"net/url"
 	"strings"
@@ -78,36 +77,62 @@ func (s *Service) resolveProviderToken(ctx context.Context, owner uuid.UUID, rem
 	if err != nil {
 		return nil, "", nil
 	}
-	token, _, err := s.tokenFor(ctx, owner, provider)
+	scoped, token, _, err := s.tokenFor(ctx, owner, provider)
 	if errors.Is(err, ErrNotConnected) {
 		return nil, "", nil
 	}
 	if err != nil {
 		return nil, "", err
 	}
-	return provider, token, nil
+	return scoped, token, nil
 }
 
 // GitIdentity returns a fallback commit author name and email for the owner's
-// connected Git provider matching remote, or empty strings when unavailable.
+// connected Git provider matching remote (including custom self-hosted hosts),
+// or empty strings when unavailable.
 func (s *Service) GitIdentity(ctx context.Context, owner uuid.UUID, remote string) (name, email string) {
 	if owner == uuid.Nil || remote == "" {
 		return "", ""
 	}
-	provider, ok := s.ProviderForRemote(remote)
-	if !ok {
+	u, err := url.Parse(remote)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
 		return "", ""
 	}
-	var login string
-	err := s.db.QueryRowContext(ctx,
-		"SELECT account_login FROM git_provider_tokens WHERE owner_id=? AND provider=? AND status!=?",
-		owner.String(), string(provider.Kind()), StatusInvalid,
-	).Scan(&login)
-	if errors.Is(err, sql.ErrNoRows) || err != nil || login == "" {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT provider, host, account_login FROM git_provider_tokens WHERE owner_id=? AND status!=?",
+		owner.String(), StatusInvalid,
+	)
+	if err != nil {
 		return "", ""
 	}
-	if formatter, ok := provider.(IdentityFormatter); ok {
-		return formatter.GitIdentity(login)
+	defer rows.Close()
+	for rows.Next() {
+		var kind, storedHost, login string
+		if err := rows.Scan(&kind, &storedHost, &login); err != nil {
+			return "", ""
+		}
+		if login == "" {
+			continue
+		}
+		p, err := s.registry.Get(Kind(kind))
+		if err != nil {
+			continue
+		}
+		effectiveHost := p.Host()
+		if storedHost != "" {
+			effectiveHost = storedHost
+		}
+		if !strings.EqualFold(effectiveHost, u.Host) {
+			continue
+		}
+		scoped, _, err := scopeProvider(p, storedHost)
+		if err != nil {
+			continue
+		}
+		if formatter, ok := scoped.(IdentityFormatter); ok {
+			return formatter.GitIdentity(login)
+		}
+		return login, ""
 	}
-	return login, ""
+	return "", ""
 }

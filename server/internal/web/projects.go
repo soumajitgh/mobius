@@ -166,7 +166,7 @@ func (a projectAdmin) sources(r *http.Request) ([]pages.ProjectSource, error) {
 				ID:      string(kind),
 				Name:    p.Name(),
 				Login:   c.Login,
-				Host:    p.Host(),
+				Host:    c.Host,
 				Default: c.Default,
 			}
 			if c.Default {

@@ -308,3 +308,62 @@ func TestSummarizeChangesForDraftIncludesDiffLines(t *testing.T) {
 		t.Fatalf("summarizeChangesForDraft omitted diff lines:\n%s", summary)
 	}
 }
+
+func TestBuildPRPromptUsesProviderInstructions(t *testing.T) {
+	db, owner, projectID := openTestPRDB(t)
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i + 1)
+	}
+	gitSvc, err := gitprovider.New(db, key, gitprovider.DefaultRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := &Session{ID: "sess1234", ProjectID: projectID, OwnerID: owner}
+
+	cases := []struct {
+		name      string
+		repoURL   string
+		wantParts []string
+	}{
+		{
+			name:      "github",
+			repoURL:   "https://github.com/octocat/app.git",
+			wantParts: []string{"gh pr create --base main --head mobius/session/sess1234"},
+		},
+		{
+			name:      "gitlab nested subgroup",
+			repoURL:   "https://gitlab.com/org/team/api.git",
+			wantParts: []string{"https://gitlab.com/api/v4/projects/org%2Fteam%2Fapi/merge_requests", "GITLAB_TOKEN"},
+		},
+		{
+			name:      "gitea",
+			repoURL:   "https://gitea.com/acme/repo.git",
+			wantParts: []string{"https://gitea.com/api/v1/repos/acme/repo/pulls", "GITEA_TOKEN"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mgr, err := New(t.Context(), db, Options{
+				Runtime:  noopRuntime{},
+				Profiles: noopProfiles{},
+				Projects: stubProjects{p: &project.Project{ID: projectID, RepositoryURL: tc.repoURL}},
+				Git:      gitSvc,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer mgr.Close()
+
+			prompt, err := mgr.buildPRPrompt(t.Context(), sess, PRRequest{Title: "Add feature", Body: "Details", Base: "main"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range tc.wantParts {
+				if !strings.Contains(prompt, want) {
+					t.Fatalf("prompt for %s missing %q:\n%s", tc.name, want, prompt)
+				}
+			}
+		})
+	}
+}

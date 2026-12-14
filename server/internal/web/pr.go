@@ -59,9 +59,9 @@ func prBadgeFrom(pr *session.PullRequest) *pages.PRBadge {
 	}
 }
 
-func (a projectAdmin) hasGitConnection(ctx context.Context, owner uuid.UUID, projectID string) bool {
+func (a projectAdmin) gitConnectionInfo(ctx context.Context, owner uuid.UUID, projectID string) (connected bool, providerName string) {
 	if a.git == nil {
-		return false
+		return false, ""
 	}
 	var repoURL string
 	if a.Manager != nil && projectID != "" {
@@ -69,11 +69,25 @@ func (a projectAdmin) hasGitConnection(ctx context.Context, owner uuid.UUID, pro
 			repoURL = p.RepositoryURL
 		}
 	}
-	return a.git.HasConnectionForRemote(ctx, owner, repoURL)
+	connected = a.git.HasConnectionForRemote(ctx, owner, repoURL)
+	if repoURL != "" {
+		if p, ok := a.git.ProviderForRemote(repoURL); ok {
+			providerName = p.Name()
+		} else if connections, err := a.git.Connections(ctx, owner); err == nil {
+			for _, c := range connections {
+				if c.Host != "" && strings.Contains(strings.ToLower(repoURL), "://"+strings.ToLower(c.Host)+"/") {
+					providerName = c.ProviderName
+					break
+				}
+			}
+		}
+	}
+	return connected, providerName
 }
 
 func (a projectAdmin) prDialogView(r *http.Request, s *session.Session, regenerate bool) pages.PRDialogView {
 	baseURL := sessionURL(s.ProjectID, s.ID)
+	connected, providerName := a.gitConnectionInfo(r.Context(), middleware.Principal(r).User.ID, s.ProjectID)
 	view := pages.PRDialogView{
 		SessionURL:    baseURL,
 		Branch:        protocol.Branch(s.ID),
@@ -83,7 +97,8 @@ func (a projectAdmin) prDialogView(r *http.Request, s *session.Session, regenera
 		PushAction:    baseURL + "/push",
 		DraftAction:   baseURL + "/pr/draft",
 		RefreshAction: baseURL + "/pr/refresh",
-		GitConnected:  a.hasGitConnection(r.Context(), middleware.Principal(r).User.ID, s.ProjectID),
+		GitConnected:  connected,
+		ProviderName:  providerName,
 		GitSettings:   gitProvidersPath,
 	}
 	if activity, ok := a.Sessions.(sessionActivity); ok && activity.Running(s.ID) {
@@ -235,6 +250,7 @@ func (a projectAdmin) submitSessionPR(w http.ResponseWriter, r *http.Request) {
 
 func (a projectAdmin) renderPRFormError(w http.ResponseWriter, r *http.Request, s *session.Session, msg string) {
 	baseURL := sessionURL(s.ProjectID, s.ID)
+	connected, providerName := a.gitConnectionInfo(r.Context(), middleware.Principal(r).User.ID, s.ProjectID)
 	view := pages.PRDialogView{
 		SessionURL:    baseURL,
 		Branch:        protocol.Branch(s.ID),
@@ -248,7 +264,8 @@ func (a projectAdmin) renderPRFormError(w http.ResponseWriter, r *http.Request, 
 		PushAction:    baseURL + "/push",
 		DraftAction:   baseURL + "/pr/draft",
 		RefreshAction: baseURL + "/pr/refresh",
-		GitConnected:  a.hasGitConnection(r.Context(), middleware.Principal(r).User.ID, s.ProjectID),
+		GitConnected:  connected,
+		ProviderName:  providerName,
 		GitSettings:   gitProvidersPath,
 		Problem:       msg,
 	}

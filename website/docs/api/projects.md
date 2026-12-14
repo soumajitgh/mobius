@@ -89,7 +89,7 @@ The response is `201 Created` with the project and a `Location` header. Invalid 
 
 To offer a repository picker instead of a URL field:
 
-1. [`GET /api/v1/git/sources`](/docs/reference/list-git-sources) lists the Git providers the server can browse. `connected` says whether the account has a usable token for each one, `host` names its Git host, and `default` marks the account's default provider. Connect providers from the dashboard's settings, and switch the default with [`PUT /api/v1/git/default`](/docs/reference/set-default-git-provider).
+1. [`GET /api/v1/git/sources`](/docs/reference/list-git-sources) lists the Git providers the server can browse (`github`, `gitlab` and `gitea`). `connected` says whether the account has a usable token for each one, `host` names its Git host (including any self-hosted GitLab or Gitea hostname), and `default` marks the account's default provider. Connect providers from the dashboard's settings, and switch the default with [`PUT /api/v1/git/default`](/docs/reference/set-default-git-provider).
 2. [`GET /api/v1/git/sources/{provider}/repositories`](/docs/reference/list-git-repositories) searches a connected provider's repositories, best match first. Without `query` it lists recently updated repositories. Debounce search as the user types: the server calls the provider on every request.
 3. Create the project with the chosen repository's `clone_url` as `repository_url`, and its `default_branch`.
 

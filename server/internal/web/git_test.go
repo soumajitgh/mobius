@@ -152,3 +152,85 @@ func TestAdminGitProvidersManagedByEnvironment(t *testing.T) {
 		t.Fatal("rendered an empty account login")
 	}
 }
+
+type hostConfigurableGiteaStub struct {
+	host string
+}
+
+func (hostConfigurableGiteaStub) Kind() gitprovider.Kind { return gitprovider.Gitea }
+func (hostConfigurableGiteaStub) Name() string           { return "Gitea" }
+func (g hostConfigurableGiteaStub) Host() string {
+	if g.host != "" {
+		return g.host
+	}
+	return "gitea.com"
+}
+func (g hostConfigurableGiteaStub) WithHost(raw string) (gitprovider.Provider, error) {
+	norm, err := gitprovider.NormalizeHost(raw)
+	if err != nil {
+		return nil, err
+	}
+	if norm == "" {
+		norm = "gitea.com"
+	}
+	return hostConfigurableGiteaStub{host: norm}, nil
+}
+func (hostConfigurableGiteaStub) ParseRepository(u *url.URL) (gitprovider.Repository, error) {
+	owner, name, _ := strings.Cut(strings.Trim(u.Path, "/"), "/")
+	return gitprovider.Repository{Owner: owner, Name: strings.TrimSuffix(name, ".git")}, nil
+}
+func (g hostConfigurableGiteaStub) Verify(_ context.Context, tok string) (gitprovider.Account, error) {
+	if tok != "gitea_valid_token_9876" {
+		return gitprovider.Account{}, gitprovider.ErrRejected
+	}
+	return gitprovider.Account{Login: "bob", Scopes: []string{"write:repository"}}, nil
+}
+func (hostConfigurableGiteaStub) Repository(_ context.Context, _ string, _ gitprovider.Repository) (gitprovider.RepositoryInfo, error) {
+	return gitprovider.RepositoryInfo{DefaultBranch: "main"}, nil
+}
+func (hostConfigurableGiteaStub) AuthHeader(tok string) string { return "Authorization: token " + tok }
+
+func TestAdminGitLabAndGiteaCustomHost(t *testing.T) {
+	f := newFixtureWithGit(t, nil, 0, nil, gitStub{}, hostConfigurableGiteaStub{})
+	const settings = "/web/settings/git"
+	const add, connect = settings + "/new", settings + "/connect"
+
+	// GitHub does not expose a custom host field, while Gitea does.
+	ghForm := f.request("GET", add+"?provider=github", f.first, nil, true)
+	expect(t, ghForm, 200, `value="github" class="sr-only" checked`)
+	if strings.Contains(ghForm.Body.String(), `name="host"`) {
+		t.Fatal("GitHub add form unexpectedly offered a host field")
+	}
+
+	giteaForm := f.request("GET", add+"?provider=gitea", f.first, nil, true)
+	expect(t, giteaForm, 200, `value="gitea" class="sr-only" checked`)
+	expect(t, giteaForm, 200, `name="host"`)
+	expect(t, giteaForm, 200, `placeholder="gitea.com"`)
+
+	// Invalid custom host shows a field error and preserves the typed value.
+	badHost := f.request("POST", connect, f.first, url.Values{
+		"provider": {"gitea"},
+		"host":     {"http://insecure.local"},
+		"token":    {"gitea_valid_token_9876"},
+	}, true)
+	expect(t, badHost, 200, "Enter a valid HTTPS hostname")
+	expect(t, badHost, 200, `value="http://insecure.local"`)
+
+	// Connecting self-hosted Gitea saves the custom host and displays it.
+	saved := f.request("POST", connect, f.first, url.Values{
+		"provider": {"gitea"},
+		"host":     {"https://git.corp.example/"},
+		"token":    {"gitea_valid_token_9876"},
+	}, true)
+	if saved.Code != 200 || saved.Header().Get("HX-Redirect") != settings+"?git=gitea" {
+		t.Fatalf("connect self-hosted gitea = %d %q", saved.Code, saved.Header().Get("HX-Redirect"))
+	}
+
+	page := f.request("GET", settings+"?git=gitea", f.first, nil, false)
+	expect(t, page, 200, `<span class="font-medium text-foreground">@bob</span> on git.corp.example`)
+	expect(t, page, 200, `<dd class="font-mono">git.corp.example</dd>`)
+
+	// Replace dialog prefills the saved custom host.
+	replace := f.request("GET", settings+"/gitea/replace", f.first, nil, true)
+	expect(t, replace, 200, `name="host" value="git.corp.example"`)
+}

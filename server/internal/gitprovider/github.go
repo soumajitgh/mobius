@@ -34,14 +34,14 @@ type GitHubProvider struct {
 	client *http.Client
 	// APIBase is the REST API root. Tests replace it.
 	APIBase  string
-	listings githubListings
+	listings *repoListings
 }
 
 func NewGitHub(client *http.Client) *GitHubProvider {
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Second}
 	}
-	return &GitHubProvider{client: client, APIBase: "https://api.github.com"}
+	return &GitHubProvider{client: client, APIBase: "https://api.github.com", listings: &repoListings{}}
 }
 
 func (*GitHubProvider) Kind() Kind   { return GitHub }
@@ -143,6 +143,7 @@ func (*GitHubProvider) AuthHeader(token string) string {
 var (
 	_ SandboxCredentials = (*GitHubProvider)(nil)
 	_ IdentityFormatter  = (*GitHubProvider)(nil)
+	_ PullRequestPrompt  = (*GitHubProvider)(nil)
 )
 
 func (*GitHubProvider) SandboxSecrets(token string) []secretstore.ResolvedSecret {
