@@ -26,7 +26,7 @@ Send `PATCH /api/v1/projects/{projectId}/sessions/{sessionId}` with `{"starred":
 
 ## Choosing a harness
 
-A session runs one harness, the coding agent inside its sandbox, for its whole life: `opencode` or `codex`. Each harness keeps its own conversation memory, which the other cannot load, so the harness cannot change after the session starts.
+A session runs one harness, the coding agent inside its sandbox, for its whole life: `opencode`, `codex` or `claude`. Each harness keeps its own conversation memory, which the other cannot load, so the harness cannot change after the session starts.
 
 Pass `harness_kind` to [`POST /api/v1/sessions`](/docs/reference/create-session) to choose the harness. Without it, and for [`POST /api/v1/projects/{projectId}/sessions`](/docs/reference/create-project-session), the session runs the account's default harness. Choose the default under **Default harness** on the **LLM configuration** settings page of the web dashboard; it starts as `opencode`. Changing it does not affect existing sessions. [`PATCH /api/v1/sessions/{sessionId}`](/docs/reference/update-session) does not accept `harness_kind`.
 
@@ -34,6 +34,7 @@ Pass `harness_kind` to [`POST /api/v1/sessions`](/docs/reference/create-session)
 | --- | --- | --- |
 | `opencode` | API key profiles from every supported provider | `auto`, `ask` |
 | `codex` | OpenAI API key profiles without a temperature or an output limit | `auto` |
+| `claude` | Anthropic API key profiles without a temperature or an output limit | `auto`, `ask` |
 
 Codex runs in its full access mode, without its own sandbox, because that sandbox cannot start inside the session container. The session container isolates it instead. For the same reason a Codex session cannot ask before it acts.
 

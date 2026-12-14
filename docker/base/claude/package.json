@@ -1,0 +1,8 @@
+{
+  "name": "mobius-claude-acp",
+  "private": true,
+  "description": "Pins the Claude Code ACP adapter and the Claude Agent SDK release it bundles for the Mobius sandbox image.",
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.117.1"
+  }
+}

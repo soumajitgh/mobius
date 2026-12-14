@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	acp "github.com/coder/acp-go-sdk"
 )
 
 func TestInitializeACP(t *testing.T) {
@@ -63,4 +65,15 @@ func replyToInitialize(agent net.Conn, version int) error {
 	}
 	_, err := fmt.Fprintf(agent, "{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"protocolVersion\":%d}}\n", request.ID, version)
 	return err
+}
+
+func TestDescribeIncludesDetails(t *testing.T) {
+	err := acp.NewInternalError(map[string]string{"details": "Authentication failed."})
+	if got := describe(err).Error(); got != "JSON-RPC error -32603: Internal error: Authentication failed." {
+		t.Fatalf("describe() = %q", got)
+	}
+	plain := acp.NewInternalError(nil)
+	if got := describe(plain).Error(); got != "JSON-RPC error -32603: Internal error" {
+		t.Fatalf("describe(plain) = %q", got)
+	}
 }

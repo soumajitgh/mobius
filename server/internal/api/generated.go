@@ -202,6 +202,7 @@ func (e SessionChangeLineOp) Valid() bool {
 
 // Defines values for SessionHarness.
 const (
+	Claude   SessionHarness = "claude"
 	Codex    SessionHarness = "codex"
 	Opencode SessionHarness = "opencode"
 )
@@ -209,6 +210,8 @@ const (
 // Valid indicates whether the value is a known member of the SessionHarness enum.
 func (e SessionHarness) Valid() bool {
 	switch e {
+	case Claude:
+		return true
 	case Codex:
 		return true
 	case Opencode:
@@ -709,7 +712,7 @@ type Session struct {
 	// Harness Harness that last started, such as "OpenCode 2.4.5"; empty if none has.
 	Harness string `json:"harness"`
 
-	// HarnessKind Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy.
+	// HarnessKind Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key profiles without a temperature or output limit, and supports both auto and ask approval policies.
 	HarnessKind SessionHarness `json:"harness_kind"`
 
 	// Id 12-character session ID.
@@ -840,7 +843,7 @@ type SessionGitCommit struct {
 	Subject      string `json:"subject"`
 }
 
-// SessionHarness Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy.
+// SessionHarness Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key profiles without a temperature or output limit, and supports both auto and ask approval policies.
 type SessionHarness string
 
 // SessionLifecycle Live sandbox lifecycle state: starting while provisioning, working while a turn runs, live when the harness is warm and ready, idle when ready with a stopped container, failed when the last start failed.

@@ -148,10 +148,16 @@ func setOption(ctx context.Context, conn *acp.Connection, session, option, value
 	return nil
 }
 
-// describe keeps the JSON-RPC message of a harness error.
+// describe keeps the JSON-RPC message and optional details of a harness error.
 func describe(err error) error {
 	var rpc *acp.RequestError
 	if errors.As(err, &rpc) {
+		var data struct {
+			Details string `json:"details"`
+		}
+		if len(rpc.Data) > 0 && json.Unmarshal(rpc.Data, &data) == nil && data.Details != "" {
+			return fmt.Errorf("JSON-RPC error %d: %s: %s", rpc.Code, rpc.Message, data.Details)
+		}
 		return fmt.Errorf("JSON-RPC error %d: %s", rpc.Code, rpc.Message)
 	}
 	return err

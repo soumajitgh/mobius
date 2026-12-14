@@ -16,10 +16,11 @@ import (
 const (
 	HarnessOpenCode = protocol.HarnessOpenCode
 	HarnessCodex    = protocol.HarnessCodex
+	HarnessClaude   = protocol.HarnessClaude
 )
 
 // HarnessKinds lists every harness kind, in the order pickers show them.
-var HarnessKinds = []string{HarnessOpenCode, HarnessCodex}
+var HarnessKinds = []string{HarnessOpenCode, HarnessCodex, HarnessClaude}
 
 // DefaultHarness is the harness of an account that has not chosen one.
 const DefaultHarness = HarnessOpenCode
@@ -34,6 +35,8 @@ func HarnessLabel(kind string) string {
 		return "OpenCode"
 	case HarnessCodex:
 		return "Codex"
+	case HarnessClaude:
+		return "Claude Code"
 	}
 	return kind
 }
@@ -61,7 +64,11 @@ type LaunchOptions struct {
 
 // Harnesses returns the built-in harnesses by kind.
 func Harnesses() map[string]Harness {
-	return map[string]Harness{HarnessOpenCode: OpenCode{}, HarnessCodex: Codex{}}
+	return map[string]Harness{
+		HarnessOpenCode: OpenCode{},
+		HarnessCodex:    Codex{},
+		HarnessClaude:   Claude{},
+	}
 }
 
 // SupportsProfile reports whether a session on the harness kind can run the
@@ -189,6 +196,74 @@ func CodexConfig(p llm.Profile) ([]byte, error) {
 	data, err := json.Marshal(config)
 	if err != nil {
 		return nil, fmt.Errorf("encode Codex configuration: %w", err)
+	}
+	return data, nil
+}
+
+// Claude runs sessions with the Claude Code ACP adapter on an Anthropic API
+// key. In auto approval mode it runs in bypassPermissions (the non-root
+// session container is the isolation boundary); in ask approval mode it runs
+// in default mode and forwards permission requests over ACP.
+type Claude struct{}
+
+const (
+	claudeModeAuto = "bypassPermissions"
+	claudeModeAsk  = "default"
+)
+
+func claudeMode(a Approval) string {
+	if a == ApprovalAsk {
+		return claudeModeAsk
+	}
+	return claudeModeAuto
+}
+
+func (Claude) Supports(c llm.ConnectionMetadata, p llm.Profile) error {
+	if c.Provider != "anthropic" || c.AuthType != llm.AuthAPIKey {
+		return errors.New("Claude Code runs on Anthropic API key connections only")
+	}
+	if p.Temperature != nil || p.MaxOutputTokens != 0 {
+		return errors.New("Claude Code uses the model's default temperature and output limit; clear them in the profile")
+	}
+	return nil
+}
+
+func (Claude) Approves(Approval) error { return nil }
+
+func (c Claude) Launch(profile llm.ResolvedProfile, opts LaunchOptions) (protocol.StartRequest, error) {
+	if err := c.Supports(profile.Connection.Metadata, profile.Profile); err != nil {
+		return protocol.StartRequest{}, err
+	}
+	if err := c.Approves(opts.Approval); err != nil {
+		return protocol.StartRequest{}, err
+	}
+	mode := claudeMode(opts.Approval)
+	config, err := ClaudeConfig(profile.Profile, mode)
+	if err != nil {
+		return protocol.StartRequest{}, err
+	}
+	return protocol.StartRequest{
+		Harness: protocol.HarnessClaude, Model: profile.Profile.Model, Agent: mode,
+		Config: config, Key: profile.Connection.APIKey,
+	}, nil
+}
+
+// ClaudeConfig returns the Claude Code settings and instructions bundle for
+// the runner's Claude adapter. The key is never part of it.
+func ClaudeConfig(p llm.Profile, mode string) ([]byte, error) {
+	settings := map[string]any{
+		"permissions":             map[string]any{"defaultMode": mode},
+		"promptSuggestionEnabled": false,
+	}
+	if p.Thinking != "" {
+		settings["effortLevel"] = p.Thinking
+	}
+	data, err := json.Marshal(map[string]any{
+		"settings":     settings,
+		"instructions": systemPrompt,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("encode Claude configuration: %w", err)
 	}
 	return data, nil
 }

@@ -33,6 +33,7 @@ type Adapter interface {
 var adapters = map[string]Adapter{
 	protocol.HarnessOpenCode: openCode{},
 	protocol.HarnessCodex:    codex{},
+	protocol.HarnessClaude:   claude{},
 }
 
 // For returns the adapter for a harness name, defaulting to OpenCode when empty.

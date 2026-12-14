@@ -22,6 +22,53 @@ func openAIProfile() llm.ResolvedProfile {
 	}
 }
 
+func anthropicProfile() llm.ResolvedProfile {
+	return llm.ResolvedProfile{
+		Profile:    llm.Profile{ID: "anthropic", Name: "Claude", ConnectionID: "conn", Model: "claude-sonnet-5-5", Thinking: "high"},
+		Connection: llm.Connection{Metadata: llm.ConnectionMetadata{Provider: "anthropic", AuthType: llm.AuthAPIKey}, APIKey: "sk-ant-never-in-config"},
+	}
+}
+
+func TestClaudeLaunch(t *testing.T) {
+	for _, tc := range []struct {
+		approval session.Approval
+		wantMode string
+	}{
+		{session.ApprovalAuto, "bypassPermissions"},
+		{session.ApprovalAsk, "default"},
+	} {
+		t.Run(string(tc.approval), func(t *testing.T) {
+			launch, err := session.Claude{}.Launch(anthropicProfile(), session.LaunchOptions{Approval: tc.approval})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if launch.Harness != protocol.HarnessClaude || launch.Model != "claude-sonnet-5-5" || launch.Agent != tc.wantMode || launch.Key != "sk-ant-never-in-config" {
+				t.Fatalf("launch = %+v", launch)
+			}
+			if strings.Contains(string(launch.Config), launch.Key) {
+				t.Fatal("the key is in the Claude configuration")
+			}
+			var bundle struct {
+				Settings     map[string]any `json:"settings"`
+				Instructions string         `json:"instructions"`
+			}
+			if err := json.Unmarshal(launch.Config, &bundle); err != nil {
+				t.Fatal(err)
+			}
+			perms, _ := bundle.Settings["permissions"].(map[string]any)
+			if perms["defaultMode"] != tc.wantMode {
+				t.Errorf("defaultMode = %v, want %q", perms["defaultMode"], tc.wantMode)
+			}
+			if bundle.Settings["effortLevel"] != "high" {
+				t.Errorf("effortLevel = %v, want high", bundle.Settings["effortLevel"])
+			}
+			if !strings.Contains(bundle.Instructions, "Mobius session") {
+				t.Errorf("instructions = %q", bundle.Instructions)
+			}
+		})
+	}
+}
+
 func TestCodexLaunch(t *testing.T) {
 	launch, err := session.Codex{}.Launch(openAIProfile(), session.LaunchOptions{Approval: session.ApprovalAuto})
 	if err != nil {
@@ -67,10 +114,12 @@ func TestHarnessSupport(t *testing.T) {
 		want       []string
 	}{
 		{"openai", openai, llm.Profile{Model: "gpt-5.5"}, []string{session.HarnessOpenCode, session.HarnessCodex}},
-		{"anthropic", anthropic, llm.Profile{Model: "claude"}, []string{session.HarnessOpenCode}},
+		{"anthropic", anthropic, llm.Profile{Model: "claude"}, []string{session.HarnessOpenCode, session.HarnessClaude}},
 		{"chatgpt", chatgpt, llm.Profile{Model: "gpt-5.5"}, nil},
-		{"temperature", openai, llm.Profile{Model: "gpt-5.5", Temperature: &temperature}, []string{session.HarnessOpenCode}},
-		{"output limit", openai, llm.Profile{Model: "gpt-5.5", MaxOutputTokens: 100}, []string{session.HarnessOpenCode}},
+		{"openai temperature", openai, llm.Profile{Model: "gpt-5.5", Temperature: &temperature}, []string{session.HarnessOpenCode}},
+		{"openai output limit", openai, llm.Profile{Model: "gpt-5.5", MaxOutputTokens: 100}, []string{session.HarnessOpenCode}},
+		{"anthropic temperature", anthropic, llm.Profile{Model: "claude", Temperature: &temperature}, []string{session.HarnessOpenCode}},
+		{"anthropic output limit", anthropic, llm.Profile{Model: "claude", MaxOutputTokens: 100}, []string{session.HarnessOpenCode}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if got := session.ProfileHarnesses(test.connection, test.profile); !slices.Equal(got, test.want) {
@@ -80,6 +129,9 @@ func TestHarnessSupport(t *testing.T) {
 	}
 	if err := (session.Codex{}).Approves(session.ApprovalAsk); err == nil {
 		t.Fatal("Codex accepted the ask approval policy")
+	}
+	if err := (session.Claude{}).Approves(session.ApprovalAsk); err != nil {
+		t.Fatalf("Claude rejected ask approval: %v", err)
 	}
 }
 
@@ -109,8 +161,9 @@ func TestCreateRunsChosenHarness(t *testing.T) {
 		name string
 		req  session.CreateRequest
 	}{
-		{"unknown harness", session.CreateRequest{ProfileID: "openai", Harness: "claude"}},
-		{"unsupported profile", session.CreateRequest{ProfileID: "profile", Harness: session.HarnessCodex}},
+		{"unknown harness", session.CreateRequest{ProfileID: "openai", Harness: "unknown"}},
+		{"unsupported profile codex", session.CreateRequest{ProfileID: "profile", Harness: session.HarnessCodex}},
+		{"unsupported profile claude", session.CreateRequest{ProfileID: "openai", Harness: session.HarnessClaude}},
 		{"ask approval", session.CreateRequest{ProfileID: "openai", Harness: session.HarnessCodex, Approval: session.ApprovalAsk}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -131,6 +184,22 @@ func TestCreateRunsChosenHarness(t *testing.T) {
 	if err := m.SetProfile(t.Context(), s.ID, "openai-mini"); err != nil {
 		t.Fatalf("SetProfile(openai) = %v", err)
 	}
+
+	// Claude Code runs Anthropic profiles and supports both auto and ask approvals.
+	cs, err := m.Create(t.Context(), session.CreateRequest{ProjectID: projectID, OwnerID: owner, ProfileID: "profile", Harness: session.HarnessClaude, Approval: session.ApprovalAsk})
+	if err != nil {
+		t.Fatalf("Create(claude) = %v", err)
+	}
+	if cs.HarnessKind != session.HarnessClaude {
+		t.Fatalf("claude harness kind = %q", cs.HarnessKind)
+	}
+	settled(t, m, cs.ID)
+	if err := m.SetProfile(t.Context(), cs.ID, "openai"); !errors.Is(err, session.ErrInvalid) {
+		t.Fatalf("SetProfile(openai) on claude = %v, want ErrInvalid", err)
+	}
+	if err := m.SetApproval(t.Context(), cs.ID, session.ApprovalAuto); err != nil {
+		t.Fatalf("SetApproval(auto) on claude = %v", err)
+	}
 }
 
 func TestDefaultHarness(t *testing.T) {
@@ -140,10 +209,10 @@ func TestDefaultHarness(t *testing.T) {
 	if kind, err := m.DefaultHarness(t.Context(), owner); err != nil || kind != session.HarnessOpenCode {
 		t.Fatalf("DefaultHarness() = %q, %v, want opencode", kind, err)
 	}
-	if err := m.SetDefaultHarness(t.Context(), owner, "claude"); !errors.Is(err, session.ErrInvalid) {
-		t.Fatalf("SetDefaultHarness(claude) = %v, want ErrInvalid", err)
+	if err := m.SetDefaultHarness(t.Context(), owner, "unknown"); !errors.Is(err, session.ErrInvalid) {
+		t.Fatalf("SetDefaultHarness(unknown) = %v, want ErrInvalid", err)
 	}
-	for _, kind := range []string{session.HarnessCodex, session.HarnessOpenCode, session.HarnessCodex} {
+	for _, kind := range []string{session.HarnessCodex, session.HarnessClaude, session.HarnessOpenCode, session.HarnessCodex} {
 		if err := m.SetDefaultHarness(t.Context(), owner, kind); err != nil {
 			t.Fatal(err)
 		}

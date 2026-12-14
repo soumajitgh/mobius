@@ -79,7 +79,7 @@ func TestValidationAndHint(t *testing.T) {
 		}
 	}
 
-	reserved := []string{"PATH", "HOME", "LD_PRELOAD", "GIT_ASKPASS", "MOBIUS_MODEL_KEY", "OPENCODE_CONFIG", "CODEX_CONFIG", "CODEX_API_KEY", "CODEX_HOME"}
+	reserved := []string{"PATH", "HOME", "LD_PRELOAD", "GIT_ASKPASS", "MOBIUS_MODEL_KEY", "OPENCODE_CONFIG", "CODEX_CONFIG", "CODEX_API_KEY", "CODEX_HOME", "ANTHROPIC_API_KEY", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_EXECUTABLE"}
 	for _, n := range reserved {
 		if err := secretstore.ValidateName(n); !errors.Is(err, secretstore.ErrReservedName) {
 			t.Errorf("ValidateName(%q) = %v, want ErrReservedName", n, err)
