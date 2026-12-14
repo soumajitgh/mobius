@@ -26,7 +26,7 @@ templ OAuthProgress(status OAuthStatus) {
 	>
 		if status.Error!="" {
 			@fieldError("oauth-error", status.Error)
-			<a class="btn w-fit" data-variant="outline" href="/web/settings#providers">Back to providers</a>
+			<a class="btn w-fit" data-variant="outline" href="/web/settings/llm#providers">Back to providers</a>
 		} else {
 			if status.URL=="" {
 				<p role="status">Preparing ChatGPT sign-in…</p>

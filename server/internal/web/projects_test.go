@@ -285,5 +285,5 @@ func TestAdminNewSessionNeedsProfile(t *testing.T) {
 	}
 	page := f.request("GET", "/web/projects?notice=profile", f.first, nil, false)
 	expect(t, page, 200, "Add an LLM profile to start a session")
-	expect(t, page, 200, `href="/web/settings/llm-profiles/new#llm-profiles"`)
+	expect(t, page, 200, `href="/web/settings/llm-profiles/new"`)
 }

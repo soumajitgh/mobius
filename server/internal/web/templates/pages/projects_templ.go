@@ -556,7 +556,7 @@ func repositoryURLField(form NewProjectForm) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		if len(form.Sources) == 1 {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 40, "To browse and clone private repositories, <a class=\"font-medium text-foreground underline underline-offset-4\" href=\"/web/settings#git-providers\">connect a Git provider</a>.")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 40, "To browse and clone private repositories, <a class=\"font-medium text-foreground underline underline-offset-4\" href=\"/web/settings/git\">connect a Git provider</a>.")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -1229,7 +1229,7 @@ func Projects(rows []ProjectRow, needsProfile bool) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			if needsProfile {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 94, "<div class=\"alert\" data-variant=\"destructive\" role=\"alert\"><h4>Add an LLM profile to start a session</h4><section><p>Sessions need an LLM profile whose connection uses an API key. ChatGPT sign-in can’t run sessions yet.</p><p><a class=\"underline\" href=\"/web/settings/llm-profiles/new#llm-profiles\">Add an LLM profile</a></p></section></div>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 94, "<div class=\"alert\" data-variant=\"destructive\" role=\"alert\"><h4>Add an LLM profile to start a session</h4><section><p>Sessions need an LLM profile whose connection uses an API key. ChatGPT sign-in can’t run sessions yet.</p><p><a class=\"underline\" href=\"/web/settings/llm-profiles/new\">Add an LLM profile</a></p></section></div>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

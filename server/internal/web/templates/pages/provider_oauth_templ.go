@@ -105,7 +105,7 @@ func OAuthProgress(status OAuthStatus) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, " <a class=\"btn w-fit\" data-variant=\"outline\" href=\"/web/settings#providers\">Back to providers</a>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, " <a class=\"btn w-fit\" data-variant=\"outline\" href=\"/web/settings/llm#providers\">Back to providers</a>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/gitprovider"
@@ -19,7 +20,6 @@ import (
 const (
 	gitProvidersPath = settingsPath + "/git"
 	gitConnectPath   = gitProvidersPath + "/connect"
-	gitSection       = "git-providers"
 )
 
 // gitProviderCatalog lists the providers shown in the add dialog. Entries the
@@ -37,6 +37,9 @@ var gitProviderCatalog = []pages.GitProviderOption{
 }
 
 func (a llmAdmin) gitRoutes(r chi.Router, limit func(http.Handler) http.Handler) {
+	r.Get("/settings/git", func(w http.ResponseWriter, r *http.Request) {
+		a.renderGit(w, r, http.StatusOK, pages.GitSettings{}, nil)
+	})
 	r.Get("/settings/git/new", a.newGitProvider)
 	r.Get("/settings/git/{provider}/replace", a.replaceGitToken)
 	r.With(limit).Post("/settings/git/connect", a.connectGit)
@@ -80,21 +83,27 @@ func gitOption(options []pages.GitProviderOption, id string) (pages.GitProviderO
 	return pages.GitProviderOption{}, false
 }
 
-// fillGit adds the Git providers section to a settings view.
-func (a llmAdmin) fillGit(r *http.Request, view *pages.SettingsView) error {
+// renderGit renders the Git providers page, or only fragment for an HTMX
+// request that has one.
+func (a llmAdmin) renderGit(w http.ResponseWriter, r *http.Request, status int, view pages.GitSettings, fragment templ.Component) {
+	w.Header().Add("Vary", "HX-Request")
+	if isHTMX(r) && fragment != nil {
+		a.render(w, r, http.StatusOK, fragment)
+		return
+	}
 	connections, err := a.git.Connections(r.Context(), middleware.Principal(r).User.ID)
 	if err != nil {
-		return err
+		Error(w, r, http.StatusServiceUnavailable)
+		return
 	}
 	options := a.gitOptions()
-	view.GitAvailable = true
-	view.Git.Saved = gitSaved(r)
-	view.Git.Connections = gitRows(options, connections, time.Now())
-	view.Git.CanAdd = len(view.Git.Connections) < len(a.git.Providers())
-	if view.Git.Form.Action == "" {
-		view.Git.Form = addForm(options, connections)
+	view.Saved = gitSaved(r)
+	view.Connections = gitRows(options, connections, time.Now())
+	view.CanAdd = len(view.Connections) < len(a.git.Providers())
+	if view.Form.Action == "" {
+		view.Form = addForm(options, connections)
 	}
-	return nil
+	a.render(w, r, status, pages.GitSettingsPage(view))
 }
 
 // tokenProblem explains why a provider refused or could not check a token.
@@ -118,22 +127,15 @@ func tokenProblem(err error, provider string) string {
 func gitRows(options []pages.GitProviderOption, connections []gitprovider.Connection, now time.Time) []pages.GitProviderRow {
 	rows := make([]pages.GitProviderRow, 0, len(connections))
 	for _, c := range connections {
-		row := pages.GitProviderRow{ID: string(c.Provider), Name: c.ProviderName, Login: c.Login, Host: c.Host, TokenHint: c.TokenHint, Status: "Connected"}
+		row := pages.GitProviderRow{
+			ID: string(c.Provider), Name: c.ProviderName, Login: c.Login, Host: c.Host, TokenHint: c.TokenHint, Scopes: c.Scopes,
+			Updated: c.UpdatedAt.Format("Jan 2, 2006"), Status: "Connected",
+		}
 		if option, ok := gitOption(options, row.ID); ok {
 			row.Name = option.Name
 		}
-		details := []string{"Token saved"}
-		if c.TokenHint != "" {
-			details[0] = "Token ending " + c.TokenHint
-		}
-		if len(c.Scopes) > 0 {
-			details = append(details, "Scopes: "+strings.Join(c.Scopes, ", "))
-		}
-		if c.ExpiresAt == nil {
-			details = append(details, "No expiry reported")
-		} else {
+		if c.ExpiresAt != nil {
 			row.Expires = c.ExpiresAt.Format("Jan 2, 2006")
-			details = append(details, "Expires "+row.Expires)
 			switch {
 			case !c.ExpiresAt.After(now):
 				row.Status, row.Warning = "Token expired", true
@@ -141,7 +143,6 @@ func gitRows(options []pages.GitProviderOption, connections []gitprovider.Connec
 				row.Status, row.Warning = "Expires soon", true
 			}
 		}
-		row.Details = strings.Join(details, " · ")
 		if c.Managed {
 			row.Managed, row.Variable = true, gitprovider.EnvironmentVariable(c.Provider)
 			if !row.Warning {
@@ -252,7 +253,7 @@ func (a llmAdmin) connectGit(w http.ResponseWriter, r *http.Request) {
 	_, err := a.git.Connect(r.Context(), owner, gitprovider.Kind(option.ID), token)
 	switch {
 	case err == nil:
-		redirectAdmin(w, r, settingsPath+"?git="+option.ID+"#"+gitSection)
+		redirectAdmin(w, r, gitProvidersPath+"?git="+option.ID)
 		return
 	case errors.Is(err, gitprovider.ErrManaged):
 		form.Error = option.Name + " is managed by " + gitprovider.EnvironmentVariable(gitprovider.Kind(option.ID)) + ". Change it in the server environment and restart."
@@ -267,11 +268,10 @@ func (a llmAdmin) connectGit(w http.ResponseWriter, r *http.Request) {
 	a.renderGitDialog(w, r, http.StatusUnprocessableEntity, form)
 }
 
-// renderGitDialog returns the dialog form to HTMX, or the full settings page
-// with the dialog open for a request without JavaScript.
+// renderGitDialog returns the dialog form to HTMX, or the full Git providers
+// page with the dialog open for a request without JavaScript.
 func (a llmAdmin) renderGitDialog(w http.ResponseWriter, r *http.Request, status int, form pages.GitProviderSetup) {
-	view := pages.SettingsView{Git: pages.GitSettings{Form: form, DialogOpen: true}}
-	a.renderSettings(w, r, status, view, pages.GitProviderForm(form))
+	a.renderGit(w, r, status, pages.GitSettings{Form: form, DialogOpen: true}, pages.GitProviderForm(form))
 }
 
 func (a llmAdmin) disconnectGit(w http.ResponseWriter, r *http.Request) {
@@ -283,7 +283,7 @@ func (a llmAdmin) disconnectGit(w http.ResponseWriter, r *http.Request) {
 	err := a.git.Disconnect(r.Context(), middleware.Principal(r).User.ID, gitprovider.Kind(option.ID))
 	switch {
 	case err == nil, errors.Is(err, gitprovider.ErrNotConnected):
-		redirectAdmin(w, r, settingsSection(gitSection))
+		redirectAdmin(w, r, gitProvidersPath)
 	case errors.Is(err, gitprovider.ErrManaged):
 		Error(w, r, http.StatusConflict)
 	default:

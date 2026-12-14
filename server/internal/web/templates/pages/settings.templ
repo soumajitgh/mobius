@@ -1,0 +1,35 @@
+package pages
+
+import "github.com/soumajitgh/mobius/server/internal/web/templates/components"
+
+// MoreSettingsView is the settings that have no page of their own.
+type MoreSettingsView struct {
+	// Email is the signed-in account's address, if known.
+	Email string
+}
+
+templ MoreSettings(view MoreSettingsView) {
+	@components.AdminLayout("More settings", "settings") {
+		<div class="settings-content">
+			<section class="settings-section" aria-labelledby="danger-zone-title">
+				<h2 id="danger-zone-title" class="text-base font-semibold tracking-tight">Danger zone</h2>
+				<ul class="danger-zone">
+					<li class="danger-zone-row">
+						<div class="min-w-0">
+							<h3 class="text-sm font-semibold">Sign out</h3>
+							<p class="mt-1 text-sm text-muted-foreground">
+								if view.Email != "" {
+									You are signed in as <span class="font-medium text-foreground wrap-anywhere">{ view.Email }</span>.
+								}
+								Signing out ends this browser session.
+							</p>
+						</div>
+						<form method="post" action="/web/logout">
+							<button class="btn danger-zone-button" data-variant="outline" type="submit">Sign out</button>
+						</form>
+					</li>
+				</ul>
+			</section>
+		</div>
+	}
+}

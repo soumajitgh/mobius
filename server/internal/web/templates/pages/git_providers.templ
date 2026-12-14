@@ -1,5 +1,7 @@
 package pages
 
+import "github.com/soumajitgh/mobius/server/internal/web/templates/components"
+
 // GitProviderOption describes a provider in the add dialog. Unavailable
 // providers are listed as coming soon.
 type GitProviderOption struct {
@@ -18,13 +20,16 @@ type GitProviderRow struct {
 	Login     string
 	Host      string
 	TokenHint string
-	Expires   string
-	Details   string
-	Status    string
-	Warning   bool
-	Managed   bool
-	Variable  string
-	Problem   string
+	Scopes    []string
+	// Expires is blank when the provider reports no expiry.
+	Expires string
+	// Updated is when the token was last saved.
+	Updated  string
+	Status   string
+	Warning  bool
+	Managed  bool
+	Variable string
+	Problem  string
 }
 
 type GitProviderSetup struct {
@@ -48,11 +53,28 @@ type GitSettings struct {
 
 const gitDialogID = "git-provider-dialog"
 
+templ GitSettingsPage(git GitSettings) {
+	@components.AdminLayout("Git providers", "settings/git") {
+		<script src="/web/assets/dialog.js" defer></script>
+		<div class="settings-content">
+			@GitProviders(git)
+		</div>
+	}
+}
+
+// GitUnavailable stands in for the Git providers page on a server without
+// Git provider support.
+templ GitUnavailable() {
+	@components.AdminLayout("Git providers", "settings/git") {
+		<p class="card p-5 text-sm">Git providers are unavailable on this server.</p>
+	}
+}
+
 templ GitProviders(git GitSettings) {
 	<section id="git-providers" class="settings-section" aria-labelledby="git-providers-title" tabindex="-1">
 		<header class="settings-section-header">
 			<div>
-				<h2 id="git-providers-title" class="text-base font-semibold tracking-tight">Git providers</h2>
+				<h2 id="git-providers-title" class="text-base font-semibold tracking-tight">Connected providers</h2>
 				<p class="mt-1 text-sm text-muted-foreground">Connect an access token to clone private repositories. Mobius uses the token for repositories on the provider's host.</p>
 			</div>
 			if git.CanAdd {
@@ -68,7 +90,7 @@ templ GitProviders(git GitSettings) {
 				<p class="text-sm text-muted-foreground">Public repositories clone without a token. Add a provider to clone private repositories.</p>
 			</div>
 		} else {
-			<ul class="settings-list" aria-label="Connected Git providers">
+			<ul class="grid gap-4" aria-label="Connected Git providers">
 				for _, c := range git.Connections {
 					@gitProviderRow(c, c.ID == git.Saved)
 				}
@@ -79,44 +101,106 @@ templ GitProviders(git GitSettings) {
 }
 
 templ gitProviderRow(c GitProviderRow, saved bool) {
-	<li class={ "settings-row", templ.KV("settings-row-saved", saved) }>
-		<div class="flex min-w-0 items-start gap-3">
-			<span class="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-background" aria-hidden="true">
-				@gitProviderIcon(c.ID)
-			</span>
-			<div class="min-w-0">
-				<div class="flex flex-wrap items-center gap-2">
-					<h3 class="text-sm font-medium">{ c.Name }</h3>
-					if c.Warning {
-						<span class="badge" data-variant="destructive">{ c.Status }</span>
-					} else {
-						<span class="badge" data-variant="secondary">{ c.Status }</span>
+	<li class={ "git-connection", templ.KV("git-connection-saved", saved) }>
+		<header class="git-connection-header">
+			<div class="flex min-w-0 items-center gap-3">
+				<span class="llm-logo llm-logo-tile" aria-hidden="true">
+					@gitProviderIcon(c.ID)
+				</span>
+				<div class="min-w-0">
+					<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+						<h3 class="text-sm font-semibold">{ c.Name }</h3>
+						if c.Warning {
+							<span class="badge" data-variant="destructive">{ c.Status }</span>
+						} else {
+							<span class="badge" data-variant="secondary">{ c.Status }</span>
+						}
+					</div>
+					<p class="mt-0.5 text-xs text-muted-foreground">
+						if c.Login != "" {
+							<span class="font-medium text-foreground">{ "@" + c.Login }</span> on { c.Host }
+						} else {
+							{ c.Host }
+						}
+					</p>
+					if saved {
+						<p class="mt-1 text-xs text-muted-foreground" role="status">Token verified and saved.</p>
 					}
 				</div>
-				if c.Login != "" {
-					<p class="mt-1 text-sm wrap-anywhere"><span class="font-medium">{ "@" + c.Login }</span> <span class="text-muted-foreground">· { c.Host }</span></p>
-				} else {
-					<p class="mt-1 text-sm text-muted-foreground">{ c.Host }</p>
-				}
-				<p class="mt-1 text-xs text-muted-foreground">{ c.Details }</p>
-				if c.Problem != "" {
-					<p class="mt-1 text-xs text-destructive">{ c.Problem }</p>
-				}
-				if saved {
-					<p class="mt-1 text-xs text-muted-foreground" role="status">Token verified and saved.</p>
+			</div>
+			<div class="flex flex-wrap items-center gap-2">
+				if !c.Managed {
+					@gitDialogTrigger("/web/settings/git/"+c.ID+"/replace", "btn", "outline") {
+						Replace token
+					}
+					@removeAction("/web/settings/git/"+c.ID+"/disconnect", "Disconnect", "Disconnect "+c.Name+" and delete its token? Private repositories on "+c.Host+" will stop cloning.")
 				}
 			</div>
-		</div>
-		<div class="flex flex-wrap items-center gap-2">
-			if c.Managed {
-				<p class="text-sm text-muted-foreground">Set by <code class="font-mono">{ c.Variable }</code></p>
-			} else {
-				@gitDialogTrigger("/web/settings/git/"+c.ID+"/replace", "btn", "outline") {
-					Replace token
-				}
-				@removeAction("/web/settings/git/"+c.ID+"/disconnect", "Disconnect", "Disconnect "+c.Name+" and delete its token? Private repositories on "+c.Host+" will stop cloning.")
-			}
-		</div>
+		</header>
+		if c.Problem != "" {
+			<p class="git-connection-problem" role="alert">{ c.Problem }</p>
+		}
+		<dl class="git-connection-details">
+			<div>
+				<dt>Account</dt>
+				<dd>
+					if c.Login != "" {
+						{ "@" + c.Login }
+					} else {
+						<span class="text-muted-foreground">Not reported</span>
+					}
+				</dd>
+			</div>
+			<div>
+				<dt>Host</dt>
+				<dd class="font-mono">{ c.Host }</dd>
+			</div>
+			<div>
+				<dt>Token</dt>
+				<dd>
+					if c.TokenHint != "" {
+						Ending <span class="font-mono">{ c.TokenHint }</span>
+					} else {
+						Saved
+					}
+				</dd>
+			</div>
+			<div>
+				<dt>Expires</dt>
+				<dd>
+					if c.Expires != "" {
+						{ c.Expires }
+					} else {
+						<span class="text-muted-foreground">No expiry reported</span>
+					}
+				</dd>
+			</div>
+			<div>
+				<dt>Source</dt>
+				<dd>
+					if c.Managed {
+						<code class="font-mono">{ c.Variable }</code>
+					} else {
+						Saved in Mobius, encrypted
+					}
+				</dd>
+			</div>
+			<div>
+				<dt>Last saved</dt>
+				<dd>{ c.Updated }</dd>
+			</div>
+			<div class="sm:col-span-2 lg:col-span-3">
+				<dt>Scopes</dt>
+				<dd class="flex flex-wrap gap-1">
+					if len(c.Scopes) == 0 {
+						<span class="text-muted-foreground">None reported</span>
+					}
+					for _, scope := range c.Scopes {
+						<span class="badge font-mono" data-variant="outline">{ scope }</span>
+					}
+				</dd>
+			</div>
+		</dl>
 	</li>
 }
 
@@ -143,7 +227,7 @@ templ gitProviderDialog(form GitProviderSetup, open bool) {
 		id={ gitDialogID }
 		class="dialog"
 		aria-labelledby="git-provider-dialog-title"
-		data-dialog-return="/web/settings#git-providers"
+		data-dialog-return="/web/settings/git"
 		if open {
 			open
 		}
@@ -210,7 +294,7 @@ templ GitProviderForm(form GitProviderSetup) {
 			</label>
 		</section>
 		<footer>
-			<a class="btn" data-variant="outline" href="/web/settings#git-providers" data-dialog-close>Cancel</a>
+			<a class="btn" data-variant="outline" href="/web/settings/git" data-dialog-close>Cancel</a>
 			<button class="btn" type="submit">Verify and save</button>
 		</footer>
 		<button type="button" aria-label="Close dialog" data-dialog-close>

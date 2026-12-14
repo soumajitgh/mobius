@@ -106,8 +106,8 @@ Validation errors name the fields that failed:
 
 | Code | Status | Meaning |
 | --- | --- | --- |
-| `git_provider_not_connected` | 409 | The account has no usable token for the provider. Connect it in the dashboard's settings. |
-| `git_token_rejected` | 409 | The provider rejected the saved token. Replace it in the dashboard's settings. |
+| `git_provider_not_connected` | 409 | The account has no usable token for the provider. Connect it on the dashboard's Git providers page. |
+| `git_token_rejected` | 409 | The provider rejected the saved token. Replace it on the dashboard's Git providers page. |
 | `git_provider_unavailable` | 502 | The Git provider could not be reached or failed. Retry later. |
 
 Project validation errors use `invalid_input`, with `fields` naming `name`, `description`, `repository_url`, `default_branch` or `setup_instructions`: `required`, `max` (too long) or `invalid`. An invalid `limit`, `query`, `sort` or `filter` on a project, session or repository list is `invalid_input` with `fields` naming the parameter.

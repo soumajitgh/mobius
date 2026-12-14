@@ -235,7 +235,7 @@ templ repositoryURLField(form NewProjectForm) {
 		<span id="project-url-help" class="text-sm text-muted-foreground">
 			Any HTTPS Git remote.
 			if len(form.Sources) == 1 {
-				To browse and clone private repositories, <a class="font-medium text-foreground underline underline-offset-4" href="/web/settings#git-providers">connect a Git provider</a>.
+				To browse and clone private repositories, <a class="font-medium text-foreground underline underline-offset-4" href="/web/settings/git">connect a Git provider</a>.
 			} else {
 				Private repositories need a connected provider for their host.
 			}
@@ -405,7 +405,7 @@ templ Projects(rows []ProjectRow, needsProfile bool) {
 					<h4>Add an LLM profile to start a session</h4>
 					<section>
 						<p>Sessions need an LLM profile whose connection uses an API key. ChatGPT sign-in can’t run sessions yet.</p>
-						<p><a class="underline" href="/web/settings/llm-profiles/new#llm-profiles">Add an LLM profile</a></p>
+						<p><a class="underline" href="/web/settings/llm-profiles/new">Add an LLM profile</a></p>
 					</section>
 				</div>
 			}

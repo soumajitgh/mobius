@@ -41,6 +41,7 @@ type monitoring struct {
 }
 
 func (m monitoring) routes(r chi.Router) {
+	r.Get("/monitoring", m.page)
 	r.Get("/partials/monitoring", m.summary)
 	if m.monitor != nil {
 		r.Get("/monitoring/series", m.series)
@@ -59,13 +60,13 @@ func (m monitoring) page(w http.ResponseWriter, r *http.Request) {
 		Summary:   m.summaryView(r.Context()),
 	}
 	for _, option := range metrics.Ranges {
-		href := "/web/"
+		href := "/web/monitoring"
 		if option.Name != metrics.Ranges[0].Name {
 			href += "?range=" + option.Name
 		}
 		view.Ranges = append(view.Ranges, pages.RangeOption{Label: option.Label, Href: href, Current: option.Name == rng.Name})
 	}
-	m.render(w, r, pages.Dashboard(view))
+	m.render(w, r, pages.MonitoringPage(view))
 }
 
 func (m monitoring) summary(w http.ResponseWriter, r *http.Request) {

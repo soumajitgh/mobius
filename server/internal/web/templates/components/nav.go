@@ -63,6 +63,26 @@ type returnKey struct{}
 
 type pairingKey struct{}
 
+type collapsedKey struct{}
+
+// WithSidebarCollapsed records whether the sidebar renders as a rail of icons.
+func WithSidebarCollapsed(ctx context.Context, collapsed bool) context.Context {
+	return context.WithValue(ctx, collapsedKey{}, collapsed)
+}
+
+// SidebarCollapsed reports whether the sidebar renders as a rail of icons.
+func SidebarCollapsed(ctx context.Context) bool {
+	collapsed, _ := ctx.Value(collapsedKey{}).(bool)
+	return collapsed
+}
+
+func sidebarToggleLabel(collapsed bool) string {
+	if collapsed {
+		return "Expand sidebar"
+	}
+	return "Collapse sidebar"
+}
+
 // WithProjects attaches the sidebar's project loader to a request context.
 // The sidebar calls it only when a page renders the admin layout.
 func WithProjects(ctx context.Context, load func(context.Context) []NavProject) context.Context {

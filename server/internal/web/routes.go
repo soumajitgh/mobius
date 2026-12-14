@@ -4,8 +4,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	_ "embed"
+	"embed"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"strings"
 	"time"
@@ -13,9 +14,11 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/soumajitgh/mobius/server/internal/gitprovider"
+	authmw "github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/system"
+	"github.com/soumajitgh/mobius/server/internal/web/templates/components"
 	"github.com/soumajitgh/mobius/server/internal/web/templates/pages"
 	"go.uber.org/zap"
 )
@@ -46,6 +49,9 @@ var navJS []byte
 
 //go:embed assets/profiles.js
 var profilesJS []byte
+
+//go:embed assets/thinking-slider.js
+var thinkingSliderJS []byte
 
 //go:embed assets/projects.js
 var projectsJS []byte
@@ -86,11 +92,34 @@ var uplotJS []byte
 //go:embed assets/favicon.svg
 var faviconSVG []byte
 
+//go:embed assets/chevron-down.svg
+var chevronSVG []byte
+
 //go:embed assets/geist.woff2
 var geist []byte
 
 //go:embed assets/geist-mono.woff2
 var geistMono []byte
+
+// logos are model lab and provider logos, vendored from
+// @lobehub/icons-static-svg by the web build.
+//
+//go:embed assets/logos/*.svg
+var logos embed.FS
+
+func init() {
+	files, _ := fs.Glob(logos, "assets/logos/*.svg")
+	for _, file := range files {
+		body, err := logos.ReadFile(file)
+		if err != nil {
+			panic(err)
+		}
+		assets[strings.TrimPrefix(file, "assets/")] = struct {
+			contentType string
+			body        []byte
+		}{"image/svg+xml", body}
+	}
+}
 
 var assets = map[string]struct {
 	contentType string
@@ -100,6 +129,7 @@ var assets = map[string]struct {
 	"dialog.js":            {"application/javascript", dialogJS},
 	"nav.js":               {"application/javascript", navJS},
 	"profiles.js":          {"application/javascript", profilesJS},
+	"thinking-slider.js":   {"application/javascript", thinkingSliderJS},
 	"projects.js":          {"application/javascript", projectsJS},
 	"monitoring.js":        {"application/javascript", monitoringJS},
 	"session.js":           {"application/javascript", sessionJS},
@@ -115,13 +145,14 @@ var assets = map[string]struct {
 	"app.css":              {"text/css; charset=utf-8", css},
 	"htmx.min.js":          {"text/javascript; charset=utf-8", htmx},
 	"favicon.svg":          {"image/svg+xml", faviconSVG},
+	"chevron-down.svg":     {"image/svg+xml", chevronSVG},
 	"geist.woff2":          {"font/woff2", geist},
 	"geist-mono.woff2":     {"font/woff2", geistMono},
 }
 
 func Routes(ctx context.Context, service *system.Service, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects Projects, monitor Monitor, limit func(http.Handler) http.Handler, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
-	r.Use(Security, requestTimeout)
+	r.Use(Security, requestTimeout, sidebarState)
 	projectPages := projectAdmin{Projects: projects, git: gitService, llm: llmService, monitor: monitor, stopping: ctx, logger: logger}
 	if projects.Manager != nil {
 		r.Use(projectPages.withNavigation)
@@ -139,11 +170,17 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 	if identityService != nil {
 		pairing.routes(r, limit)
 	}
+	// Git providers and LLM configuration have pages of their own; the rest
+	// is here.
 	r.Get("/settings", func(w http.ResponseWriter, r *http.Request) {
-		settings.renderSettings(w, r, http.StatusOK, pages.SettingsView{}, nil)
+		settings.render(w, r, http.StatusOK, pages.MoreSettings(pages.MoreSettingsView{Email: authmw.Principal(r).User.Email}))
 	})
 	if gitService != nil {
 		settings.gitRoutes(r, limit)
+	} else {
+		r.Get("/settings/git", func(w http.ResponseWriter, r *http.Request) {
+			settings.render(w, r, http.StatusOK, pages.GitUnavailable())
+		})
 	}
 	if projects.Manager != nil {
 		projectPages.routes(r, limit)
@@ -151,15 +188,19 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 	if llmService != nil {
 		settings.oauth = newOAuthAttempts(ctx)
 		settings.routes(r, limit)
+	} else {
+		r.Get("/settings/llm", func(w http.ResponseWriter, r *http.Request) {
+			settings.render(w, r, http.StatusOK, pages.LLMUnavailable())
+		})
 	}
-	dashboard := monitoring{service: service, monitor: monitor, projects: projects, logger: logger}
-	dashboard.routes(r)
+	monitorPages := monitoring{service: service, monitor: monitor, projects: projects, logger: logger}
+	monitorPages.routes(r)
 	r.Get("/", func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/web" {
 			http.Redirect(w, req, "/web/", http.StatusTemporaryRedirect)
 			return
 		}
-		dashboard.page(w, req)
+		monitorPages.render(w, req, pages.Dashboard())
 	})
 	for name, asset := range assets {
 		etag := fmt.Sprintf(`"%x"`, sha256.Sum256(asset.body))
@@ -173,6 +214,20 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 		r.Head("/assets/"+name, h)
 	}
 	return r
+}
+
+// sidebarCookie holds "collapsed" while the sidebar is folded to icons. nav.js
+// writes it when the sidebar is toggled, so the server renders the next page
+// the same way without a flash.
+const sidebarCookie = "mobius_sidebar"
+
+func sidebarState(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c, err := r.Cookie(sidebarCookie); err == nil && c.Value == "collapsed" {
+			r = r.WithContext(components.WithSidebarCollapsed(r.Context(), true))
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // requestTimeout bounds every dashboard request except a session's event

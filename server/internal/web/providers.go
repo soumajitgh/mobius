@@ -15,11 +15,11 @@ import (
 )
 
 var providerOptions = []pages.ProviderOption{
-	{ID: llm.ProviderChatGPT, Name: "ChatGPT", Method: "OAuth"},
-	{ID: providers.OpenAI, Name: "OpenAI Platform", Method: "API key"},
-	{ID: providers.Anthropic, Name: "Anthropic", Method: "API key"},
-	{ID: providers.Gemini, Name: "Google Gemini", Method: "API key"},
-	{ID: providers.OpenRouter, Name: "OpenRouter", Method: "API key"},
+	{ID: llm.ProviderChatGPT, Name: "ChatGPT", Method: "OAuth", Logo: providerLogo(llm.ProviderChatGPT)},
+	{ID: providers.OpenAI, Name: "OpenAI Platform", Method: "API key", Logo: providerLogo(providers.OpenAI)},
+	{ID: providers.Anthropic, Name: "Anthropic", Method: "API key", Logo: providerLogo(providers.Anthropic)},
+	{ID: providers.Gemini, Name: "Google Gemini", Method: "API key", Logo: providerLogo(providers.Gemini)},
+	{ID: providers.OpenRouter, Name: "OpenRouter", Method: "API key", Logo: providerLogo(providers.OpenRouter)},
 }
 
 func providerOption(id string) (pages.ProviderOption, bool) {
@@ -34,24 +34,31 @@ func providerOption(id string) (pages.ProviderOption, bool) {
 func connectionRows(connections []llm.ConnectionMetadata) []pages.ProviderConnection {
 	rows := make([]pages.ProviderConnection, 0, len(connections))
 	for _, c := range connections {
-		name, status := c.Provider, "Saved"
+		name, method, status, warning := c.Provider, "", "Saved", false
 		if option, ok := providerOption(c.Provider); ok {
 			name = option.Name
+		}
+		switch c.AuthType {
+		case llm.AuthAPIKey:
+			method = "API key"
+		case llm.AuthOAuth:
+			method = "OAuth sign-in"
 		}
 		if c.Provider == llm.ProviderChatGPT {
 			status = "Connected"
 			if c.NeedsSignIn {
-				status = "Reconnect required"
+				status, warning = "Reconnect required", true
 			}
 		}
 		if c.EnvironmentManaged {
 			status = "Managed by environment"
 			if c.Disabled {
-				status = "Environment key missing"
+				status, warning = "Environment key missing", true
 			}
 		}
 		rows = append(rows, pages.ProviderConnection{
-			ProviderID: c.Provider, EnvironmentManaged: c.EnvironmentManaged, ID: c.ID, Name: connectionLabel(c), Provider: name, Status: status, ChatGPT: c.Provider == llm.ProviderChatGPT,
+			ProviderID: c.Provider, EnvironmentManaged: c.EnvironmentManaged, ID: c.ID, Name: connectionLabel(c), Provider: name, Method: method,
+			Status: status, Warning: warning, Disabled: c.Disabled, ChatGPT: c.Provider == llm.ProviderChatGPT, Logo: providerLogo(c.Provider),
 		})
 	}
 	slices.SortStableFunc(rows, func(a, b pages.ProviderConnection) int {
@@ -69,7 +76,7 @@ func (a llmAdmin) connect(w http.ResponseWriter, r *http.Request) {
 		id = r.PostForm.Get("provider")
 	}
 	if id == "" && r.Method == http.MethodGet {
-		a.renderSettings(w, r, http.StatusOK, pages.SettingsView{ProviderEditor: pages.ProviderPicker(providerOptions)}, nil)
+		a.renderLLM(w, r, http.StatusOK, pages.LLMView{ProviderEditor: pages.ProviderPicker(providerOptions)}, nil)
 		return
 	}
 	option, ok := providerOption(id)
@@ -157,14 +164,14 @@ func (a llmAdmin) saveAPIKey(w http.ResponseWriter, r *http.Request, form pages.
 
 func (a llmAdmin) renderProviderSetup(w http.ResponseWriter, r *http.Request, status int, form pages.ProviderSetup) {
 	fragment := pages.ProviderSetupForm(form)
-	a.renderSettings(w, r, status, pages.SettingsView{ProviderEditor: pages.ProviderSetupEditor(form)}, fragment)
+	a.renderLLM(w, r, status, pages.LLMView{ProviderEditor: pages.ProviderSetupEditor(form)}, fragment)
 }
 
 func (a llmAdmin) removeProvider(w http.ResponseWriter, r *http.Request) {
 	err := a.llm.DeleteConnection(r.Context(), middleware.Principal(r).User.ID, chi.URLParam(r, "id"))
 	switch {
 	case err == nil:
-		redirectAdmin(w, r, settingsSection("providers"))
+		redirectAdmin(w, r, llmPagePath)
 	case errors.Is(err, llm.ErrConnectionInUse):
 		a.renderProviders(w, r, http.StatusConflict, "This connection is used by an LLM profile. Change or remove that profile first.")
 	case errors.Is(err, llm.ErrConnectionManaged):

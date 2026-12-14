@@ -45,18 +45,19 @@ func (gitStub) AuthHeader(token string) string { return "Authorization: Bearer "
 
 func TestAdminGitProviders(t *testing.T) {
 	f := setup(t, nil)
-	const settings = "/web/settings"
-	const add, connect = settings + "/git/new", settings + "/git/connect"
-	const replace, disconnect = settings + "/git/github/replace", settings + "/git/github/disconnect"
+	const settings = "/web/settings/git"
+	const add, connect = settings + "/new", settings + "/connect"
+	const replace, disconnect = settings + "/github/replace", settings + "/github/disconnect"
 
 	page := f.request("GET", settings, f.first, nil, false)
-	expect(t, page, 200, "Git providers")
+	expect(t, page, 200, "<title>Mobius · Git providers</title>")
+	expect(t, page, 200, `href="/web/settings/git" class="admin-nav-link" title="Git providers" aria-current="page"`)
 	expect(t, page, 200, "No Git providers connected")
 	expect(t, page, 200, `data-dialog-open="git-provider-dialog"`)
 	expect(t, page, 200, `<dialog id="git-provider-dialog" class="dialog"`)
 	expect(t, page, 200, `<script src="/web/assets/dialog.js" defer></script>`)
-	if strings.Contains(page.Body.String(), `class="dialog" aria-labelledby="git-provider-dialog-title" data-dialog-return="/web/settings#git-providers" open`) {
-		t.Fatal("dialog rendered open on the settings page")
+	if strings.Contains(page.Body.String(), `class="dialog" aria-labelledby="git-provider-dialog-title" data-dialog-return="/web/settings/git" open`) {
+		t.Fatal("dialog rendered open on the Git providers page")
 	}
 	expect(t, f.request("GET", "/web/assets/dialog.js", f.first, nil, false), 200, "showModal")
 
@@ -73,13 +74,13 @@ func TestAdminGitProviders(t *testing.T) {
 	if strings.Contains(fragment.Body.String(), "<html") {
 		t.Fatal("HTMX request received a full page")
 	}
-	expect(t, f.request("GET", add, f.first, nil, false), 200, `data-dialog-return="/web/settings#git-providers" open`)
+	expect(t, f.request("GET", add, f.first, nil, false), 200, `data-dialog-return="/web/settings/git" open`)
 	expect(t, f.request("GET", replace, f.first, nil, false), 404, "")
 
 	expect(t, f.request("POST", connect, f.first, url.Values{"provider": {"gitlab"}, "token": {gitToken}}, true), 200, "Choose a supported provider.")
 	rejected := f.request("POST", connect, f.first, url.Values{"provider": {"github"}, "token": {"wrong-token"}}, false)
 	expect(t, rejected, 422, "GitHub rejected this token.")
-	expect(t, rejected, 422, `data-dialog-return="/web/settings#git-providers" open`)
+	expect(t, rejected, 422, `data-dialog-return="/web/settings/git" open`)
 	if strings.Contains(rejected.Body.String(), "wrong-token") {
 		t.Fatal("rejected token was echoed back")
 	}
@@ -89,17 +90,20 @@ func TestAdminGitProviders(t *testing.T) {
 	expect(t, f.request("POST", connect, f.first, url.Values{"provider": {"github"}, "token": {"ghp_readonly"}}, true), 200, "This token is missing the repo scope.")
 
 	saved := f.request("POST", connect, f.first, url.Values{"provider": {"github"}, "token": {gitToken}}, true)
-	if saved.Code != 200 || saved.Header().Get("HX-Redirect") != settings+"?git=github#git-providers" {
+	if saved.Code != 200 || saved.Header().Get("HX-Redirect") != settings+"?git=github" {
 		t.Fatalf("connect returned %d %q", saved.Code, saved.Header().Get("HX-Redirect"))
 	}
 
 	page = f.request("GET", settings+"?git=github", f.first, nil, false)
-	expect(t, page, 200, "@octocat</span> <span class=\"text-muted-foreground\">· github.com")
-	expect(t, page, 200, "Token ending 7890 · Scopes: repo, workflow · No expiry reported")
+	expect(t, page, 200, `<span class="font-medium text-foreground">@octocat</span> on github.com`)
+	expect(t, page, 200, `<dt>Token</dt><dd>Ending <span class="font-mono">7890</span>`)
+	expect(t, page, 200, `<span class="badge font-mono" data-variant="outline">workflow</span>`)
+	expect(t, page, 200, "No expiry reported")
+	expect(t, page, 200, "Saved in Mobius, encrypted")
 	expect(t, page, 200, "Token verified and saved.")
 	expect(t, page, 200, "Replace token")
 	if strings.Contains(page.Body.String(), gitToken) {
-		t.Fatal("settings page exposed the token")
+		t.Fatal("Git providers page exposed the token")
 	}
 	if strings.Contains(page.Body.String(), "Add provider") {
 		t.Fatal("offered to add a provider when every supported provider is connected")
@@ -112,16 +116,16 @@ func TestAdminGitProviders(t *testing.T) {
 		t.Fatalf("replace returned %d", w.Code)
 	}
 
-	if w := f.request("POST", disconnect, f.first, nil, false); w.Code != 303 || w.Header().Get("Location") != settings+"#git-providers" {
+	if w := f.request("POST", disconnect, f.first, nil, false); w.Code != 303 || w.Header().Get("Location") != settings {
 		t.Fatalf("disconnect returned %d %q", w.Code, w.Header().Get("Location"))
 	}
 	expect(t, f.request("GET", settings, f.first, nil, false), 200, "No Git providers connected")
-	expect(t, f.request("POST", settings+"/git/gitlab/disconnect", f.first, nil, false), 404, "")
+	expect(t, f.request("POST", settings+"/gitlab/disconnect", f.first, nil, false), 404, "")
 }
 
 func TestAdminGitProvidersManagedByEnvironment(t *testing.T) {
 	f := setup(t, nil)
-	const settings = "/web/settings"
+	const settings = "/web/settings/git"
 	sync := func(value string) {
 		t.Helper()
 		if _, err := f.git.SyncEnvironment(t.Context(), f.first.owner, gitprovider.EnvironmentTokens{gitprovider.GitHub: value}); err != nil {
@@ -132,13 +136,13 @@ func TestAdminGitProvidersManagedByEnvironment(t *testing.T) {
 	sync(gitToken)
 	page := f.request("GET", settings, f.first, nil, false)
 	expect(t, page, 200, "Managed by environment")
-	expect(t, page, 200, `Set by <code class="font-mono">MOBIUS_GITHUB_TOKEN</code>`)
+	expect(t, page, 200, `<dt>Source</dt><dd><code class="font-mono">MOBIUS_GITHUB_TOKEN</code>`)
 	if strings.Contains(page.Body.String(), "Replace token") || strings.Contains(page.Body.String(), "Add provider") {
 		t.Fatal("offered to edit a managed token")
 	}
-	expect(t, f.request("GET", settings+"/git/github/replace", f.first, nil, true), 404, "")
-	expect(t, f.request("POST", settings+"/git/github/disconnect", f.first, nil, false), 409, "")
-	expect(t, f.request("POST", settings+"/git/connect", f.first, url.Values{"provider": {"github"}, "token": {gitToken}}, true), 200, "GitHub is managed by MOBIUS_GITHUB_TOKEN.")
+	expect(t, f.request("GET", settings+"/github/replace", f.first, nil, true), 404, "")
+	expect(t, f.request("POST", settings+"/github/disconnect", f.first, nil, false), 409, "")
+	expect(t, f.request("POST", settings+"/connect", f.first, url.Values{"provider": {"github"}, "token": {gitToken}}, true), 200, "GitHub is managed by MOBIUS_GITHUB_TOKEN.")
 
 	sync("github_pat_example")
 	page = f.request("GET", settings, f.first, nil, false)
