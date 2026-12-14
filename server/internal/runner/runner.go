@@ -5,10 +5,10 @@
 //
 // The runner has three modes, one per subcommand:
 //
-//   - session-host (SessionHost) runs one session's harness, such as OpenCode
-//     or Codex, and drives it over ACP: it opens or resumes the harness
-//     session, runs turns, forwards permission requests and reports what the
-//     harness does as events, with secrets masked.
+//   - session-host (SessionHost) runs one session's harness, such as OpenCode,
+//     Codex or Claude Code, and drives it over ACP: it opens or resumes the
+//     harness session, runs turns, forwards permission requests and reports
+//     what the harness does as events, with secrets masked.
 //   - terminal (package terminal) runs an interactive shell on a
 //     pseudo-terminal for the session's web terminal.
 //   - with no subcommand (Run), it serves the health check that Compose uses

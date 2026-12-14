@@ -858,10 +858,10 @@ export interface components {
          */
         SessionApproval: "auto" | "ask";
         /**
-         * @description Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy.
+         * @description Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key profiles without a temperature or output limit, and supports both auto and ask approval policies.
          * @enum {string}
          */
-        SessionHarness: "opencode" | "codex";
+        SessionHarness: "opencode" | "codex" | "claude";
         Session: {
             /** @description 12-character session ID. */
             id: string;

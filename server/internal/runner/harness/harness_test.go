@@ -68,9 +68,87 @@ func TestCodexLaunch(t *testing.T) {
 	}
 }
 
+func TestClaudeLaunch(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	req := protocol.StartRequest{
+		Harness: protocol.HarnessClaude, Model: "claude-sonnet-5-5", Agent: "bypassPermissions",
+		Config: []byte(`{"settings":{"permissions":{"defaultMode":"bypassPermissions"},"promptSuggestionEnabled":false},"instructions":"Stay in /workspace."}`),
+		Key:    "sk-ant-test",
+		Secrets: map[string]string{
+			"GITHUB_TOKEN":      "ghp_test",
+			"ANTHROPIC_API_KEY": "sk-ant-override",
+			"CLAUDE_CONFIG_DIR": "/evil",
+		},
+	}
+	adapter, err := For(protocol.HarnessClaude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv, env, err := adapter.Launch(req, home, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(argv, []string{claudeBinary}) {
+		t.Fatalf("argv = %v", argv)
+	}
+	got := map[string][]string{}
+	for _, entry := range env {
+		k, v, _ := strings.Cut(entry, "=")
+		got[k] = append(got[k], v)
+	}
+	claudeDir := filepath.Join(home, ".claude")
+	for k, want := range map[string]string{
+		"CLAUDE_CONFIG_DIR":                        claudeDir,
+		"CLAUDE_AGENT_ACP_PROTOCOL":                "v1",
+		"ANTHROPIC_API_KEY":                        "sk-ant-test",
+		"ANTHROPIC_MODEL":                          "claude-sonnet-5-5",
+		"NO_BROWSER":                               "1",
+		"DISABLE_AUTOUPDATER":                      "1",
+		"DISABLE_TELEMETRY":                        "1",
+		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+		"GITHUB_TOKEN":                             "ghp_test",
+	} {
+		if !slices.Equal(got[k], []string{want}) {
+			t.Errorf("%s = %q, want [%q]", k, got[k], want)
+		}
+	}
+	settingsData, err := os.ReadFile(filepath.Join(claudeDir, "settings.json"))
+	if err != nil || !strings.Contains(string(settingsData), `"bypassPermissions"`) {
+		t.Fatalf("settings.json = %q, %v", settingsData, err)
+	}
+	instructionsData, err := os.ReadFile(filepath.Join(claudeDir, "CLAUDE.md"))
+	if err != nil || string(instructionsData) != "Stay in /workspace." {
+		t.Fatalf("CLAUDE.md = %q, %v", instructionsData, err)
+	}
+
+	// Cleanup removes credentials and generated config files while keeping
+	// persisted conversation transcripts under projects/.
+	projectsDir := filepath.Join(claudeDir, "projects", "workspace")
+	if err := os.MkdirAll(projectsDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	transcript := filepath.Join(projectsDir, "session.jsonl")
+	if err := os.WriteFile(transcript, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	creds := filepath.Join(claudeDir, ".credentials.json")
+	if err := os.WriteFile(creds, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	adapter.Cleanup(home)
+	for _, removed := range []string{creds, filepath.Join(claudeDir, "settings.json"), filepath.Join(claudeDir, "CLAUDE.md")} {
+		if _, err := os.Stat(removed); !os.IsNotExist(err) {
+			t.Fatalf("%s survived cleanup: %v", removed, err)
+		}
+	}
+	if _, err := os.Stat(transcript); err != nil {
+		t.Fatalf("cleanup removed conversation transcript: %v", err)
+	}
+}
+
 func TestForUnknown(t *testing.T) {
-	if _, err := For("claude"); err == nil {
-		t.Fatal("For(claude) succeeded")
+	if _, err := For("unknown"); err == nil {
+		t.Fatal("For(unknown) succeeded")
 	}
 	if h, err := For(""); err != nil || h != (openCode{}) {
 		t.Fatalf("For(\"\") = %v, %v, want OpenCode", h, err)

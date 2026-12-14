@@ -582,10 +582,17 @@ func TestDefaultHarnessSetting(t *testing.T) {
 		t.Fatal("More settings offers the default harness; it belongs on the LLM page")
 	}
 
-	if w := f.request("POST", "/web/settings/harness", f.first, url.Values{"harness": {"claude"}}, false); w.Code != 400 {
+	if w := f.request("POST", "/web/settings/harness", f.first, url.Values{"harness": {"unknown"}}, false); w.Code != 400 {
 		t.Fatalf("unknown harness returned %d", w.Code)
 	}
-	w := f.request("POST", "/web/settings/harness", f.first, url.Values{"harness": {"codex"}}, false)
+	w := f.request("POST", "/web/settings/harness", f.first, url.Values{"harness": {"claude"}}, false)
+	if w.Code != 303 || w.Header().Get("Location") != "/web/settings/llm?harness=saved#harness" {
+		t.Fatalf("save claude harness returned %d %q", w.Code, w.Header().Get("Location"))
+	}
+	page = f.request("GET", "/web/settings/llm?harness=saved", f.first, nil, false)
+	expect(t, page, 200, `value="claude" checked`)
+
+	w = f.request("POST", "/web/settings/harness", f.first, url.Values{"harness": {"codex"}}, false)
 	if w.Code != 303 || w.Header().Get("Location") != "/web/settings/llm?harness=saved#harness" {
 		t.Fatalf("save harness returned %d %q", w.Code, w.Header().Get("Location"))
 	}

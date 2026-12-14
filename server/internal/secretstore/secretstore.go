@@ -192,6 +192,21 @@ var reservedNames = map[string]struct{}{
 	"DEFAULT_AUTH_REQUEST": {},
 	"INITIAL_AGENT_MODE":   {},
 	"MODEL_PROVIDER":       {},
+	// The Claude Code ACP adapter reads its configuration, credentials,
+	// model routing and executable from these.
+	"ANTHROPIC_API_KEY":                        {},
+	"ANTHROPIC_BASE_URL":                       {},
+	"ANTHROPIC_MODEL":                          {},
+	"ANTHROPIC_CUSTOM_MODEL_OPTION":            {},
+	"CLAUDE_CONFIG_DIR":                        {},
+	"CLAUDE_CODE_EXECUTABLE":                   {},
+	"CLAUDE_AGENT_ACP_PROTOCOL":                {},
+	"CLAUDE_MODEL_CONFIG":                      {},
+	"CLAUDE_CODE_USE_BEDROCK":                  {},
+	"CLAUDE_CODE_USE_VERTEX":                   {},
+	"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": {},
+	"DISABLE_AUTOUPDATER":                      {},
+	"DISABLE_TELEMETRY":                        {},
 }
 
 // ValidateName verifies that name is a valid, non-reserved uppercase POSIX

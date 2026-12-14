@@ -834,6 +834,16 @@ func TestSessionStreamWebSocket(t *testing.T) {
 
 func TestSessionHarness(t *testing.T) {
 	f := newSessionsFixture(t)
+	if _, err := f.llm.SaveAPIKey(t.Context(), f.ownerID, llm.APIKeyInput{
+		ID: "conn-anthropic", Provider: "anthropic", Key: "sk-ant-test",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.llm.SaveProfile(t.Context(), f.ownerID, llm.Profile{
+		ID: "prof-claude", Name: "Claude", ConnectionID: "conn-anthropic", Model: "claude-sonnet-5-5",
+	}); err != nil {
+		t.Fatal(err)
+	}
 	warm := 0.7
 	if err := f.llm.SaveProfile(t.Context(), f.ownerID, llm.Profile{
 		ID: "prof-warm", Name: "Warm", ConnectionID: "conn-openai", Model: "gpt-4o", Temperature: &warm,
@@ -846,7 +856,11 @@ func TestSessionHarness(t *testing.T) {
 	if err := json.Unmarshal(f.do("GET", "/api/v1/llm-profiles", "").Body.Bytes(), &profiles); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string][]api.SessionHarness{"prof-gpt4": {api.Opencode, api.Codex}, "prof-warm": {api.Opencode}}
+	want := map[string][]api.SessionHarness{
+		"prof-gpt4":   {api.Opencode, api.Codex},
+		"prof-claude": {api.Opencode, api.Claude},
+		"prof-warm":   {api.Opencode},
+	}
 	for _, p := range profiles.Profiles {
 		if w, ok := want[p.Id]; ok && !slices.Equal(p.Harnesses, w) {
 			t.Fatalf("%s harnesses = %v, want %v", p.Id, p.Harnesses, w)
@@ -855,9 +869,10 @@ func TestSessionHarness(t *testing.T) {
 
 	project := `"project_id":"` + f.project.ID + `"`
 	for _, test := range []struct{ body, field string }{
-		{`{` + project + `,"harness_kind":"claude"}`, "harness_kind"},
+		{`{` + project + `,"harness_kind":"unknown"}`, "harness_kind"},
 		{`{` + project + `,"harness_kind":"codex","approval":"ask"}`, "approval"},
 		{`{` + project + `,"harness_kind":"codex","profile_id":"prof-warm"}`, "profile_id"},
+		{`{` + project + `,"harness_kind":"claude","profile_id":"prof-gpt4"}`, "profile_id"},
 	} {
 		rec := f.do("POST", "/api/v1/sessions", test.body)
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"`+test.field+`"`) {
@@ -880,6 +895,16 @@ func TestSessionHarness(t *testing.T) {
 		if rec := f.do("PATCH", "/api/v1/sessions/"+created.Id, body); rec.Code != http.StatusBadRequest {
 			t.Fatalf("PATCH %s = %d %s, want 400", body, rec.Code, rec.Body.String())
 		}
+	}
+
+	// Claude Code runs Anthropic profiles and accepts ask approval.
+	rec = f.do("POST", "/api/v1/sessions", `{`+project+`,"harness_kind":"claude","approval":"ask"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST claude = %d %s", rec.Code, rec.Body.String())
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	if created.HarnessKind != api.Claude || created.ProfileId != "prof-claude" || created.Approval != api.Ask {
+		t.Fatalf("claude created = %+v", created)
 	}
 
 	// Sessions that name no harness run the account's default.
