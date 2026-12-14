@@ -7,10 +7,14 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 
 	acp "github.com/coder/acp-go-sdk"
+	"github.com/soumajitgh/mobius/server/internal/nanoid"
+	"github.com/soumajitgh/mobius/server/internal/runner/harness"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
+	"golang.org/x/sys/unix"
 )
 
 // harnessHooks receive what the harness sends during its session: updates
@@ -40,9 +44,9 @@ func (hooks harnessHooks) handler() acp.MethodHandler {
 	}
 }
 
-// harness is a session's harness process with its harness session open and
-// the requested model and agent selected.
-type harness struct {
+// harnessSession is a session's harness process with its harness session open
+// and the requested model and agent selected.
+type harnessSession struct {
 	process *acpProcess
 	session string
 	ready   protocol.Event
@@ -50,7 +54,7 @@ type harness struct {
 }
 
 // prompt runs one turn and returns the harness's stop reason.
-func (h *harness) prompt(ctx context.Context, text string) (string, error) {
+func (h *harnessSession) prompt(ctx context.Context, text string) (string, error) {
 	response, err := acp.SendRequest[struct {
 		StopReason string `json:"stopReason"`
 	}](h.process.conn, ctx, acp.AgentMethodSessionPrompt, map[string]any{
@@ -65,18 +69,18 @@ func (h *harness) prompt(ctx context.Context, text string) (string, error) {
 
 // cancel asks the harness to stop the running turn. The turn's prompt
 // returns once it has.
-func (h *harness) cancel(ctx context.Context) {
+func (h *harnessSession) cancel(ctx context.Context) {
 	_ = h.process.conn.SendNotification(ctx, acp.AgentMethodSessionCancel, map[string]string{"sessionId": h.session})
 }
 
 // setModel switches the session's model.
-func (h *harness) setModel(ctx context.Context, model string) error {
+func (h *harnessSession) setModel(ctx context.Context, model string) error {
 	return selectModel(ctx, h.process.conn, h.session, model)
 }
 
 // gone returns why the harness can no longer be used once it exits or closes
 // its connection; it blocks until then.
-func (h *harness) gone() <-chan error {
+func (h *harnessSession) gone() <-chan error {
 	lost := make(chan error, 1)
 	go func() {
 		select {
@@ -93,7 +97,7 @@ func (h *harness) gone() <-chan error {
 // opens or resumes the harness session. updates receives the session/update
 // notifications of that harness session; updates the harness replays while
 // loading the session arrive before openHarness returns.
-func openHarness(ctx context.Context, req protocol.StartRequest, hooks harnessHooks) (_ *harness, err error) {
+func openHarness(ctx context.Context, req protocol.StartRequest, hooks harnessHooks) (_ *harnessSession, err error) {
 	paths, err := pathsFor(req.Session)
 	if err != nil {
 		return nil, err
@@ -121,7 +125,7 @@ func openHarness(ctx context.Context, req protocol.StartRequest, hooks harnessHo
 	}
 	cleanup = append(cleanup, unlock)
 
-	adapter, err := harnessFor(req.Harness)
+	adapter, err := harness.For(req.Harness)
 	if err != nil {
 		return nil, err
 	}
@@ -132,9 +136,9 @@ func openHarness(ctx context.Context, req protocol.StartRequest, hooks harnessHo
 	}
 	cleanup = append(cleanup, func() { os.RemoveAll(scratch) })
 	// A harness that crashed may have left state behind; clear it first.
-	adapter.cleanup(paths)
-	cleanup = append(cleanup, func() { adapter.cleanup(paths) })
-	argv, env, err := adapter.launch(req, paths, scratch)
+	adapter.Cleanup(paths.home())
+	cleanup = append(cleanup, func() { adapter.Cleanup(paths.home()) })
+	argv, env, err := adapter.Launch(req, paths.home(), scratch)
 	if err != nil {
 		return nil, err
 	}
@@ -144,24 +148,24 @@ func openHarness(ctx context.Context, req protocol.StartRequest, hooks harnessHo
 	}
 	cleanup = append(cleanup, process.stop)
 
-	harnessSession, resumed, err := openHarnessSession(ctx, process.conn, paths)
+	sessionID, resumed, err := openHarnessSession(ctx, process.conn, paths)
 	if err != nil {
 		return nil, err
 	}
 	// A resumed session does not keep its model; select it every time.
-	if err := selectModel(ctx, process.conn, harnessSession, req.Model); err != nil {
+	if err := selectModel(ctx, process.conn, sessionID, req.Model); err != nil {
 		return nil, err
 	}
 	if req.Agent != "" {
-		if err := setOption(ctx, process.conn, harnessSession, "mode", req.Agent); err != nil {
+		if err := setOption(ctx, process.conn, sessionID, "mode", req.Agent); err != nil {
 			return nil, err
 		}
 	}
-	return &harness{
-		process: process, session: harnessSession, close: closeAll,
+	return &harnessSession{
+		process: process, session: sessionID, close: closeAll,
 		ready: protocol.Event{
 			Type: protocol.EventReady, Workspace: paths.Workspace, Branch: protocol.Branch(paths.ID),
-			Harness: process.agent, HarnessSession: harnessSession, Resumed: resumed,
+			Harness: process.agent, HarnessSession: sessionID, Resumed: resumed,
 		},
 	}, nil
 }
@@ -196,4 +200,48 @@ func openHarnessSession(ctx context.Context, conn *acp.Connection, paths session
 		return "", false, err
 	}
 	return created.SessionID, false, nil
+}
+
+// sessionPaths locates a session's files inside its sandbox container.
+type sessionPaths struct {
+	ID, Workspace, State string
+}
+
+func pathsFor(id string) (sessionPaths, error) {
+	if !nanoid.Valid(id) {
+		return sessionPaths{}, errors.New("session ID must be a 12-character nano ID")
+	}
+	return sessionPaths{
+		ID:        id,
+		Workspace: protocol.WorkspaceRoot,
+		State:     protocol.SessionStatePath,
+	}, nil
+}
+
+func (p sessionPaths) home() string { return filepath.Join(p.State, "home") }
+
+func (p sessionPaths) harnessID() string { return filepath.Join(p.State, "harness-session") }
+
+// lockSession keeps two commands from sharing one harness state directory.
+func lockSession(paths sessionPaths) (func(), error) {
+	f, err := os.OpenFile(filepath.Join(paths.State, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		f.Close()
+		if errors.Is(err, unix.EWOULDBLOCK) {
+			return nil, errors.New("another turn is running in this session")
+		}
+		return nil, err
+	}
+	return func() { f.Close() }, nil
+}
+
+func writeFileAtomic(path string, data []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }

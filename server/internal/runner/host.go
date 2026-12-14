@@ -5,10 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"sync/atomic"
 	"time"
 
+	"github.com/soumajitgh/mobius/server/internal/runner/harness"
+	"github.com/soumajitgh/mobius/server/internal/runner/proc"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 	"github.com/soumajitgh/mobius/server/internal/secretstore"
 )
@@ -23,12 +26,14 @@ const (
 	setModelTimeout = 30 * time.Second
 )
 
+var errTooLarge = errors.New("request is too large")
+
 // SessionHost runs a session's harness until stdin closes: it reads a
 // StartRequest line, opens or resumes the harness session, reports ready, and
 // then runs the Command lines it reads, one turn at a time.
 func SessionHost(ctx context.Context, stdin io.Reader, stdout io.Writer) error {
-	adoptOrphans()
-	defer reapDescendants()
+	proc.AdoptOrphans()
+	defer proc.ReapDescendants()
 	out := &emitter{enc: json.NewEncoder(stdout)}
 	err := sessionHost(ctx, bufio.NewReaderSize(stdin, 64<<10), out, openHarness)
 	if err != nil {
@@ -38,14 +43,14 @@ func SessionHost(ctx context.Context, stdin io.Reader, stdout io.Writer) error {
 }
 
 // opener opens a session's harness; tests replace openHarness.
-type opener func(ctx context.Context, req protocol.StartRequest, hooks harnessHooks) (*harness, error)
+type opener func(ctx context.Context, req protocol.StartRequest, hooks harnessHooks) (*harnessSession, error)
 
 func sessionHost(ctx context.Context, input *bufio.Reader, out *emitter, open opener) error {
 	var req protocol.StartRequest
 	if err := readRequest(input, &req); err != nil {
 		return err
 	}
-	out.setRedactor(secretstore.NewRedactor(requestSecretValues(req)...))
+	out.setRedactor(secretstore.NewRedactor(harness.SecretValues(req)...))
 	// Updates replayed while the harness loads the session are already in
 	// the transcript; only a running turn's updates are forwarded.
 	var current atomic.Pointer[translator]
@@ -101,7 +106,7 @@ func sessionHost(ctx context.Context, input *bufio.Reader, out *emitter, open op
 // changes it; a turn's goroutine reports through the turn's channels.
 type sessionHostState struct {
 	ctx     context.Context
-	h       *harness
+	h       *harnessSession
 	out     *emitter
 	current *atomic.Pointer[translator]
 	perms   *permissions
@@ -236,5 +241,47 @@ func (s *sessionHostState) shutdown() {
 		s.endTurn()
 	case <-time.After(shutdownGrace):
 		t.stop()
+	}
+}
+
+// readRequest decodes the first line of input into req.
+func readRequest(input *bufio.Reader, req any) error {
+	var line []byte
+	for {
+		chunk, more, err := input.ReadLine()
+		if err != nil {
+			return fmt.Errorf("read request: %w", err)
+		}
+		line = append(line, chunk...)
+		if len(line) > protocol.MaxRequestBytes {
+			return errTooLarge
+		}
+		if !more {
+			break
+		}
+	}
+	if err := json.Unmarshal(line, req); err != nil {
+		return fmt.Errorf("decode request: %w", err)
+	}
+	return nil
+}
+
+// readCommands sends each command line until input ends.
+func readCommands(input *bufio.Reader, commands chan<- protocol.Command) {
+	defer close(commands)
+	for {
+		var c protocol.Command
+		err := readRequest(input, &c)
+		var syntax *json.SyntaxError
+		var mistyped *json.UnmarshalTypeError
+		switch {
+		case err == nil:
+			commands <- c
+		case errors.As(err, &syntax), errors.As(err, &mistyped), errors.Is(err, errTooLarge):
+			// A line that does not decode is skipped.
+		default:
+			// Input ended or broke.
+			return
+		}
 	}
 }

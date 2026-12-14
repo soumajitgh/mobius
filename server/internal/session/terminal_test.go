@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soumajitgh/mobius/server/internal/runner"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
+	"github.com/soumajitgh/mobius/server/internal/runner/terminal"
 	"github.com/soumajitgh/mobius/server/internal/session"
 )
 
@@ -34,7 +34,7 @@ func (r *terminalRuntime) ExecSession(ctx context.Context, projectID, sessionID 
 			r.running--
 			r.mu.Unlock()
 		}()
-		return runner.Terminal(ctx, stdin, stdout, runner.TerminalOptions{Dir: r.dir, Shell: []string{"sh"}})
+		return terminal.Run(ctx, stdin, stdout, terminal.Options{Dir: r.dir, Shell: []string{"sh"}})
 	}
 	return r.fakeRuntime.ExecSession(ctx, projectID, sessionID, argv, stdin, stdout, stderr)
 }

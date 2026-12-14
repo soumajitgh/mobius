@@ -1,4 +1,6 @@
-package runner
+// Package terminal runs an interactive shell on a pseudo-terminal for a
+// session's web terminal.
+package terminal
 
 import (
 	"context"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+	"github.com/soumajitgh/mobius/server/internal/runner/proc"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 	"golang.org/x/sys/unix"
 )
@@ -24,23 +27,23 @@ const (
 	titleInterval = 300 * time.Millisecond
 )
 
-// TerminalOptions describe the shell a terminal runs.
-type TerminalOptions struct {
+// Options describe the shell a terminal runs.
+type Options struct {
 	// Dir is the shell's working directory.
 	Dir string
 	// Shell is the command, such as bash -l.
 	Shell []string
 }
 
-// Terminal runs an interactive shell on a pseudo-terminal until stdin closes
-// or the shell exits. It reads input and resize frames from stdin, and writes
+// Run runs an interactive shell on a pseudo-terminal until stdin closes or
+// the shell exits. It reads input and resize frames from stdin, and writes
 // the terminal's output to stdout as output frames, with a title frame
 // whenever the program in the foreground changes. When stdin closes the
 // shell gets a hangup, and anything still running after a short grace is
 // killed. It returns the shell's exit code.
-func Terminal(ctx context.Context, stdin io.Reader, stdout io.Writer, opts TerminalOptions) (int, error) {
-	adoptOrphans()
-	defer reapDescendants()
+func Run(ctx context.Context, stdin io.Reader, stdout io.Writer, opts Options) (int, error) {
+	proc.AdoptOrphans()
+	defer proc.ReapDescendants()
 
 	cmd := exec.Command(opts.Shell[0], opts.Shell[1:]...)
 	cmd.Dir = opts.Dir

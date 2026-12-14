@@ -1,4 +1,4 @@
-package runner
+package proc
 
 import (
 	"os"
@@ -10,14 +10,14 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// adoptOrphans makes this process the reaper for its descendants. Processes
-// the harness leaves behind are reparented here instead of to the container's
-// init, which does not reap them.
-func adoptOrphans() { _ = unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) }
+// AdoptOrphans makes this process the reaper for its descendants. Processes
+// the harness or shell leaves behind are reparented here instead of to the
+// container's init, which does not reap them.
+func AdoptOrphans() { _ = unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) }
 
-// reapDescendants kills and reaps every process left under this one. Call it
+// ReapDescendants kills and reaps every process left under this one. Call it
 // only after every exec.Cmd has been waited for.
-func reapDescendants() {
+func ReapDescendants() {
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		for {

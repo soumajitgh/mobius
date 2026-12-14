@@ -1,4 +1,4 @@
-package runner
+package terminal
 
 import (
 	"bytes"
@@ -59,7 +59,7 @@ func startTerminal(t *testing.T) (*io.PipeWriter, *lockedBuffer, chan int) {
 	done := make(chan int, 1)
 	dir := t.TempDir()
 	go func() {
-		code, err := Terminal(t.Context(), in, out, TerminalOptions{Dir: dir, Shell: []string{"sh"}})
+		code, err := Run(t.Context(), in, out, Options{Dir: dir, Shell: []string{"sh"}})
 		if err != nil {
 			t.Error(err)
 		}

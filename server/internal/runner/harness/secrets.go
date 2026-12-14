@@ -1,4 +1,4 @@
-package runner
+package harness
 
 import (
 	"fmt"
@@ -72,7 +72,9 @@ func secretEnv(req protocol.StartRequest, scratch string) ([]string, error) {
 	return env, nil
 }
 
-func requestSecretValues(req protocol.StartRequest) []string {
+// SecretValues returns every secret value carried by req that must be masked
+// from events the runner emits.
+func SecretValues(req protocol.StartRequest) []string {
 	vals := make([]string, 0, 1+len(req.Secrets)+len(req.Redact))
 	if req.Key != "" {
 		vals = append(vals, req.Key)
