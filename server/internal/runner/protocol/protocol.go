@@ -27,6 +27,7 @@ const MaxRequestBytes = 1 << 20
 const (
 	WorkspaceRoot    = "/workspace"
 	SessionStatePath = "/var/lib/mobius-session"
+	AttachmentDir    = "attachments"
 	BranchPrefix     = "mobius/session/"
 )
 
@@ -99,13 +100,48 @@ const (
 	CommandPermissionReply CommandType = "permission_reply"
 )
 
+// FileReference names a workspace file or directory attached to a prompt.
+type FileReference struct {
+	Path string `json:"path"`
+	Kind string `json:"kind"`
+}
+
+// ImageAttachment describes an image stored in the session's attachments
+// directory to attach to a prompt.
+type ImageAttachment struct {
+	ID       string `json:"id"`
+	MimeType string `json:"mime_type"`
+	Filename string `json:"filename"`
+	Name     string `json:"name,omitempty"`
+	Size     int64  `json:"size,omitempty"`
+	Width    int    `json:"width,omitempty"`
+	Height   int    `json:"height,omitempty"`
+}
+
+// PromptCapabilities reports the multimodal prompt capabilities an ACP harness
+// advertises during initialize.
+type PromptCapabilities struct {
+	Image           bool `json:"image,omitempty"`
+	Audio           bool `json:"audio,omitempty"`
+	EmbeddedContext bool `json:"embedded_context,omitempty"`
+}
+
+// AvailableCommand is one slash command an ACP harness advertises.
+type AvailableCommand struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	InputHint   string `json:"input_hint,omitempty"`
+}
+
 // Command is one line of host input after the StartRequest.
 type Command struct {
-	Type   CommandType `json:"type"`
-	Text   string      `json:"text,omitempty"`
-	Model  string      `json:"model,omitempty"`
-	Item   string      `json:"item,omitempty"`
-	Option string      `json:"option,omitempty"`
+	Type       CommandType       `json:"type"`
+	Text       string            `json:"text,omitempty"`
+	References []FileReference   `json:"references,omitempty"`
+	Images     []ImageAttachment `json:"images,omitempty"`
+	Model      string            `json:"model,omitempty"`
+	Item       string            `json:"item,omitempty"`
+	Option     string            `json:"option,omitempty"`
 }
 
 // EventType names an event. New types may be added; readers skip types they
@@ -142,6 +178,10 @@ const (
 	// EventPermissionResolved reports how request Item was answered: Option
 	// holds the chosen option, or Outcome is "cancelled".
 	EventPermissionResolved EventType = "permission_resolved"
+
+	// EventCommandsUpdated reports the harness's current list of advertised
+	// ACP slash commands.
+	EventCommandsUpdated EventType = "commands_updated"
 )
 
 // PermissionOption is one answer the harness offers to a permission
@@ -189,11 +229,15 @@ type PlanEntry struct {
 type Event struct {
 	Type EventType `json:"type"`
 	// Ready fields.
-	Workspace      string `json:"workspace,omitempty"`
-	Branch         string `json:"branch,omitempty"`
-	Harness        string `json:"harness,omitempty"`
-	HarnessSession string `json:"harness_session,omitempty"`
-	Resumed        bool   `json:"resumed,omitempty"`
+	Workspace          string              `json:"workspace,omitempty"`
+	Branch             string              `json:"branch,omitempty"`
+	Harness            string              `json:"harness,omitempty"`
+	HarnessSession     string              `json:"harness_session,omitempty"`
+	Resumed            bool                `json:"resumed,omitempty"`
+	PromptCapabilities *PromptCapabilities `json:"prompt_capabilities,omitempty"`
+	// Commands holds the slash commands the harness advertised on ready or on
+	// an available_commands_update notification.
+	Commands []AvailableCommand `json:"commands,omitempty"`
 	// Error, failed turn and failed set_model fields.
 	Error string `json:"error,omitempty"`
 	// Turn fields. Item is unique within the turn.

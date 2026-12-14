@@ -56,9 +56,57 @@ type Session struct {
 	// zero when not starred.
 	StarredAt time.Time
 	// PR holds the pull request associated with this session's branch, if any.
-	PR        *PullRequest
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	PR *PullRequest
+	// Commands holds the latest ACP slash commands advertised by the harness.
+	Commands []AvailableCommand
+	// PromptCapabilities reports the multimodal prompt capabilities the
+	// harness advertised during ACP initialization.
+	PromptCapabilities PromptCapabilities
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
+// AvailableCommand is a slash command advertised by the session's ACP harness.
+type AvailableCommand struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	InputHint   string `json:"input_hint,omitempty"`
+}
+
+// PromptCapabilities reports which non-text content blocks the harness accepts
+// in prompts.
+type PromptCapabilities struct {
+	Image           bool `json:"image,omitempty"`
+	Audio           bool `json:"audio,omitempty"`
+	EmbeddedContext bool `json:"embedded_context,omitempty"`
+}
+
+// FileReference identifies a workspace file or directory attached to a user
+// message.
+type FileReference struct {
+	Path string `json:"path"`
+	Kind string `json:"kind"`
+}
+
+// ImageAttachment describes an image stored for a session and optionally
+// attached to a user message.
+type ImageAttachment struct {
+	ID        string    `json:"id"`
+	MimeType  string    `json:"mime_type"`
+	Filename  string    `json:"filename,omitempty"`
+	Name      string    `json:"name,omitempty"`
+	Size      int64     `json:"size,omitempty"`
+	Width     int       `json:"width,omitempty"`
+	Height    int       `json:"height,omitempty"`
+	CreatedAt time.Time `json:"created_at,omitempty"`
+}
+
+// MessageInput is the payload for sending a user message with optional file
+// references and uploaded image attachments.
+type MessageInput struct {
+	Text          string
+	References    []FileReference
+	AttachmentIDs []string
 }
 
 // PullRequest tracks the pull request opened for a session's branch.

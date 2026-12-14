@@ -353,12 +353,21 @@ func (m *Manager) run(s Session) {
 	} else {
 		current.Status, current.LastError = Ready, ""
 		current.Harness, current.HarnessSessionID, current.StartedAt = ready.Harness, ready.HarnessSession, current.UpdatedAt
+		if ready.Commands != nil {
+			current.Commands = commandsFromProtocol(ready.Commands)
+		}
+		if ready.PromptCapabilities != nil {
+			current.PromptCapabilities = capabilitiesFromProtocol(*ready.PromptCapabilities)
+		}
 	}
 	if err := updateSession(finish, m.db, current); err != nil {
 		m.logger.Errorw("record session start", "session", s.ID, "error", err)
 		return
 	}
 	m.publish(s.ID, Event{Type: EventStatusChanged, Transient: true, Text: string(current.Status), Time: current.UpdatedAt})
+	if len(current.Commands) > 0 {
+		m.publish(s.ID, Event{Type: EventCommandsUpdated, Transient: true, Commands: current.Commands, Time: current.UpdatedAt})
+	}
 }
 
 // exec starts the session's host, replacing a running one, and leaves it

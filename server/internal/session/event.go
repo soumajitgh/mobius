@@ -42,6 +42,9 @@ const (
 	// EventStatusChanged is a transient notification that the session's
 	// lifecycle status changed (starting, ready, or failed), in Text.
 	EventStatusChanged EventType = "status_changed"
+	// EventCommandsUpdated is a transient notification carrying the harness's
+	// current list of advertised ACP slash commands.
+	EventCommandsUpdated EventType = "commands_updated"
 )
 
 // Event is one entry of a session's transcript: what the user sent and what
@@ -62,11 +65,14 @@ type Event struct {
 	// to. A later event with the same ItemID replaces the earlier one.
 	ItemID string
 	// Text is the message or thought text, or the increment of a delta.
-	Text      string
-	Delta     bool
-	Transient bool
-	Tool      *ToolCall
-	Plan      []PlanEntry
+	Text       string
+	Delta      bool
+	Transient  bool
+	Tool       *ToolCall
+	Plan       []PlanEntry
+	References []FileReference
+	Images     []ImageAttachment
+	Commands   []AvailableCommand
 	// Profile is the LLM profile a turn runs on, on turn_started, or the one
 	// the session switched to, on profile_changed.
 	Profile *ProfileRef

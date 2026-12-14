@@ -19,7 +19,14 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow mobius to use your camera to scan the server pairing QR code."
+          "cameraPermission": "Allow mobius to use your camera to scan the server pairing QR code and attach photos to sessions."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow mobius to access your photos so you can attach screenshots and images to sessions.",
+          "cameraPermission": "Allow mobius to take photos to attach to sessions."
         }
       ],
       "expo-sqlite"

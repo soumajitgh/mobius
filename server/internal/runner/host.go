@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -52,11 +53,27 @@ func sessionHost(ctx context.Context, input *bufio.Reader, out *emitter, open op
 	}
 	out.setRedactor(secretstore.NewRedactor(harness.SecretValues(req)...))
 	// Updates replayed while the harness loads the session are already in
-	// the transcript; only a running turn's updates are forwarded.
+	// the transcript; only a running turn's updates are forwarded, except for
+	// available_commands_update which arrives right after session/new or
+	// session/load and may also change between turns.
 	var current atomic.Pointer[translator]
+	var cmdMu sync.Mutex
+	var startupCommands []protocol.AvailableCommand
+	readySent := false
 	perms := newPermissions(out)
 	h, err := open(ctx, req, harnessHooks{
 		updates: func(params json.RawMessage) {
+			if cmds, ok := parseAvailableCommandsUpdate(params); ok {
+				cmdMu.Lock()
+				if !readySent {
+					startupCommands = cmds
+					cmdMu.Unlock()
+					return
+				}
+				cmdMu.Unlock()
+				out.emit(protocol.Event{Type: protocol.EventCommandsUpdated, Commands: cmds})
+				return
+			}
 			if t := current.Load(); t != nil {
 				t.update(params)
 			}
@@ -75,6 +92,12 @@ func sessionHost(ctx context.Context, input *bufio.Reader, out *emitter, open op
 		return err
 	}
 	defer h.close()
+	cmdMu.Lock()
+	if len(startupCommands) > 0 {
+		h.ready.Commands = startupCommands
+	}
+	readySent = true
+	cmdMu.Unlock()
 	out.emit(h.ready)
 
 	commands := make(chan protocol.Command)
@@ -150,7 +173,7 @@ func (s *sessionHostState) run(c protocol.Command) {
 			s.out.emit(protocol.Event{Type: protocol.EventTurnEnded, Error: "a turn is already running"})
 			return
 		}
-		s.startTurn(c.Text)
+		s.startTurn(c.Text, c.References, c.Images)
 	case protocol.CommandCancel:
 		s.cancel()
 	case protocol.CommandPermissionReply:
@@ -177,14 +200,14 @@ func (s *sessionHostState) setModel(model string) protocol.Event {
 	return protocol.Event{Type: protocol.EventModelSet, Model: model}
 }
 
-func (s *sessionHostState) startTurn(text string) {
+func (s *sessionHostState) startTurn(text string, refs []protocol.FileReference, images []protocol.ImageAttachment) {
 	ctx, stop := context.WithCancel(s.ctx)
 	t := &turn{stop: stop, finished: make(chan struct{})}
 	s.turn = t
 	s.current.Store(newTranslator(s.out))
 	go func() {
 		defer close(t.finished)
-		reason, err := s.h.prompt(ctx, text)
+		reason, err := s.h.prompt(ctx, text, refs, images)
 		switch {
 		case err != nil && ctx.Err() != nil && s.ctx.Err() == nil:
 			t.ended = protocol.Event{Type: protocol.EventTurnEnded, StopReason: "cancelled"}

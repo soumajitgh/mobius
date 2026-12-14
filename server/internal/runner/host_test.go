@@ -3,9 +3,12 @@ package runner
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -215,5 +218,160 @@ func TestReadRequest(t *testing.T) {
 	}
 	if err := readRequest(bufio.NewReader(strings.NewReader("")), &req); err == nil {
 		t.Fatal("readRequest accepted empty input")
+	}
+}
+
+func TestSessionHostCommandsAndMultimodalPrompt(t *testing.T) {
+	attachDir := t.TempDir()
+	imgBytes := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 1, 2, 3}
+	if err := os.WriteFile(filepath.Join(attachDir, "att1.png"), imgBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var gotBlocks []map[string]any
+	open := func(ctx context.Context, req protocol.StartRequest, hooks harnessHooks) (*harnessSession, error) {
+		clientIn, agentOut := io.Pipe()
+		agentIn, clientOut := io.Pipe()
+		var agent *acp.Connection
+		agent = acp.NewConnection(func(ctx context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
+			if method == acp.AgentMethodSessionPrompt {
+				var p struct {
+					Prompt []map[string]any `json:"prompt"`
+				}
+				_ = json.Unmarshal(params, &p)
+				gotBlocks = p.Prompt
+				_ = agent.SendNotification(ctx, acp.ClientMethodSessionUpdate, map[string]any{
+					"sessionId": "ses_1",
+					"update": map[string]any{
+						"sessionUpdate": "available_commands_update",
+						"availableCommands": []map[string]any{
+							{"name": "compact", "description": "Compact context"},
+							{"name": "review", "description": "Review diff", "input": map[string]string{"hint": "path"}},
+						},
+					},
+				})
+				return map[string]string{"stopReason": "end_turn"}, nil
+			}
+			return nil, acp.NewMethodNotFound(method)
+		}, agentOut, agentIn)
+		agent.SetLogger(slog.New(slog.DiscardHandler))
+		client := acp.NewConnection(hooks.handler(), clientOut, clientIn)
+		client.SetLogger(slog.New(slog.DiscardHandler))
+
+		// Simulate startup available_commands_update arriving during open().
+		hooks.updates(json.RawMessage(`{"sessionId":"ses_1","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Compact context"}]}}`))
+
+		stop := func() {
+			_ = clientOut.Close()
+			_ = agentOut.Close()
+		}
+		caps := protocol.PromptCapabilities{Image: true}
+		return &harnessSession{
+			process:       &acpProcess{conn: client, agent: "Fake 1.0", capabilities: caps, exited: make(chan struct{}), stop: stop},
+			session:       "ses_1",
+			attachmentDir: attachDir,
+			close:         stop,
+			ready:         protocol.Event{Type: protocol.EventReady, Harness: "Fake 1.0", HarnessSession: "ses_1", PromptCapabilities: &caps},
+		}, nil
+	}
+
+	stdin, stdinW := io.Pipe()
+	stdoutR, stdout := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		out := &emitter{enc: json.NewEncoder(stdout)}
+		done <- sessionHost(t.Context(), bufio.NewReader(stdin), out, open)
+		_ = stdout.Close()
+	}()
+	start, _ := json.Marshal(protocol.StartRequest{Session: "k3x9q2m7tz1a", Model: "m", Config: json.RawMessage(`{}`)})
+	go func() { _, _ = stdinW.Write(append(start, '\n')) }()
+	events := make(chan protocol.Event, 16)
+	go func() {
+		defer close(events)
+		dec := json.NewDecoder(stdoutR)
+		for {
+			var e protocol.Event
+			if dec.Decode(&e) != nil {
+				return
+			}
+			events <- e
+		}
+	}()
+	next := func() protocol.Event {
+		select {
+		case e := <-events:
+			return e
+		case <-time.After(5 * time.Second):
+			t.Fatal("timeout waiting for event")
+		}
+		return protocol.Event{}
+	}
+	send := func(c protocol.Command) {
+		line, _ := json.Marshal(c)
+		if _, err := stdinW.Write(append(line, '\n')); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { _ = stdinW.Close() })
+
+	ready := next()
+	if ready.Type != protocol.EventReady || len(ready.Commands) != 1 || ready.Commands[0].Name != "compact" {
+		t.Fatalf("ready = %+v", ready)
+	}
+	if ready.PromptCapabilities == nil || !ready.PromptCapabilities.Image {
+		t.Fatalf("ready caps = %+v", ready.PromptCapabilities)
+	}
+
+	send(protocol.Command{
+		Type: protocol.CommandPrompt,
+		Text: "Inspect this",
+		References: []protocol.FileReference{
+			{Path: "server/main.go", Kind: "file"},
+			{Path: "mobile/src", Kind: "directory"},
+		},
+		Images: []protocol.ImageAttachment{
+			{ID: "att1", MimeType: "image/png", Filename: "att1.png"},
+		},
+	})
+
+	// Expect commands_updated + turn_ended (order may interleave because
+	// notification runs asynchronously on the ACP connection).
+	var gotCmdsUpdate, gotEnded bool
+	for !(gotCmdsUpdate && gotEnded) {
+		ev := next()
+		switch ev.Type {
+		case protocol.EventCommandsUpdated:
+			if len(ev.Commands) != 2 || ev.Commands[1].InputHint != "path" {
+				t.Fatalf("commands_updated = %+v", ev)
+			}
+			gotCmdsUpdate = true
+		case protocol.EventTurnEnded:
+			if ev.Error != "" || ev.StopReason != "end_turn" {
+				t.Fatalf("turn_ended = %+v", ev)
+			}
+			gotEnded = true
+		}
+	}
+
+	if len(gotBlocks) != 4 {
+		t.Fatalf("gotBlocks len = %d, want 4: %+v", len(gotBlocks), gotBlocks)
+	}
+	if gotBlocks[0]["type"] != "resource_link" || gotBlocks[0]["uri"] != "file:///workspace/server/main.go" {
+		t.Fatalf("block[0] = %+v", gotBlocks[0])
+	}
+	if gotBlocks[1]["type"] != "resource_link" || gotBlocks[1]["uri"] != "file:///workspace/mobile/src" {
+		t.Fatalf("block[1] = %+v", gotBlocks[1])
+	}
+	if gotBlocks[2]["type"] != "image" || gotBlocks[2]["mimeType"] != "image/png" || gotBlocks[2]["data"] != base64.StdEncoding.EncodeToString(imgBytes) {
+		t.Fatalf("block[2] = %+v", gotBlocks[2])
+	}
+	textBlock, _ := gotBlocks[3]["text"].(string)
+	if gotBlocks[3]["type"] != "text" || !strings.Contains(textBlock, "@server/main.go") || !strings.Contains(textBlock, "@mobile/src/") || !strings.Contains(textBlock, "Inspect this") {
+		t.Fatalf("block[3] = %+v", gotBlocks[3])
+	}
+
+	send(protocol.Command{Type: protocol.CommandShutdown})
+	if err := <-done; err != nil {
+		t.Fatalf("host = %v", err)
 	}
 }

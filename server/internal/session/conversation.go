@@ -126,9 +126,16 @@ func (m *Manager) busy(id string) bool {
 // Send records the user's message and starts a turn with it. It returns
 // ErrBusy while the session starts, runs a turn or switches profiles.
 func (m *Manager) Send(ctx context.Context, id, text string) error {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return fmt.Errorf("%w: the message is empty", ErrInvalid)
+	return m.SendMessage(ctx, id, MessageInput{Text: text})
+}
+
+// SendMessage records a user message with optional workspace file/directory
+// references and uploaded image attachments, then starts a turn.
+func (m *Manager) SendMessage(ctx context.Context, id string, input MessageInput) error {
+	text := strings.TrimSpace(input.Text)
+	refs, err := normalizeReferences(input.References)
+	if err != nil {
+		return err
 	}
 	s, err := m.Get(ctx, id)
 	if err != nil {
@@ -136,6 +143,13 @@ func (m *Manager) Send(ctx context.Context, id, text string) error {
 	}
 	if s.Status != Ready {
 		return ErrNotReady
+	}
+	images, err := m.resolveAttachments(ctx, id, input.AttachmentIDs)
+	if err != nil {
+		return err
+	}
+	if text == "" && len(refs) == 0 && len(images) == 0 {
+		return fmt.Errorf("%w: the message is empty", ErrInvalid)
 	}
 	launch, ref, problem := m.harnessLaunch(ctx, *s)
 	m.mu.Lock()
@@ -146,20 +160,32 @@ func (m *Manager) Send(ctx context.Context, id, text string) error {
 	if m.busy(id) {
 		return ErrBusy
 	}
+	if len(images) > 0 && m.liveHost(id) != nil && !s.PromptCapabilities.Image {
+		return fmt.Errorf("%w: the active harness does not support image attachments", ErrUnsupportedCapability)
+	}
 	shouldName := false
 	if m.namer != nil && s.Title == DefaultTitle {
 		if hasMsgs, err := hasUserMessages(ctx, m.db, id); err == nil && !hasMsgs {
 			shouldName = true
 		}
 	}
-	if _, err := m.record(ctx, id, Event{Type: EventUserMessage, ItemID: "user-" + nanoid.New(), Text: text}); err != nil {
+	if _, err := m.record(ctx, id, Event{
+		Type: EventUserMessage, ItemID: "user-" + nanoid.New(),
+		Text: text, References: refs, Images: images,
+	}); err != nil {
 		return err
 	}
 	if _, err := m.record(ctx, id, Event{Type: EventTurnStarted, Profile: ref}); err != nil {
 		return err
 	}
 	if shouldName {
-		m.launchNaming(*s, text)
+		nameSeed := text
+		if nameSeed == "" && len(refs) > 0 {
+			nameSeed = refs[0].Path
+		} else if nameSeed == "" && len(images) > 0 {
+			nameSeed = "Image attachment"
+		}
+		m.launchNaming(*s, nameSeed)
 	}
 	turnCtx, kill := context.WithTimeout(m.ctx, turnTimeout)
 	t := &turn{kill: kill, done: make(chan struct{}), pending: map[string]pendingRequest{}}
@@ -176,9 +202,21 @@ func (m *Manager) Send(ctx context.Context, id, text string) error {
 			state.problem = problem
 			return
 		}
-		m.runTurn(turnCtx, *s, t, state, launch, text)
+		m.runTurn(turnCtx, *s, t, state, launch, text, refs, images)
 	}()
 	return nil
+}
+
+// Commands returns the latest slash commands advertised by the session's harness.
+func (m *Manager) Commands(ctx context.Context, id string) ([]AvailableCommand, error) {
+	s, err := m.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if s.Commands == nil {
+		return []AvailableCommand{}, nil
+	}
+	return s.Commands, nil
 }
 
 // Cancel stops the session's running turn, if there is one.
@@ -401,8 +439,8 @@ func (m *Manager) turnHost(ctx context.Context, s Session, launch protocol.Start
 	if problem != "" {
 		return nil, problem
 	}
-	if ready.Harness != s.Harness || ready.HarnessSession != s.HarnessSessionID {
-		m.noteHarness(context.WithoutCancel(ctx), s.ID, ready.Harness, ready.HarnessSession)
+	if ready.Harness != s.Harness || ready.HarnessSession != s.HarnessSessionID || ready.Commands != nil || ready.PromptCapabilities != nil {
+		m.noteHarnessReady(context.WithoutCancel(ctx), s.ID, ready)
 	}
 	m.mu.Lock()
 	m.adoptHost(s.ID, s.ProjectID, h)
@@ -413,7 +451,7 @@ func (m *Manager) turnHost(ctx context.Context, s Session, launch protocol.Start
 
 // runTurn sends the message to the session's harness and records what it
 // reports until the turn ends.
-func (m *Manager) runTurn(ctx context.Context, s Session, t *turn, state *turnState, launch protocol.StartRequest, text string) {
+func (m *Manager) runTurn(ctx context.Context, s Session, t *turn, state *turnState, launch protocol.StartRequest, text string, refs []FileReference, images []ImageAttachment) {
 	h, problem := m.turnHost(ctx, s, launch)
 	if problem != "" {
 		if t.wasCancelled() {
@@ -440,7 +478,13 @@ func (m *Manager) runTurn(ctx context.Context, s Session, t *turn, state *turnSt
 	// Clearing the sink waits for an event being handled, so the turn's
 	// state is settled before it is recorded.
 	defer h.setSink(nil)
-	if err := h.send(protocol.Command{Type: protocol.CommandPrompt, Text: text}); err != nil {
+	cmd := protocol.Command{
+		Type:       protocol.CommandPrompt,
+		Text:       text,
+		References: referencesToProtocol(refs),
+		Images:     imagesToProtocol(images),
+	}
+	if err := h.send(cmd); err != nil {
 		h.setSink(nil)
 		<-h.done
 		state.problem = m.hostProblem(ctx, s, h.exit, "turn")
@@ -681,12 +725,101 @@ func toolCall(t protocol.ToolCall) *ToolCall {
 	return out
 }
 
-func (m *Manager) noteHarness(ctx context.Context, id, harness, harnessSession string) {
+func (m *Manager) noteHarnessReady(ctx context.Context, id string, ready protocol.Event) {
+	now := time.Now().UTC()
+	var cmds []AvailableCommand
+	if ready.Commands != nil {
+		cmds = commandsFromProtocol(ready.Commands)
+	}
+	if ready.PromptCapabilities != nil && ready.Commands != nil {
+		caps := capabilitiesFromProtocol(*ready.PromptCapabilities)
+		_, err := m.db.ExecContext(ctx,
+			"UPDATE project_sessions SET harness=?, harness_session_id=?, commands_json=?, prompt_capabilities_json=?, updated_at=? WHERE id=?",
+			ready.Harness, ready.HarnessSession, marshalJSONOr(cmds, "[]"), marshalJSONOr(caps, "{}"), formatTime(now), id)
+		if err != nil {
+			m.logger.Warnw("record session harness ready", "session", id, "error", err)
+		}
+		m.publish(id, Event{Type: EventCommandsUpdated, Transient: true, Commands: cmds, Time: now})
+		m.publish(id, Event{Type: EventStatusChanged, Transient: true, Text: string(Ready), Time: now})
+		return
+	}
+	if ready.PromptCapabilities != nil {
+		caps := capabilitiesFromProtocol(*ready.PromptCapabilities)
+		_, err := m.db.ExecContext(ctx,
+			"UPDATE project_sessions SET harness=?, harness_session_id=?, prompt_capabilities_json=?, updated_at=? WHERE id=?",
+			ready.Harness, ready.HarnessSession, marshalJSONOr(caps, "{}"), formatTime(now), id)
+		if err != nil {
+			m.logger.Warnw("record session harness capabilities", "session", id, "error", err)
+		}
+		m.publish(id, Event{Type: EventStatusChanged, Transient: true, Text: string(Ready), Time: now})
+		return
+	}
 	_, err := m.db.ExecContext(ctx, "UPDATE project_sessions SET harness=?, harness_session_id=?, updated_at=? WHERE id=?",
-		harness, harnessSession, formatTime(time.Now()), id)
+		ready.Harness, ready.HarnessSession, formatTime(now), id)
 	if err != nil {
 		m.logger.Warnw("record session harness", "session", id, "error", err)
 	}
+}
+
+func (m *Manager) noteCommands(id string, protoCmds []protocol.AvailableCommand) {
+	cmds := commandsFromProtocol(protoCmds)
+	now := time.Now().UTC()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(m.ctx), 5*time.Second)
+	defer cancel()
+	if err := updateSessionCommands(ctx, m.db, id, cmds, now); err != nil {
+		m.logger.Warnw("record session commands", "session", id, "error", err)
+	}
+	m.publish(id, Event{Type: EventCommandsUpdated, Transient: true, Commands: cmds, Time: now})
+}
+
+func commandsFromProtocol(in []protocol.AvailableCommand) []AvailableCommand {
+	out := make([]AvailableCommand, 0, len(in))
+	for _, c := range in {
+		out = append(out, AvailableCommand{
+			Name:        c.Name,
+			Description: c.Description,
+			InputHint:   c.InputHint,
+		})
+	}
+	return out
+}
+
+func capabilitiesFromProtocol(in protocol.PromptCapabilities) PromptCapabilities {
+	return PromptCapabilities{
+		Image:           in.Image,
+		Audio:           in.Audio,
+		EmbeddedContext: in.EmbeddedContext,
+	}
+}
+
+func referencesToProtocol(in []FileReference) []protocol.FileReference {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]protocol.FileReference, len(in))
+	for i, r := range in {
+		out[i] = protocol.FileReference{Path: r.Path, Kind: r.Kind}
+	}
+	return out
+}
+
+func imagesToProtocol(in []ImageAttachment) []protocol.ImageAttachment {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]protocol.ImageAttachment, len(in))
+	for i, img := range in {
+		out[i] = protocol.ImageAttachment{
+			ID:       img.ID,
+			MimeType: img.MimeType,
+			Filename: img.Filename,
+			Name:     img.Name,
+			Size:     img.Size,
+			Width:    img.Width,
+			Height:   img.Height,
+		}
+	}
+	return out
 }
 
 // Running reports whether a turn runs in the session now.

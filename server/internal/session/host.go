@@ -52,8 +52,9 @@ type host struct {
 	mu sync.Mutex
 	// sink receives the host's events after ready. It runs under mu, so
 	// setSink returns only once no earlier sink is running.
-	sink    func(protocol.Event)
-	failure string
+	sink       func(protocol.Event)
+	onCommands func([]protocol.AvailableCommand)
+	failure    string
 }
 
 // hostExit is how a host ended.
@@ -72,6 +73,15 @@ func (h *host) setSink(f func(protocol.Event)) {
 }
 
 func (h *host) dispatch(e protocol.Event) {
+	if e.Type == protocol.EventCommandsUpdated {
+		h.mu.Lock()
+		cb := h.onCommands
+		h.mu.Unlock()
+		if cb != nil {
+			cb(e.Commands)
+		}
+		return
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if e.Type == protocol.EventError {
@@ -139,7 +149,10 @@ func (m *Manager) startHost(ctx context.Context, s Session, launch protocol.Star
 	hostCtx, kill := context.WithCancel(m.ctx)
 	stdin, stdinW := io.Pipe()
 	stdout, stdoutW := io.Pipe()
-	h := &host{projectID: s.ProjectID, launch: launch, stdin: stdinW, kill: kill, done: make(chan struct{})}
+	h := &host{
+		projectID: s.ProjectID, launch: launch, stdin: stdinW, kill: kill, done: make(chan struct{}),
+		onCommands: func(cmds []protocol.AvailableCommand) { m.noteCommands(s.ID, cmds) },
+	}
 
 	type result struct {
 		code int

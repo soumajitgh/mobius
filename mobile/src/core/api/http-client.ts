@@ -44,9 +44,20 @@ type CachedResponse = {
   contentType: string;
 };
 
+export type SendMessagePayload =
+  string | components["schemas"]["SendMessageInput"];
+
+export type AttachmentUploadFile = {
+  uri: string;
+  name: string;
+  type: string;
+};
+
 export type MobiusApiClient = {
   /** Strongly-typed openapi-fetch client for all OpenAPI-documented routes. */
   raw: Client<paths>;
+  /** Configured server base URL without trailing slash. */
+  baseUrl: string;
   /** Updates the active session tokens used for authenticated requests. */
   setSession: (session: PairedSession | null) => void;
   /** Returns the current access token, optionally forcing a single-flight refresh. */
@@ -109,7 +120,23 @@ export type MobiusApiClient = {
       sessionId: string,
       params?: { after?: number; limit?: number; signal?: AbortSignal },
     ) => Promise<components["schemas"]["SessionEventPage"]>;
-    sendMessage: (sessionId: string, text: string) => Promise<void>;
+    sendMessage: (
+      sessionId: string,
+      input: SendMessagePayload,
+    ) => Promise<void>;
+    listCommands: (
+      sessionId: string,
+      options?: { signal?: AbortSignal },
+    ) => Promise<components["schemas"]["SessionCommandList"]>;
+    listFiles: (
+      sessionId: string,
+      options?: { signal?: AbortSignal },
+    ) => Promise<components["schemas"]["SessionFileList"]>;
+    uploadAttachment: (
+      sessionId: string,
+      file: AttachmentUploadFile,
+      options?: { signal?: AbortSignal },
+    ) => Promise<components["schemas"]["SessionAttachment"]>;
     cancel: (sessionId: string) => Promise<void>;
     replyPermission: (
       sessionId: string,
@@ -300,6 +327,8 @@ export function createMobiusApiClient(
     const pathname = request.url.split("?")[0] ?? "";
     const isLongRoute =
       pathname.endsWith("/changes") ||
+      pathname.endsWith("/files") ||
+      pathname.endsWith("/attachments") ||
       pathname.endsWith("/pull-request") ||
       pathname.endsWith("/pull-request/draft") ||
       pathname.endsWith("/pull-request/sync");
@@ -367,6 +396,7 @@ export function createMobiusApiClient(
 
   return {
     raw,
+    baseUrl: config.baseUrl,
     setSession(next) {
       activeSession = next;
     },
@@ -584,17 +614,70 @@ export function createMobiusApiClient(
         }
         return data;
       },
-      async sendMessage(sessionId, text) {
+      async sendMessage(sessionId, input) {
+        const body: components["schemas"]["SendMessageInput"] =
+          typeof input === "string" ? { text: input } : input;
         const { error, response } = await raw.POST(
           "/api/v1/sessions/{sessionId}/messages",
           {
             params: { path: { sessionId } },
-            body: { text },
+            body,
           },
         );
         if (!response.ok) {
           throw apiErrorFromResponse(response, error);
         }
+      },
+      async listCommands(sessionId, options) {
+        const { data, error, response } = await raw.GET(
+          "/api/v1/sessions/{sessionId}/commands",
+          {
+            params: { path: { sessionId } },
+            signal: options?.signal,
+          },
+        );
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+      async listFiles(sessionId, options) {
+        const { data, error, response } = await raw.GET(
+          "/api/v1/sessions/{sessionId}/files",
+          {
+            params: { path: { sessionId } },
+            signal: options?.signal,
+          },
+        );
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+      async uploadAttachment(sessionId, file, options) {
+        const form = new FormData();
+        form.append("file", {
+          uri: file.uri,
+          name: file.name,
+          type: file.type,
+        } as unknown as Blob);
+        const url = `${config.baseUrl.replace(/\/+$/, "")}/api/v1/sessions/${encodeURIComponent(sessionId)}/attachments`;
+        const req = new Request(url, {
+          method: "POST",
+          body: form,
+          signal: options?.signal,
+        });
+        const response = await managedFetch(req);
+        if (!response.ok) {
+          let parsed: unknown;
+          try {
+            parsed = await response.json();
+          } catch {
+            parsed = undefined;
+          }
+          throw apiErrorFromResponse(response, parsed);
+        }
+        return (await response.json()) as components["schemas"]["SessionAttachment"];
       },
       async cancel(sessionId) {
         const { error, response } = await raw.POST(

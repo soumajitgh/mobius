@@ -11,6 +11,12 @@ export type SessionChangeFile = components["schemas"]["SessionChangeFile"];
 export type SessionPullRequestView =
   components["schemas"]["SessionPullRequestView"];
 export type SessionPRDraft = components["schemas"]["SessionPRDraft"];
+export type SessionCommand = components["schemas"]["SessionCommand"];
+export type SessionWorkspaceFile =
+  components["schemas"]["SessionWorkspaceFile"];
+export type SessionFileReference =
+  components["schemas"]["SessionFileReference"];
+export type SessionAttachment = components["schemas"]["SessionAttachment"];
 
 export type ChatItemKind =
   | "user"
@@ -33,6 +39,8 @@ export type ChatItem = {
   truncated?: boolean;
   tool?: SessionToolCall;
   plan?: SessionPlanEntry[];
+  references?: SessionFileReference[];
+  images?: SessionAttachment[];
   permission?: SessionPermission;
   permissionPending?: boolean;
 };
@@ -88,7 +96,12 @@ function eventToChatItem(e: SessionEvent): ChatItem | null {
 
   switch (e.type) {
     case "user_message":
-      return { ...base, kind: "user" };
+      return {
+        ...base,
+        kind: "user",
+        references: e.references,
+        images: e.images,
+      };
     case "agent_message":
       return { ...base, kind: "agent", streaming: Boolean(e.delta) };
     case "agent_thought":

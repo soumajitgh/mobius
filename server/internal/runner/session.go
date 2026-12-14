@@ -2,11 +2,14 @@ package runner
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -44,27 +47,131 @@ func (hooks harnessHooks) handler() acp.MethodHandler {
 	}
 }
 
+// maxPromptImageBytes bounds one image attachment read from disk before base64
+// encoding into an ACP image content block.
+const maxPromptImageBytes = 12 << 20
+
 // harnessSession is a session's harness process with its harness session open
 // and the requested model and agent selected.
 type harnessSession struct {
-	process *acpProcess
-	session string
-	ready   protocol.Event
-	close   func()
+	process       *acpProcess
+	session       string
+	attachmentDir string
+	ready         protocol.Event
+	close         func()
 }
 
-// prompt runs one turn and returns the harness's stop reason.
-func (h *harnessSession) prompt(ctx context.Context, text string) (string, error) {
+// prompt runs one turn with text, optional workspace file/directory references,
+// and optional image attachments, returning the harness's stop reason.
+func (h *harnessSession) prompt(ctx context.Context, text string, refs []protocol.FileReference, images []protocol.ImageAttachment) (string, error) {
+	blocks, err := h.buildPromptBlocks(text, refs, images)
+	if err != nil {
+		return "", err
+	}
 	response, err := acp.SendRequest[struct {
 		StopReason string `json:"stopReason"`
 	}](h.process.conn, ctx, acp.AgentMethodSessionPrompt, map[string]any{
 		"sessionId": h.session,
-		"prompt":    []map[string]string{{"type": "text", "text": text}},
+		"prompt":    blocks,
 	})
 	if err != nil {
 		return "", describe(err)
 	}
 	return response.StopReason, nil
+}
+
+func (h *harnessSession) buildPromptBlocks(text string, refs []protocol.FileReference, images []protocol.ImageAttachment) ([]map[string]any, error) {
+	blocks := make([]map[string]any, 0, 1+len(refs)+len(images))
+	var refHints []string
+	for _, ref := range refs {
+		clean, ok := cleanWorkspaceRef(ref.Path)
+		if !ok {
+			return nil, fmt.Errorf("invalid workspace reference %q", ref.Path)
+		}
+		uri := (&url.URL{Scheme: "file", Path: path.Join(protocol.WorkspaceRoot, clean)}).String()
+		kind := "file"
+		if ref.Kind == "directory" {
+			kind = "directory"
+		}
+		desc := "Workspace " + kind + ": " + clean
+		blocks = append(blocks, map[string]any{
+			"type":        "resource_link",
+			"uri":         uri,
+			"name":        path.Base(clean),
+			"description": desc,
+		})
+		if kind == "directory" {
+			refHints = append(refHints, "@"+clean+"/")
+		} else {
+			refHints = append(refHints, "@"+clean)
+		}
+	}
+
+	if len(images) > 0 {
+		if !h.process.capabilities.Image {
+			return nil, errors.New("the active harness does not support image attachments")
+		}
+		attachDir := h.attachmentDir
+		if attachDir == "" {
+			attachDir = filepath.Join(protocol.SessionStatePath, protocol.AttachmentDir)
+		}
+		for _, img := range images {
+			if !safeAttachmentFilename(img.Filename) {
+				return nil, fmt.Errorf("invalid image attachment %q", img.ID)
+			}
+			full := filepath.Join(attachDir, img.Filename)
+			info, err := os.Stat(full)
+			if err != nil {
+				return nil, fmt.Errorf("read image attachment %q: %w", img.ID, err)
+			}
+			if info.Size() > maxPromptImageBytes {
+				return nil, fmt.Errorf("image attachment %q exceeds the size limit", img.ID)
+			}
+			raw, err := os.ReadFile(full)
+			if err != nil {
+				return nil, fmt.Errorf("read image attachment %q: %w", img.ID, err)
+			}
+			blocks = append(blocks, map[string]any{
+				"type":     "image",
+				"mimeType": img.MimeType,
+				"data":     base64.StdEncoding.EncodeToString(raw),
+			})
+		}
+	}
+
+	promptText := strings.TrimSpace(text)
+	if len(refHints) > 0 {
+		header := "Referenced workspace paths: " + strings.Join(refHints, ", ")
+		if promptText != "" {
+			promptText = header + "\n\n" + promptText
+		} else {
+			promptText = header
+		}
+	}
+	if promptText != "" || len(blocks) == 0 {
+		blocks = append(blocks, map[string]any{"type": "text", "text": promptText})
+	}
+	return blocks, nil
+}
+
+func cleanWorkspaceRef(raw string) (string, bool) {
+	raw = strings.TrimSpace(strings.ReplaceAll(raw, "\\", "/"))
+	raw = strings.TrimPrefix(raw, "./")
+	raw = strings.TrimSuffix(raw, "/")
+	if raw == "" || strings.HasPrefix(raw, "/") || strings.ContainsRune(raw, 0) {
+		return "", false
+	}
+	cleaned := path.Clean(raw)
+	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
+		return "", false
+	}
+	return cleaned, true
+}
+
+func safeAttachmentFilename(name string) bool {
+	return name != "" && name != "." && name != ".." &&
+		!strings.ContainsAny(name, `/\`) && !strings.ContainsRune(name, 0) &&
+		filepath.Base(name) == name
 }
 
 // cancel asks the harness to stop the running turn. The turn's prompt
@@ -161,11 +268,13 @@ func openHarness(ctx context.Context, req protocol.StartRequest, hooks harnessHo
 			return nil, err
 		}
 	}
+	caps := process.capabilities
 	return &harnessSession{
-		process: process, session: sessionID, close: closeAll,
+		process: process, session: sessionID, attachmentDir: filepath.Join(paths.State, protocol.AttachmentDir), close: closeAll,
 		ready: protocol.Event{
 			Type: protocol.EventReady, Workspace: paths.Workspace, Branch: protocol.Branch(paths.ID),
 			Harness: process.agent, HarnessSession: sessionID, Resumed: resumed,
+			PromptCapabilities: &caps,
 		},
 	}, nil
 }

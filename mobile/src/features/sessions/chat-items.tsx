@@ -3,6 +3,8 @@ import {
   CheckCircle2,
   ChevronRight,
   Circle,
+  FileCode2,
+  Folder,
   ShieldAlert,
 } from "lucide-react-native";
 import React, { useMemo, useState } from "react";
@@ -13,9 +15,14 @@ import { Text } from "@/components/ui/text";
 import { themeColors } from "@/core/theme/tokens";
 import { StatusDot } from "@/features/projects/status";
 
+import { AuthenticatedImage } from "./image-preview-modal";
 import { MarkdownText } from "./markdown-text";
 import { toolView, type ToolView } from "./tool-view";
-import type { ChatItem, SessionToolCall } from "./transcript";
+import type {
+  ChatItem,
+  SessionAttachment,
+  SessionToolCall,
+} from "./transcript";
 
 const OUTPUT_MAX_HEIGHT = 384;
 
@@ -493,27 +500,79 @@ export function ToolGroup({ tools }: { tools: SessionToolCall[] }) {
 export const ChatItemRow = React.memo(function ChatItemRow({
   item,
   onMessage,
+  onImagePress,
   answeringPermission,
   onReplyPermission,
 }: {
   item: ChatItem;
   onMessage: (message: string) => void;
+  onImagePress?: (attachment: SessionAttachment) => void;
   answeringPermission: boolean;
   onReplyPermission: (itemId: string, optionId: string) => void;
 }) {
   switch (item.kind) {
     case "user":
       return (
-        <Pressable
-          onLongPress={() => onMessage(item.text)}
-          className="items-end"
-        >
-          <View className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2.5">
-            <Text className="font-sans-semibold text-[14px] leading-[21px] text-primary-foreground">
-              {item.text}
-            </Text>
-          </View>
-        </Pressable>
+        <View className="items-end gap-1.5">
+          {item.images && item.images.length > 0 ? (
+            <HStack className="max-w-[85%] flex-wrap justify-end gap-1.5">
+              {item.images.map((img) => (
+                <Pressable
+                  key={img.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`View image ${img.name}`}
+                  onPress={() => onImagePress?.(img)}
+                  className="overflow-hidden rounded-xl border border-border active:opacity-80"
+                >
+                  <AuthenticatedImage
+                    url={img.url}
+                    accessibilityLabel={img.name}
+                    style={{ width: 96, height: 96 }}
+                  />
+                </Pressable>
+              ))}
+            </HStack>
+          ) : null}
+          {item.references && item.references.length > 0 ? (
+            <HStack className="max-w-[85%] flex-wrap justify-end gap-1">
+              {item.references.map((ref) => {
+                const label = ref.path.split("/").pop() || ref.path;
+                return (
+                  <HStack
+                    key={`${ref.kind}:${ref.path}`}
+                    className="items-center gap-1 rounded-lg border border-border bg-secondary px-2 py-1"
+                  >
+                    {ref.kind === "directory" ? (
+                      <Folder size={12} color={themeColors.statusQueued} />
+                    ) : (
+                      <FileCode2
+                        size={12}
+                        color={themeColors.mutedForeground}
+                      />
+                    )}
+                    <Text
+                      numberOfLines={1}
+                      className="max-w-[180px] font-mono text-[11px] text-foreground"
+                    >
+                      {label}
+                      {ref.kind === "directory" ? "/" : ""}
+                    </Text>
+                  </HStack>
+                );
+              })}
+            </HStack>
+          ) : null}
+          {item.text ? (
+            <Pressable
+              onLongPress={() => onMessage(item.text)}
+              className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2.5"
+            >
+              <Text className="font-sans-semibold text-[14px] leading-[21px] text-primary-foreground">
+                {item.text}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
       );
     case "agent":
       return (

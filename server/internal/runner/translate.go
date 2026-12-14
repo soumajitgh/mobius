@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"unicode/utf8"
 
@@ -70,6 +71,15 @@ func redactEvent(ev protocol.Event, r *secretstore.Redactor) protocol.Event {
 			plan[i] = p
 		}
 		ev.Plan = plan
+	}
+	if len(ev.Commands) > 0 {
+		cmds := make([]protocol.AvailableCommand, len(ev.Commands))
+		for i, c := range ev.Commands {
+			c.Description = r.Mask(c.Description)
+			c.InputHint = r.Mask(c.InputHint)
+			cmds[i] = c
+		}
+		ev.Commands = cmds
 	}
 	return ev
 }
@@ -167,6 +177,49 @@ type acpToolContent struct {
 	Path    string          `json:"path"`
 	OldText *string         `json:"oldText"`
 	NewText string          `json:"newText"`
+}
+
+type acpAvailableCommand struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Input       *struct {
+		Hint string `json:"hint"`
+	} `json:"input"`
+}
+
+// parseAvailableCommandsUpdate reports whether params is an ACP
+// available_commands_update notification and decodes its advertised commands.
+func parseAvailableCommandsUpdate(params json.RawMessage) ([]protocol.AvailableCommand, bool) {
+	var n struct {
+		Update struct {
+			SessionUpdate     string                `json:"sessionUpdate"`
+			AvailableCommands []acpAvailableCommand `json:"availableCommands"`
+		} `json:"update"`
+	}
+	if json.Unmarshal(params, &n) != nil || n.Update.SessionUpdate != "available_commands_update" {
+		return nil, false
+	}
+	cmds := make([]protocol.AvailableCommand, 0, len(n.Update.AvailableCommands))
+	seen := make(map[string]struct{}, len(n.Update.AvailableCommands))
+	for _, c := range n.Update.AvailableCommands {
+		name := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(c.Name), "/"))
+		if name == "" {
+			continue
+		}
+		if _, dup := seen[name]; dup {
+			continue
+		}
+		seen[name] = struct{}{}
+		entry := protocol.AvailableCommand{
+			Name:        name,
+			Description: strings.TrimSpace(c.Description),
+		}
+		if c.Input != nil {
+			entry.InputHint = strings.TrimSpace(c.Input.Hint)
+		}
+		cmds = append(cmds, entry)
+	}
+	return cmds, true
 }
 
 func (t *translator) update(params json.RawMessage) {

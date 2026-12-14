@@ -6,6 +6,8 @@ import { AppState } from "react-native";
 import {
   createSessionStream,
   useApiClient,
+  type AttachmentUploadFile,
+  type SendMessagePayload,
   type SessionStreamState,
 } from "@/core/api";
 import { useAuth } from "@/core/auth/auth-context";
@@ -23,6 +25,8 @@ export const sessionKeys = {
   all: ["sessions"] as const,
   detail: (id: string) => ["sessions", "detail", id] as const,
   changes: (id: string) => ["sessions", "changes", id] as const,
+  commands: (id: string) => ["sessions", "commands", id] as const,
+  files: (id: string) => ["sessions", "files", id] as const,
   pullRequest: (id: string) => ["sessions", "pull-request", id] as const,
   metrics: (id: string) => ["sessions", "metrics", id] as const,
   llmProfiles: () => ["llm-profiles"] as const,
@@ -157,10 +161,18 @@ export function useSessionStream(sessionId: string) {
                 frame.event
               ) {
                 const ev = frame.event;
+                if (ev.type === "commands_updated" && ev.commands) {
+                  cache.setQueryData(sessionKeys.commands(sessionId), {
+                    commands: ev.commands,
+                  });
+                }
                 setTranscript((prev) => foldTranscriptEvents(prev, [ev]));
                 if (ev.type === "turn_ended") {
                   void cache.invalidateQueries({
                     queryKey: sessionKeys.changes(sessionId),
+                  });
+                  void cache.invalidateQueries({
+                    queryKey: sessionKeys.files(sessionId),
                   });
                   void cache.invalidateQueries({
                     queryKey: sessionKeys.pullRequest(sessionId),
@@ -218,7 +230,36 @@ export function useSessionStream(sessionId: string) {
 export function useSendMessage(sessionId: string) {
   const api = useApiClient();
   return useMutation({
-    mutationFn: (text: string) => api.sessions.sendMessage(sessionId, text),
+    mutationFn: (payload: SendMessagePayload) =>
+      api.sessions.sendMessage(sessionId, payload),
+  });
+}
+
+export function useSessionCommands(sessionId: string, enabled: boolean) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: sessionKeys.commands(sessionId),
+    enabled: Boolean(sessionId) && enabled,
+    queryFn: ({ signal }) => api.sessions.listCommands(sessionId, { signal }),
+    staleTime: 30_000,
+  });
+}
+
+export function useSessionFiles(sessionId: string, enabled: boolean) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: sessionKeys.files(sessionId),
+    enabled: Boolean(sessionId) && enabled,
+    queryFn: ({ signal }) => api.sessions.listFiles(sessionId, { signal }),
+    staleTime: 15_000,
+  });
+}
+
+export function useUploadAttachment(sessionId: string) {
+  const api = useApiClient();
+  return useMutation({
+    mutationFn: (file: AttachmentUploadFile) =>
+      api.sessions.uploadAttachment(sessionId, file),
   });
 }
 

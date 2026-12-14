@@ -64,6 +64,23 @@ type sessionChangesReader interface {
 	Changes(ctx context.Context, id string) (session.Changes, error)
 }
 
+type sessionMessageSender interface {
+	SendMessage(ctx context.Context, id string, input session.MessageInput) error
+}
+
+type sessionCommandsReader interface {
+	Commands(ctx context.Context, id string) ([]session.AvailableCommand, error)
+}
+
+type sessionFilesReader interface {
+	Files(ctx context.Context, id string) (session.WorkspaceFiles, error)
+}
+
+type sessionAttachmentStore interface {
+	SaveImageAttachment(ctx context.Context, sessionID, name string, data []byte) (*session.ImageAttachment, error)
+	OpenImageAttachment(ctx context.Context, sessionID, attachmentID string) (*session.ImageAttachment, string, error)
+}
+
 type sessionPRService interface {
 	DraftPR(ctx context.Context, id string) (session.PRDraft, error)
 	PushBranch(ctx context.Context, id, commitMessage string) error
@@ -117,6 +134,8 @@ func SessionRoutes(
 	protected.Delete(sessionsPath+"/{sessionId}", h.delete)
 	writes.Post(sessionsPath+"/{sessionId}/start", h.start)
 	reads.Get(sessionsPath+"/{sessionId}/events", h.listEvents)
+	reads.Get(sessionsPath+"/{sessionId}/commands", h.listCommands)
+	reads.Get(sessionsPath+"/{sessionId}/attachments/{attachmentId}", h.getAttachment)
 	writes.Post(sessionsPath+"/{sessionId}/messages", h.sendMessage)
 	protected.Post(sessionsPath+"/{sessionId}/cancel", h.cancelTurn)
 	protected.Post(sessionsPath+"/{sessionId}/permissions/{itemId}", h.replyPermission)
@@ -146,6 +165,8 @@ func SessionLongRoutes(
 	}
 
 	reads.Get(sessionsPath+"/{sessionId}/changes", h.changes)
+	reads.Get(sessionsPath+"/{sessionId}/files", h.listFiles)
+	writes.Post(sessionsPath+"/{sessionId}/attachments", h.uploadAttachment)
 	reads.Get(sessionsPath+"/{sessionId}/pull-request", h.getPR)
 	writes.Post(sessionsPath+"/{sessionId}/pull-request/draft", h.draftPR)
 	writes.Post(sessionsPath+"/{sessionId}/pull-request/sync", h.syncPR)
@@ -228,6 +249,11 @@ func sessionViewFor(s session.Session, sessions any, projectName string) Session
 	}
 	if s.PR != nil {
 		view.PullRequest = pullRequestView(s.PR)
+	}
+	view.PromptCapabilities = &SessionPromptCapabilities{
+		Image:           s.PromptCapabilities.Image,
+		Audio:           s.PromptCapabilities.Audio,
+		EmbeddedContext: s.PromptCapabilities.EmbeddedContext,
 	}
 	return view
 }
@@ -698,7 +724,7 @@ func (h sessionHandlers) listEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]SessionEvent, 0, len(filtered))
 	for _, e := range filtered {
-		out = append(out, sessionEventView(e))
+		out = append(out, sessionEventView(s.ID, e))
 	}
 	writeJSON(w, SessionEventPage{
 		Events:    out,
@@ -718,26 +744,65 @@ func (h sessionHandlers) sendMessage(w http.ResponseWriter, r *http.Request) {
 		WriteProblem(w, http.StatusServiceUnavailable, "session_not_ready")
 		return
 	}
-	input, err := decode[SendMessageInput](w, r)
+	input, err := decodeLimit[SendMessageInput](w, r, 64<<10)
 	if err != nil {
 		failure(w, err)
 		return
 	}
-	text := strings.TrimSpace(input.Text)
-	if text == "" {
-		failure(w, identity.Fields{"text": "required"})
-		return
+	text := ""
+	if input.Text != nil {
+		text = strings.TrimSpace(*input.Text)
 	}
 	if len(text) > maxMessageBytes {
 		WriteProblem(w, http.StatusRequestEntityTooLarge, "message_too_large")
 		return
 	}
-	err = h.Conversations.Send(r.Context(), s.ID, text)
+	var refs []session.FileReference
+	if input.References != nil {
+		if len(*input.References) > session.MaxMessageReferences {
+			failure(w, identity.Fields{"references": "max"})
+			return
+		}
+		refs = make([]session.FileReference, 0, len(*input.References))
+		for _, ref := range *input.References {
+			refs = append(refs, session.FileReference{
+				Path: ref.Path,
+				Kind: string(ref.Kind),
+			})
+		}
+	}
+	var attachmentIDs []string
+	if input.AttachmentIds != nil {
+		if len(*input.AttachmentIds) > session.MaxMessageImages {
+			failure(w, identity.Fields{"attachment_ids": "max"})
+			return
+		}
+		attachmentIDs = *input.AttachmentIds
+	}
+	if text == "" && len(refs) == 0 && len(attachmentIDs) == 0 {
+		failure(w, identity.Fields{"text": "required"})
+		return
+	}
+	if sender, ok := h.Conversations.(sessionMessageSender); ok {
+		err = sender.SendMessage(r.Context(), s.ID, session.MessageInput{
+			Text:          text,
+			References:    refs,
+			AttachmentIDs: attachmentIDs,
+		})
+	} else {
+		if text == "" {
+			failure(w, identity.Fields{"text": "required"})
+			return
+		}
+		err = h.Conversations.Send(r.Context(), s.ID, text)
+	}
 	switch {
 	case errors.Is(err, session.ErrBusy):
 		WriteProblem(w, http.StatusConflict, "session_busy")
 	case errors.Is(err, session.ErrNotReady):
 		WriteProblem(w, http.StatusServiceUnavailable, "session_not_ready")
+	case errors.Is(err, session.ErrUnsupportedCapability):
+		WriteProblem(w, http.StatusUnprocessableEntity, "unsupported_capability")
 	case errors.Is(err, session.ErrInvalid):
 		failure(w, identity.Fields{"text": "invalid"})
 	case err != nil:
@@ -820,7 +885,7 @@ func (h sessionHandlers) fail(w http.ResponseWriter, action string, err error) {
 
 // sessionEventView converts a domain session.Event into the JSON API model,
 // clipping oversized outputs to keep mobile payloads bounded.
-func sessionEventView(e session.Event) SessionEvent {
+func sessionEventView(sessionID string, e session.Event) SessionEvent {
 	out := SessionEvent{
 		Seq:  e.Seq,
 		Type: string(e.Type),
@@ -877,6 +942,27 @@ func sessionEventView(e session.Event) SessionEvent {
 			plan = append(plan, item)
 		}
 		out.Plan = &plan
+	}
+	if len(e.References) > 0 {
+		refs := make([]SessionFileReference, 0, len(e.References))
+		for _, r := range e.References {
+			refs = append(refs, SessionFileReference{
+				Path: r.Path,
+				Kind: SessionFileReferenceKind(r.Kind),
+			})
+		}
+		out.References = &refs
+	}
+	if len(e.Images) > 0 {
+		imgs := make([]SessionAttachment, 0, len(e.Images))
+		for _, img := range e.Images {
+			imgs = append(imgs, sessionAttachmentView(sessionID, img))
+		}
+		out.Images = &imgs
+	}
+	if len(e.Commands) > 0 {
+		cmds := sessionCommandViews(e.Commands)
+		out.Commands = &cmds
 	}
 	if e.Permission != nil {
 		opts := make([]SessionPermissionOption, 0, len(e.Permission.Options))
