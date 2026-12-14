@@ -394,13 +394,13 @@ func TestDefaultProfileInSettingsAndSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	// First profile ("builder") is default initially.
-	settings := f.request("GET", "/web/settings", f.first, nil, false)
-	expect(t, settings, 200, `<span class="badge" data-variant="secondary">Default</span>`)
+	settings := f.request("GET", "/web/settings/llm", f.first, nil, false)
+	expect(t, settings, 200, `<span class="badge shrink-0" data-variant="secondary">Default</span>`)
 	expect(t, settings, 200, `action="/web/settings/llm-profiles/fast/default"`)
 
 	// Switching default in Settings redirects back and highlights the new default.
 	w := f.request("POST", "/web/settings/llm-profiles/fast/default", f.first, nil, false)
-	if w.Code != 303 || w.Header().Get("Location") != "/web/settings?saved=fast#llm-profiles" {
+	if w.Code != 303 || w.Header().Get("Location") != "/web/settings/llm?saved=fast#profile-fast" {
 		t.Fatalf("set default returned %d %q", w.Code, w.Header().Get("Location"))
 	}
 	if def, err := f.sdk.DefaultProfile(t.Context(), f.first.owner); err != nil || def != "fast" {

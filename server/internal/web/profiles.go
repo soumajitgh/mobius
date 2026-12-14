@@ -15,25 +15,68 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/web/templates/pages"
 )
 
-func profileRows(profiles []llm.Profile, connections []pages.ProviderConnection, defaultID string) []pages.ProfileRow {
-	byID := make(map[string]pages.ProviderConnection, len(connections))
-	for _, connection := range connections {
-		byID[connection.ID] = connection
+// profileGroups puts each profile under its connection, keeping connections
+// in order and listing connections without profiles too. Profiles whose
+// connection is gone come last, in a group of their own. The default profile
+// leads its group.
+func profileGroups(profiles []llm.Profile, connections []pages.ProviderConnection, defaultID string) []pages.ProviderGroup {
+	groups := make([]pages.ProviderGroup, len(connections))
+	index := make(map[string]int, len(connections))
+	for i, connection := range connections {
+		groups[i].Connection = connection
+		index[connection.ID] = i
 	}
 	slices.SortStableFunc(profiles, func(a, b llm.Profile) int {
+		if a.ID == defaultID || b.ID == defaultID {
+			return boolOrder(a.ID == defaultID, b.ID == defaultID)
+		}
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
-	rows := make([]pages.ProfileRow, 0, len(profiles))
+	var orphans pages.ProviderGroup
 	for _, profile := range profiles {
-		connection := byID[profile.ConnectionID]
-		rows = append(rows, pages.ProfileRow{
-			ID: profile.ID, Name: profile.Name, Model: profile.Model,
-			Connection: connection.Name + " · " + connection.Provider,
-			Default:    profile.ID == defaultID,
-			Thinking:   profile.Thinking, Levels: append([]string{""}, llm.ThinkingLevels(connection.ProviderID, profile.Model)...),
-		})
+		i, ok := index[profile.ConnectionID]
+		var connection pages.ProviderConnection
+		if ok {
+			connection = connections[i]
+		}
+		logo := modelLogo(connection.ProviderID, profile.Model)
+		row := pages.ProfileRow{
+			ID: profile.ID, Name: profile.Name, Model: profile.Model, ConnectionID: profile.ConnectionID,
+			Connection: connection.Name, Default: profile.ID == defaultID, Logo: logo, Lab: logo.Name,
+			Thinking: profile.Thinking, Levels: append([]string{""}, llm.ThinkingLevels(connection.ProviderID, profile.Model)...),
+		}
+		if ok {
+			groups[i].Profiles = append(groups[i].Profiles, row)
+		} else {
+			orphans.Profiles = append(orphans.Profiles, row)
+		}
 	}
-	return rows
+	if len(orphans.Profiles) > 0 {
+		groups = append(groups, orphans)
+	}
+	return groups
+}
+
+// boolOrder sorts true before false.
+func boolOrder(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return -1
+	}
+	return 1
+}
+
+// formLevels lists the thinking levels a profile form offers for its model,
+// after a blank for the provider's default.
+func formLevels(form pages.ProfileSetup) []string {
+	for _, c := range form.Connections {
+		if c.ID == form.Connection && form.Model != "" {
+			return append([]string{""}, llm.ThinkingLevels(c.ProviderID, form.Model)...)
+		}
+	}
+	return []string{""}
 }
 
 func (a llmAdmin) profileForm(w http.ResponseWriter, r *http.Request) {
@@ -57,6 +100,14 @@ func (a llmAdmin) profileForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	form.Connections = connectionRows(connections)
+	if !profileExists {
+		// Add profile on a connection's card starts with that connection.
+		for _, c := range form.Connections {
+			if c.ID == r.URL.Query().Get("connection") && !c.Disabled {
+				form.Connection = c.ID
+			}
+		}
+	}
 	if r.Method == http.MethodGet {
 		a.renderProfileForm(w, r, http.StatusOK, form)
 		return
@@ -111,7 +162,7 @@ func (a llmAdmin) profileForm(w http.ResponseWriter, r *http.Request) {
 	}
 	err = save(r.Context(), owner, profile)
 	if err == nil {
-		redirectAdmin(w, r, savedPath("llm-profiles", id))
+		redirectAdmin(w, r, savedPath("profile", id))
 		return
 	}
 	if errors.Is(err, llm.ErrNotFound) {
@@ -140,11 +191,12 @@ func (a llmAdmin) profileModels(w http.ResponseWriter, r *http.Request) {
 	}{levels, err != nil})
 }
 func (a llmAdmin) renderProfileForm(w http.ResponseWriter, r *http.Request, status int, form pages.ProfileSetup) {
-	var view pages.SettingsView
+	form.Levels = formLevels(form)
+	var view pages.LLMView
 	if len(form.Connections) > 0 {
 		view.ProfileEditor = pages.ProfileSetupEditor(form)
 	}
-	a.renderSettings(w, r, status, view, pages.ProfileSetupForm(form))
+	a.renderLLM(w, r, status, view, pages.ProfileSetupForm(form))
 }
 
 func (a llmAdmin) setDefaultProfile(w http.ResponseWriter, r *http.Request) {
@@ -153,7 +205,7 @@ func (a llmAdmin) setDefaultProfile(w http.ResponseWriter, r *http.Request) {
 		renderLookupError(w, r, err)
 		return
 	}
-	redirectAdmin(w, r, savedPath("llm-profiles", id))
+	redirectAdmin(w, r, savedPath("profile", id))
 }
 
 func (a llmAdmin) removeProfile(w http.ResponseWriter, r *http.Request) {
@@ -162,7 +214,7 @@ func (a llmAdmin) removeProfile(w http.ResponseWriter, r *http.Request) {
 		renderLookupError(w, r, err)
 		return
 	}
-	redirectAdmin(w, r, settingsSection("llm-profiles"))
+	redirectAdmin(w, r, llmPagePath)
 }
 
 func (a llmAdmin) updateThinking(w http.ResponseWriter, r *http.Request) {
@@ -188,5 +240,5 @@ func (a llmAdmin) updateThinking(w http.ResponseWriter, r *http.Request) {
 		renderLookupError(w, r, err)
 		return
 	}
-	redirectAdmin(w, r, savedPath("llm-profiles", id))
+	redirectAdmin(w, r, savedPath("profile", id))
 }

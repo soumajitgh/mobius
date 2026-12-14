@@ -88,7 +88,7 @@ func (a projectAdmin) prDialogView(r *http.Request, s *session.Session, regenera
 		DraftAction:   baseURL + "/pr/draft",
 		RefreshAction: baseURL + "/pr/refresh",
 		GitConnected:  a.hasGitHub(r.Context(), middleware.Principal(r).User.ID),
-		GitSettings:   settingsSection(gitSection),
+		GitSettings:   gitProvidersPath,
 	}
 	if activity, ok := a.Sessions.(sessionActivity); ok && activity.Running(s.ID) {
 		view.Busy = true
@@ -253,7 +253,7 @@ func (a projectAdmin) renderPRFormError(w http.ResponseWriter, r *http.Request, 
 		DraftAction:   baseURL + "/pr/draft",
 		RefreshAction: baseURL + "/pr/refresh",
 		GitConnected:  a.hasGitHub(r.Context(), middleware.Principal(r).User.ID),
-		GitSettings:   settingsSection(gitSection),
+		GitSettings:   gitProvidersPath,
 		Problem:       msg,
 	}
 	if view.Base == "" {

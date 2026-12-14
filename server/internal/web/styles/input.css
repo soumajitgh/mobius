@@ -33,6 +33,10 @@
   --accent: oklch(0.269 0 0);
   --sidebar-ring: var(--ring);
   --star: oklch(0.84 0.17 85);
+  /* Basecoat draws these from data: URIs, which the Content-Security-Policy
+     blocks. */
+  --chevron-down-icon: url("/web/assets/chevron-down.svg");
+  --chevron-down-icon-50: url("/web/assets/chevron-down.svg");
 }
 
 @layer components {
@@ -42,6 +46,48 @@
 
     @variant md {
       padding-bottom: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .admin-shell {
+      transition: grid-template-columns 160ms ease-out;
+    }
+  }
+
+  /* On wide screens the sidebar folds to a rail of icons. Labels stay for
+     screen readers and each link's title becomes its tooltip. */
+  .admin-shell[data-sidebar="collapsed"] {
+    @variant md {
+      grid-template-columns: 3.25rem minmax(0, 1fr);
+
+      .admin-sidebar-header {
+        @apply justify-center px-0;
+      }
+
+      .admin-brand,
+      .admin-nav-group,
+      .admin-nav-section-title,
+      .admin-sidebar-pair {
+        display: none;
+      }
+
+      .admin-nav-label {
+        @apply sr-only;
+      }
+
+      .admin-nav-link {
+        @apply justify-center px-0;
+      }
+
+      .admin-nav-projects-link {
+        display: flex;
+      }
+
+      .admin-nav-section {
+        @apply mt-2 border-t pt-2;
+        border-color: var(--sidebar-border);
+      }
     }
   }
 
@@ -82,28 +128,46 @@
     }
   }
 
-  .admin-settings-button {
-    @apply grid size-9 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 md:size-8;
+  .admin-sidebar-button {
+    @apply grid size-9 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 md:size-8;
     outline-color: var(--sidebar-ring);
   }
 
-  @media (prefers-reduced-motion: no-preference) {
-    .admin-settings-button svg {
-      transition: transform 180ms ease-out;
-    }
-
-    .admin-settings-button:hover svg {
-      transform: rotate(18deg);
-    }
+  /* The toggle folds the sidebar, which narrow screens do not have. */
+  .admin-sidebar-toggle {
+    @apply hidden md:grid;
   }
 
   .admin-nav-link {
-    @apply flex min-h-8 w-full items-center justify-center gap-2 rounded-md px-2 py-1 text-sm font-medium text-muted-foreground transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 md:justify-start;
+    @apply flex min-h-8 w-full cursor-pointer items-center justify-center gap-2 rounded-md px-2 py-1 text-sm font-medium text-muted-foreground transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 md:justify-start;
     outline-color: var(--sidebar-ring);
   }
 
+  /* The bottom bar on narrow screens shows icons only. */
+  .admin-nav-label {
+    @apply sr-only truncate md:not-sr-only;
+  }
+
+  .admin-nav-projects-link {
+    @apply md:hidden;
+  }
+
+  /* Settings pages group under a heading on wide screens and join the bottom
+     bar on narrow ones. */
+  .admin-nav-section {
+    @apply contents md:mt-4 md:grid md:gap-0.5;
+  }
+
+  .admin-nav-section-title {
+    @apply hidden h-7 items-center px-2 text-xs font-medium text-muted-foreground md:flex;
+  }
+
+  .admin-sidebar-footer {
+    @apply hidden shrink-0 md:block;
+  }
+
   .admin-nav-link svg,
-  .admin-settings-button svg {
+  .admin-sidebar-button svg {
     @apply size-[1.125rem] shrink-0 fill-none stroke-current;
     stroke-width: 1.65;
     stroke-linecap: round;
@@ -112,8 +176,7 @@
 
   .admin-nav-link:hover,
   .admin-nav-link[aria-current="page"],
-  .admin-settings-button:hover,
-  .admin-settings-button[aria-current="page"] {
+  .admin-sidebar-button:hover {
     background: var(--sidebar-accent);
     color: var(--sidebar-accent-foreground);
   }
@@ -165,32 +228,8 @@
     @apply sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-30 focus:rounded-md focus:bg-background focus:px-3 focus:py-2;
   }
 
-  .admin-shell-aside {
-    @apply xl:grid-cols-[14.5rem_minmax(0,1fr)_15rem];
-  }
-
-  .admin-aside {
-    @apply hidden xl:sticky xl:top-0 xl:flex xl:h-dvh xl:flex-col xl:overflow-y-auto xl:border-l;
-    background: var(--sidebar);
-    color: var(--sidebar-foreground);
-    border-color: var(--sidebar-border);
-  }
-
-  .settings-rail .admin-top-row {
-    border-color: var(--sidebar-border);
-  }
-
-  .settings-navigation {
-    @apply grid gap-2 rounded-lg border border-border bg-card p-3 xl:hidden;
-  }
-
   .settings-content {
     @apply grid min-w-0 content-start gap-5 sm:gap-6;
-  }
-
-  .settings-navigation a,
-  .settings-rail a {
-    @apply block rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring;
   }
 
   .settings-section {
@@ -219,6 +258,221 @@
 
   .settings-row-saved {
     @apply bg-muted;
+  }
+
+  /* Item lists: one row per thing, with a logo, its name and details, an
+     optional setting, then icon buttons. Providers and profiles share it. */
+  .item-list {
+    @apply divide-y divide-border rounded-xl border border-border bg-card;
+  }
+
+  .item-row {
+    @apply grid scroll-mt-4 items-center gap-x-3 gap-y-2 px-4 py-3;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "logo text actions" "setting setting setting";
+
+    @variant md {
+      grid-template-columns: auto minmax(0, 1fr) 13rem auto;
+      grid-template-areas: "logo text setting actions";
+      column-gap: 1rem;
+    }
+  }
+
+  .item-row:first-child {
+    @apply rounded-t-xl;
+  }
+
+  .item-row:last-child {
+    @apply rounded-b-xl;
+  }
+
+  .item-row > .llm-logo {
+    grid-area: logo;
+  }
+
+  .item-row-saved {
+    @apply bg-muted;
+  }
+
+  .item-text {
+    @apply min-w-0;
+    grid-area: text;
+  }
+
+  /* The badge wraps under a long name rather than squeezing it. */
+  .item-title {
+    @apply flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1;
+  }
+
+  .item-title h3 {
+    @apply max-w-full;
+  }
+
+  .item-subtitle {
+    @apply mt-0.5 truncate text-xs text-muted-foreground;
+  }
+
+  .item-actions {
+    @apply flex items-center justify-end gap-0.5;
+    grid-area: actions;
+  }
+
+  .item-actions svg {
+    @apply size-4 fill-none stroke-current;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .item-actions svg.icon-dots {
+    stroke-width: 2.4;
+  }
+
+  /* Keeps a row's actions the same width when it has no menu. */
+  .icon-slot {
+    @apply grid size-8 place-items-center text-muted-foreground;
+  }
+
+  .profile-toolbar {
+    @apply grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_11rem_11rem_11rem_auto] lg:items-center;
+  }
+
+  .profile-search {
+    @apply relative block sm:col-span-2 lg:col-span-1;
+  }
+
+  .profile-search svg {
+    @apply pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 fill-none stroke-current text-muted-foreground;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+  }
+
+  .profile-search > input.input {
+    padding-left: 2.25rem;
+  }
+
+  .profile-count {
+    @apply text-xs whitespace-nowrap text-muted-foreground sm:col-span-2 lg:col-span-1 lg:text-right;
+  }
+
+  .profile-groups {
+    @apply grid gap-5;
+  }
+
+  .profile-group {
+    @apply grid gap-2;
+  }
+
+  .profile-group-title {
+    @apply flex min-w-0 items-center gap-2 px-1 text-xs font-medium text-muted-foreground;
+  }
+
+  .profile-group-count {
+    @apply rounded-full bg-muted px-1.5 text-[0.6875rem] tabular-nums;
+  }
+
+  .profile-thinking {
+    @apply flex min-w-0 items-end gap-2;
+    grid-area: setting;
+  }
+
+  .profile-thinking-field {
+    @apply flex min-w-0 flex-1 items-center gap-3 md:block;
+  }
+
+  .profile-thinking .select {
+    @apply h-8 w-full text-xs;
+  }
+
+  .profile-thinking-label {
+    @apply text-xs text-muted-foreground md:sr-only;
+  }
+
+  /* thinking-slider.js shows its own label. */
+  .tslider-field .profile-thinking-label {
+    display: none;
+  }
+
+  .tslider-field > .tslider {
+    @apply flex-1;
+  }
+
+  .thinking-setting:not([hidden]) {
+    @apply grid gap-2;
+  }
+
+  .llm-logo {
+    @apply grid shrink-0 place-items-center text-muted-foreground;
+  }
+
+  .llm-logo img,
+  .llm-logo svg {
+    @apply size-full;
+  }
+
+  .llm-logo-tile {
+    @apply size-9 rounded-lg border border-border bg-background p-2;
+  }
+
+  .llm-logo-sm {
+    @apply size-4;
+  }
+
+  /* Mono logos are black; draw them in the foreground colour. */
+  .llm-logo-mono {
+    filter: invert(1);
+  }
+
+  .llm-provider-options {
+    @apply grid gap-2 sm:grid-cols-2 lg:grid-cols-3;
+  }
+
+  .llm-provider-option {
+    @apply flex min-w-0 items-center gap-3 rounded-lg border border-border bg-card px-3 py-2.5 transition-colors hover:border-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring;
+  }
+
+  /* Git connections: a card with the connection's details. */
+  .git-connection {
+    @apply min-w-0 scroll-mt-4 overflow-hidden rounded-xl border border-border bg-card;
+  }
+
+  .git-connection-saved {
+    @apply border-ring;
+  }
+
+  .git-connection-header {
+    @apply flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between;
+  }
+
+  /* Danger zone, after GitHub's: a red-bordered list of actions that are
+     hard to undo. The buttons turn red on hover. */
+  .danger-zone {
+    @apply divide-y divide-border rounded-xl border border-destructive/60;
+  }
+
+  .danger-zone-row {
+    @apply flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between;
+  }
+
+  .btn.danger-zone-button {
+    @apply shrink-0 text-destructive hover:border-destructive hover:bg-destructive hover:text-white;
+  }
+
+  /* Git connection details. */
+  .git-connection-problem {
+    @apply border-t border-border px-4 py-2.5 text-xs text-destructive;
+  }
+
+  .git-connection-details {
+    @apply grid gap-x-6 gap-y-3 border-t border-border px-4 py-4 sm:grid-cols-2 lg:grid-cols-3;
+  }
+
+  .git-connection-details dt {
+    @apply text-xs text-muted-foreground;
+  }
+
+  .git-connection-details dd {
+    @apply mt-1 min-w-0 text-sm wrap-anywhere;
   }
 
   /* Sidebar projects. Narrow screens link to the projects page instead.
@@ -3017,14 +3271,297 @@
   @apply bg-muted text-foreground;
 }
 
-.thinking-setting:not([hidden]) {
-  @apply grid grid-cols-2 items-center gap-y-3;
+
+
+/* Thinking level slider, drawn by thinking-slider.js over a hidden select.
+   --pos is the thumb's place along the track, from 0 to 1, and --tone the
+   level's colour, which warms as the level rises. Registering --tone lets
+   it fade from one level's colour to the next. */
+@property --tone {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: oklch(0.708 0 0);
 }
 
-.thinking-setting output {
-  @apply text-right text-xs text-muted-foreground;
+.tslider {
+  --pos: 0;
+  --tone: oklch(0.708 0 0);
+  --spring: cubic-bezier(0.34, 1.5, 0.64, 1);
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  width: 100%;
+  transition: --tone 320ms ease;
 }
 
-.thinking-setting input {
-  @apply col-span-2 w-full accent-primary;
+.tslider[data-level="default"] { --tone: oklch(0.78 0 0); }
+.tslider[data-level="low"] { --tone: oklch(0.77 0.11 230); }
+.tslider[data-level="medium"] { --tone: oklch(0.74 0.15 285); }
+.tslider[data-level="high"] { --tone: oklch(0.8 0.15 70); }
+.tslider[data-level="xhigh"] { --tone: oklch(0.71 0.19 32); }
+
+.tslider-head {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 1rem;
+  padding-inline: 0.125rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+.tslider-label {
+  color: var(--muted-foreground);
+}
+
+/* Both names share one cell while one slides out and the other in. */
+.tslider-value {
+  display: inline-grid;
+  margin-left: auto;
+  overflow: hidden;
+  font-weight: 500;
+  color: var(--tone);
+}
+
+.tslider-value-text {
+  grid-area: 1 / 1;
+  justify-self: end;
+  white-space: nowrap;
+}
+
+.tslider-check {
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  margin-right: -0.125rem;
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+}
+
+.tslider-check path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+
+.tslider.is-saved .tslider-check {
+  animation: tslider-check-out 1.8s ease forwards;
+}
+
+.tslider.is-saved .tslider-check path {
+  animation: tslider-draw 420ms cubic-bezier(0.65, 0, 0.35, 1) 80ms forwards;
+}
+
+.tslider-control {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 1.5rem;
+  padding-inline: 0.5rem;
+  border-radius: 9999px;
+  cursor: pointer;
+  outline: none;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tslider-track {
+  position: relative;
+  width: 100%;
+  height: 0.375rem;
+}
+
+.tslider-rail {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: color-mix(in oklch, var(--foreground) 11%, transparent);
+}
+
+.tslider-fill {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: calc(var(--pos) * 100%);
+  overflow: hidden;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, color-mix(in oklch, var(--tone) 22%, transparent), var(--tone));
+  transition: width 480ms var(--spring);
+}
+
+/* A highlight sweeps the fill while the level saves. */
+.tslider-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.45), transparent);
+  transform: translateX(-100%);
+  opacity: 0;
+}
+
+.tslider.is-saving .tslider-fill::after {
+  opacity: 1;
+  animation: tslider-sweep 900ms ease-in-out infinite;
+}
+
+.tslider-ticks {
+  position: absolute;
+  inset: 0;
+}
+
+.tslider-tick {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--at) * 100%);
+  width: 0.3125rem;
+  height: 0.3125rem;
+  border-radius: 9999px;
+  background: color-mix(in oklch, var(--foreground) 32%, transparent);
+  transform: translate(-50%, -50%) scale(0.8);
+  transition:
+    background-color 240ms ease var(--delay, 0ms),
+    transform 360ms var(--spring) var(--delay, 0ms);
+}
+
+.tslider-tick.is-on {
+  background: color-mix(in oklch, var(--background) 70%, transparent);
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.tslider-tick.is-current {
+  transform: translate(-50%, -50%) scale(0);
+}
+
+.tslider-thumb {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--pos) * 100%);
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid var(--tone);
+  border-radius: 9999px;
+  background: oklch(0.985 0 0);
+  box-shadow:
+    0 0 0 4px color-mix(in oklch, var(--tone) 20%, transparent),
+    0 2px 6px rgb(0 0 0 / 0.45);
+  transform: translate(-50%, -50%);
+  transition:
+    left 480ms var(--spring),
+    transform 200ms var(--spring),
+    box-shadow 240ms ease;
+}
+
+/* A ring spreads from the thumb when a level is set. */
+.tslider-thumb::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border: 2px solid var(--tone);
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tslider-thumb.is-pulsing::after {
+  animation: tslider-pulse 600ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.tslider-control:hover .tslider-thumb {
+  transform: translate(-50%, -50%) scale(1.12);
+}
+
+.tslider-control:focus-visible .tslider-thumb {
+  box-shadow:
+    0 0 0 4px color-mix(in oklch, var(--tone) 20%, transparent),
+    0 0 0 6px var(--ring);
+}
+
+/* The thumb follows the pointer exactly while dragged, then springs. */
+.tslider.is-dragging .tslider-control {
+  cursor: grabbing;
+}
+
+.tslider.is-dragging .tslider-thumb {
+  transform: translate(-50%, -50%) scale(1.25);
+  box-shadow:
+    0 0 0 7px color-mix(in oklch, var(--tone) 26%, transparent),
+    0 4px 12px rgb(0 0 0 / 0.5);
+  transition:
+    transform 200ms var(--spring),
+    box-shadow 240ms ease;
+}
+
+.tslider.is-dragging .tslider-fill {
+  transition: none;
+}
+
+.tslider.is-failed .tslider-control {
+  animation: tslider-shake 420ms ease;
+}
+
+.tslider.is-failed .tslider-value {
+  color: var(--destructive);
+}
+
+/* Models without thinking levels get a flat, dashed track. */
+.tslider.is-unsupported .tslider-control {
+  cursor: default;
+}
+
+.tslider.is-unsupported .tslider-value {
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+
+.tslider.is-unsupported .tslider-rail {
+  background: repeating-linear-gradient(90deg, color-mix(in oklch, var(--foreground) 14%, transparent) 0 4px, transparent 4px 8px);
+}
+
+.tslider.is-unsupported :is(.tslider-fill, .tslider-thumb, .tslider-ticks) {
+  display: none;
+}
+
+@keyframes tslider-pulse {
+  from { opacity: 0.7; transform: scale(1); }
+  to { opacity: 0; transform: scale(2.6); }
+}
+
+@keyframes tslider-draw {
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes tslider-check-out {
+  0% { opacity: 0; transform: scale(0.5); }
+  12% { opacity: 1; transform: scale(1); }
+  78% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1); }
+}
+
+@keyframes tslider-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+
+@keyframes tslider-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-4px); }
+  40% { transform: translateX(4px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(2px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tslider,
+  .tslider * {
+    transition: none !important;
+  }
+
+  .tslider *,
+  .tslider *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }

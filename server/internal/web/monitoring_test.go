@@ -119,7 +119,6 @@ func monitoringFixture(t *testing.T) (*fakeMonitor, http.Handler) {
 	}
 	r := chi.NewRouter()
 	m.routes(r)
-	r.Get("/", m.page)
 	return monitor, r
 }
 
@@ -132,14 +131,14 @@ func get(t *testing.T, h http.Handler, target string) *httptest.ResponseRecorder
 
 func TestMonitoringPage(t *testing.T) {
 	monitor, h := monitoringFixture(t)
-	w := get(t, h, "/?range=1h")
+	w := get(t, h, "/monitoring?range=1h")
 	body := w.Body.String()
 	if w.Code != http.StatusOK || monitor.touched != 1 {
 		t.Fatalf("status %d, touched %d", w.Code, monitor.touched)
 	}
 	for _, want := range []string{
 		`data-series-url="/web/monitoring/series?range=1h"`,
-		`href="/web/?range=1h" aria-current="page"`,
+		`href="/web/monitoring?range=1h" aria-current="page"`,
 		`Linux host · 16 GiB`,
 		`42<span class="kpi-unit">%`,
 		`<span class="kpi-unit">of 2 running`,

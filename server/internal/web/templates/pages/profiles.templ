@@ -1,19 +1,24 @@
 package pages
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 )
 
 type ProfileRow struct {
-	Thinking   string
-	Levels     []string
-	ID         string
-	Name       string
-	Model      string
-	Connection string
-	Default    bool
+	Thinking string
+	// Levels are the thinking levels the model accepts, after a blank for
+	// the provider's default.
+	Levels       []string
+	ID           string
+	Name         string
+	Model        string
+	ConnectionID string
+	Connection   string
+	Default      bool
+	Logo         Logo
+	// Lab names the company that made the model.
+	Lab string
 }
 
 type ProfileSetup struct {
@@ -21,69 +26,102 @@ type ProfileSetup struct {
 	Thinking   string
 	Connection string
 	Model      string
-
+	// Levels are the thinking levels of Model, after a blank for the
+	// provider's default. profiles.js replaces them when the model changes.
+	Levels      []string
 	Connections []ProviderConnection
 	Fields      map[string]string
 	Error       string
 }
 
-templ ProfileList(profiles []ProfileRow, saved string, hasConnections bool) {
-	if !hasConnections {
-		@profilesNeedConnection()
-	} else if len(profiles) == 0 {
-		<div class="settings-empty">
-			<h3 class="text-sm font-medium">No LLM profiles yet</h3>
-			<p class="text-sm text-muted-foreground">Choose a connection and model to create your first profile.</p>
-		</div>
-	} else {
-		<ul class="settings-list" aria-label="Saved LLM profiles">
-			for _, profile := range profiles {
-				{{ path := "/web/settings/llm-profiles/" + profile.ID }}
-				<li class={ "settings-row", templ.KV("settings-row-saved", profile.ID == saved) }>
-					<div class="min-w-0">
-						<div class="flex flex-wrap items-center gap-2">
-							<h3 class="text-sm font-medium wrap-anywhere">{ profile.Name }</h3>
-							if profile.Default {
-								<span class="badge" data-variant="secondary">Default</span>
-							}
-						</div>
-						if profile.Name!=profile.Model {
-							<p class="mt-1 font-mono text-sm wrap-anywhere">{ profile.Model }</p>
-						}
-						<p class="text-sm text-muted-foreground wrap-anywhere">{ profile.Connection }</p>
-						if profile.ID == saved {
-							<p class="mt-1 text-xs text-muted-foreground" role="status">Profile saved.</p>
-						}
-					</div>
-					<form method="post" action={ templ.SafeURL(path + "/thinking") } class="grid gap-1">
-						<input type="hidden" name="model" value={ profile.Model }/>
-						<label class="text-sm">
-							Thinking level · <output>{ thinkingLabel(profile.Thinking) }</output>
-							<input type="range" class="block w-full" name="level" min="0" max={ strconv.Itoa(max(1, len(profile.Levels)-1)) } value={ strconv.Itoa(max(0, slices.Index(profile.Levels, profile.Thinking))) } data-levels={ strings.Join(profile.Levels, ",") } aria-valuetext={ thinkingLabel(profile.Thinking) } disabled?={ len(profile.Levels)==1 }/>
-						</label>
-						if len(profile.Levels)>1 {
-							<button class="btn w-fit" data-variant="outline" type="submit">Save level</button>
-						}
-					</form>
-					<div class="flex flex-wrap items-center gap-2">
-						if !profile.Default {
-							<form method="post" action={ templ.SafeURL(path + "/default") }>
-								<button class="btn" data-variant="outline" type="submit">Set as default</button>
-							</form>
-						}
-						<a class="btn" data-variant="outline" href={ templ.SafeURL(path + "/edit#llm-profiles") }>Edit profile</a>
-						@removeAction(path+"/remove", "Remove profile", "Remove “"+profile.Name+"”?")
-					</div>
-				</li>
+templ profileRow(p ProfileRow, saved bool) {
+	{{ path := "/web/settings/llm-profiles/" + p.ID }}
+	<li
+		id={ "profile-" + p.ID }
+		class={ "item-row profile-row", templ.KV("item-row-saved", saved) }
+		data-profile
+		data-search={ strings.ToLower(p.Name + " " + p.Model + " " + p.Lab + " " + p.Connection) }
+		data-connection={ p.ConnectionID }
+		data-lab={ p.Lab }
+		data-thinking={ thinkingSupport(p.Levels) }
+	>
+		@logoMark(p.Logo, p.Lab, "llm-logo-tile")
+		<div class="item-text">
+			<div class="item-title">
+				<h3 class="truncate text-sm font-medium" title={ p.Name }>{ p.Name }</h3>
+				if p.Default {
+					<span class="badge shrink-0" data-variant="secondary">Default</span>
+				}
+			</div>
+			<p class="item-subtitle">
+				if p.Name == p.Model {
+					{ labOrModel(p) }
+				} else {
+					if p.Lab != "" {
+						{ p.Lab } ·
+					}
+					<span class="font-mono" title={ p.Model }>{ p.Model }</span>
+				}
+			</p>
+			if saved {
+				<p class="mt-0.5 text-xs text-muted-foreground" role="status">Profile saved.</p>
 			}
-		</ul>
+		</div>
+		@thinkingSelect(p, path)
+		<div class="item-actions">
+			@profileDialogTrigger(path+"/edit", "Edit "+p.Name) {
+				@editIcon()
+			}
+			@rowMenu("profile-menu-"+p.ID, "Actions for "+p.Name) {
+				if !p.Default {
+					@menuForm(path+"/default", "", false) {
+						@starIcon()
+						Make default
+					}
+				}
+				@menuForm(path+"/remove", "Remove “"+p.Name+"”?", true) {
+					@trashIcon()
+					Remove profile
+				}
+			}
+		</div>
+	</li>
+}
+
+// thinkingSelect sets a profile's thinking level. profiles.js saves a change
+// at once and hides the Save button, which posts the form without JavaScript.
+templ thinkingSelect(p ProfileRow, path string) {
+	<form method="post" action={ templ.SafeURL(path + "/thinking") } class="profile-thinking" data-thinking-form>
+		<input type="hidden" name="model" value={ p.Model }/>
+		<div class="profile-thinking-field">
+			<label class="profile-thinking-label" for={ "thinking-" + p.ID }>Thinking</label>
+			<select id={ "thinking-" + p.ID } class="select" name="level" aria-label={ "Thinking level for " + p.Name } disabled?={ len(p.Levels) <= 1 } data-thinking-select data-slider-label="Thinking">
+				if len(p.Levels) <= 1 {
+					<option>Not supported</option>
+				} else {
+					for i, level := range p.Levels {
+						<option value={ strconv.Itoa(i) } selected?={ level == p.Thinking }>{ thinkingLabel(level) }</option>
+					}
+				}
+			</select>
+		</div>
+		if len(p.Levels) > 1 {
+			<button class="btn" data-variant="outline" data-size="sm" type="submit" data-thinking-save>Save</button>
+		}
+	</form>
+}
+
+func thinkingSupport(levels []string) string {
+	if len(levels) > 1 {
+		return "supported"
 	}
+	return "unsupported"
 }
 
 templ profilesNeedConnection() {
 	<div class="settings-empty">
 		<h3 class="text-sm font-medium">Connect a provider first</h3>
-		<a class="w-fit text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground" href="/web/settings/providers/connect#providers">Connect provider</a>
+		<a class="w-fit text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground" href="/web/settings/providers/connect">Connect provider</a>
 	</div>
 }
 
@@ -101,7 +139,7 @@ templ ProfileSetupForm(form ProfileSetup) {
 			id="profile-form"
 			class="grid min-w-0 gap-5"
 			method="post"
-			action={ templ.SafeURL(form.Action + "#llm-profiles") }
+			action={ templ.SafeURL(form.Action) }
 			hx-post={ form.Action }
 			hx-target="this"
 			hx-swap="outerHTML"
@@ -158,20 +196,51 @@ templ ProfileSetupForm(form ProfileSetup) {
 				@fieldError("profile-model-error", form.Fields["model"])
 			</div>
 			<div class="thinking-setting" data-thinking-control hidden?={ form.Model=="" }>
-				<label for="profile-thinking" class="text-sm font-medium">Thinking level</label>
-				<output for="profile-thinking" data-thinking-label>{ thinkingLabel(form.Thinking) }</output>
-				<input id="profile-thinking" aria-label="Thinking level" type="range" min="0" max="1" step="1" value="0" disabled data-thinking-slider/>
+				<label class="text-sm font-medium" for="profile-thinking">Thinking level</label>
+				@ThinkingOptions(form.Levels, form.Thinking)
 			</div>
-			<input type="hidden" name="thinking" value={ form.Thinking }/>
 			@fieldError("profile-thinking-error", form.Fields["thinking"])
 			<footer class="flex justify-end border-t border-border pt-4"><button class="btn" type="submit">Save profile</button></footer>
 		</form>
 	}
 }
 
+// ThinkingOptions is the form's thinking level dropdown. profiles.js
+// rebuilds its options when the model changes.
+templ ThinkingOptions(levels []string, current string) {
+	<select id="profile-thinking" class="select w-full" name="thinking" disabled?={ len(levels) <= 1 } data-thinking-options>
+		if len(levels) <= 1 {
+			<option value="">Not supported by this model</option>
+		} else {
+			for _, level := range levels {
+				<option value={ level } selected?={ level == current }>{ thinkingLabel(level) }</option>
+			}
+		}
+	</select>
+}
+
+// labOrModel names a profile's lab when the profile's name already shows
+// its model ID.
+func labOrModel(p ProfileRow) string {
+	if p.Lab != "" {
+		return p.Lab
+	}
+	return "Custom model"
+}
+
 func thinkingLabel(level string) string {
 	if level == "" {
 		return "Provider default"
 	}
-	return level
+	return thinkingShort(level)
+}
+
+func thinkingShort(level string) string {
+	switch level {
+	case "":
+		return "Default"
+	case "xhigh":
+		return "Extra high"
+	}
+	return strings.ToUpper(level[:1]) + level[1:]
 }

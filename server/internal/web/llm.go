@@ -17,8 +17,11 @@ import (
 	"go.uber.org/zap"
 )
 
+// The LLM configuration page and the Git providers page sit under
+// settingsPath; their forms post to the paths beside them.
 const (
 	settingsPath  = "/web/settings"
+	llmPagePath   = settingsPath + "/llm"
 	providersPath = settingsPath + "/providers"
 	connectPath   = providersPath + "/connect"
 	profilesPath  = settingsPath + "/llm-profiles"
@@ -33,6 +36,9 @@ type llmAdmin struct {
 }
 
 func (a llmAdmin) routes(r chi.Router, limit func(http.Handler) http.Handler) {
+	r.Get("/settings/llm", func(w http.ResponseWriter, r *http.Request) {
+		a.renderLLM(w, r, http.StatusOK, pages.LLMView{}, nil)
+	})
 	r.Get("/settings/providers/connect", a.connect)
 	r.With(limit).Post("/settings/providers/connect", a.connect)
 	r.Get("/settings/providers/{id}/replace", a.replace)
@@ -78,23 +84,15 @@ func (a llmAdmin) render(w http.ResponseWriter, r *http.Request, status int, pag
 	_, _ = body.WriteTo(w)
 }
 
-func (a llmAdmin) renderSettings(w http.ResponseWriter, r *http.Request, status int, view pages.SettingsView, fragment templ.Component) {
+// renderLLM renders the LLM configuration page, or only fragment for an HTMX
+// request that has one.
+func (a llmAdmin) renderLLM(w http.ResponseWriter, r *http.Request, status int, view pages.LLMView, fragment templ.Component) {
 	w.Header().Add("Vary", "HX-Request")
 	if isHTMX(r) && fragment != nil {
 		a.render(w, r, http.StatusOK, fragment)
 		return
 	}
 	owner := middleware.Principal(r).User.ID
-	if a.git != nil {
-		if err := a.fillGit(r, &view); err != nil {
-			Error(w, r, http.StatusServiceUnavailable)
-			return
-		}
-	}
-	if a.llm == nil {
-		a.render(w, r, status, pages.Settings(view))
-		return
-	}
 	connections, err := a.llm.ListConnections(r.Context(), owner)
 	if err != nil {
 		renderLookupError(w, r, err)
@@ -110,20 +108,19 @@ func (a llmAdmin) renderSettings(w http.ResponseWriter, r *http.Request, status 
 		renderLookupError(w, r, err)
 		return
 	}
-	view.LLMAvailable = true
 	view.ProviderOptions = providerOptions
 	view.Connections = connectionRows(connections)
-	view.Profiles = profileRows(profiles, view.Connections, defaultProfile)
+	view.Groups = profileGroups(profiles, view.Connections, defaultProfile)
 	view.LocalOAuth = localOAuth(r)
 	view.Saved = highlightID(r)
 	if n, err := strconv.Atoi(r.URL.Query().Get("created")); err == nil && n > 0 && n <= 20 {
 		view.Created = strconv.Itoa(n)
 	}
-	a.render(w, r, status, pages.Settings(view))
+	a.render(w, r, status, pages.LLMSettings(view))
 }
 
 func (a llmAdmin) renderProviders(w http.ResponseWriter, r *http.Request, status int, message string) {
-	a.renderSettings(w, r, status, pages.SettingsView{ProviderMessage: message}, nil)
+	a.renderLLM(w, r, status, pages.LLMView{ProviderMessage: message}, nil)
 }
 
 func parseForm(w http.ResponseWriter, r *http.Request) bool {
@@ -143,19 +140,17 @@ func highlightID(r *http.Request) string {
 	return ""
 }
 
-func settingsSection(section string) string {
-	return settingsPath + "#" + section
-}
-
-func savedPath(section, id string) string {
-	return settingsPath + "?saved=" + id + "#" + section
+// savedPath highlights a saved profile or connection, whose element ID is
+// kind-id, and scrolls to it.
+func savedPath(kind, id string) string {
+	return llmPagePath + "?saved=" + id + "#" + kind + "-" + id
 }
 
 func savedProviderPath(id string, created int) string {
 	if created > 0 {
-		return settingsPath + "?saved=" + id + "&created=" + strconv.Itoa(created) + "#providers"
+		return llmPagePath + "?saved=" + id + "&created=" + strconv.Itoa(created) + "#connection-" + id
 	}
-	return savedPath("providers", id)
+	return savedPath("connection", id)
 }
 
 func connectionLabel(connection llm.ConnectionMetadata) string {

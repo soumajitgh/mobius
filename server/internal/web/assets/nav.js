@@ -53,6 +53,43 @@
       : `${foldedCookie}=; path=/web; max-age=0; samesite=lax`;
   });
 
+  // Fold the sidebar to a rail of icons on wide screens. The state goes in a
+  // cookie, so the server renders the next page the same way.
+  const sidebarCookie = 'mobius_sidebar';
+  function toggleSidebar() {
+    const shell = document.querySelector('.admin-shell');
+    const toggle = document.querySelector('[data-sidebar-toggle]');
+    if (!shell || !toggle) return;
+    const collapsed = shell.dataset.sidebar !== 'collapsed';
+    if (collapsed) {
+      shell.dataset.sidebar = 'collapsed';
+    } else {
+      delete shell.dataset.sidebar;
+    }
+    const label = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+    toggle.setAttribute('aria-label', label);
+    toggle.title = `${label} (Ctrl+B)`;
+    document.cookie = collapsed
+      ? `${sidebarCookie}=collapsed; path=/web; max-age=31536000; samesite=lax`
+      : `${sidebarCookie}=; path=/web; max-age=0; samesite=lax`;
+  }
+
+  document.addEventListener('click', event => {
+    if (event.target.closest?.('[data-sidebar-toggle]')) toggleSidebar();
+  });
+
+  // Ctrl+B or Cmd+B, except while typing: the terminal and text fields keep
+  // the shortcut for themselves.
+  document.addEventListener('keydown', event => {
+    if (event.key.toLowerCase() !== 'b' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+    const target = event.target;
+    if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), .xterm')) return;
+    if (!window.matchMedia('(min-width: 48rem)').matches) return;
+    event.preventDefault();
+    toggleSidebar();
+  });
+
   // Rename a session in the shared dialog. Each rename button carries its
   // form action and the current title.
   const renameDialog = document.getElementById('rename-session-dialog');

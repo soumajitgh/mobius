@@ -2,11 +2,10 @@
   function initialize(form) {
     if (!form || form.dataset.catalogReady) return;
     form.dataset.catalogReady = 'true';
-    const { connection, model, thinking } = form.elements;
+    const { connection, model } = form.elements;
     const list = form.querySelector('[role="listbox"]');
     const status = form.querySelector('[data-catalog-status]');
-    const slider = form.querySelector('[data-thinking-slider]');
-    let levels = [''];
+    const options = form.querySelector('[data-thinking-options]');
     let catalog = {};
     let request;
     let selected = model.value;
@@ -73,7 +72,7 @@
       model.setCustomValidity('');
       closeList();
       status.textContent = '';
-      updateSlider();
+      updateLevels();
     }
 
     list.addEventListener('mousedown', event => event.preventDefault());
@@ -101,31 +100,39 @@
       }
     });
 
-    function updateSlider() {
+    function currentThinking() {
+      return options.disabled ? '' : options.value;
+    }
+
+    // Offer the selected model's thinking levels, matching ThinkingOptions in
+    // profiles.templ.
+    function renderLevels(levels, current) {
+      const rows = levels.length > 1
+        ? levels.map(level => new Option(levelName(level), level, false, level === current))
+        : [new Option('Not supported by this model', '')];
+      options.replaceChildren(...rows);
+      options.disabled = levels.length <= 1;
+    }
+
+    function updateLevels() {
       control.hidden = !selected;
-      levels = ['', ...(Object.hasOwn(catalog, selected) ? catalog[selected] ?? [] : [])];
-      if (!levels.includes(thinking.value)) thinking.value = '';
-      slider.disabled = levels.length === 1;
-      slider.max = Math.max(1, levels.length - 1);
-      slider.value = levels.indexOf(thinking.value);
-      const label = thinking.value || 'Provider default';
-      slider.setAttribute('aria-valuetext', label);
-      form.querySelector('output').textContent = label;
+      const levels = ['', ...(Object.hasOwn(catalog, selected) ? catalog[selected] ?? [] : [])];
+      const current = currentThinking();
+      renderLevels(levels, levels.includes(current) ? current : '');
     }
     async function load(reset) {
       request?.abort();
       request = new AbortController();
       const signal = request.signal;
-      if (reset) { model.value = ''; thinking.value = ''; }
+      if (reset) { model.value = ''; renderLevels([''], ''); }
       selected = model.value;
       ids = [];
       catalog = {};
       closeList();
       model.setCustomValidity('');
       model.disabled = !connection.value;
-      slider.disabled = true;
       control.hidden = !selected;
-      if (!selected) updateSlider();
+      if (!selected) updateLevels();
       if (!connection.value) { status.textContent = ''; return; }
       loading = true;
       unavailable = false;
@@ -139,7 +146,7 @@
         catalog = data.models;
         ids = Object.keys(catalog).sort();
         unavailable = data.partial;
-        if (!unavailable || Object.hasOwn(catalog, selected)) updateSlider();
+        if (!unavailable || Object.hasOwn(catalog, selected)) updateLevels();
       } catch {
         if (signal.aborted) return;
         unavailable = true;
@@ -152,10 +159,9 @@
     model.addEventListener('input', () => {
       selected = '';
       model.setCustomValidity(model.value ? 'Select a model from the list.' : '');
-      updateSlider();
+      updateLevels();
       showList();
     });
-    slider.addEventListener('input', () => { thinking.value = levels[Number(slider.value)]; updateSlider(); });
     form.addEventListener('reset', () => queueMicrotask(() => load(false)));
     load(false);
   }
@@ -164,10 +170,87 @@
   document.addEventListener('htmx:afterSwap', init);
 })();
 
-document.addEventListener('input', event => {
-  const slider = event.target;
-  if (!slider.matches('input[data-levels]')) return;
-  const level = slider.dataset.levels.split(',')[Number(slider.value)] || 'Provider default';
-  slider.form.querySelector('output').textContent = level;
-  slider.setAttribute('aria-valuetext', level);
+function levelName(level) {
+  if (!level) return 'Provider default';
+  if (level === 'xhigh') return 'Extra high';
+  return level[0].toUpperCase() + level.slice(1);
+}
+
+// A profile's thinking level saves as soon as it changes. One save runs at a
+// time per profile and the latest level wins, so quick changes cannot land
+// out of order. The select reports thinking-saving, thinking-saved and
+// thinking-failed for thinking-slider.js. Without JavaScript the Save button
+// posts the form and the page reloads.
+document.querySelectorAll('[data-thinking-save]').forEach(button => { button.hidden = true; });
+const thinkingSaves = new WeakMap();
+async function saveThinking(select) {
+  const state = thinkingSaves.get(select) ?? { busy: false, again: false };
+  thinkingSaves.set(select, state);
+  if (state.busy) {
+    state.again = true;
+    return;
+  }
+  state.busy = true;
+  select.dispatchEvent(new CustomEvent('thinking-saving'));
+  try {
+    do {
+      state.again = false;
+      const body = new URLSearchParams(new FormData(select.form));
+      body.set('level', select.value);
+      const response = await fetch(select.form.action, { method: 'POST', headers: { 'HX-Request': 'true' }, body });
+      if (!response.ok) throw new Error();
+    } while (state.again);
+    select.dispatchEvent(new CustomEvent('thinking-saved'));
+  } catch {
+    select.dispatchEvent(new CustomEvent('thinking-failed'));
+    setTimeout(() => location.reload(), 700);
+  } finally {
+    state.busy = false;
+  }
+}
+document.addEventListener('change', event => {
+  const select = event.target;
+  if (select instanceof HTMLSelectElement && select.hasAttribute('data-thinking-select')) saveThinking(select);
 });
+
+// Search and filter the profiles in place. The toolbar stays hidden without
+// JavaScript, which lists every profile.
+(() => {
+  const toolbar = document.querySelector('[data-profile-toolbar]');
+  if (!toolbar) return;
+  toolbar.hidden = false;
+  const search = toolbar.querySelector('[data-profile-search]');
+  const filters = Array.from(toolbar.querySelectorAll('[data-profile-filter]'));
+  const count = toolbar.querySelector('[data-profile-count]');
+  const none = document.querySelector('[data-profile-none]');
+  const rows = Array.from(document.querySelectorAll('[data-profile]'));
+
+  function apply() {
+    const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    for (const row of rows) {
+      const match = words.every(word => row.dataset.search.includes(word)) &&
+        filters.every(filter => !filter.value || row.dataset[filter.dataset.profileFilter] === filter.value);
+      row.hidden = !match;
+      if (match) shown++;
+    }
+    for (const group of document.querySelectorAll('[data-profile-group]')) {
+      const visible = group.querySelectorAll('[data-profile]:not([hidden])').length;
+      group.hidden = visible === 0;
+      group.querySelector('[data-profile-group-count]').textContent = String(visible);
+    }
+    const filtered = words.length > 0 || filters.some(filter => filter.value);
+    count.textContent = filtered ? `${shown} of ${rows.length} profiles` : `${rows.length} profiles`;
+    none.hidden = shown > 0;
+  }
+
+  search.addEventListener('input', apply);
+  filters.forEach(filter => filter.addEventListener('change', apply));
+  search.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && search.value) {
+      search.value = '';
+      apply();
+    }
+  });
+  apply();
+})();

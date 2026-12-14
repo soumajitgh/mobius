@@ -186,17 +186,19 @@ func expect(t *testing.T, w *httptest.ResponseRecorder, status int, text string)
 
 func TestAdminProviderAndLLMProfileForms(t *testing.T) {
 	f := setup(t, nil)
-	const settings = "/web/settings"
-	const providers, connect, profiles = settings + "/providers", settings + "/providers/connect", settings + "/llm-profiles"
+	const settings = "/web/settings/llm"
+	const providers, connect, profiles = "/web/settings/providers", "/web/settings/providers/connect", "/web/settings/llm-profiles"
 	page := f.request("GET", settings, f.first, nil, false)
-	expect(t, page, 200, `href="/web/settings" class="admin-settings-button" aria-label="Settings" title="Settings" aria-current="page"`)
-	expect(t, page, 200, "Provider connections")
-	expect(t, page, 200, "Connect a provider first")
+	expect(t, page, 200, "<title>Mobius · LLM configuration</title>")
+	expect(t, page, 200, `href="/web/settings/llm" class="admin-nav-link" title="LLM configuration" aria-current="page"`)
+	expect(t, page, 200, `<h2 id="providers-title" class="text-base font-semibold tracking-tight">Providers</h2>`)
+	expect(t, page, 200, `<h2 id="profiles-title" class="text-base font-semibold tracking-tight">Profiles</h2>`)
+	expect(t, page, 200, "No profiles yet")
+	expect(t, page, 200, `href="/web/settings/providers/connect?provider=anthropic"`)
+	expect(t, page, 200, `<img src="/web/assets/logos/openai.svg" alt="" class="llm-logo-mono"`)
+	expect(t, f.request("GET", "/web/assets/logos/claude-color.svg", f.first, nil, false), 200, "<svg")
 	if w := f.request("GET", settings, adminSession{}, nil, false); w.Code != 303 || w.Header().Get("Location") != "/web/signin" {
 		t.Fatal("settings did not require sign-in")
-	}
-	if w := f.request("GET", "/settings", f.first, nil, false); w.Code != 307 || w.Header().Get("Location") != settings {
-		t.Fatal("settings shortcut did not redirect to the admin")
 	}
 	for _, oldPath := range []string{"/web/providers", "/web/providers/connect", "/web/llm-profiles"} {
 		expect(t, f.request("GET", oldPath, f.first, nil, false), 404, "")
@@ -244,6 +246,19 @@ func TestAdminProviderAndLLMProfileForms(t *testing.T) {
 	expect(t, profileSettings, 200, "claude-sonnet-4-6")
 	expect(t, profileSettings, 200, "Profile saved.")
 	expect(t, profileSettings, 200, "Team account")
+	// The profile is listed under its connection with Claude's logo, its
+	// thinking dropdown shows the saved level, and the page has no header
+	// actions.
+	expect(t, profileSettings, 200, `src="/web/assets/logos/anthropic.svg"`)
+	expect(t, profileSettings, 200, `aria-label="Team account profiles"`)
+	expect(t, profileSettings, 200, `data-connection="`+c+`" data-lab="Anthropic" data-thinking="supported"`)
+	expect(t, profileSettings, 200, `src="/web/assets/logos/claude-color.svg"`)
+	expect(t, profileSettings, 200, `<option value="3" selected>High</option>`)
+	expect(t, profileSettings, 200, `data-profile-search`)
+	if strings.Contains(profileSettings.Body.String(), "admin-header-actions") {
+		t.Fatal("LLM configuration still puts buttons in the page header")
+	}
+	expect(t, f.request("GET", profiles+"/new?connection="+c, f.first, nil, true), 200, `<option value="`+c+`" selected>`)
 	expect(t, f.request("POST", providers+"/"+c+"/remove", f.first, nil, false), 409, "used by an LLM profile")
 	expect(t, f.request("POST", providers+"/"+c+"/replace", f.first, url.Values{"api_key": {"example-replacement"}}, false), 303, "")
 	got, err := f.store.GetConnection(t.Context(), f.first.owner, c)
@@ -251,7 +266,7 @@ func TestAdminProviderAndLLMProfileForms(t *testing.T) {
 		t.Fatal("replacing the key changed the connection identity", err)
 	}
 	location, err := url.Parse(result.Header().Get("Location"))
-	if err != nil || location.Path != settings || location.Fragment != "llm-profiles" {
+	if err != nil || location.Path != settings || !strings.HasPrefix(location.Fragment, "profile-") {
 		t.Fatal("profile save did not redirect to its settings section", result.Header().Get("Location"))
 	}
 	profileID := location.Query().Get("saved")
@@ -263,7 +278,7 @@ func TestAdminProviderAndLLMProfileForms(t *testing.T) {
 	level.Set("level", "1")
 	expect(t, f.request("POST", profiles+"/"+profileID+"/thinking", f.first, level, false), 303, "")
 
-	expect(t, f.request("GET", profiles+"/"+profileID+"/edit", f.first, nil, false), 200, `name="thinking" value="low"`)
+	expect(t, f.request("GET", profiles+"/"+profileID+"/edit", f.first, nil, false), 200, `<option value="low" selected>Low</option>`)
 	expect(t, f.request("POST", profiles+"/"+profileID+"/remove", f.first, nil, false), 303, "")
 	expect(t, f.request("POST", providers+"/"+c+"/remove", f.first, nil, false), 303, "")
 }
@@ -271,8 +286,8 @@ func TestAdminProviderAndLLMProfileForms(t *testing.T) {
 func TestAdminChatGPTOAuth(t *testing.T) {
 	allow := make(chan struct{}, 1)
 	f := setup(t, chatGPT{allow: allow})
-	const settings = "/web/settings"
-	const providers = settings + "/providers"
+	const settings = "/web/settings/llm"
+	const providers = "/web/settings/providers"
 	const connect = providers + "/connect"
 	input := url.Values{"provider": {"chatgpt"}, "name": {"Personal ChatGPT"}}
 	expect(t, f.send("GET", connect+"?provider=chatgpt", f.first, nil, false, "192.0.2.1:1000", ""), 200, "requires a native Mobius server")

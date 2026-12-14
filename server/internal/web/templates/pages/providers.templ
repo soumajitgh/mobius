@@ -1,11 +1,27 @@
 package pages
 
-import "github.com/soumajitgh/mobius/server/internal/web/templates/components"
+import (
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/soumajitgh/mobius/server/internal/web/templates/components"
+)
 
 type ProviderOption struct {
 	ID     string
 	Name   string
 	Method string
+	Logo   Logo
+}
+
+// Logo is a provider or model lab logo under /web/assets/logos. Mono logos
+// are drawn in black and inverted to suit the dark theme. A blank Src draws a
+// generic icon.
+type Logo struct {
+	Src  string
+	Name string
+	Mono bool
 }
 
 type ProviderConnection struct {
@@ -14,8 +30,12 @@ type ProviderConnection struct {
 	ID                 string
 	Name               string
 	Provider           string
+	Method             string
 	Status             string
+	Warning            bool
+	Disabled           bool
 	ChatGPT            bool
+	Logo               Logo
 }
 
 type ProviderSetup struct {
@@ -30,190 +50,430 @@ type ProviderSetup struct {
 	KeyError   string
 }
 
-type SettingsView struct {
-	LLMAvailable    bool
+// ProviderGroup is a provider connection and the LLM profiles that use it. A
+// group with a blank connection ID holds profiles whose connection is gone.
+type ProviderGroup struct {
+	Connection ProviderConnection
+	Profiles   []ProfileRow
+}
+
+// LLMView is the LLM configuration page: provider connections, then the LLM
+// profiles grouped by the connection they use.
+type LLMView struct {
 	LocalOAuth      bool
 	Connections     []ProviderConnection
-	Profiles        []ProfileRow
+	Groups          []ProviderGroup
 	Created         string
 	Saved           string
 	ProviderMessage string
 	ProviderOptions []ProviderOption
 	ProviderEditor  templ.Component
 	ProfileEditor   templ.Component
-	GitAvailable    bool
-	Git             GitSettings
 }
 
-templ Settings(view SettingsView) {
-	@components.AdminAsideLayout("Settings", "settings", settingsRail(view)) {
+const (
+	providerDialogID = "llm-provider-dialog"
+	profileDialogID  = "llm-profile-dialog"
+	newProfilePath   = "/web/settings/llm-profiles/new"
+)
+
+templ LLMSettings(view LLMView) {
+	@components.AdminLayout("LLM configuration", "settings/llm") {
 		<script src="/web/assets/dialog.js" defer></script>
 		<script src="/web/assets/profiles.js" defer></script>
-		<nav class="settings-navigation" aria-labelledby="settings-navigation-title">
-			<h2 id="settings-navigation-title" class="px-3 text-sm font-semibold">On this page</h2>
-			<ul class="flex flex-wrap gap-1">
-				@settingsLinks(view)
-			</ul>
-		</nav>
-		@settingsSections(view)
-	}
-}
-
-// settingsRail replaces the inline navigation on wide screens.
-templ settingsRail(view SettingsView) {
-	<nav class="settings-rail" aria-labelledby="settings-rail-title">
-		<div class="admin-top-row px-4">
-			<h2 id="settings-rail-title" class="text-sm font-semibold">On this page</h2>
+		<script src="/web/assets/thinking-slider.js" defer></script>
+		@components.SettingsDialog(providerDialogID, "Provider connection", "/web/settings/llm", view.ProviderEditor != nil) {
+			if view.ProviderEditor!=nil {
+				@view.ProviderEditor
+			} else {
+				@ProviderPicker(view.ProviderOptions)
+			}
+		}
+		@components.SettingsDialog(profileDialogID, "LLM profile", "/web/settings/llm", view.ProfileEditor != nil) {
+			if view.ProfileEditor!=nil {
+				@view.ProfileEditor
+			} else {
+				@ProfileSetupForm(ProfileSetup{Action: newProfilePath, Connections: view.Connections})
+			}
+		}
+		<div class="settings-content">
+			@providersSection(view)
+			@profilesSection(view)
 		</div>
-		<ul class="grid gap-1 p-2">
-			@settingsLinks(view)
-		</ul>
-	</nav>
+	}
 }
 
-templ settingsLinks(view SettingsView) {
-	if view.LLMAvailable {
-		<li><a href="#providers">Provider connections</a></li>
-		<li><a href="#llm-profiles">LLM profiles</a></li>
+// LLMUnavailable stands in for the LLM configuration page on a server
+// without LLM settings.
+templ LLMUnavailable() {
+	@components.AdminLayout("LLM configuration", "settings/llm") {
+		<p class="card p-5 text-sm">LLM settings are unavailable on this server.</p>
 	}
-	if view.GitAvailable {
-		<li><a href="#git-providers">Git providers</a></li>
-	}
-	<li><a href="#session">Session</a></li>
 }
 
-templ settingsSections(view SettingsView) {
-	<div class="settings-content">
-		if view.LLMAvailable {
-			<section id="providers" class="settings-section" aria-labelledby="providers-title" tabindex="-1">
-				<header class="settings-section-header">
-					<div>
-						<h2 id="providers-title" class="text-base font-semibold tracking-tight">Provider connections</h2>
-						<p class="mt-1 text-sm text-muted-foreground">Manage API keys and ChatGPT sign-in for your LLM providers.</p>
-					</div>
-					<a
-						class="btn w-fit"
-						if view.ProviderEditor==nil {
-							data-dialog-open="llm-provider-dialog"
-						}
-						href="/web/settings/providers/connect#providers"
-					>Connect provider</a>
-				</header>
-				@components.SettingsDialog("llm-provider-dialog", "Provider connection", "/web/settings#providers", view.ProviderEditor != nil) {
-					if view.ProviderEditor!=nil {
-						@view.ProviderEditor
-					} else {
-						@ProviderPicker(view.ProviderOptions)
-					}
+templ providersSection(view LLMView) {
+	<section id="providers" class="settings-section" aria-labelledby="providers-title" tabindex="-1">
+		<header class="settings-section-header">
+			<div>
+				<h2 id="providers-title" class="text-base font-semibold tracking-tight">Providers</h2>
+				<p class="mt-1 text-sm text-muted-foreground">API keys and sign-ins that profiles use to reach a model.</p>
+			</div>
+			<a
+				class="btn"
+				data-size="sm"
+				if view.ProviderEditor==nil {
+					data-dialog-open={ providerDialogID }
 				}
-				if view.ProviderMessage != "" {
-					<p class="rounded-md border border-border px-4 py-3 text-sm" role="alert">{ view.ProviderMessage }</p>
-				}
-				@ProviderConnections(view.Connections, view.Saved, view.Created, view.LocalOAuth)
-			</section>
-			<section id="llm-profiles" class="settings-section" aria-labelledby="profiles-title" tabindex="-1">
-				<header class="settings-section-header">
-					<div>
-						<h2 id="profiles-title" class="text-base font-semibold tracking-tight">LLM profiles</h2>
-						<p class="mt-1 text-sm text-muted-foreground">Choose a connection, model, and generation defaults for each profile.</p>
-					</div>
-					if len(view.Connections) > 0 {
-						<a
-							class="btn w-fit"
-							data-variant="outline"
-							if view.ProfileEditor==nil {
-								data-dialog-open="llm-profile-dialog"
-							}
-							href="/web/settings/llm-profiles/new#llm-profiles"
-						>Add LLM profile</a>
-					}
-				</header>
-				@components.SettingsDialog("llm-profile-dialog", "LLM profile", "/web/settings#llm-profiles", view.ProfileEditor != nil) {
-					if view.ProfileEditor!=nil {
-						@view.ProfileEditor
-					} else {
-						@ProfileSetupForm(ProfileSetup{Action: "/web/settings/llm-profiles/new", Connections: view.Connections})
-					}
-				}
-				@ProfileList(view.Profiles, view.Saved, len(view.Connections) > 0)
-			</section>
+				href="/web/settings/providers/connect"
+			>
+				@plusIcon()
+				Connect provider
+			</a>
+		</header>
+		if view.ProviderMessage != "" {
+			<p class="rounded-md border border-border px-4 py-3 text-sm" role="alert">{ view.ProviderMessage }</p>
+		}
+		if len(view.Connections) == 0 {
+			@llmEmpty(view.ProviderOptions)
 		} else {
-			<p class="card p-5 text-sm">LLM settings are unavailable on this server.</p>
+			<ul class="item-list" aria-label="Provider connections">
+				for _, g := range view.Groups {
+					if g.Connection.ID != "" {
+						@providerRow(g.Connection, len(g.Profiles), view)
+					}
+				}
+			</ul>
 		}
-		if view.GitAvailable {
-			@GitProviders(view.Git)
+	</section>
+}
+
+templ providerRow(c ProviderConnection, profiles int, view LLMView) {
+	<li id={ "connection-" + c.ID } class={ "item-row", templ.KV("item-row-saved", c.ID == view.Saved) }>
+		@logoMark(c.Logo, c.Provider, "llm-logo-tile")
+		<div class="item-text">
+			<div class="item-title">
+				<h3 class="truncate text-sm font-medium">{ c.Name }</h3>
+				if c.Warning {
+					<span class="badge shrink-0" data-variant="destructive">{ c.Status }</span>
+				} else {
+					<span class="badge shrink-0" data-variant="secondary">{ c.Status }</span>
+				}
+			</div>
+			<p class="item-subtitle">{ connectionDetails(c, profiles) }</p>
+			if c.ID == view.Saved {
+				<p class="mt-0.5 text-xs text-muted-foreground" role="status">
+					Connection saved.
+					if view.Created != "" {
+						Starter profiles created: { view.Created }
+					}
+				</p>
+			}
+		</div>
+		<div class="item-actions">
+			if !c.Disabled {
+				@profileDialogTrigger(newProfilePath+"?connection="+c.ID, "Add profile to "+c.Name) {
+					@plusIcon()
+				}
+			}
+			@providerMenu(c, view.LocalOAuth)
+		</div>
+	</li>
+}
+
+// providerMenu holds a connection's other actions. A connection the server
+// environment sets has none; a lock says why.
+templ providerMenu(c ProviderConnection, localOAuth bool) {
+	{{ path := "/web/settings/providers/" + c.ID }}
+	if c.EnvironmentManaged {
+		<span class="icon-slot" title="Set by the server environment" aria-label="Set by the server environment" role="img">
+			<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>
+		</span>
+	} else {
+		@rowMenu("connection-menu-"+c.ID, "Actions for "+c.Name) {
+			if c.ChatGPT {
+				if localOAuth {
+					@menuForm(path+"/reconnect", "", false) {
+						@refreshIcon()
+						Reconnect
+					}
+				}
+				if c.Status=="Connected" {
+					@menuForm(path+"/signout", "", false) {
+						@signOutIcon()
+						Sign out of ChatGPT
+					}
+				}
+			} else {
+				<a class="admin-nav-menu-item" role="menuitem" href={ templ.SafeURL(path + "/replace") }>
+					@keyIcon()
+					Replace key
+				</a>
+			}
+			if !c.ChatGPT || c.Status!="Connected" {
+				@menuForm(path+"/remove", "Remove “"+c.Name+"”? Profiles that use it must be removed first.", true) {
+					@trashIcon()
+					Remove connection
+				}
+			}
 		}
-		<section id="session" class="settings-section" aria-labelledby="session-title" tabindex="-1">
-			<header class="settings-section-header">
-				<h2 id="session-title" class="text-base font-semibold tracking-tight">Session</h2>
-				<form method="post" action="/web/logout">
-					<button class="btn" data-variant="outline" type="submit">Sign out</button>
-				</form>
-			</header>
-		</section>
+	}
+}
+
+templ profilesSection(view LLMView) {
+	<section id="profiles" class="settings-section" aria-labelledby="profiles-title" tabindex="-1">
+		<header class="settings-section-header">
+			<div>
+				<h2 id="profiles-title" class="text-base font-semibold tracking-tight">Profiles</h2>
+				<p class="mt-1 text-sm text-muted-foreground">A model on a provider, with its thinking level. Sessions start on the default profile.</p>
+			</div>
+			if len(view.Connections) > 0 {
+				<a
+					class="btn"
+					data-size="sm"
+					data-variant="outline"
+					href={ templ.SafeURL(newProfilePath) }
+					hx-get={ newProfilePath }
+					hx-target="#profile-form"
+					hx-swap="outerHTML"
+					data-dialog-open={ profileDialogID }
+				>
+					@plusIcon()
+					Add profile
+				</a>
+			}
+		</header>
+		if profileCount(view.Groups) == 0 {
+			<div class="settings-empty">
+				<h3 class="text-sm font-medium">No profiles yet</h3>
+				<p class="text-sm text-muted-foreground">
+					if len(view.Connections) == 0 {
+						Connect a provider first. Connecting one creates starter profiles.
+					} else {
+						Add a profile to choose a model on one of your providers.
+					}
+				</p>
+			</div>
+		} else {
+			<div class="profile-toolbar" data-profile-toolbar hidden>
+				<label class="profile-search">
+					<span class="sr-only">Search profiles</span>
+					<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"></circle><path d="m15 15 5 5"></path></svg>
+					<input class="input w-full" type="search" placeholder="Search profiles or models" autocomplete="off" spellcheck="false" data-profile-search/>
+				</label>
+				<label>
+					<span class="sr-only">Provider</span>
+					<select class="select w-full" data-profile-filter="connection">
+						<option value="">All providers</option>
+						for _, g := range view.Groups {
+							if g.Connection.ID != "" && len(g.Profiles) > 0 {
+								<option value={ g.Connection.ID }>{ g.Connection.Name }</option>
+							}
+						}
+					</select>
+				</label>
+				<label>
+					<span class="sr-only">Model lab</span>
+					<select class="select w-full" data-profile-filter="lab">
+						<option value="">All labs</option>
+						for _, lab := range profileLabs(view.Groups) {
+							<option value={ lab }>{ lab }</option>
+						}
+					</select>
+				</label>
+				<label>
+					<span class="sr-only">Thinking</span>
+					<select class="select w-full" data-profile-filter="thinking">
+						<option value="">Any thinking</option>
+						<option value="supported">Thinking supported</option>
+						<option value="unsupported">No thinking</option>
+					</select>
+				</label>
+				<p class="profile-count" data-profile-count role="status" aria-live="polite"></p>
+			</div>
+			<div class="profile-groups">
+				for _, g := range view.Groups {
+					if len(g.Profiles) > 0 {
+						@profileGroup(g, view.Saved)
+					}
+				}
+				<p class="settings-empty text-sm text-muted-foreground" data-profile-none hidden>No profiles match. Change the search or filters.</p>
+			</div>
+		}
+	</section>
+}
+
+templ profileGroup(g ProviderGroup, saved string) {
+	<section class="profile-group" data-profile-group aria-label={ groupLabel(g.Connection) + " profiles" }>
+		<h3 class="profile-group-title">
+			@logoMark(g.Connection.Logo, g.Connection.Provider, "llm-logo-sm")
+			<span class="truncate">{ groupLabel(g.Connection) }</span>
+			<span class="profile-group-count" data-profile-group-count>{ strconv.Itoa(len(g.Profiles)) }</span>
+		</h3>
+		<ul class="item-list">
+			for _, p := range g.Profiles {
+				@profileRow(p, p.ID == saved)
+			}
+		</ul>
+	</section>
+}
+
+// profileDialogTrigger is an icon button that loads a profile form into the
+// dialog with HTMX and opens it. Without JavaScript it navigates to a page
+// that renders the dialog open.
+templ profileDialogTrigger(path, label string) {
+	<a
+		class="btn"
+		data-variant="ghost"
+		data-size="icon-sm"
+		href={ templ.SafeURL(path) }
+		hx-get={ path }
+		hx-target="#profile-form"
+		hx-swap="outerHTML"
+		data-dialog-open={ profileDialogID }
+		aria-label={ label }
+		title={ label }
+	>
+		{ children... }
+	</a>
+}
+
+// rowMenu is a row's overflow menu behind a vertical three-dot button. It
+// opens as a native popover; nav.js places it beside its button.
+templ rowMenu(id, label string) {
+	<button type="button" class="btn" data-variant="ghost" data-size="icon-sm" popovertarget={ id } aria-haspopup="menu" aria-label={ label } title="More actions">
+		<svg class="icon-dots" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5.5" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="12" cy="18.5" r="1"></circle></svg>
+	</button>
+	<div id={ id } class="admin-nav-menu" popover="auto" role="menu" aria-label={ label }>
+		{ children... }
 	</div>
 }
 
-templ ProviderConnections(connections []ProviderConnection, saved, created string, localOAuth bool) {
-	if len(connections) == 0 {
-		<div class="settings-empty">
-			<h3 class="text-sm font-medium">No connected providers</h3>
-			<p class="text-sm text-muted-foreground">Connect a provider to use it in an LLM profile.</p>
-		</div>
-	} else {
-		<ul class="settings-list" aria-label="Saved provider connections">
-			for _, c := range connections {
-				<li class={ "settings-row", templ.KV("settings-row-saved", c.ID == saved) }>
-					<div class="min-w-0">
-						<h3 class="text-sm font-medium wrap-anywhere">{ c.Name }</h3>
-						<p class="mt-1 text-sm text-muted-foreground">{ c.Provider }</p>
-						if c.ID == saved {
-							<p class="mt-1 text-xs text-muted-foreground" role="status">
-								Connection saved.
-								if created != "" {
-									<a href="#llm-profiles">Starter profiles created: { created }</a>
-								}
-							</p>
-						}
-					</div>
-					<div class="flex flex-wrap items-center gap-2">
-						<span class="badge" data-variant="secondary">{ c.Status }</span>
-						@providerActions(c, localOAuth)
-					</div>
-				</li>
+// menuForm is a menu item that posts to action. nav.js asks to confirm first
+// when confirm is set.
+templ menuForm(action, confirm string, destructive bool) {
+	<form
+		method="post"
+		action={ templ.SafeURL(action) }
+		if confirm != "" {
+			data-confirm={ confirm }
+		}
+	>
+		<button
+			type="submit"
+			class="admin-nav-menu-item"
+			role="menuitem"
+			if destructive {
+				data-variant="destructive"
 			}
-		</ul>
-	}
+		>
+			{ children... }
+		</button>
+	</form>
 }
 
-templ providerActions(c ProviderConnection, localOAuth bool) {
-	{{ path := "/web/settings/providers/" + c.ID }}
-	if c.EnvironmentManaged {
-		<p class="text-sm text-muted-foreground">Configured by the server.</p>
-	} else if c.ChatGPT {
-		if localOAuth {
-			<form method="post" action={ templ.SafeURL(path + "/reconnect") }>
-				<button class="btn" data-variant="outline" type="submit">Reconnect</button>
-			</form>
+// llmEmpty offers every provider when nothing is connected yet.
+templ llmEmpty(options []ProviderOption) {
+	<ul class="llm-provider-options" aria-label="Providers you can connect">
+		for _, option := range options {
+			<li>
+				<a class="llm-provider-option" href={ templ.SafeURL("/web/settings/providers/connect?provider=" + option.ID) }>
+					@logoMark(option.Logo, option.Name, "llm-logo-tile")
+					<span class="min-w-0">
+						<span class="block truncate text-sm font-medium">{ option.Name }</span>
+						<span class="block text-xs text-muted-foreground">{ option.Method }</span>
+					</span>
+				</a>
+			</li>
 		}
-		if c.Status=="Connected" {
-			<form method="post" action={ templ.SafeURL(path + "/signout") }>
-				<button class="btn" data-variant="ghost" type="submit">Sign out of ChatGPT</button>
-			</form>
+	</ul>
+}
+
+// logoMark draws a provider or model lab logo, or a generic chip icon when
+// the lab is not known.
+templ logoMark(logo Logo, label, class string) {
+	<span class={ "llm-logo", class } title={ label }>
+		if logo.Src != "" {
+			<img src={ logo.Src } alt="" class={ templ.KV("llm-logo-mono", logo.Mono) } width="20" height="20"/>
+		} else {
+			<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"></rect><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"></path></svg>
 		}
-	} else {
-		<a class="btn" data-variant="outline" href={ templ.SafeURL(path + "/replace#providers") }>Replace key</a>
+	</span>
+}
+
+templ editIcon() {
+	<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-4-4L4 16z"></path><path d="m13.5 6.5 4 4"></path></svg>
+}
+
+templ starIcon() {
+	<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+}
+
+templ trashIcon() {
+	<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"></path><path d="M10 11v6M14 11v6"></path><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"></path><path d="M9 7V4h6v3"></path></svg>
+}
+
+templ keyIcon() {
+	<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"></circle><path d="m10.8 12.2 8.7-8.7M17 6l2.5 2.5M14.5 8.5 17 11"></path></svg>
+}
+
+templ refreshIcon() {
+	<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"></path><path d="M21 3v6h-6"></path></svg>
+}
+
+templ signOutIcon() {
+	<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4.5h3.5a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H14"></path><path d="M10 16.5 5.5 12 10 7.5"></path><path d="M5.5 12h10"></path></svg>
+}
+
+func groupLabel(c ProviderConnection) string {
+	if c.ID == "" {
+		return "Unavailable connection"
 	}
-	if !c.EnvironmentManaged && (!c.ChatGPT || c.Status!="Connected") {
-		@removeAction(path+"/remove", "Remove connection", "Remove “"+c.Name+"”?")
+	return c.Name
+}
+
+func connectionDetails(c ProviderConnection, profiles int) string {
+	parts := []string{c.Provider}
+	if c.Method != "" {
+		parts = append(parts, c.Method)
 	}
+	switch profiles {
+	case 0:
+		parts = append(parts, "No profiles")
+	case 1:
+		parts = append(parts, "1 profile")
+	default:
+		parts = append(parts, strconv.Itoa(profiles)+" profiles")
+	}
+	return strings.Join(parts, " · ")
+}
+
+func profileCount(groups []ProviderGroup) int {
+	n := 0
+	for _, g := range groups {
+		n += len(g.Profiles)
+	}
+	return n
+}
+
+// profileLabs lists the model labs of the profiles, in order of first use.
+func profileLabs(groups []ProviderGroup) []string {
+	var labs []string
+	for _, g := range groups {
+		for _, p := range g.Profiles {
+			if p.Lab != "" && !slices.Contains(labs, p.Lab) {
+				labs = append(labs, p.Lab)
+			}
+		}
+	}
+	slices.Sort(labs)
+	return labs
 }
 
 templ ProviderPicker(options []ProviderOption) {
 	<div class="card grid max-w-2xl gap-4 p-5">
 		<div class="flex flex-wrap items-center justify-between gap-3">
 			<h3 class="font-semibold">Choose a provider</h3>
-			@backLink("/web/settings#providers", "Cancel")
+			@backLink("/web/settings/llm#providers", "Cancel")
 		</div>
 		<form method="get" action="/web/settings/providers/connect#providers" class="grid gap-4">
 			<fieldset class="grid gap-2">
@@ -221,6 +481,7 @@ templ ProviderPicker(options []ProviderOption) {
 				for _, option := range options {
 					<label class="flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 hover:border-primary has-checked:border-primary">
 						<input type="radio" name="provider" value={ option.ID } required class="size-4 shrink-0 accent-primary"/>
+						@logoMark(option.Logo, option.Name, "llm-logo-sm")
 						<span class="flex-1 text-sm font-medium">{ option.Name }</span>
 						<span class="text-sm text-muted-foreground">{ option.Method }</span>
 					</label>
@@ -236,7 +497,7 @@ templ ProviderSetupEditor(form ProviderSetup) {
 		<div class="flex flex-wrap items-center justify-between gap-3">
 			if form.Replace {
 				<h3 class="font-semibold">Replace API key</h3>
-				@backLink("/web/settings#providers", "Cancel")
+				@backLink("/web/settings/llm#providers", "Cancel")
 			} else {
 				<h3 class="font-semibold">Connect { form.Provider.Name }</h3>
 				@backLink("/web/settings/providers/connect#providers", "Change provider")
