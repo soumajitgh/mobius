@@ -376,7 +376,7 @@ export interface paths {
         };
         /**
          * List usable LLM profiles
-         * @description Lists the signed-in account's LLM profiles that are backed by an active provider connection and can run coding sessions.
+         * @description Lists the signed-in account's LLM profiles that are backed by an active provider connection and can run coding sessions. Each profile lists the harnesses that can run it.
          */
         get: operations["listLLMProfiles"];
         put?: never;
@@ -402,7 +402,7 @@ export interface paths {
         put?: never;
         /**
          * Create a session
-         * @description Creates and starts a new coding session in the requested project. Uses profile_id when given, otherwise the account's default or first usable LLM profile.
+         * @description Creates and starts a new coding session in the requested project. The session runs harness_kind when given, otherwise the account's default harness, and keeps it for its lifetime. Uses profile_id when given, otherwise the account's default or first LLM profile the harness can run. Fails with 400 invalid_input when the harness cannot run the profile or the approval policy.
          */
         post: operations["createSession"];
         delete?: never;
@@ -437,7 +437,7 @@ export interface paths {
         head?: never;
         /**
          * Update session
-         * @description Partially updates a session's title, starred state, LLM profile, or approval policy. Changing profile_id or approval while a turn is running fails with 409 session_busy.
+         * @description Partially updates a session's title, starred state, LLM profile, or approval policy. Changing profile_id or approval while a turn is running fails with 409 session_busy. The harness cannot change; a profile or policy it cannot run fails with 400 invalid_input.
          */
         patch: operations["updateSession"];
         trace?: never;
@@ -719,7 +719,7 @@ export interface paths {
         put?: never;
         /**
          * Start session
-         * @description Starts a session using the default or first available model profile.
+         * @description Starts a session on the account's default harness, using the default or first model profile that harness can run.
          */
         post: operations["createProjectSession"];
         delete?: never;
@@ -857,6 +857,11 @@ export interface components {
          * @enum {string}
          */
         SessionApproval: "auto" | "ask";
+        /**
+         * @description Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy.
+         * @enum {string}
+         */
+        SessionHarness: "opencode" | "codex";
         Session: {
             /** @description 12-character session ID. */
             id: string;
@@ -875,6 +880,7 @@ export interface components {
             starred: boolean;
             /** @description Git branch name dedicated to this session. */
             branch: string;
+            harness_kind: components["schemas"]["SessionHarness"];
             /** @description Harness that last started, such as "OpenCode 2.4.5"; empty if none has. */
             harness: string;
             /** @description ID of the LLM profile configured for this session. */
@@ -917,9 +923,11 @@ export interface components {
         ProjectSessionList: components["schemas"]["SessionList"];
         CreateSessionInput: {
             project_id: string;
-            /** @description Optional LLM profile ID; defaults to the account default or first usable profile. */
+            /** @description Optional LLM profile ID; defaults to the account default or first profile the harness can run. */
             profile_id?: string;
             approval?: components["schemas"]["SessionApproval"];
+            /** @description Optional harness; defaults to the account's default harness. It cannot change later. */
+            harness_kind?: components["schemas"]["SessionHarness"];
         };
         UpdateSessionInput: {
             title?: string;
@@ -935,6 +943,8 @@ export interface components {
             connection_id: string;
             thinking?: string;
             is_default: boolean;
+            /** @description Harnesses that can run this profile. */
+            harnesses: components["schemas"]["SessionHarness"][];
         };
         LLMProfileList: {
             profiles: components["schemas"]["LLMProfile"][];

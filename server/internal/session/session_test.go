@@ -71,7 +71,8 @@ func ready(req protocol.StartRequest, out *json.Encoder) (int, error) {
 type profiles struct{}
 
 // ResolveProfile resolves "profile" to test-model and any other ID to a model
-// named after it; "missing" does not exist.
+// named after it; "missing" does not exist. IDs starting with "openai" use an
+// OpenAI connection, the others an Anthropic one.
 func (profiles) ResolveProfile(_ context.Context, _ uuid.UUID, id string) (llm.ResolvedProfile, error) {
 	if id == "missing" {
 		return llm.ResolvedProfile{}, errors.New("profile not found")
@@ -80,9 +81,13 @@ func (profiles) ResolveProfile(_ context.Context, _ uuid.UUID, id string) (llm.R
 	if id != "profile" {
 		model = id + "-model"
 	}
+	provider := "anthropic"
+	if strings.HasPrefix(id, "openai") {
+		provider = "openai"
+	}
 	return llm.ResolvedProfile{
 		Profile:    llm.Profile{ID: id, Name: "Test " + id, ConnectionID: "conn", Model: model},
-		Connection: llm.Connection{Metadata: llm.ConnectionMetadata{Provider: "anthropic", AuthType: llm.AuthAPIKey}, APIKey: "sk-test"},
+		Connection: llm.Connection{Metadata: llm.ConnectionMetadata{Provider: provider, AuthType: llm.AuthAPIKey}, APIKey: "sk-test"},
 	}, nil
 }
 

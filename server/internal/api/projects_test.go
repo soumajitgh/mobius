@@ -474,9 +474,12 @@ func TestCreateProjectSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	router := chi.NewRouter()
-	api.ProjectRoutes(router, f.projects, f.sessions, func(_ context.Context, owner uuid.UUID) (string, error) {
+	api.ProjectRoutes(router, f.projects, f.sessions, func(_ context.Context, owner uuid.UUID, harness string) (string, error) {
 		if owner != f.owner {
 			t.Fatalf("unexpected profile owner %s", owner)
+		}
+		if harness != session.HarnessOpenCode {
+			t.Fatalf("profile harness = %q, want the default", harness)
 		}
 		return "profileabcde", nil
 	}, middleware.Bearer(f.users), nil, nil, zap.NewNop().Sugar())

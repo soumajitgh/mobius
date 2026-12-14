@@ -39,6 +39,9 @@ type Session struct {
 	Status    Status
 	// LastError explains why the latest start failed.
 	LastError string
+	// HarnessKind is the harness the session runs, such as HarnessCodex. It
+	// is set when the session is created and never changes.
+	HarnessKind string
 	// Harness names the harness that last started, such as "OpenCode 2.4.5".
 	Harness string
 	// HarnessSessionID is the harness's own ID for this session's conversation.
@@ -89,6 +92,9 @@ type CreateRequest struct {
 	OwnerID   uuid.UUID
 	ProfileID string
 	Approval  Approval
+	// Harness is the harness kind the session runs; empty means the owner's
+	// default harness.
+	Harness string
 }
 
 func validID(id string) bool { return nanoid.Valid(id) }

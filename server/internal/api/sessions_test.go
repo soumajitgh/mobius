@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -49,6 +50,24 @@ type fakeSessionHub struct {
 	sentMsgs []string
 	pushed   []string
 	prReqs   []session.PRRequest
+	// harness is the default harness; empty means session.DefaultHarness.
+	harness string
+}
+
+func (f *fakeSessionHub) DefaultHarness(context.Context, uuid.UUID) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.harness == "" {
+		return session.DefaultHarness, nil
+	}
+	return f.harness, nil
+}
+
+func (f *fakeSessionHub) SetDefaultHarness(_ context.Context, _ uuid.UUID, kind string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.harness = kind
+	return nil
 }
 
 func newFakeSessionHub() *fakeSessionHub {
@@ -75,15 +94,16 @@ func (f *fakeSessionHub) Create(_ context.Context, req session.CreateRequest) (*
 		approval = session.ApprovalAuto
 	}
 	s := &session.Session{
-		ID:        nanoid.New(),
-		ProjectID: req.ProjectID,
-		OwnerID:   req.OwnerID,
-		ProfileID: req.ProfileID,
-		Approval:  approval,
-		Title:     "New session",
-		Status:    session.Starting,
-		CreatedAt: now,
-		UpdatedAt: now,
+		ID:          nanoid.New(),
+		ProjectID:   req.ProjectID,
+		OwnerID:     req.OwnerID,
+		ProfileID:   req.ProfileID,
+		HarnessKind: req.Harness,
+		Approval:    approval,
+		Title:       "New session",
+		Status:      session.Starting,
+		CreatedAt:   now,
+		UpdatedAt:   now,
 	}
 	f.items[s.ID] = s
 	cp := *s
@@ -809,5 +829,64 @@ func TestSessionStreamWebSocket(t *testing.T) {
 	})
 	if err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expected 401 for bad bearer token, got err=%v resp=%+v", err, resp)
+	}
+}
+
+func TestSessionHarness(t *testing.T) {
+	f := newSessionsFixture(t)
+	warm := 0.7
+	if err := f.llm.SaveProfile(t.Context(), f.ownerID, llm.Profile{
+		ID: "prof-warm", Name: "Warm", ConnectionID: "conn-openai", Model: "gpt-4o", Temperature: &warm,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Profiles list the harnesses that can run them.
+	var profiles api.LLMProfileList
+	if err := json.Unmarshal(f.do("GET", "/api/v1/llm-profiles", "").Body.Bytes(), &profiles); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]api.SessionHarness{"prof-gpt4": {api.Opencode, api.Codex}, "prof-warm": {api.Opencode}}
+	for _, p := range profiles.Profiles {
+		if w, ok := want[p.Id]; ok && !slices.Equal(p.Harnesses, w) {
+			t.Fatalf("%s harnesses = %v, want %v", p.Id, p.Harnesses, w)
+		}
+	}
+
+	project := `"project_id":"` + f.project.ID + `"`
+	for _, test := range []struct{ body, field string }{
+		{`{` + project + `,"harness_kind":"claude"}`, "harness_kind"},
+		{`{` + project + `,"harness_kind":"codex","approval":"ask"}`, "approval"},
+		{`{` + project + `,"harness_kind":"codex","profile_id":"prof-warm"}`, "profile_id"},
+	} {
+		rec := f.do("POST", "/api/v1/sessions", test.body)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"`+test.field+`"`) {
+			t.Fatalf("POST %s = %d %s, want 400 on %s", test.body, rec.Code, rec.Body.String(), test.field)
+		}
+	}
+
+	rec := f.do("POST", "/api/v1/sessions", `{`+project+`,"harness_kind":"codex"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST codex = %d %s", rec.Code, rec.Body.String())
+	}
+	var created api.Session
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	if created.HarnessKind != api.Codex || created.ProfileId != "prof-gpt4" {
+		t.Fatalf("created = %+v", created)
+	}
+
+	// The harness cannot change, and a Codex session refuses what Codex cannot run.
+	for _, body := range []string{`{"harness_kind":"opencode"}`, `{"approval":"ask"}`, `{"profile_id":"prof-warm"}`} {
+		if rec := f.do("PATCH", "/api/v1/sessions/"+created.Id, body); rec.Code != http.StatusBadRequest {
+			t.Fatalf("PATCH %s = %d %s, want 400", body, rec.Code, rec.Body.String())
+		}
+	}
+
+	// Sessions that name no harness run the account's default.
+	f.hub.harness = session.HarnessCodex
+	rec = f.do("POST", "/api/v1/sessions", `{`+project+`}`)
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	if rec.Code != http.StatusCreated || created.HarnessKind != api.Codex {
+		t.Fatalf("POST default = %d %s", rec.Code, rec.Body.String())
 	}
 }

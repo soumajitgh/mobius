@@ -31,8 +31,10 @@ type llmAdmin struct {
 	llm      *llm.Service
 	git      *gitprovider.Service
 	identity *identity.Service
-	oauth    *oauthAttempts
-	logger   *zap.SugaredLogger
+	// harness is nil when the server runs no sessions.
+	harness HarnessPreferences
+	oauth   *oauthAttempts
+	logger  *zap.SugaredLogger
 }
 
 func (a llmAdmin) routes(r chi.Router, limit func(http.Handler) http.Handler) {
@@ -111,6 +113,13 @@ func (a llmAdmin) renderLLM(w http.ResponseWriter, r *http.Request, status int, 
 	view.ProviderOptions = providerOptions
 	view.Connections = connectionRows(connections)
 	view.Groups = profileGroups(profiles, view.Connections, defaultProfile)
+	if a.harness != nil {
+		if err := a.fillHarness(r, &view); err != nil {
+			a.logger.Errorw("read default harness", "error", err)
+			Error(w, r, http.StatusServiceUnavailable)
+			return
+		}
+	}
 	view.LocalOAuth = localOAuth(r)
 	view.Saved = highlightID(r)
 	if n, err := strconv.Atoi(r.URL.Query().Get("created")); err == nil && n > 0 && n <= 20 {

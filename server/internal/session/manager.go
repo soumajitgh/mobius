@@ -76,8 +76,9 @@ type Options struct {
 	// and user/project secrets) to inject into each session host.
 	Secrets  *secretstore.Registry
 	Profiles llm.ProfileResolver
-	// Harness builds harness launches from profiles; nil means OpenCode.
-	Harness Harness
+	// Harnesses builds harness launches from profiles, by harness kind; nil
+	// means the built-in Harnesses.
+	Harnesses map[string]Harness
 	// Notifier, if set, hears when sessions need their owner or finish.
 	Notifier Notifier
 	// TitleGenerator, if set, names a session from its first user message.
@@ -99,7 +100,7 @@ type Manager struct {
 	git       GitCredentials
 	secrets   *secretstore.Registry
 	profiles  llm.ProfileResolver
-	harness   Harness
+	harnesses map[string]Harness
 	notifier  Notifier
 	namer     TitleGenerator
 	prDrafter PRDraftGenerator
@@ -140,8 +141,8 @@ func New(ctx context.Context, db *sql.DB, opts Options) (*Manager, error) {
 	if opts.Logger == nil {
 		opts.Logger = zap.NewNop().Sugar()
 	}
-	if opts.Harness == nil {
-		opts.Harness = OpenCode{}
+	if opts.Harnesses == nil {
+		opts.Harnesses = Harnesses()
 	}
 	_, err := db.ExecContext(ctx, "UPDATE project_sessions SET status=?, last_error=?, updated_at=? WHERE status=?",
 		Failed, "The server stopped while the session was starting.", formatTime(time.Now()), Starting)
@@ -150,7 +151,7 @@ func New(ctx context.Context, db *sql.DB, opts Options) (*Manager, error) {
 	}
 	base, stop := context.WithCancel(context.WithoutCancel(ctx))
 	m := &Manager{
-		db: db, runtime: opts.Runtime, workspace: opts.Workspace, projects: opts.Projects, git: opts.Git, secrets: opts.Secrets, profiles: opts.Profiles, harness: opts.Harness, notifier: opts.Notifier, namer: opts.TitleGenerator, prDrafter: opts.PRDraftGenerator, logger: opts.Logger,
+		db: db, runtime: opts.Runtime, workspace: opts.Workspace, projects: opts.Projects, git: opts.Git, secrets: opts.Secrets, profiles: opts.Profiles, harnesses: opts.Harnesses, notifier: opts.Notifier, namer: opts.TitleGenerator, prDrafter: opts.PRDraftGenerator, logger: opts.Logger,
 		ctx: base, stop: stop, starts: map[string]chan struct{}{}, turns: map[string]*turn{},
 		hosts: map[string]*host{}, switching: map[string]bool{}, termGrace: opts.TerminalGrace,
 	}
@@ -176,6 +177,30 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Session, erro
 	if req.Approval != "" && !req.Approval.valid() {
 		return nil, fmt.Errorf("%w: unknown approval policy", ErrInvalid)
 	}
+	if req.Approval == "" {
+		req.Approval = ApprovalAuto
+	}
+	if req.Harness == "" {
+		kind, err := m.DefaultHarness(ctx, req.OwnerID)
+		if err != nil {
+			return nil, err
+		}
+		req.Harness = kind
+	}
+	h, ok := m.harnesses[req.Harness]
+	if !ok {
+		return nil, fmt.Errorf("%w: unknown harness", ErrInvalid)
+	}
+	if err := h.Approves(req.Approval); err != nil {
+		return nil, fmt.Errorf("%w: %s", ErrInvalid, err.Error())
+	}
+	// A profile that cannot be resolved now fails the start with its own
+	// message; one the harness cannot run is refused here.
+	if resolved, err := m.profiles.ResolveProfile(ctx, req.OwnerID, req.ProfileID); err == nil {
+		if err := h.Supports(resolved.Connection.Metadata, resolved.Profile); err != nil {
+			return nil, fmt.Errorf("%w: %s", ErrInvalid, err.Error())
+		}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.ctx.Err() != nil {
@@ -192,7 +217,7 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Session, erro
 	now := time.Now().UTC()
 	s := &Session{
 		ID: nanoid.New(), ProjectID: req.ProjectID, OwnerID: req.OwnerID, ProfileID: req.ProfileID,
-		Approval: req.Approval, Title: DefaultTitle, Status: Starting, CreatedAt: now, UpdatedAt: now,
+		HarnessKind: req.Harness, Approval: req.Approval, Title: DefaultTitle, Status: Starting, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := insertSession(ctx, tx, s); err != nil {
 		return nil, fmt.Errorf("insert session: %w", err)

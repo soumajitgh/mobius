@@ -567,3 +567,46 @@ func TestNavSessionsStatusEndpoint(t *testing.T) {
 		t.Fatalf("unauthenticated GET /web/sessions/status = %d, want 303", unauth.Code)
 	}
 }
+
+func TestDefaultHarnessSetting(t *testing.T) {
+	f := newFixture(t, nil, withProjects)
+	saveProfile(t, f)
+	warm := 0.7
+	if err := f.sdk.SaveProfile(t.Context(), f.first.owner, llm.Profile{ID: "warm", Name: "Warm", ConnectionID: "openai-main", Model: "gpt-5", Temperature: &warm}); err != nil {
+		t.Fatal(err)
+	}
+	page := f.request("GET", "/web/settings/llm", f.first, nil, false)
+	expect(t, page, 200, `id="harness"`)
+	expect(t, page, 200, `value="opencode" checked`)
+	if more := f.request("GET", "/web/settings", f.first, nil, false); strings.Contains(more.Body.String(), `name="harness"`) {
+		t.Fatal("More settings offers the default harness; it belongs on the LLM page")
+	}
+
+	if w := f.request("POST", "/web/settings/harness", f.first, url.Values{"harness": {"claude"}}, false); w.Code != 400 {
+		t.Fatalf("unknown harness returned %d", w.Code)
+	}
+	w := f.request("POST", "/web/settings/harness", f.first, url.Values{"harness": {"codex"}}, false)
+	if w.Code != 303 || w.Header().Get("Location") != "/web/settings/llm?harness=saved#harness" {
+		t.Fatalf("save harness returned %d %q", w.Code, w.Header().Get("Location"))
+	}
+	page = f.request("GET", "/web/settings/llm?harness=saved", f.first, nil, false)
+	expect(t, page, 200, `value="codex" checked`)
+	expect(t, page, 200, `role="status">Saved.</p>`)
+
+	// New sessions run the default harness, and offer only profiles it can run.
+	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	location := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false).Header().Get("Location")
+	f.waitFor(t, location+"/status", "Session ready")
+	id := location[strings.LastIndex(location, "/")+1:]
+	s, err := f.builds.sessions.Get(t.Context(), id)
+	if err != nil || s.HarnessKind != session.HarnessCodex || s.ProfileID != "builder" {
+		t.Fatalf("session = %+v, %v", s, err)
+	}
+	sessionPage := f.request("GET", location, f.first, nil, false)
+	if body := sessionPage.Body.String(); sessionPage.Code != 200 || !strings.Contains(body, `value="builder"`) || strings.Contains(body, `value="warm"`) {
+		t.Fatalf("session page offers a profile Codex cannot run: %d", sessionPage.Code)
+	}
+}

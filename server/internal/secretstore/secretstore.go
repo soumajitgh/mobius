@@ -183,6 +183,15 @@ var reservedNames = map[string]struct{}{
 	"MOBIUS_SECRET_TOKEN":               {},
 	"OPENCODE_CONFIG":                   {},
 	"BUN_RUNTIME_TRANSPILER_CACHE_PATH": {},
+	// The Codex ACP adapter reads its configuration, login and executable
+	// from these.
+	"CODEX_HOME":           {},
+	"CODEX_CONFIG":         {},
+	"CODEX_API_KEY":        {},
+	"CODEX_PATH":           {},
+	"DEFAULT_AUTH_REQUEST": {},
+	"INITIAL_AGENT_MODE":   {},
+	"MODEL_PROVIDER":       {},
 }
 
 // ValidateName verifies that name is a valid, non-reserved uppercase POSIX

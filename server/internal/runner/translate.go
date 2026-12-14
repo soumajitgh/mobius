@@ -3,75 +3,12 @@ package runner
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sync"
 	"unicode/utf8"
 
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
-	"github.com/soumajitgh/mobius/server/internal/secretstore"
 )
-
-// maxContentText bounds one text or diff side the runner reports, so one tool
-// output cannot make an event line unbounded.
-const maxContentText = 256 << 10
-
-// emitter writes events from the turn and the harness's notifications.
-type emitter struct {
-	mu       sync.Mutex
-	enc      *json.Encoder
-	redactor *secretstore.Redactor
-}
-
-func (e *emitter) setRedactor(r *secretstore.Redactor) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.redactor = r
-}
-
-func (e *emitter) emit(event protocol.Event) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if !e.redactor.Empty() {
-		event = redactEvent(event, e.redactor)
-	}
-	_ = e.enc.Encode(event)
-}
-
-func redactEvent(ev protocol.Event, r *secretstore.Redactor) protocol.Event {
-	ev.Error = r.Mask(ev.Error)
-	ev.Text = r.Mask(ev.Text)
-	if ev.Tool != nil {
-		tool := *ev.Tool
-		tool.Title = r.Mask(tool.Title)
-		if len(tool.Locations) > 0 {
-			locs := make([]string, len(tool.Locations))
-			for i, l := range tool.Locations {
-				locs[i] = r.Mask(l)
-			}
-			tool.Locations = locs
-		}
-		if len(tool.Content) > 0 {
-			content := make([]protocol.ToolContent, len(tool.Content))
-			for i, c := range tool.Content {
-				c.Text = r.Mask(c.Text)
-				c.Path = r.Mask(c.Path)
-				c.OldText = r.Mask(c.OldText)
-				c.NewText = r.Mask(c.NewText)
-				content[i] = c
-			}
-			tool.Content = content
-		}
-		ev.Tool = &tool
-	}
-	if len(ev.Plan) > 0 {
-		plan := make([]protocol.PlanEntry, len(ev.Plan))
-		for i, p := range ev.Plan {
-			p.Content = r.Mask(p.Content)
-			plan[i] = p
-		}
-		ev.Plan = plan
-	}
-	return ev
-}
 
 // translator turns ACP session updates into turn events.
 type translator struct {
@@ -90,20 +27,64 @@ func newTranslator(out *emitter) *translator {
 
 type acpUpdate struct {
 	Update struct {
-		Kind string `json:"sessionUpdate"`
-		// Message and thought chunks.
-		Content   json.RawMessage `json:"content"`
-		MessageID string          `json:"messageId"`
-		// Tool calls. A tool_call_update carries only the fields that changed.
-		ToolCallID string          `json:"toolCallId"`
-		Title      *string         `json:"title"`
-		ToolKind   *string         `json:"kind"`
-		Status     *string         `json:"status"`
-		Locations  *[]acpLocation  `json:"locations"`
-		RawOutput  json.RawMessage `json:"rawOutput"`
+		SessionUpdate string `json:"sessionUpdate"`
+		// Message and thought chunks, which share content with tool calls.
+		MessageID string `json:"messageId"`
+		// Tool calls.
+		ToolCallID string `json:"toolCallId"`
+		acpToolFields
 		// Plans.
 		Entries []protocol.PlanEntry `json:"entries"`
 	} `json:"update"`
+}
+
+// acpToolFields are the fields of an ACP tool call, as tool_call,
+// tool_call_update and session/request_permission send them. A field that is
+// left out did not change.
+type acpToolFields struct {
+	Title     *string         `json:"title"`
+	Kind      *string         `json:"kind"`
+	Status    *string         `json:"status"`
+	Locations *[]acpLocation  `json:"locations"`
+	Content   json.RawMessage `json:"content"`
+	RawOutput json.RawMessage `json:"rawOutput"`
+}
+
+// apply updates tool with the fields that were sent.
+func (f acpToolFields) apply(tool *protocol.ToolCall) {
+	if f.Title != nil {
+		tool.Title = *f.Title
+	}
+	if f.Kind != nil && *f.Kind != "" {
+		tool.Kind = *f.Kind
+	}
+	if f.Status != nil && *f.Status != "" {
+		tool.Status = *f.Status
+	}
+	if f.Locations != nil {
+		tool.Locations = locationPaths(*f.Locations)
+	}
+	if len(f.Content) > 0 && string(f.Content) != "null" {
+		var content []acpToolContent
+		if json.Unmarshal(f.Content, &content) == nil {
+			tool.Content = toolContent(content)
+		}
+	}
+	// Some harnesses send a tool's output only as raw output.
+	if len(tool.Content) == 0 {
+		if output := rawOutput(f.RawOutput); output != "" {
+			kind := "text"
+			if tool.Kind == "execute" {
+				kind = "terminal"
+			}
+			tool.Content = []protocol.ToolContent{{Type: kind, Text: output}}
+		}
+	}
+}
+
+// newToolCall is the state of a tool call before any field is applied.
+func newToolCall() *protocol.ToolCall {
+	return &protocol.ToolCall{Kind: "other", Status: "pending"}
 }
 
 type acpLocation struct {
@@ -132,7 +113,7 @@ func (t *translator) update(params json.RawMessage) {
 	u := n.Update
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	switch u.Kind {
+	switch u.SessionUpdate {
 	case "agent_message_chunk":
 		t.chunk(protocol.ChunkMessage, u.MessageID, u.Content)
 	case "agent_thought_chunk":
@@ -143,42 +124,11 @@ func (t *translator) update(params json.RawMessage) {
 		}
 		t.chunkItem = ""
 		tool := t.tools[u.ToolCallID]
-		if tool == nil || u.Kind == "tool_call" {
-			tool = &protocol.ToolCall{Kind: "other", Status: "pending"}
+		if tool == nil || u.SessionUpdate == "tool_call" {
+			tool = newToolCall()
 			t.tools[u.ToolCallID] = tool
 		}
-		if u.Title != nil {
-			tool.Title = *u.Title
-		}
-		if u.ToolKind != nil && *u.ToolKind != "" {
-			tool.Kind = *u.ToolKind
-		}
-		if u.Status != nil && *u.Status != "" {
-			tool.Status = *u.Status
-		}
-		if u.Locations != nil {
-			tool.Locations = tool.Locations[:0]
-			for _, l := range *u.Locations {
-				if l.Path != "" && !contains(tool.Locations, l.Path) {
-					tool.Locations = append(tool.Locations, l.Path)
-				}
-			}
-		}
-		if len(u.Content) > 0 && string(u.Content) != "null" {
-			var content []acpToolContent
-			if json.Unmarshal(u.Content, &content) == nil {
-				tool.Content = toolContent(content)
-			}
-		}
-		if len(tool.Content) == 0 {
-			if output := rawOutput(u.RawOutput); output != "" {
-				kind := "text"
-				if tool.Kind == "execute" {
-					kind = "terminal"
-				}
-				tool.Content = []protocol.ToolContent{{Type: kind, Text: output}}
-			}
-		}
+		u.apply(tool)
 		state := *tool
 		state.Locations = append([]string(nil), tool.Locations...)
 		state.Content = append([]protocol.ToolContent(nil), tool.Content...)
@@ -265,11 +215,14 @@ func clip(s string) string {
 	return s[:cut]
 }
 
-func contains(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
+// locationPaths returns the distinct paths of a tool's ACP locations, in
+// order, skipping empty ones.
+func locationPaths(locations []acpLocation) []string {
+	var paths []string
+	for _, l := range locations {
+		if l.Path != "" && !slices.Contains(paths, l.Path) {
+			paths = append(paths, l.Path)
 		}
 	}
-	return false
+	return paths
 }

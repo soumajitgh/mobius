@@ -31,12 +31,8 @@ func newPermissions(out *emitter) *permissions {
 
 type acpPermissionRequest struct {
 	ToolCall struct {
-		ToolCallID string          `json:"toolCallId"`
-		Title      *string         `json:"title"`
-		Kind       *string         `json:"kind"`
-		Status     *string         `json:"status"`
-		Locations  *[]acpLocation  `json:"locations"`
-		Content    json.RawMessage `json:"content"`
+		ToolCallID string `json:"toolCallId"`
+		acpToolFields
 	} `json:"toolCall"`
 	Options []struct {
 		OptionID string `json:"optionId"`
@@ -52,25 +48,8 @@ func (p *permissions) request(ctx context.Context, params json.RawMessage) any {
 	if json.Unmarshal(params, &req) != nil || len(req.Options) == 0 {
 		return refusePermission(params)
 	}
-	tool := protocol.ToolCall{Kind: "other", Status: "pending"}
-	t := req.ToolCall
-	if t.Title != nil {
-		tool.Title = *t.Title
-	}
-	if t.Kind != nil && *t.Kind != "" {
-		tool.Kind = *t.Kind
-	}
-	if t.Locations != nil {
-		for _, l := range *t.Locations {
-			if l.Path != "" && !contains(tool.Locations, l.Path) {
-				tool.Locations = append(tool.Locations, l.Path)
-			}
-		}
-	}
-	var content []acpToolContent
-	if len(t.Content) > 0 && json.Unmarshal(t.Content, &content) == nil {
-		tool.Content = toolContent(content)
-	}
+	tool := newToolCall()
+	req.ToolCall.apply(tool)
 	pending := &pendingPermission{answer: make(chan string, 1)}
 	for _, o := range req.Options {
 		pending.options = append(pending.options, protocol.PermissionOption{ID: o.OptionID, Name: o.Name, Kind: o.Kind})
@@ -86,7 +65,7 @@ func (p *permissions) request(ctx context.Context, params json.RawMessage) any {
 		p.mu.Unlock()
 	}()
 
-	p.out.emit(protocol.Event{Type: protocol.EventPermissionRequested, Item: item, Tool: &tool, Options: pending.options})
+	p.out.emit(protocol.Event{Type: protocol.EventPermissionRequested, Item: item, Tool: tool, Options: pending.options})
 	var option string
 	select {
 	case option = <-pending.answer:
@@ -132,4 +111,21 @@ func (p *permissions) cancelAll() {
 		default:
 		}
 	}
+}
+
+// refusePermission declines a tool the configured agent did not already allow.
+func refusePermission(params json.RawMessage) any {
+	var req struct {
+		Options []struct {
+			OptionID string `json:"optionId"`
+			Kind     string `json:"kind"`
+		} `json:"options"`
+	}
+	_ = json.Unmarshal(params, &req)
+	for _, option := range req.Options {
+		if option.Kind == "reject_once" || option.Kind == "reject_always" {
+			return map[string]any{"outcome": map[string]string{"outcome": "selected", "optionId": option.OptionID}}
+		}
+	}
+	return map[string]any{"outcome": map[string]string{"outcome": "cancelled"}}
 }
