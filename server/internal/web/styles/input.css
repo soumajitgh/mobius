@@ -41,7 +41,7 @@
 
 @layer components {
   .admin-shell {
-    @apply min-h-dvh pb-14 md:grid md:grid-cols-[13rem_minmax(0,1fr)] md:pb-0 lg:grid-cols-[14.5rem_minmax(0,1fr)];
+    @apply min-h-dvh pb-14 md:grid md:grid-cols-[15.5rem_minmax(0,1fr)] md:pb-0 lg:grid-cols-[17.5rem_minmax(0,1fr)];
     padding-bottom: calc(3.5rem + env(safe-area-inset-bottom));
 
     @variant md {
@@ -78,10 +78,6 @@
 
       .admin-nav-link {
         @apply justify-center px-0;
-      }
-
-      .admin-nav-projects-link {
-        display: flex;
       }
 
       .admin-nav-section {
@@ -146,10 +142,6 @@
   /* The bottom bar on narrow screens shows icons only. */
   .admin-nav-label {
     @apply sr-only truncate md:not-sr-only;
-  }
-
-  .admin-nav-projects-link {
-    @apply md:hidden;
   }
 
   /* Settings pages group under a heading on wide screens and join the bottom
@@ -480,12 +472,16 @@
     @apply mt-1 min-w-0 text-sm wrap-anywhere;
   }
 
-  /* Sidebar projects. Narrow screens link to the projects page instead.
-     Projects are group headings and their sessions sit beneath them on the
-     same left edge: a session's lifecycle dot takes the column where the
-     project shows its folder icon. Row actions appear on hover or focus. */
+  /* Sidebar sessions, most recently active first, with the pinned ones
+     above. Narrow screens link to the projects page instead. Each session
+     shows a dot for its sandbox's lifecycle, its title, and its project with
+     when it was last active. Row actions appear on hover or focus. */
   .admin-nav-group {
     @apply mt-4 hidden min-w-0 gap-1 md:grid;
+  }
+
+  .admin-nav-group[hidden] {
+    display: none;
   }
 
   .admin-nav-heading {
@@ -523,51 +519,8 @@
     border-color: var(--sidebar-border);
   }
 
-  .admin-nav-projects {
-    @apply grid gap-3;
-  }
-
-  .admin-nav-project {
-    @apply grid min-w-0 gap-0.5;
-  }
-
   .admin-nav-row {
     @apply relative flex min-h-8 min-w-0 items-center gap-1 rounded-md pr-1;
-  }
-
-  .admin-nav-row-label {
-    @apply flex min-h-8 min-w-0 flex-1 items-center gap-1 rounded-md pl-2 text-left text-sm font-medium;
-    color: var(--sidebar-foreground);
-  }
-
-  /* The project name folds its sessions. Its chevron shows on hover or focus,
-     and stays, pointing right, while the sessions are folded. */
-  .admin-nav-fold {
-    @apply cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2;
-    outline-color: var(--sidebar-ring);
-  }
-
-  .admin-nav-chevron {
-    @apply size-3.5 shrink-0 fill-none stroke-current text-muted-foreground opacity-0 transition-[opacity,transform] duration-150;
-    stroke-width: 2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-
-  .admin-nav-row:hover .admin-nav-chevron,
-  .admin-nav-fold:focus-visible .admin-nav-chevron,
-  .admin-nav-fold[aria-expanded="false"] .admin-nav-chevron {
-    @apply opacity-100;
-  }
-
-  .admin-nav-fold[aria-expanded="false"] .admin-nav-chevron {
-    @apply -rotate-90;
-  }
-
-  @media (hover: none) {
-    .admin-nav-chevron {
-      @apply opacity-100;
-    }
   }
 
   /* Actions take the row's right edge. */
@@ -606,7 +559,25 @@
   }
 
   .admin-nav-session {
-    @apply flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-md pl-2 text-sm text-muted-foreground focus-visible:outline-2 focus-visible:-outline-offset-2;
+    @apply flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-md py-1 pl-2 text-sm text-muted-foreground focus-visible:outline-2 focus-visible:-outline-offset-2;
+    outline-color: var(--sidebar-ring);
+  }
+
+  .admin-nav-session-text {
+    @apply grid min-w-0 flex-1;
+  }
+
+  .admin-nav-session-title {
+    @apply truncate leading-5;
+  }
+
+  .admin-nav-session-meta {
+    @apply flex min-w-0 items-center gap-1 text-[11px] leading-4 text-muted-foreground;
+  }
+
+  /* Loads the next page of sessions as it scrolls into view. */
+  .admin-nav-more {
+    @apply flex min-h-8 items-center rounded-md px-2 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2;
     outline-color: var(--sidebar-ring);
   }
 
@@ -681,10 +652,14 @@
 
   /* Row menus open in the top layer; nav.js places them by their button. */
   .admin-nav-menu {
-    @apply min-w-40 rounded-lg border p-1 shadow-lg;
+    @apply max-w-72 min-w-40 rounded-lg border p-1 shadow-lg;
     background: var(--popover);
     color: var(--popover-foreground);
     border-color: var(--border);
+  }
+
+  .admin-nav-menu-label {
+    @apply px-2 pt-1 pb-1.5 text-xs text-muted-foreground;
   }
 
   .admin-nav-menu-item {
@@ -707,15 +682,195 @@
     stroke-linejoin: round;
   }
 
-  /* New project */
-  /* The build page uses the whole content area instead of the centred column. */
-  .page-content:has(> .project-page) {
-    @apply max-w-none;
+  .page-content:has(> .projects-page) {
+    @apply max-w-[96rem];
   }
 
-  /* On large screens the page fits the window and only the log scrolls. */
-  .project-page {
-    @apply flex min-w-0 flex-col gap-5 lg:h-[calc(100dvh-6.5rem)];
+  main:has(> .admin-page-header) {
+    container-type: inline-size;
+  }
+
+  .admin-page-header:has(.session-filters) {
+    @apply grid h-auto min-h-12 grid-cols-[1fr_minmax(0,24rem)_1fr] gap-x-4 gap-y-1 py-1.5;
+  }
+
+  .admin-page-header .admin-header-actions:has(.session-filters),
+  .session-filters {
+    display: contents;
+  }
+
+  .header-tabs, .session-filter-options {
+    @apply flex min-w-0 items-center gap-1 text-sm text-muted-foreground;
+  }
+
+  .header-tabs a, .session-filter-options button, .session-filter-options select {
+    @apply inline-flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 text-sm hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring;
+  }
+
+  .header-tabs a[aria-current], .session-filter-options button:has(+ :popover-open) {
+    @apply bg-muted text-foreground;
+  }
+
+  .session-filter-options {
+    @apply justify-end;
+  }
+
+  .session-filter-options select {
+    @apply max-w-40 truncate;
+  }
+
+  .session-filter-options button::after {
+    @apply size-1.5 shrink-0 -translate-y-px rotate-45 border-r border-b;
+    content: "";
+  }
+
+  .session-filter-options button span {
+    @apply max-w-32 truncate;
+  }
+
+  .session-filter-search {
+    @apply relative min-w-0;
+  }
+
+  .session-filter-search input {
+    @apply h-8 w-full rounded-md bg-muted/60 pr-3 pl-9 text-sm placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring;
+  }
+
+  .session-filter-icon {
+    @apply pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground;
+  }
+
+  .filter-picker {
+    @apply w-60 max-w-[calc(100vw-1rem)] p-1.5;
+  }
+
+  .filter-picker input {
+    @apply mb-1 h-8 w-full border-b border-border px-2 text-sm outline-none;
+  }
+
+  .filter-picker > div {
+    @apply max-h-[min(18rem,45vh)] overflow-auto;
+  }
+
+  .filter-picker button[aria-pressed="true"]::after {
+    content: "✓";
+    margin-left: auto;
+  }
+
+  .list-summary, .list-summary [data-selection] {
+    @apply flex min-h-8 flex-wrap items-center gap-x-3 text-xs;
+  }
+
+  .list-summary {
+    @apply justify-between;
+  }
+
+  .list-summary [data-selection] {
+    @apply gap-0;
+  }
+
+  .list-summary [data-bulk] {
+    @apply size-8 cursor-pointer disabled:cursor-default disabled:opacity-30;
+  }
+
+  .list-summary [data-bulk="delete"] {
+    @apply text-destructive hover:bg-destructive/10;
+  }
+
+  .list-summary [data-bulk="star"]:hover {
+    color: var(--star);
+  }
+
+  .list-summary [data-bulk="clear"] {
+    @apply ml-2;
+  }
+
+  .session-line, .repository-line {
+    @apply flex min-w-0 items-center gap-3 border-b border-border/60 px-2 text-sm;
+  }
+
+  .session-line:not(.list-labels):hover, .repository-line:not(.list-labels):hover,
+  .session-line:has(input:checked) {
+    @apply bg-accent/40;
+  }
+
+  .project-results input[type=checkbox] {
+    @apply size-3.5 shrink-0 cursor-pointer accent-primary;
+  }
+
+  .session-list-row {
+    @apply min-w-0 flex-1 py-3 focus-visible:outline-2 focus-visible:outline-ring;
+  }
+
+  .session-columns {
+    @apply grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_26%_6rem] items-center gap-x-3;
+  }
+
+  .row-tools {
+    @apply flex w-24 shrink-0 items-center justify-end;
+  }
+
+  .row-tools .admin-nav-action, .repository-line .admin-nav-action {
+    @apply size-8 cursor-pointer disabled:cursor-default disabled:opacity-30;
+  }
+
+  .repository-line {
+    @apply grid min-h-11 grid-cols-[minmax(0,1fr)_minmax(0,2fr)_5rem_2rem];
+  }
+
+  .list-labels {
+    @apply min-h-10 text-xs font-medium text-muted-foreground;
+  }
+
+  @container (max-width: 64rem) {
+    .admin-page-header:has(.session-filters) {
+      @apply grid-cols-[1fr_1fr];
+    }
+    .session-filter-search {
+      @apply col-span-2 row-start-2;
+    }
+  }
+
+  @container (max-width: 42rem) {
+    .admin-page-header:has(.session-filters) {
+      @apply grid-cols-1;
+    }
+    .admin-page-header:has(.session-filters) .admin-header-title {
+      @apply justify-between;
+    }
+    .session-filter-search {
+      @apply col-span-1;
+    }
+    .session-filter-options {
+      @apply justify-between;
+    }
+    .session-columns {
+      @apply grid-cols-[minmax(0,1fr)_auto];
+    }
+    .session-columns > :nth-child(2) {
+      @apply col-start-1 row-start-2 pl-4 text-xs;
+    }
+    .session-columns > :last-child {
+      @apply col-start-2 row-span-2 row-start-1;
+    }
+    .list-labels .session-columns > :nth-child(2), .repository-line > :nth-child(2) {
+      display: none;
+    }
+    .repository-line {
+      @apply grid-cols-[minmax(0,1fr)_4rem_2rem];
+    }
+    .session-line {
+      @apply gap-1.5 px-0;
+    }
+    .session-list-row {
+      @apply py-2;
+    }
+    .admin-page-header:has(.monitor-controls, .llm-actions) {
+      @apply h-auto min-h-12 flex-wrap gap-1 py-2;
+    }
+    .monitor-controls .live-indicator {
+      @apply hidden;
+    }
   }
 
   /* Header row with actions at its right end, such as the session page's
@@ -754,24 +909,18 @@
     stroke-linejoin: round;
   }
 
-  /* A session's views, as a small segmented control beside its title. */
-  .session-tabs {
-    @apply flex shrink-0 items-center gap-0.5 rounded-lg bg-muted/60 p-0.5;
+  .header-tabs {
+    @apply shrink-0;
   }
 
-  .session-tab {
-    @apply flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring;
-  }
+  @container (max-width: 42rem) {
+    .admin-page-header:has(.session-tab) {
+      @apply relative h-21 pb-9;
+    }
 
-  .session-tab[aria-current="page"] {
-    @apply bg-background text-foreground shadow-sm;
-  }
-
-  .session-tab svg {
-    @apply size-3.5 fill-none stroke-current;
-    stroke-width: 2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
+    .header-tabs:has(.session-tab) {
+      @apply absolute bottom-1 left-1/2 -translate-x-1/2;
+    }
   }
 
   /* Session page: the conversation fills the main column; details open from
@@ -809,7 +958,7 @@
     @apply overflow-y-auto;
   }
 
-  /* Chat workspace with flush right-side Git & PR panel */
+  /* Chat workspace with the session's flush right sidebar */
   .page-content:has(> .session-page > .chat-workspace) {
     @apply py-0;
     padding-inline: 0 !important;
@@ -827,106 +976,30 @@
     @apply min-h-0 min-w-0 flex-1 px-4 pb-6 sm:px-6 lg:px-8;
   }
 
-  .git-panel {
-    @apply flex h-full w-76 shrink-0 flex-col border-l border-border bg-background xl:w-84;
-    transition: width 150ms ease;
+  /* The session's fixed right sidebar: it does not fold, and holds only the
+     hand-off to the mobile app. */
+  .session-side-panel {
+    @apply hidden h-full w-72 shrink-0 flex-col overflow-y-auto border-l border-border bg-background lg:flex xl:w-80;
   }
 
-  .git-panel[data-collapsed="true"] {
-    @apply w-11;
+  .session-workspace-main {
+    @apply min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8;
   }
 
-  .git-panel-rail {
-    @apply hidden flex-col items-stretch;
+  .mobile-handoff {
+    @apply grid gap-2 border-b border-border p-4;
   }
 
-  .git-panel[data-collapsed="true"] .git-panel-rail {
-    @apply flex;
+  .mobile-handoff-qr {
+    @apply mx-auto mt-1 aspect-square w-full max-w-44 rounded-lg bg-white p-2 text-neutral-950;
   }
 
-  .git-panel-rail .git-panel-icon-btn {
-    @apply h-10 w-full rounded-none;
+  .mobile-handoff-qr svg {
+    @apply size-full;
   }
 
-  .git-panel-rail-divider {
-    @apply h-px w-full bg-border;
-  }
-
-  .git-panel-section-icon[data-active="true"] {
-    @apply bg-accent/50 text-foreground;
-    box-shadow: inset 2px 0 0 var(--foreground);
-  }
-
-  .git-panel-inner {
-    @apply flex min-h-0 flex-1 flex-col overflow-hidden;
-  }
-
-  .git-panel[data-collapsed="true"] .git-panel-inner {
-    @apply hidden;
-  }
-
-  .git-panel-header {
-    @apply flex h-10 shrink-0 items-stretch justify-between border-b border-border pr-1.5 pl-0;
-  }
-
-  .git-panel-sections {
-    @apply flex h-full min-w-0 items-stretch;
-  }
-
-  .git-panel-section-tab {
-    @apply relative inline-flex h-full items-center gap-1.5 border-r border-border px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground;
-  }
-
-  .git-panel-section-tab[data-active="true"] {
-    @apply bg-muted/25 text-foreground;
-    box-shadow: inset 0 -2px 0 var(--foreground);
-  }
-
-  .git-panel-section-tab svg {
-    @apply size-3.5 shrink-0 fill-none stroke-current;
-    stroke-width: 1.75;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-
-  .git-panel-header-actions {
-    @apply flex shrink-0 items-center gap-0.5;
-  }
-
-  .git-panel-icon-btn {
-    @apply relative grid size-7 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40;
-  }
-
-  .git-panel-icon-btn svg {
-    @apply size-3.5 fill-none stroke-current;
-    stroke-width: 1.75;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-
-  .git-panel-pr-dot {
-    @apply absolute top-1 right-1 size-1.5 rounded-full;
-    background: var(--status-ready);
-  }
-
-  .git-panel-pr-dot[data-pr-state="draft"] {
-    background: var(--muted-foreground);
-  }
-
-  .git-panel-pr-dot[data-pr-state="merged"] {
-    background: oklch(0.76 0.14 295);
-  }
-
-  .git-panel-pr-dot[data-pr-state="closed"] {
-    background: var(--destructive);
-  }
-
-  .git-panel-body {
-    @apply flex min-h-0 flex-1 flex-col overflow-hidden;
-  }
-
-  .git-panel-loading {
-    @apply flex items-center gap-2 px-3 py-4 text-xs text-muted-foreground;
+  .mobile-handoff-link {
+    @apply truncate text-center font-mono text-[11px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline;
   }
 
   /* Header star button: pins or unpins the session under its project in the
@@ -2105,7 +2178,35 @@
   }
 
   .chat-jump {
-    @apply absolute bottom-40 left-1/2 z-10 -translate-x-1/2 rounded-full shadow-md;
+    @apply absolute bottom-28 left-1/2 z-10 -translate-x-1/2 rounded-full shadow-md;
+  }
+
+  /* The end of the transcript fades into the page under a note that the
+     conversation continues on the phone. The fade overlaps the log, so the
+     last message scrolls up out of it. */
+  .chat-readonly {
+    @apply pointer-events-none relative z-[1] -mt-16 flex shrink-0 justify-center px-2 pt-12;
+    background: linear-gradient(to bottom, transparent, var(--background) 65%);
+  }
+
+  .chat-readonly-note {
+    @apply pointer-events-auto flex max-w-full items-center gap-2 py-2 text-xs text-muted-foreground;
+  }
+
+  .chat-readonly-icon {
+    @apply grid shrink-0 place-items-center;
+  }
+
+  .chat-readonly-icon svg {
+    @apply size-3.5 fill-none stroke-current;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* With the side panel in view its QR code is the way to the app. */
+  .chat-readonly-open {
+    @apply shrink-0 font-medium text-foreground underline underline-offset-4 lg:hidden;
   }
 
   .chat-composer {
@@ -2310,105 +2411,6 @@
     color: var(--destructive);
   }
 
-  .project-form {
-    @apply grid gap-4;
-  }
-
-  .project-card {
-    @apply grid min-w-0 gap-4 rounded-xl border border-border bg-card p-4 sm:p-5;
-  }
-
-  .project-card-header {
-    @apply flex items-start gap-3;
-  }
-
-  .project-step-number {
-    @apply grid size-6 shrink-0 place-items-center rounded-full border border-border bg-background font-mono text-xs text-muted-foreground;
-  }
-
-  .source-tabs {
-    @apply flex flex-wrap gap-1 rounded-lg bg-muted p-1;
-  }
-
-  .source-tab {
-    @apply inline-flex h-8 items-center gap-2 rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring;
-  }
-
-  .source-tab:not(:disabled):hover {
-    @apply text-foreground;
-  }
-
-  .source-tab[aria-pressed="true"] {
-    @apply bg-background text-foreground shadow-xs;
-  }
-
-  .repo-combobox {
-    @apply grid gap-2;
-  }
-
-  .repo-search {
-    @apply relative;
-  }
-
-  .repo-search .input {
-    @apply pl-9;
-  }
-
-  .repo-search-icon {
-    @apply pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground;
-  }
-
-  .repo-search-spinner {
-    @apply pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 rounded-full border-2 border-muted-foreground/30 border-t-foreground opacity-0 transition-opacity;
-  }
-
-  .repo-combobox.htmx-request .repo-search-spinner {
-    @apply opacity-100;
-    animation: spin 0.7s linear infinite;
-  }
-
-  .repo-combobox.htmx-request .repo-options {
-    @apply opacity-60 transition-opacity;
-  }
-
-  .repo-options {
-    @apply max-h-80 overflow-y-auto overscroll-contain rounded-lg border border-border bg-background p-1;
-  }
-
-  .repo-options-heading {
-    @apply sticky top-0 z-10 bg-background px-2.5 pt-1.5 pb-1 text-[0.6875rem] font-medium tracking-wide text-muted-foreground uppercase;
-  }
-
-  .repo-options-message {
-    @apply px-4 py-6 text-center text-sm text-muted-foreground;
-  }
-
-  .repo-option {
-    @apply relative flex w-full min-w-0 items-center gap-4 rounded-md px-2.5 py-2 transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring;
-  }
-
-  .repo-option:hover,
-  .repo-option[data-active] {
-    @apply bg-accent;
-  }
-
-  .repo-option-meta {
-    @apply flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums;
-  }
-
-  .repo-option-chevron {
-    @apply size-4 -translate-x-1 fill-none stroke-current opacity-0 transition duration-150;
-    stroke-width: 2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-
-  .repo-option:hover .repo-option-chevron,
-  .repo-option[data-active] .repo-option-chevron,
-  .repo-option:focus-visible .repo-option-chevron {
-    @apply translate-x-0 opacity-100;
-  }
-
   .repo-tag {
     @apply inline-flex h-[1.125rem] shrink-0 items-center gap-1 rounded-sm border border-border px-1.5 text-[0.6875rem] leading-none text-muted-foreground;
   }
@@ -2418,22 +2420,6 @@
     stroke-width: 2;
     stroke-linecap: round;
     stroke-linejoin: round;
-  }
-
-  .repo-selected {
-    @apply flex min-w-0 flex-wrap items-center gap-3 rounded-lg border border-border bg-background px-3 py-2.5 sm:flex-nowrap;
-  }
-
-  .repo-selected-check {
-    @apply size-5 shrink-0 fill-none stroke-current;
-    color: var(--status-ready);
-    stroke-width: 1.8;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-
-  .project-advanced > summary {
-    @apply w-fit cursor-pointer text-sm font-medium text-muted-foreground select-none hover:text-foreground;
   }
 
   /* Build status */
@@ -2481,10 +2467,6 @@
   /* Monitoring */
   .monitor {
     @apply grid min-w-0 gap-5 sm:gap-6;
-  }
-
-  .monitor-toolbar {
-    @apply flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between;
   }
 
   .monitor-controls {
@@ -3235,8 +3217,6 @@
   .status-pill-dot,
   .activity-pulse::after,
   .admin-nav-session-dot,
-  .repo-search-spinner,
-  .repo-option-chevron,
   .live-dot,
   .live-dot::after,
   .chat-tool-status,

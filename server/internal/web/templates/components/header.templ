@@ -86,7 +86,7 @@ templ adminSidebar(section string) {
 					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 3h3.4l.6 2.4 1.6.9 2.4-.7 1.7 2.9-1.8 1.7v1.8l1.8 1.7-1.7 2.9-2.4-.7-1.6.9-.6 2.5h-3.4l-.6-2.5-1.6-.9-2.4.7L4 13.7 5.8 12v-1.8L4 8.5l1.7-2.9 2.4.7 1.6-.9z" transform="translate(0 .9)"></path><circle cx="12" cy="12" r="2.7"></circle></svg>
 				}
 			</section>
-			@sidebarProjectList(section, sidebarProjects(ctx))
+			@sidebarSessions(section, sidebarNavigation(ctx))
 		</nav>
 		if pairing := sidebarPairing(ctx); pairing != nil {
 			<div class="admin-sidebar-footer">
@@ -163,118 +163,113 @@ templ SidebarPairingCard(pairing SidebarPairing) {
 	</section>
 }
 
-// sidebarProjectList shows projects on wide screens, each followed by its
-// sessions. Projects are headings, not links: the name folds the sessions
-// away and the other actions sit in a menu that appears on hover. Sessions
-// line up with their project and carry a dot for their sandbox's lifecycle.
-// Narrow screens link to the projects page.
-templ sidebarProjectList(section string, projects []NavProject) {
-	<section class="admin-nav-group" aria-labelledby="admin-nav-projects-title">
+// sidebarSessions lists sessions on wide screens, most recently active first,
+// without grouping them by project. Pinned sessions sit above the rest. The
+// recent list loads its next page as its end scrolls into view; without
+// JavaScript, its end links to the projects page, which lists every session.
+// Narrow screens link to the projects page instead.
+templ sidebarSessions(section string, nav Navigation) {
+	<section class="admin-nav-group" aria-labelledby="admin-nav-pinned-title" data-nav-pinned hidden?={ len(nav.Pinned) == 0 }>
 		<div class="admin-nav-heading">
-			<h2 id="admin-nav-projects-title">Projects</h2>
-			<a
-				href="/web/projects/new"
-				class="admin-nav-action"
-				aria-label="New project"
-				title="New project"
-				if section == "projects/new" {
-					aria-current="page"
-				}
-			>
-				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>
-			</a>
+			<h2 id="admin-nav-pinned-title">Pinned</h2>
 		</div>
-		if len(projects) == 0 {
-			<a class="admin-nav-empty" href="/web/projects/new">Create your first project</a>
-		} else {
-			<ul class="admin-nav-projects">
-				for _, p := range projects {
-					<li class="admin-nav-project">
-						<div class="admin-nav-row admin-nav-project-row">
-							if len(p.Sessions) > 0 {
-								<button
-									type="button"
-									class="admin-nav-row-label admin-nav-fold"
-									aria-expanded={ fmt.Sprint(!sessionsFolded(p, section)) }
-									aria-controls={ "nav-sessions-" + p.ID }
-									data-fold={ p.ID }
-									title={ foldTitle(sessionsFolded(p, section)) }
-								>
-									<span class="min-w-0 truncate">{ p.Name }</span>
-									<svg class="admin-nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
-								</button>
-							} else {
-								<span class="admin-nav-row-label">
-									<span class="min-w-0 truncate">{ p.Name }</span>
-								</span>
-							}
-							<span class="admin-nav-row-actions">
-								if p.NewSessionAction != "" {
-									<form method="post" action={ templ.SafeURL(p.NewSessionAction) }>
-										<button type="submit" class="admin-nav-action" aria-label={ "New session in " + p.Name } title="New session">
-											<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>
-										</button>
-									</form>
-								}
-								@navMenu("project-menu-"+p.ID, "Actions for "+p.Name) {
-									@navDelete(p.DeleteAction, "Delete project", "Delete “"+p.Name+"”? Its sessions are deleted with it, along with their containers and workspaces.")
-								}
-							</span>
-						</div>
-						if len(p.Sessions) > 0 {
-							<ul id={ "nav-sessions-" + p.ID } class="admin-nav-sessions" aria-label={ p.Name + " sessions" } hidden?={ sessionsFolded(p, section) }>
-								for _, session := range p.Sessions {
-									<li class="admin-nav-row admin-nav-session-row" data-session-id={ session.ID } data-starred={ strconv.FormatBool(session.Starred) }>
-										<a
-											href={ templ.SafeURL(session.Href) }
-											class="admin-nav-session"
-											if section == "session/"+session.ID {
-												aria-current="page"
-											}
-										>
-											<span class="admin-nav-session-marker" aria-hidden="true">
-												<span class="admin-nav-session-dot" data-status={ session.Status } title={ SessionStatusLabel(session.Status) }></span>
-											</span>
-											<span class="min-w-0 flex-1 truncate">{ session.Title }</span>
-											if session.PRNumber > 0 {
-												<span class="admin-nav-session-pr" data-pr-state={ session.PRState } title={ fmt.Sprintf("Pull Request #%d (%s)", session.PRNumber, session.PRState) }>#{ strconv.Itoa(session.PRNumber) }</span>
-											}
-											<span class="admin-nav-session-star" data-session-star aria-hidden="true" hidden?={ !session.Starred } title="Pinned">
-												<svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
-											</span>
-											if session.Starred {
-												<span class="sr-only" data-session-sr-star>, Pinned</span>
-											} else {
-												<span class="sr-only" data-session-sr-star></span>
-											}
-											<span class="sr-only" data-session-sr-status>{ ", " + SessionStatusLabel(session.Status) }</span>
-										</a>
-										<span class="admin-nav-row-actions">
-											if session.RenameAction != "" {
-												@RenameSessionButton(session.RenameAction, session.Title, "admin-nav-action")
-											}
-											@navMenu("session-menu-"+session.ID, "Actions for "+session.Title) {
-												if session.StarAction != "" {
-													@navStar(session.StarAction, session.ID, p.ID, session.Starred)
-												}
-												@navDelete(session.DeleteAction, "Delete session", "Delete “"+session.Title+"”? Its sandbox and workspace are removed.")
-											}
-										</span>
-									</li>
-								}
-							</ul>
-						}
-					</li>
-				}
-			</ul>
+		<ul id="nav-pinned" class="admin-nav-sessions" aria-labelledby="admin-nav-pinned-title">
+			for _, session := range nav.Pinned {
+				@navSessionRow(section, session)
+			}
+		</ul>
+	</section>
+	<section class="admin-nav-group" aria-labelledby="admin-nav-recent-title">
+		<div class="admin-nav-heading">
+			<h2 id="admin-nav-recent-title">Recent</h2>
+		</div>
+		if len(nav.Pinned) == 0 && len(nav.Recent) == 0 {
+			<p class="admin-nav-empty">No sessions yet. Start one in the Mobius app.</p>
 		}
+		<ul id="nav-recent" class="admin-nav-sessions" aria-labelledby="admin-nav-recent-title">
+			@SidebarSessionPage(section, nav.Recent, nav.More)
+		</ul>
 	</section>
 }
 
-// navMenu is a row's overflow menu. It opens as a native popover, so it
+// SidebarSessionPage is a page of recent sessions and, when more follow, a
+// link that loads the next page in its place once it scrolls into view.
+// Without JavaScript the link opens the projects page, which lists every
+// session.
+templ SidebarSessionPage(section string, sessions []NavSession, more string) {
+	for _, session := range sessions {
+		@navSessionRow(section, session)
+	}
+	if more != "" {
+		<li class="admin-nav-more-row">
+			<a
+				class="admin-nav-more"
+				href="/web/projects#sessions"
+				hx-get={ more }
+				hx-trigger="intersect once"
+				hx-target="closest li"
+				hx-swap="outerHTML"
+			>More sessions</a>
+		</li>
+	}
+}
+
+// navSessionRow is a session in the sidebar: a dot for its sandbox's
+// lifecycle, its title, and its project with when it last changed. Its
+// actions appear on hover.
+templ navSessionRow(section string, session NavSession) {
+	<li class="admin-nav-row admin-nav-session-row" data-session-id={ session.ID } data-starred={ strconv.FormatBool(session.Starred) } data-activity={ strconv.FormatInt(session.ActivityKey, 10) }>
+		<a
+			href={ templ.SafeURL(session.Href) }
+			class="admin-nav-session"
+			if section == "session/"+session.ID {
+				aria-current="page"
+			}
+		>
+			<span class="admin-nav-session-marker" aria-hidden="true">
+				<span class="admin-nav-session-dot" data-status={ session.Status } title={ SessionStatusLabel(session.Status) }></span>
+			</span>
+			<span class="admin-nav-session-text">
+				<span class="admin-nav-session-title" data-session-title>{ session.Title }</span>
+				<span class="admin-nav-session-meta">
+					if session.Project != "" {
+						<span class="min-w-0 truncate">{ session.Project }</span>
+						<span aria-hidden="true">·</span>
+					}
+					<span class="shrink-0">{ session.Activity }</span>
+				</span>
+			</span>
+			if session.PRNumber > 0 {
+				<span class="admin-nav-session-pr" data-pr-state={ session.PRState } title={ fmt.Sprintf("Pull Request #%d (%s)", session.PRNumber, session.PRState) }>#{ strconv.Itoa(session.PRNumber) }</span>
+			}
+			<span class="admin-nav-session-star" data-session-star aria-hidden="true" hidden?={ !session.Starred } title="Pinned">
+				<svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+			</span>
+			if session.Starred {
+				<span class="sr-only" data-session-sr-star>, Pinned</span>
+			} else {
+				<span class="sr-only" data-session-sr-star></span>
+			}
+			<span class="sr-only" data-session-sr-status>{ ", " + SessionStatusLabel(session.Status) }</span>
+		</a>
+		<span class="admin-nav-row-actions">
+			if session.RenameAction != "" {
+				@RenameSessionButton(session.RenameAction, session.Title, "admin-nav-action")
+			}
+			@RowMenu("session-menu-"+session.ID, "Actions for "+session.Title) {
+				if session.StarAction != "" {
+					@navStar(session.StarAction, session.ID, session.Starred)
+				}
+				@DeleteMenuItem(session.DeleteAction, "Delete session", "Delete “"+session.Title+"”? Its sandbox and workspace are removed.")
+			}
+		</span>
+	</li>
+}
+
+// RowMenu is a row's overflow menu. It opens as a native popover, so it
 // needs no JavaScript and is not clipped by the scrolling sidebar; nav.js
 // places it beside its button.
-templ navMenu(id, label string) {
+templ RowMenu(id, label string) {
 	<button type="button" class="admin-nav-action" popovertarget={ id } aria-haspopup="menu" aria-label={ label } title="More actions">
 		<svg class="admin-nav-dots" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5.5" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="12" cy="18.5" r="1"></circle></svg>
 	</button>
@@ -283,9 +278,10 @@ templ navMenu(id, label string) {
 	</div>
 }
 
-// navStar pins or unpins a session from the sidebar overflow menu.
-templ navStar(action, sessionID, projectID string, starred bool) {
-	<form method="post" action={ templ.SafeURL(action) } data-star-form data-session-id={ sessionID } data-project-id={ projectID }>
+// navStar pins or unpins a session from the sidebar overflow menu. Pinned
+// sessions sit above the recent ones.
+templ navStar(action, sessionID string, starred bool) {
+	<form method="post" action={ templ.SafeURL(action) } data-star-form data-session-id={ sessionID }>
 		<input type="hidden" name="starred" value={ strconv.FormatBool(!starred) }/>
 		<input type="hidden" name="return" value={ returnPath(ctx) }/>
 		<button type="submit" class="admin-nav-menu-item admin-nav-star-item" data-starred={ strconv.FormatBool(starred) } role="menuitem">
@@ -301,9 +297,9 @@ templ navStar(action, sessionID, projectID string, starred bool) {
 	</form>
 }
 
-// navDelete is a destructive menu item. nav.js asks for confirmation first,
+// DeleteMenuItem is a destructive menu item. nav.js asks for confirmation first,
 // and the server returns to the current page unless it was the item deleted.
-templ navDelete(action, label, confirm string) {
+templ DeleteMenuItem(action, label, confirm string) {
 	<form method="post" action={ templ.SafeURL(action) } data-confirm={ confirm }>
 		<input type="hidden" name="return" value={ returnPath(ctx) }/>
 		<button type="submit" class="admin-nav-menu-item" data-variant="destructive" role="menuitem">

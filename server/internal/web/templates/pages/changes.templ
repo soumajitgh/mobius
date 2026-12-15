@@ -108,7 +108,7 @@ templ sessionTabs(p SessionPage) {
 		</a>
 	}
 	if p.ChangesURL != "" || p.TerminalURL != "" {
-		<nav class="session-tabs" aria-label="Session views">
+		<nav class="header-tabs" aria-label="Session views">
 			<a
 				href={ templ.SafeURL(p.URL) }
 				class="session-tab"
@@ -116,7 +116,6 @@ templ sessionTabs(p SessionPage) {
 					aria-current="page"
 				}
 			>
-				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l.9-4.4A8 8 0 1 1 20 12z"></path></svg>
 				Chat
 			</a>
 			if p.ChangesURL != "" {
@@ -127,7 +126,6 @@ templ sessionTabs(p SessionPage) {
 						aria-current="page"
 					}
 				>
-					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v8M8 8h8"></path><path d="M8 18h8"></path><rect x="3.5" y="2.5" width="17" height="19" rx="3"></rect></svg>
 					Changes
 				</a>
 			}
@@ -139,7 +137,6 @@ templ sessionTabs(p SessionPage) {
 						aria-current="page"
 					}
 				>
-					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 8 4 4-4 4"></path><path d="M12 17h7"></path></svg>
 					Terminal
 				</a>
 			}

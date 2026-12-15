@@ -20,8 +20,7 @@ func TestSessionTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	location := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false).Header().Get("Location")
-	f.waitFor(t, location+"/status", "Session ready")
+	location := newSession(t, f, p.ID)
 	page := location + "/terminal"
 	shells := location + "/terminals"
 

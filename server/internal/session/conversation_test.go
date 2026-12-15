@@ -236,6 +236,31 @@ func TestSendRecordsTurnOnOneHost(t *testing.T) {
 	}
 }
 
+func TestLastActivityFollowsLatestEvent(t *testing.T) {
+	rt := &hostRuntime{turn: func(prompt protocol.Command, _ <-chan protocol.Command, out *json.Encoder) bool {
+		return endTurn(prompt, nil, out)
+	}}
+	m, s := readyHostSession(t, rt)
+	before, err := m.LastActivity(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := before[s.ID]; ok {
+		t.Fatalf("a session without events has activity %v", before[s.ID])
+	}
+	if err := m.Send(t.Context(), s.ID, "hi"); err != nil {
+		t.Fatal(err)
+	}
+	tr := idle(t, m, s.ID)
+	after, err := m.LastActivity(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := tr.Events[len(tr.Events)-1].Time; !after[s.ID].Equal(last) {
+		t.Fatalf("activity = %v, want the latest event's time %v", after[s.ID], last)
+	}
+}
+
 func TestSubscribeReplaysThenFollows(t *testing.T) {
 	release := make(chan struct{})
 	rt := &hostRuntime{turn: func(_ protocol.Command, _ <-chan protocol.Command, out *json.Encoder) bool {

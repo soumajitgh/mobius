@@ -57,6 +57,11 @@ type SessionPage struct {
 	// View is the tab the page shows: SessionViewChat or SessionViewChanges.
 	View string
 	Chat ChatView
+	// MobileURL opens the session in the mobile app, and MobileQR is an
+	// inline SVG QR code of it; both are empty when the page offers no
+	// hand-off.
+	MobileURL string
+	MobileQR  string
 }
 
 func sessionPath(p SessionPage, suffix string) templ.SafeURL {
@@ -66,24 +71,23 @@ func sessionPath(p SessionPage, suffix string) templ.SafeURL {
 templ SessionDetail(p SessionPage) {
 	@components.AdminHeaderLayout(p.Title, "session/"+p.ID, sessionTabs(p), sessionHeaderActions(p)) {
 		<div class="session-page" data-state={ p.Status }>
-			if p.Status == SessionReady && p.PRURL != "" {
-				<div class="chat-workspace">
+			<div class="chat-workspace">
+				if p.Status == SessionReady || p.Status == SessionStarting {
 					@sessionChat(p)
-					@sessionGitPanel(p)
-				</div>
-			} else if p.Status == SessionReady || p.Status == SessionStarting {
-				@sessionChat(p)
-			} else {
-				@SessionStatus(p)
-			}
+				} else {
+					<div class="session-workspace-main">
+						@SessionStatus(p)
+					</div>
+				}
+				@sessionMobilePanel(p)
+			</div>
 		</div>
 	}
 }
 
 // sessionHeaderActions sit at the right of the page header: the sandbox's
 // usage while it runs, the star/pin button, and the session's actions menu.
-// On the Chat tab the flush right-side Git panel owns PR controls; other tabs
-// keep a compact PR button in the header.
+// The Changes and Terminal tabs keep a compact PR button in the header.
 templ sessionHeaderActions(p SessionPage) {
 	if p.Status == SessionReady && p.PRURL != "" && p.View != "" && p.View != SessionViewChat {
 		@sessionPRButton(p)
@@ -92,7 +96,7 @@ templ sessionHeaderActions(p SessionPage) {
 		@sessionMetrics(p)
 	}
 	if p.StarAction != "" {
-		@sessionStarButton(p)
+		@sessionStarButton(p.ID, p.StarAction, p.URL, p.Starred)
 	}
 	@sessionMenu(p)
 }
@@ -106,27 +110,27 @@ func starLabel(starred bool) string {
 
 func starTitle(starred bool) string {
 	if starred {
-		return "Unpin from project"
+		return "Unpin from the sidebar"
 	}
-	return "Pin to top of project"
+	return "Pin to the top of the sidebar"
 }
 
-// sessionStarButton toggles pinning the session under its project in the
-// sidebar. Without JavaScript it submits a standard form POST and redirects
+// sessionStarButton toggles pinning the session above the recent sessions
+// in the sidebar. Without JavaScript it submits a standard form POST and redirects
 // back; nav.js enhances it to update in place and reorder the sidebar live.
-templ sessionStarButton(p SessionPage) {
-	<form method="post" action={ templ.SafeURL(p.StarAction) } class="session-star-form" data-star-form data-session-id={ p.ID } data-project-id={ p.ProjectID }>
-		<input type="hidden" name="starred" value={ strconv.FormatBool(!p.Starred) }/>
-		<input type="hidden" name="return" value={ p.URL }/>
+templ sessionStarButton(id, action, back string, starred bool) {
+	<form method="post" action={ templ.SafeURL(action) } class="session-star-form" data-star-form data-session-id={ id }>
+		<input type="hidden" name="starred" value={ strconv.FormatBool(!starred) }/>
+		<input type="hidden" name="return" value={ back }/>
 		<button
 			type="submit"
 			class="session-star-button"
-			data-starred={ strconv.FormatBool(p.Starred) }
-			aria-pressed={ strconv.FormatBool(p.Starred) }
-			aria-label={ starLabel(p.Starred) }
-			title={ starTitle(p.Starred) }
+			data-starred={ strconv.FormatBool(starred) }
+			aria-pressed={ strconv.FormatBool(starred) }
+			aria-label={ starLabel(starred) }
+			title={ starTitle(starred) }
 		>
-			<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+			@starIcon()
 		</button>
 	</form>
 }
@@ -154,6 +158,51 @@ templ sessionMenu(p SessionPage) {
 			</button>
 		</form>
 	</div>
+}
+
+// sessionMobilePanel is the session page's fixed right sidebar. The web
+// dashboard only shows the conversation; the mobile app is where the user
+// talks to the agent, so the panel hands the session over to it with a QR
+// code of its deep link.
+templ sessionMobilePanel(p SessionPage) {
+	<aside class="session-side-panel" aria-label="Session sidebar">
+		if p.MobileURL != "" {
+			<section class="mobile-handoff" aria-labelledby="mobile-handoff-title">
+				<h2 id="mobile-handoff-title" class="text-sm font-semibold">Continue on mobile</h2>
+				<p class="text-xs text-muted-foreground">Scan with your phone’s camera to open this session in the Mobius app.</p>
+				if p.MobileQR != "" {
+					<div class="mobile-handoff-qr" title={ p.MobileURL }>
+						@templ.Raw(p.MobileQR)
+					</div>
+				}
+				<a class="mobile-handoff-link" href={ templ.SafeURL(p.MobileURL) }>{ p.MobileURL }</a>
+			</section>
+		}
+	</aside>
+}
+
+// chatReadOnly sits over the end of the transcript, on a fade, and says that
+// the conversation continues on the phone. Narrow screens, which have no
+// side panel, get a link that opens the app.
+templ chatReadOnly(p SessionPage) {
+	<div class="chat-readonly">
+		<p class="chat-readonly-note" role="note">
+			<span class="chat-readonly-icon" aria-hidden="true">
+				@phoneIcon()
+			</span>
+			<span class="min-w-0">
+				<span class="font-medium text-foreground">This chat is read-only on the web.</span>
+				Use your mobile to continue.
+			</span>
+			if p.MobileURL != "" {
+				<a class="chat-readonly-open" href={ templ.SafeURL(p.MobileURL) }>Open app</a>
+			}
+		</p>
+	</div>
+}
+
+templ phoneIcon() {
+	<svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.5"></rect><path d="M10.5 18.5h3"></path></svg>
 }
 
 // sessionMetrics charts the sandbox's CPU and memory over the last few
@@ -235,7 +284,7 @@ templ SessionStatus(p SessionPage) {
 				<form class="session-profile-form" method="post" action={ sessionPath(p, "/profile") }>
 					<label class="label" for="session-failed-profile">LLM profile</label>
 					<div class="flex flex-wrap items-center gap-2">
-						@profileSelect(p, "session-failed-profile", "")
+						@profileSelect(p, "session-failed-profile")
 						<button class="btn" data-variant="outline" type="submit">Switch profile</button>
 					</div>
 				</form>
@@ -248,19 +297,9 @@ templ SessionStatus(p SessionPage) {
 }
 
 // profileSelect lists the LLM profiles the session can run on, with the
-// current one selected. form names the form it submits with, if not its own;
-// the composer's select is then disabled while the agent works.
-templ profileSelect(p SessionPage, id, form string) {
-	<select
-		id={ id }
-		class="select session-profile-select"
-		name="profile"
-		if form != "" {
-			form={ form }
-			data-current={ p.ProfileID }
-			x-bind:disabled="starting || running || switching"
-		}
-	>
+// current one selected.
+templ profileSelect(p SessionPage, id string) {
+	<select id={ id } class="select session-profile-select" name="profile">
 		if !hasProfile(p.Profiles, p.ProfileID) {
 			<option value="" selected disabled>Unavailable profile</option>
 		}
@@ -279,9 +318,9 @@ func hasProfile(options []ProfileOption, id string) bool {
 	return false
 }
 
-// sessionChat is the conversation with the session's harness. The page
-// renders the stored transcript; session.js then follows the session's event
-// stream and keeps the composer in step with the running turn.
+// sessionChat is the conversation with the session's harness, read-only:
+// messages are sent from the mobile app. The page renders the stored
+// transcript; session.js then follows the session's event stream.
 templ sessionChat(p SessionPage) {
 	<section
 		class="chat"
@@ -324,14 +363,14 @@ templ sessionChat(p SessionPage) {
 					>
 						<p class="font-medium">
 							if p.Chat.Enabled {
-								Ask the agent to work on this project
+								No messages yet
 							} else {
 								Conversations are coming
 							}
 						</p>
 						<p class="text-sm text-muted-foreground">
 							if p.Chat.Enabled {
-								It works in its own isolated sandbox on { p.Branch }. Its messages, tool calls and edits show up here as it works.
+								Send the agent a message from the Mobius app. It works in its own isolated sandbox on { p.Branch }, and its messages, tool calls and edits show up here as it works.
 							} else {
 								This server can't hold conversations yet. Once it can, the harness's messages, tool calls and edits show up here.
 							}
@@ -355,98 +394,7 @@ templ sessionChat(p SessionPage) {
 			</p>
 		</div>
 		<button class="btn chat-jump" data-variant="secondary" data-size="sm" type="button" x-show="detached" x-cloak x-on:click="jumpToEnd">Jump to latest</button>
-		<form class="chat-composer" method="post" action={ sessionPath(p, "/messages") } x-on:submit.prevent="send">
-			if p.Chat.Notice != "" {
-				<p class="chat-error" role="alert" data-chat-notice>{ p.Chat.Notice }</p>
-			}
-			<p class="chat-error" role="alert" x-show="error" x-text="error" x-cloak></p>
-			<div class="chat-box">
-				<label class="sr-only" for="chat-input">Message</label>
-				<textarea
-					id="chat-input"
-					class="chat-input"
-					name="text"
-					rows="1"
-					maxlength="16000"
-					required
-					placeholder="Ask the agent anything…"
-					x-ref="input"
-					x-on:keydown.enter="submitOnEnter"
-					x-on:input="autosize"
-					if !p.Chat.Enabled {
-						disabled
-					}
-				></textarea>
-				<div class="chat-toolbar">
-					if len(p.Profiles) > 0 {
-						<label class="sr-only" for="chat-profile">LLM profile</label>
-						<div class="chat-chip" data-chip="model" data-picker data-searchable title="The LLM profile the next message runs on" x-on:change="changeSetting">
-							<svg class="chat-chip-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2z"></path><path d="M19 17v4M17 19h4"></path></svg>
-							@profileSelect(p, "chat-profile", "chat-profile-form")
-							@chatPicker("Search profiles", "LLM profile")
-							<noscript>
-								<button class="btn" data-variant="ghost" data-size="sm" type="submit" form="chat-profile-form">Switch</button>
-							</noscript>
-						</div>
-					}
-					<label class="sr-only" for="chat-approval">Approvals</label>
-					<div class="chat-chip" data-chip="approval" data-picker title="Whether the agent asks before running commands or editing files" x-on:change="changeSetting">
-						<svg class="chat-chip-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.4-3 7.9-7 9-4-1.1-7-4.6-7-9V6z"></path></svg>
-						<select
-							id="chat-approval"
-							class="select session-profile-select"
-							name="approval"
-							form="chat-approval-form"
-							data-current={ p.Approval }
-							x-bind:disabled="starting || running || switching"
-						>
-							<option value="auto" selected?={ p.Approval != "ask" } data-detail="Runs commands and edits files on its own" data-tone="queued">Run without asking</option>
-							<option value="ask" selected?={ p.Approval == "ask" } data-detail="Asks you before each command or file edit" data-tone="ready">Ask before acting</option>
-						</select>
-						@chatPicker("", "Approvals")
-						<noscript>
-							<button class="btn" data-variant="ghost" data-size="sm" type="submit" form="chat-approval-form">Set</button>
-						</noscript>
-					</div>
-					<button
-						class="btn chat-send"
-						data-size="icon"
-						type="submit"
-						aria-label="Send"
-						title="Send"
-						x-show="idle"
-						x-bind:disabled="starting || sending"
-						if p.Chat.Running {
-							x-cloak
-						}
-						if !p.Chat.Enabled || p.Status == SessionStarting {
-							disabled
-						}
-					>
-						<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"></path></svg>
-					</button>
-					<button
-						class="btn chat-send"
-						data-size="icon"
-						type="submit"
-						aria-label="Stop"
-						title="Stop"
-						formaction={ sessionPath(p, "/cancel") }
-						formnovalidate
-						x-show="running"
-						x-on:click.prevent="stop"
-						if !p.Chat.Running {
-							x-cloak
-						}
-					>
-						<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="3"></rect></svg>
-					</button>
-				</div>
-			</div>
-			<p class="chat-hint" x-show="hint" x-text="hint" x-cloak></p>
-		</form>
-		<form id="chat-profile-form" method="post" action={ sessionPath(p, "/profile") }></form>
-		<form id="chat-approval-form" method="post" action={ sessionPath(p, "/approval") }></form>
+		@chatReadOnly(p)
 		<form id="chat-permission-form" method="post" action={ sessionPath(p, "/permission") } x-on:submit.prevent="answer"></form>
 		<template data-chat-stream={ ChatAgent }>
 			<li class="chat-item" data-kind={ ChatAgent } data-streaming>
@@ -464,34 +412,4 @@ templ sessionChat(p SessionPage) {
 	</section>
 	<script src="/web/assets/session.js" defer></script>
 	<script src="/web/assets/alpine.min.js" defer></script>
-}
-
-// chatPicker is the composer's menu for a setting chip. Without scripts the
-// chip's native select shows instead; session.js builds the options from that
-// select, sets it when the user chooses and lets its change event save the
-// setting. search names the search box's placeholder; empty leaves it out.
-templ chatPicker(search, label string) {
-	<button
-		class="chat-picker-trigger"
-		type="button"
-		aria-haspopup="listbox"
-		aria-expanded="false"
-		aria-label={ label }
-		x-bind:disabled="starting || running || switching"
-		data-picker-trigger
-		hidden
-	>
-		<span class="chat-picker-value" data-picker-value></span>
-		<svg class="chat-picker-chevron" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
-	</button>
-	<div class="chat-picker-panel" data-picker-panel hidden>
-		if search != "" {
-			<div class="chat-picker-search">
-				<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-				<input type="text" role="combobox" aria-autocomplete="list" aria-expanded="true" autocomplete="off" spellcheck="false" placeholder={ search } aria-label={ search } data-picker-search/>
-			</div>
-		}
-		<ul class="chat-picker-list" role="listbox" aria-label={ label } tabindex="-1" data-picker-list></ul>
-		<p class="chat-picker-empty" data-picker-empty hidden>No matches</p>
-	</div>
 }

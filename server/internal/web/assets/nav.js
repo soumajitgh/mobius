@@ -27,31 +27,17 @@
   document.addEventListener('toggle', event => {
     const menu = event.target;
     if (!(menu instanceof HTMLElement) || !menu.classList.contains('admin-nav-menu') || event.newState !== 'open') return;
-    const bottom = menu.getBoundingClientRect().bottom;
+    const { left, bottom } = menu.getBoundingClientRect();
+    if (left < edge) {
+      menu.style.right = 'auto';
+      menu.style.left = edge + 'px';
+    }
     if (bottom > window.innerHeight - edge) {
       const top = Number(menu.dataset.anchorTop) - gap - menu.offsetHeight;
       menu.style.top = `${Math.max(edge, top)}px`;
     }
-    menu.querySelector('[role="menuitem"]')?.focus();
+    menu.querySelector('input[type="search"], [role="menuitem"], [aria-pressed="true"]')?.focus();
   }, true);
-
-  // Fold a project's sessions. The folded projects go in a cookie, so the
-  // server renders the next page the same way without a flash.
-  const foldedCookie = 'mobius_nav_folded';
-  document.addEventListener('click', event => {
-    const toggle = event.target.closest?.('[data-fold]');
-    if (!toggle) return;
-    const list = document.getElementById(toggle.getAttribute('aria-controls'));
-    if (!list) return;
-    const open = toggle.getAttribute('aria-expanded') !== 'true';
-    toggle.setAttribute('aria-expanded', String(open));
-    toggle.title = open ? 'Hide sessions' : 'Show sessions';
-    list.hidden = !open;
-    const folded = Array.from(document.querySelectorAll('[data-fold][aria-expanded="false"]'), t => t.dataset.fold);
-    document.cookie = folded.length
-      ? `${foldedCookie}=${folded.join('.')}; path=/web; max-age=31536000; samesite=lax`
-      : `${foldedCookie}=; path=/web; max-age=0; samesite=lax`;
-  });
 
   // Fold the sidebar to a rail of icons on wide screens. The state goes in a
   // cookie, so the server renders the next page the same way.
@@ -118,9 +104,12 @@
     if (message && !window.confirm(message)) event.preventDefault();
   });
 
-  // Star or unstar a session in place and pin/unpin it in the sidebar.
+  // Star or unstar a session in place and move it between the sidebar's
+  // pinned and recent sessions.
   // Without JavaScript, the same form submits normally and redirects back.
-  function syncStarUI(sessionID, projectID, starred) {
+  document.addEventListener('mobius:star', event => syncStarUI(event.detail.id, event.detail.starred));
+
+  function syncStarUI(sessionID, starred) {
     const state = String(starred);
     const next = String(!starred);
     const selector = `[data-star-form][data-session-id="${CSS.escape(sessionID)}"]`;
@@ -132,7 +121,7 @@
         headerBtn.dataset.starred = state;
         headerBtn.setAttribute('aria-pressed', state);
         headerBtn.setAttribute('aria-label', starred ? 'Unstar session' : 'Star session');
-        headerBtn.title = starred ? 'Unpin from project' : 'Pin to top of project';
+        headerBtn.title = starred ? 'Unpin from the sidebar' : 'Pin to the top of the sidebar';
       }
       const menuBtn = form.querySelector('.admin-nav-star-item');
       if (menuBtn) {
@@ -158,20 +147,26 @@
     const sr = row.querySelector('[data-session-sr-star]');
     if (sr) sr.textContent = starred ? ', Pinned' : '';
 
-    const list = projectID ? document.getElementById(`nav-sessions-${projectID}`) : row.parentElement;
-    if (!list || row.parentElement !== list) return;
-    if (starred) {
-      list.prepend(row);
+    // Pinned sessions sit above the recent ones; both lists keep the most
+    // recently active first. A session older than every loaded recent one
+    // leaves the list: it comes back with a later page.
+    const pinned = document.getElementById('nav-pinned');
+    const recent = document.getElementById('nav-recent');
+    if (!pinned || !recent) return;
+    const target = starred ? pinned : recent;
+    const activity = Number(row.dataset.activity) || 0;
+    const after = Array.from(target.querySelectorAll(':scope > .admin-nav-session-row')).find(
+      el => el !== row && (Number(el.dataset.activity) || 0) < activity,
+    );
+    if (after) {
+      target.insertBefore(row, after);
+    } else if (target.querySelector(':scope > .admin-nav-more-row')) {
+      row.remove();
     } else {
-      const firstUnstarred = Array.from(list.children).find(
-        el => el !== row && el.dataset.starred !== 'true',
-      );
-      if (firstUnstarred) {
-        list.insertBefore(row, firstUnstarred);
-      } else {
-        list.append(row);
-      }
+      target.append(row);
     }
+    const section = pinned.closest('[data-nav-pinned]');
+    if (section) section.hidden = pinned.childElementCount === 0;
   }
 
   document.addEventListener('submit', async event => {
@@ -194,7 +189,7 @@
         return;
       }
       const data = await response.json();
-      syncStarUI(form.dataset.sessionId || '', form.dataset.projectId || '', Boolean(data.starred));
+      syncStarUI(form.dataset.sessionId || '', Boolean(data.starred));
     } catch {
       form.submit();
     } finally {
@@ -213,7 +208,7 @@
 
   function applySidebarStatuses(states) {
     if (!states || typeof states !== 'object') return;
-    document.querySelectorAll('.admin-nav-session-row[data-session-id]').forEach(row => {
+    document.querySelectorAll('.admin-nav-session-row[data-session-id], .session-line[data-session-id]').forEach(row => {
       const id = row.dataset.sessionId;
       const state = id ? states[id] : null;
       if (!state) return;
@@ -222,13 +217,18 @@
         if (dot.dataset.status !== state.status) dot.dataset.status = state.status;
         if (state.label && dot.title !== state.label) dot.title = state.label;
       }
+      const start = row.querySelector('[data-start] button');
+      if (start) {
+        start.disabled = state.status !== 'idle' && state.status !== 'failed';
+        start.title = start.disabled ? state.label : 'Start sandbox';
+      }
       const sr = row.querySelector('[data-session-sr-status]');
       if (sr && state.label) {
         const nextSR = `, ${state.label}`;
         if (sr.textContent !== nextSR) sr.textContent = nextSR;
       }
       if (state.title) {
-        const label = row.querySelector('.admin-nav-session .truncate');
+        const label = row.querySelector('[data-session-title]');
         if (label && label.textContent !== state.title) label.textContent = state.title;
         const rename = row.querySelector('[data-rename-action]');
         if (rename && rename.dataset.renameTitle !== state.title) {

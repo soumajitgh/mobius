@@ -106,8 +106,27 @@ type ChartSeries struct {
 	Slot  int
 }
 
+templ monitorControls(view Monitoring) {
+	<div class="monitor-controls">
+		<span class="live-indicator" data-live-indicator data-state="connecting" hidden>
+			<span class="live-dot" aria-hidden="true"></span>
+			<span data-live-label>Connecting</span>
+		</span>
+		<nav class="range-tabs" aria-label="Time range">
+			for _, option := range view.Ranges {
+				<a
+					href={ templ.SafeURL(option.Href) }
+					if option.Current {
+						aria-current="page"
+					}
+				>{ option.Label }</a>
+			}
+		</nav>
+	</div>
+}
+
 templ MonitoringPage(view Monitoring) {
-	@components.AdminLayout("Monitoring", "monitoring") {
+	@components.AdminHeaderLayout("Monitoring", "monitoring", nil, monitorControls(view)) {
 		<div
 			class="monitor"
 			data-monitor
@@ -117,28 +136,6 @@ templ MonitoringPage(view Monitoring) {
 				data-live
 			}
 		>
-			<div class="monitor-toolbar">
-				<div class="min-w-0">
-					<h2 class="text-base font-semibold tracking-tight">Resource usage</h2>
-					<p class="mt-0.5 text-sm text-muted-foreground">CPU and memory of this host and its session sandboxes.</p>
-				</div>
-				<div class="monitor-controls">
-					<span class="live-indicator" data-live-indicator data-state="connecting" hidden>
-						<span class="live-dot" aria-hidden="true"></span>
-						<span data-live-label>Connecting</span>
-					</span>
-					<nav class="range-tabs" aria-label="Time range">
-						for _, option := range view.Ranges {
-							<a
-								href={ templ.SafeURL(option.Href) }
-								if option.Current {
-									aria-current="page"
-								}
-							>{ option.Label }</a>
-						}
-					</nav>
-				</div>
-			</div>
 			@MonitorSummaryRegion(view.Summary)
 			if view.Summary.Available {
 				<section class="monitor-grid" aria-label="Host charts">

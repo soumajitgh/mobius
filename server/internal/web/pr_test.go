@@ -16,22 +16,18 @@ func TestSessionPRUIAndWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	newSession := "/web/projects/" + p.ID + "/sessions"
-	w := f.request(http.MethodPost, newSession, f.first, nil, false)
-	if w.Code != http.StatusSeeOther {
-		t.Fatalf("create session returned %d", w.Code)
-	}
-	location := w.Header().Get("Location")
-	f.waitFor(t, location+"/status", "Session ready")
+	location := newSession(t, f, p.ID)
 
-	// Chat tab renders the flush right-side collapsible Git & PR panel with
-	// icon-only rail and HTMX auto-load for the PR draft.
+	// The Chat tab's right sidebar holds only the hand-off to the mobile app,
+	// not Git.
 	page := f.request(http.MethodGet, location, f.first, nil, false)
 	expect(t, page, http.StatusOK, `class="chat-workspace"`)
-	expect(t, page, http.StatusOK, `id="session-git-panel"`)
-	expect(t, page, http.StatusOK, `class="git-panel-rail"`)
-	expect(t, page, http.StatusOK, `data-git-panel-toggle`)
-	expect(t, page, http.StatusOK, `hx-get="`+location+`/pr"`)
+	expect(t, page, http.StatusOK, `<aside class="session-side-panel" aria-label="Session sidebar">`)
+	for _, gone := range []string{`id="session-git-panel"`, `data-git-panel-toggle`, `hx-get="` + location + `/pr"`} {
+		if strings.Contains(page.Body.String(), gone) {
+			t.Fatalf("the session page still renders %q", gone)
+		}
+	}
 
 	// Changes tab toolbar also surfaces Create PR.
 	diff := f.request(http.MethodGet, location+"/changes/diff", f.first, nil, true)
@@ -79,12 +75,7 @@ func TestSessionPRNoticeMatchesProjectProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := f.request(http.MethodPost, "/web/projects/"+p.ID+"/sessions", f.first, nil, false)
-	if w.Code != http.StatusSeeOther {
-		t.Fatalf("create session returned %d", w.Code)
-	}
-	location := w.Header().Get("Location")
-	f.waitFor(t, location+"/status", "Session ready")
+	location := newSession(t, f, p.ID)
 
 	dialog := f.request(http.MethodGet, location+"/pr", f.first, nil, true)
 	expect(t, dialog, http.StatusOK, "Connect a GitLab token in")

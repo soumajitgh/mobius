@@ -18,8 +18,12 @@ type MoreSettingsView struct {
 	GitEmailError  string
 }
 
+templ accountActions() {
+	<button class="btn" data-size="sm" type="submit" form="account-form">Save changes</button>
+}
+
 templ MoreSettings(view MoreSettingsView) {
-	@components.AdminLayout("More settings", "settings") {
+	@components.AdminHeaderLayout("More settings", "settings", nil, accountActions()) {
 		<div class="settings-content">
 			<section id="account" class="settings-section" aria-labelledby="account-title" tabindex="-1">
 				<header class="settings-section-header">
@@ -28,7 +32,7 @@ templ MoreSettings(view MoreSettingsView) {
 						<p class="mt-1 text-sm text-muted-foreground">Commits created inside session sandboxes default to your account name and email. Set an override below if you want commits to use a different Git identity.</p>
 					</div>
 				</header>
-				<form method="post" action="/web/settings/account" class="grid gap-4">
+				<form method="post" action="/web/settings/account" id="account-form" class="grid gap-4">
 					@fieldError("account-error", view.Error)
 					if view.Saved {
 						<p class="text-sm text-muted-foreground" role="status">Account and Git author settings saved.</p>
@@ -99,9 +103,6 @@ templ MoreSettings(view MoreSettingsView) {
 							@fieldError("git-author-email-error", view.GitEmailError)
 							<span class="text-xs text-muted-foreground">Leave blank to use your account email (or enter a provider noreply address).</span>
 						</label>
-					</div>
-					<div>
-						<button class="btn" type="submit">Save changes</button>
 					</div>
 				</form>
 			</section>

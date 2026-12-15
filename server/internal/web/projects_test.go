@@ -3,6 +3,8 @@ package web_test
 import (
 	"context"
 	"database/sql"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -55,6 +57,50 @@ func (p *projectServices) admin() web.Projects {
 	return web.Projects{Manager: p.manager, Sessions: p.sessions, Conversations: p.chat}
 }
 
+// newSession starts a session in the project, as the mobile app does, and
+// waits until it is ready. It returns the session's page.
+func newSession(t *testing.T, f fixture, projectID string) string {
+	t.Helper()
+	s, err := f.builds.sessions.Create(t.Context(), session.CreateRequest{ProjectID: projectID, OwnerID: f.first.owner, ProfileID: "builder"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	location := "/web/projects/" + projectID + "/sessions/" + s.ID
+	f.waitFor(t, location+"/status", "Session ready")
+	return location
+}
+
+func TestAdminCannotCreate(t *testing.T) {
+	f := newFixture(t, nil, withProjects)
+	saveProfile(t, f)
+	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Projects and sessions are created in the mobile app, not on the web.
+	for _, c := range []struct{ method, path string }{
+		{"GET", "/web/projects/new"},
+		{"GET", "/web/projects/new/repositories"},
+		{"POST", "/web/projects"},
+		{"POST", "/web/projects/" + p.ID + "/sessions"},
+	} {
+		if w := f.request(c.method, c.path, f.first, url.Values{"name": {"x"}}, false); w.Code != 404 && w.Code != 405 {
+			t.Errorf("%s %s returned %d", c.method, c.path, w.Code)
+		}
+	}
+	if projects, _ := f.builds.manager.List(t.Context()); len(projects) != 1 {
+		t.Fatalf("the web created a project: %d projects", len(projects))
+	}
+	for _, path := range []string{"/web/", "/web/projects"} {
+		body := f.request("GET", path, f.first, nil, false).Body.String()
+		for _, gone := range []string{"New session", "New project", `href="/web/projects/new"`, `action="/web/projects/` + p.ID + `/sessions"`} {
+			if strings.Contains(body, gone) {
+				t.Errorf("%s still offers %q", path, gone)
+			}
+		}
+	}
+}
+
 func saveProfile(t *testing.T, f fixture) {
 	t.Helper()
 	if _, err := f.sdk.SaveAPIKey(t.Context(), f.first.owner, llm.APIKeyInput{ID: "openai-main", Name: "OpenAI", Provider: "openai", Key: "example-valid-key"}); err != nil {
@@ -62,126 +108,6 @@ func saveProfile(t *testing.T, f fixture) {
 	}
 	if err := f.sdk.SaveProfile(t.Context(), f.first.owner, llm.Profile{ID: "builder", Name: "Builder", ConnectionID: "openai-main", Model: "gpt-5"}); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestAdminNewProjectPicker(t *testing.T) {
-	f := newFixture(t, nil, withProjects)
-	const page = "/web/projects/new"
-
-	// Without a connected provider only the URL source is offered, without tabs.
-	w := f.request("GET", page, f.first, nil, false)
-	expect(t, w, 200, `name="repository_url"`)
-	expect(t, w, 200, "connect a Git provider</a>")
-	expect(t, w, 200, `aria-label="New project" title="New project" aria-current="page"`)
-	expect(t, w, 200, "Create your first project")
-	for _, hidden := range []string{"source-tabs", "GitLab", "Bitbucket", "Soon"} {
-		if strings.Contains(w.Body.String(), hidden) {
-			t.Fatalf("picker offered %q without a connected provider", hidden)
-		}
-	}
-	expect(t, f.request("GET", page+"?source=github", f.first, nil, false), 200, `name="source" value="url"`)
-	expect(t, f.request("GET", page+"/repositories?source=github", f.first, nil, true), 404, "")
-
-	if _, err := f.git.Connect(t.Context(), f.first.owner, gitprovider.GitHub, gitToken); err != nil {
-		t.Fatal(err)
-	}
-	saveProfile(t, f)
-	w = f.request("GET", page, f.first, nil, false)
-	expect(t, w, 200, `role="combobox"`)
-	expect(t, w, 200, `name="switch" value="github"`)
-	expect(t, w, 200, `name="switch" value="url"`)
-	if strings.Count(w.Body.String(), `aria-pressed="true"`) != 1 || strings.Count(w.Body.String(), `aria-pressed="false"`) != 1 {
-		t.Fatal("picker did not mark exactly the GitHub tab as selected")
-	}
-	expect(t, w, 200, "Recently updated")
-	if strings.Contains(w.Body.String(), "GitLab") || strings.Contains(w.Body.String(), "repo-monogram") {
-		t.Fatal("picker offered an unconnected provider or letter tiles")
-	}
-	expect(t, w, 200, `name="pick" value="octocat/website"`)
-	expect(t, w, 200, `title="Updated 3h ago">3h ago</span>`)
-	if strings.Contains(w.Body.String(), "<script>alert") {
-		t.Fatal("repository description was not escaped")
-	}
-
-	// Live search returns only the options list.
-	w = f.request("GET", page+"/repositories?source=github&query=mob", f.first, nil, true)
-	expect(t, w, 200, `id="repository-options"`)
-	expect(t, w, 200, "1 match")
-	if strings.Contains(w.Body.String(), "website") || strings.Contains(w.Body.String(), "<html") {
-		t.Fatal("search returned unrelated content")
-	}
-	expect(t, f.request("GET", page+"/repositories?source=github&query=zzz", f.first, nil, true), 200, "No repositories match")
-
-	// Picking re-renders the form fragment with the repository selected and named.
-	w = f.request("GET", page+"?source=github&pick=octocat/mobius&description=Keep+me", f.first, nil, true)
-	expect(t, w, 200, `name="repository" value="octocat/mobius"`)
-	expect(t, w, 200, `name="name" value="mobius"`)
-	expect(t, w, 200, `placeholder="main (default)"`)
-	expect(t, w, 200, "Keep me")
-	if strings.Contains(w.Body.String(), "<html") {
-		t.Fatal("HTMX refresh returned the whole page")
-	}
-	// Changing the repository clears the choice; switching source clears it too.
-	expect(t, f.request("GET", page+"?source=github&repository=octocat/mobius&pick=", f.first, nil, true), 200, `role="combobox"`)
-	expect(t, f.request("GET", page+"?source=github&repository=octocat/mobius&switch=url", f.first, nil, true), 200, `name="repository_url"`)
-	expect(t, f.request("GET", page+"?source=github&pick=octocat/hidden", f.first, nil, true), 200, "The saved GitHub token cannot read this repository.")
-	// Providers that are not connected fall back to the first connected one.
-	expect(t, f.request("GET", page+"?source=gitlab", f.first, nil, false), 200, `name="source" value="github"`)
-}
-
-func TestAdminCreateProject(t *testing.T) {
-	f := newFixture(t, nil, withProjects)
-	if _, err := f.git.Connect(t.Context(), f.first.owner, gitprovider.GitHub, gitToken); err != nil {
-		t.Fatal(err)
-	}
-	saveProfile(t, f)
-
-	invalid := []struct {
-		values url.Values
-		text   string
-	}{
-		{url.Values{"source": {"github"}}, "Choose a repository."},
-		{url.Values{"source": {"url"}, "repository_url": {"http://example.com/a.git"}}, "Enter an HTTPS Git URL"},
-		{url.Values{"source": {"url"}, "repository_url": {"https://user:pw@example.com/a.git"}}, "Remove credentials"},
-		{url.Values{"source": {"github"}, "repository": {"octocat/mobius"}, "branch": {"bad..branch"}}, "Enter a valid branch name."},
-	}
-	for _, c := range invalid {
-		expect(t, f.request("POST", "/web/projects", f.first, c.values, false), 422, c.text)
-	}
-	projects, _ := f.builds.manager.List(t.Context())
-	if len(projects) != 0 {
-		t.Fatalf("invalid forms created %d projects", len(projects))
-	}
-
-	w := f.request("POST", "/web/projects", f.first, url.Values{
-		"source": {"github"}, "repository": {"octocat/mobius"}, "name": {""}, "branch": {"trunk"},
-		"profile": {"builder"}, "setup": {"Needs Go"},
-	}, false)
-	projects, _ = f.builds.manager.List(t.Context())
-	if w.Code != 303 || len(projects) != 1 || w.Header().Get("Location") != "/web/projects" {
-		t.Fatalf("create returned %d %q with %d projects", w.Code, w.Header().Get("Location"), len(projects))
-	}
-	p := projects[0]
-	if p.Name != "mobius" || p.RepositoryURL != "https://github.com/octocat/mobius.git" || p.DefaultBranch != "trunk" || p.SetupInstructions != "Needs Go" {
-		t.Fatalf("project = %+v", p)
-	}
-
-	// A URL source names the project after the repository.
-	w = f.request("POST", "/web/projects", f.first, url.Values{"source": {"url"}, "repository_url": {"https://gitlab.com/group/tool.git"}, "profile": {"builder"}}, true)
-	if w.Code != 200 || w.Header().Get("HX-Redirect") != "/web/projects" {
-		t.Fatalf("HTMX create returned %d %q", w.Code, w.Header().Get("HX-Redirect"))
-	}
-
-	// The sidebar lists both projects, ready for sessions.
-	page := f.request("GET", "/web/", f.first, nil, false)
-	expect(t, page, 200, `>mobius</span>`)
-	expect(t, page, 200, `>tool</span>`)
-	expect(t, page, 200, `<form method="post" action="/web/projects/`+p.ID+`/sessions">`)
-	list := f.request("GET", "/web/projects", f.first, nil, false)
-	expect(t, list, 200, "https://github.com/octocat/mobius.git")
-	if strings.Contains(list.Body.String(), `href="/web/projects/`+p.ID+`"`) {
-		t.Fatal("the projects page links to the removed project page")
 	}
 }
 
@@ -203,15 +129,15 @@ func TestAdminProjectPageRemoved(t *testing.T) {
 		}
 	}
 
-	// The sidebar shows the project as a heading with an actions menu, not a link.
-	page := f.request("GET", "/web/", f.first, nil, false)
+	// The projects page offers to delete the project; nothing links to the
+	// removed project page.
+	page := f.request("GET", "/web/projects", f.first, nil, false)
 	body := page.Body.String()
-	if strings.Contains(body, `href="`+path+`"`) {
-		t.Fatal("the sidebar links to the removed project page")
+	if strings.Contains(body, `href="`+path+`"`) || strings.Contains(f.request("GET", "/web/", f.first, nil, false).Body.String(), `href="`+path+`"`) {
+		t.Fatal("the dashboard links to the removed project page")
 	}
-	expect(t, page, 200, `popovertarget="project-menu-`+p.ID+`"`)
 	expect(t, page, 200, `<form method="post" action="`+path+`/delete" data-confirm=`)
-	expect(t, page, 200, `<input type="hidden" name="return" value="/web/">`)
+	expect(t, page, 200, `<input type="hidden" name="return" value="/web/projects">`)
 	for _, gone := range []string{"Retry build", "Rebuild sandbox", "admin-nav-status", path + "/provision"} {
 		if strings.Contains(body, gone) {
 			t.Fatalf("the sidebar still offers %q", gone)
@@ -231,17 +157,12 @@ func TestAdminDeleteProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := "/web/projects/" + p.ID
-	w := f.request("POST", path+"/sessions", f.first, nil, false)
-	location := w.Header().Get("Location")
-	if w.Code != 303 || !strings.HasPrefix(location, path+"/sessions/") {
-		t.Fatalf("create session returned %d %q", w.Code, location)
-	}
-	f.waitFor(t, location+"/status", "Session ready")
+	location := newSession(t, f, p.ID)
 
 	expect(t, f.request("POST", "/web/projects/000000000000/delete", f.first, nil, false), 404, "")
 
 	// Deleting from one of the project's own pages lands on the dashboard.
-	w = f.request("POST", path+"/delete", f.first, url.Values{"return": {location}}, false)
+	w := f.request("POST", path+"/delete", f.first, url.Values{"return": {location}}, false)
 	if w.Code != 303 || w.Header().Get("Location") != "/web/" {
 		t.Fatalf("delete returned %d %q", w.Code, w.Header().Get("Location"))
 	}
@@ -271,21 +192,6 @@ func TestAdminDeleteProject(t *testing.T) {
 	if w := f.request("POST", otherPath, f.first, url.Values{"return": {"/web/settings?tab=git"}}, false); w.Header().Get("Location") != "/web/settings?tab=git" {
 		t.Fatalf("delete returned to %q", w.Header().Get("Location"))
 	}
-}
-
-func TestAdminNewSessionNeedsProfile(t *testing.T) {
-	f := newFixture(t, nil, withProjects)
-	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "demo"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	w := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false)
-	if w.Code != 303 || w.Header().Get("Location") != "/web/projects?notice=profile" {
-		t.Fatalf("create session without a profile returned %d %q", w.Code, w.Header().Get("Location"))
-	}
-	page := f.request("GET", "/web/projects?notice=profile", f.first, nil, false)
-	expect(t, page, 200, "Add an LLM profile to start a session")
-	expect(t, page, 200, `href="/web/settings/llm-profiles/new"`)
 }
 
 type gitlabStub struct{}
@@ -320,7 +226,7 @@ func (gitlabStub) CloneURL(repo gitprovider.Repository) string {
 	return "https://gitlab.com/" + repo.String() + ".git"
 }
 
-func TestAdminMultiGitProviderDefaultAndProjectSelector(t *testing.T) {
+func TestAdminMultiGitProviderDefault(t *testing.T) {
 	f := newFixtureWithGit(t, nil, withProjects, nil, gitStub{}, gitlabStub{})
 	if _, err := f.git.Connect(t.Context(), f.first.owner, gitprovider.GitHub, gitToken); err != nil {
 		t.Fatal(err)
@@ -340,29 +246,124 @@ func TestAdminMultiGitProviderDefaultAndProjectSelector(t *testing.T) {
 		t.Fatalf("set default provider = %d %q", setDef.Code, setDef.Header().Get("Location"))
 	}
 	expect(t, f.request("GET", "/web/settings/git?default=gitlab", f.first, nil, false), 200, "Set as default Git provider.")
+}
 
-	// New project page defaults to GitLab (the default provider) and lists GitLab projects.
-	const page = "/web/projects/new"
-	w := f.request("GET", page, f.first, nil, false)
-	expect(t, w, 200, `name="source" value="gitlab"`)
-	expect(t, w, 200, `name="switch" value="gitlab"`)
-	expect(t, w, 200, `name="switch" value="github"`)
-	expect(t, w, 200, `name="switch" value="url"`)
-	expect(t, w, 200, `name="pick" value="acme/team/backend"`)
-	expect(t, w, 200, "Default")
-	expect(t, w, 200, "Manage providers")
-	expect(t, w, 200, `(@gluser on gitlab.com)`)
+func TestAdminProjectsSessionTable(t *testing.T) {
+	f := newFixture(t, nil, withProjects)
+	saveProfile(t, f)
+	create := func(name string) *project.Project {
+		p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	start := func(p *project.Project, title string) string {
+		location := newSession(t, f, p.ID)
+		if w := f.request("POST", location+"/rename", f.first, url.Values{"title": {title}}, false); w.Code != 303 {
+			t.Fatalf("rename returned %d", w.Code)
+		}
+		return location
+	}
+	demo, other := create("demo"), create("other")
+	alpha := start(demo, "Alpha fix")
+	beta := start(other, "Beta tests")
+	gamma := start(demo, "Gamma docs")
 
-	// Switching to GitHub dynamically updates the repository selector to GitHub repositories.
-	switched := f.request("GET", page+"?source=gitlab&switch=github", f.first, nil, true)
-	expect(t, switched, 200, `name="source" value="github"`)
-	expect(t, switched, 200, `name="pick" value="octocat/website"`)
-	if strings.Contains(switched.Body.String(), "acme/team/backend") {
-		t.Fatal("switching to GitHub kept GitLab repositories")
+	// Ignore the sidebar, which also links to these sessions.
+	results := func(path string) string {
+		t.Helper()
+		page := f.request("GET", path, f.first, nil, false)
+		expect(t, page, 200, `id="project-results"`)
+		_, body, _ := strings.Cut(page.Body.String(), `id="project-results"`)
+		return body
+	}
+	body := results("/web/projects")
+	for _, want := range []string{"3 sessions in 2 projects", "data-check-all", "data-check-session", `data-bulk="start"`, `data-bulk="delete"`, gamma + "/start", gamma + "/star", gamma + "/rename", gamma + "/delete", `popovertarget="list-menu-`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("session table missing %q", want)
+		}
+	}
+	for _, path := range []string{gamma, beta, alpha} {
+		var found bool
+		_, body, found = strings.Cut(body, `href="`+path+`"`)
+		if !found {
+			t.Fatalf("missing or out of order: %s", path)
+		}
+	}
+	body = results("/web/projects?q=GAMMA")
+	if !strings.Contains(body, gamma) || strings.Contains(body, alpha) || strings.Contains(body, beta) || !strings.Contains(body, "1 of 3 sessions in 1 project") {
+		t.Fatal("title search failed")
+	}
+	body = results("/web/projects?q=other")
+	if !strings.Contains(body, beta) || strings.Contains(body, alpha) {
+		t.Fatal("project search failed")
+	}
+	path := "/web/projects?project=" + demo.ID + "&sort=title"
+	body = results(path)
+	if strings.Contains(body, beta) || strings.Index(body, alpha) < 0 || strings.Index(body, alpha) >= strings.Index(body, gamma) {
+		t.Fatal("filter or title sort failed")
+	}
+	page := f.request("GET", path, f.first, nil, false)
+	expect(t, page, 200, `<option value="title" selected>Title (A–Z)</option>`)
+	expect(t, page, 200, `<option value="`+demo.ID+`" selected>demo</option>`)
+	body = results("/web/projects?sort=created-asc&project=unknown")
+	if !strings.Contains(body, beta) || strings.Index(body, alpha) < 0 || strings.Index(body, alpha) >= strings.Index(body, gamma) {
+		t.Fatal("unknown project filter or oldest first failed")
+	}
+	if !strings.Contains(results("/web/projects?q=nothing"), "Nothing matches") {
+		t.Fatal("missing empty state")
+	}
+	// A continuation includes only rows and preserves the global order.
+	next := f.request("GET", "/web/projects?page=1&sort=title", f.first, nil, true)
+	expect(t, next, 200, `href="`+beta+`"`)
+	if b := next.Body.String(); strings.Count(b, `class="session-list-row"`) != 2 || strings.Contains(b, alpha) || strings.Contains(b, `id="project-results"`) {
+		t.Fatal("unexpected continuation")
+	}
+	empty := create("empty")
+	body = results("/web/projects?view=projects")
+	for _, p := range []*project.Project{demo, other, empty} {
+		if !strings.Contains(body, "/web/projects/"+p.ID+"/delete") {
+			t.Fatalf("directory missing %s", p.Name)
+		}
+	}
+	if strings.Contains(body, `class="session-list-row"`) {
+		t.Fatal("directory includes session rows")
 	}
 
-	// Switching to Public URL swaps to the HTTPS URL field.
-	urlMode := f.request("GET", page+"?source=github&switch=url", f.first, nil, true)
-	expect(t, urlMode, 200, `name="source" value="url"`)
-	expect(t, urlMode, 200, `name="repository_url"`)
+	// HTMX asks for the results alone as the filters change.
+	fragment := f.request("GET", "/web/projects?q=beta", f.first, nil, true)
+	expect(t, fragment, 200, `<div id="project-results" class="project-results">`)
+	if strings.Contains(fragment.Body.String(), "<html") {
+		t.Fatal("the HTMX response rendered the whole page")
+	}
+}
+
+func TestSessionListActions(t *testing.T) {
+	f := newFixture(t, nil, withProjects)
+	saveProfile(t, f)
+	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := newSession(t, f, p.ID)
+	post := func(action string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "http://127.0.0.1"+path+action, nil)
+		req.Header.Set("Origin", "http://127.0.0.1")
+		req.Header.Set("Mobius-Nav", "1")
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.AddCookie(&http.Cookie{Name: "mobius_access", Value: f.first.token})
+		rec := httptest.NewRecorder()
+		f.router.ServeHTTP(rec, req)
+		return rec
+	}
+	id := path[strings.LastIndex(path, "/")+1:]
+	if f.builds.sessions.Live(id) {
+		expect(t, post("/start"), 409, "")
+	} else {
+		expect(t, post("/start"), 204, "")
+		f.waitFor(t, path+"/status", "Session ready")
+	}
+	expect(t, post("/delete"), 204, "")
+	expect(t, post("/start"), 404, "")
 }

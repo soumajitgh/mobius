@@ -63,8 +63,17 @@ type GitSettings struct {
 
 const gitDialogID = "git-provider-dialog"
 
+templ gitActions(git GitSettings) {
+	if git.CanAdd {
+		@gitDialogTrigger("/web/settings/git/new", "btn w-fit", "") {
+			@plusIcon()
+			Add provider
+		}
+	}
+}
+
 templ GitSettingsPage(git GitSettings) {
-	@components.AdminLayout("Git providers", "settings/git") {
+	@components.AdminHeaderLayout("Git providers", "settings/git", nil, gitActions(git)) {
 		<script src="/web/assets/dialog.js" defer></script>
 		<div class="settings-content">
 			@GitProviders(git)
@@ -81,19 +90,7 @@ templ GitUnavailable() {
 }
 
 templ GitProviders(git GitSettings) {
-	<section id="git-providers" class="settings-section" aria-labelledby="git-providers-title" tabindex="-1">
-		<header class="settings-section-header">
-			<div>
-				<h2 id="git-providers-title" class="text-base font-semibold tracking-tight">Connected providers</h2>
-				<p class="mt-1 text-sm text-muted-foreground">Connect access tokens for GitHub, GitLab, or Gitea (including self-hosted instances) to browse repositories, clone private repos, push branches, and sync pull or merge requests.</p>
-			</div>
-			if git.CanAdd {
-				@gitDialogTrigger("/web/settings/git/new", "btn w-fit", "") {
-					@plusIcon()
-					Add provider
-				}
-			}
-		</header>
+	<section id="git-providers" class="settings-section" aria-label="Connected providers" tabindex="-1">
 		if len(git.Connections) == 0 {
 			<div class="settings-empty">
 				<h3 class="text-sm font-medium">No Git providers connected</h3>

@@ -5,31 +5,6 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/web/templates/components"
 )
 
-// SourceURL is the repository source for any public HTTPS remote.
-const SourceURL = "url"
-
-// ProjectSource is a tab in the repository picker: a connected Git provider or a URL.
-type ProjectSource struct {
-	ID      string
-	Name    string
-	Login   string
-	Host    string
-	Default bool
-}
-
-type RepositoryOption struct {
-	FullName      string
-	CloneURL      string
-	Owner         string
-	Name          string
-	Description   string
-	DefaultBranch string
-	Updated       string
-	Private       bool
-	Archived      bool
-	Fork          bool
-}
-
 type ProfileOption struct {
 	ID    string
 	Label string
@@ -38,420 +13,289 @@ type ProfileOption struct {
 	Model string
 }
 
-type NewProjectForm struct {
-	Sources       []ProjectSource
-	Source        ProjectSource
-	Query         string
-	Options       []RepositoryOption
-	OptionsError  string
-	Selected      *RepositoryOption
-	RepositoryURL string
-	Name          string
-	Branch        string
-	Description   string
-	Setup         string
-
-	Error           string
-	RepositoryError string
-	NameError       string
-	BranchError     string
+templ searchIcon() {
+	<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="session-filter-icon" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
 }
 
-const newProjectPath = "/web/projects/new"
+// ProjectsView holds the filters and the first page of results.
+type ProjectsView struct {
+	SessionsEnabled bool
+	Query           string
+	Project         string
+	Sort            string
+	// Options are every project, for the project filter.
+	Options []ProjectOption
+	Results ProjectResults
+}
 
-templ NewProject(form NewProjectForm) {
-	@components.AdminLayout("New project", "projects/new") {
-		<div class="project-page">
-			<header class="grid gap-1">
-				<h2 class="text-xl font-semibold tracking-tight">Create a project</h2>
-				<p class="text-sm text-muted-foreground">Pick a repository. Each session clones it into its own sandbox and runs the repository’s .mobius/setup.sh, if it has one.</p>
-			</header>
-			@NewProjectFields(form)
-		</div>
+// ProjectOption is a project in the project filter.
+type ProjectOption struct {
+	ID   string
+	Name string
+}
+
+// Session orders.
+const (
+	SortActivity       = "activity"
+	SortActivityOldest = "activity-asc"
+	SortCreated        = "created"
+	SortCreatedOldest  = "created-asc"
+	SortTitle          = "title"
+	SortProject        = "project"
+)
+
+// SortOption is an order the projects page offers.
+type SortOption struct {
+	Value string
+	Label string
+}
+
+// SessionSorts lists the available orders, default first.
+var SessionSorts = []SortOption{
+	{SortActivity, "Recently active"},
+	{SortActivityOldest, "Least recently active"},
+	{SortCreated, "Newest"},
+	{SortCreatedOldest, "Oldest"},
+	{SortTitle, "Title (A–Z)"},
+	{SortProject, "Project (A–Z)"},
+}
+
+type ProjectResults struct {
+	Directory, CanStar               bool
+	Total, ProjectCount, AllSessions int
+	Rows                             []SessionRow
+	Projects                         []ProjectRow
+	More                             string
+}
+
+type ProjectRow struct {
+	ID, Name, Repository string
+	Sessions             int
+}
+
+type SessionRow struct {
+	ID, Title, Href                 string
+	Project, ProjectID              string
+	StarAction, RenameAction        string
+	Status, StatusLabel             string
+	Starred                         bool
+	Activity, ActivityTime, Created string
+	PRNumber                        int
+	PRState                         string
+}
+
+const projectsListPath = "/web/projects"
+
+templ Projects(view ProjectsView) {
+	@components.AdminHeaderLayout("Projects", "projects", projectTabs(view), projectFilters(view)) {
+		<section class="projects-page min-w-0">
+			if len(view.Options) == 0 {
+				<p class="text-sm text-muted-foreground">Create a project in the Mobius app to see its sessions here.</p>
+			} else {
+				<script src="/web/assets/session-list.js" defer></script>
+				@ProjectResultList(view.Results)
+			}
+		</section>
 	}
-	<script src="/web/assets/projects.js" defer></script>
 }
 
-// refreshButton re-renders the form with HTMX, or submits it as a GET without
-// JavaScript, so the server keeps the picker state either way.
-templ refreshButton(name, value, class string, attrs templ.Attributes) {
-	<button
-		type="submit"
-		class={ class }
-		formmethod="get"
-		formaction={ newProjectPath }
-		formnovalidate
-		name={ name }
-		value={ value }
-		hx-get={ newProjectPath }
-		hx-include="closest form"
-		hx-target="#project-form"
-		hx-swap="outerHTML"
-		{ attrs... }
-	>
+templ projectTabs(view ProjectsView) {
+	if view.SessionsEnabled && len(view.Options)>0 {
+		<nav class="header-tabs" aria-label="Browse projects">
+			<a
+				href="/web/projects?view=sessions"
+				if !view.Results.Directory {
+					aria-current="page"
+				}
+			>Sessions</a>
+			<a
+				href="/web/projects?view=projects"
+				if view.Results.Directory {
+					aria-current="page"
+				}
+			>Repositories</a>
+		</nav>
+	}
+}
+
+templ projectFilters(view ProjectsView) {
+	if len(view.Options)>0 {
+		<form
+			class="session-filters"
+			method="get"
+			action="/web/projects"
+			role="search"
+			aria-label="Filter projects and sessions"
+			hx-get="/web/projects"
+			hx-trigger="input delay:250ms, submit"
+			hx-target="#project-results"
+			hx-swap="outerHTML"
+			hx-push-url="true"
+			hx-sync="this:replace"
+		>
+			<label class="session-filter-search">
+				@searchIcon()
+				<input
+					type="search"
+					name="q"
+					value={ view.Query }
+					maxlength="200"
+					autocomplete="off"
+					spellcheck="false"
+					aria-controls="project-results"
+					if view.Results.Directory {
+						aria-label="Search repositories"
+						placeholder="Search repositories"
+					} else {
+						aria-label="Search sessions and projects"
+						placeholder="Search sessions and projects"
+					}
+				/>
+			</label>
+			<div class="session-filter-options">
+				if view.Results.Directory {
+					<input type="hidden" name="view" value="projects"/>
+				} else {
+					<input type="hidden" name="view" value="sessions"/>
+					<select name="project" aria-label="Project" aria-controls="project-results">
+						<option value="" selected?={ view.Project == "" }>All projects</option>
+						for _, p := range view.Options {
+							<option value={ p.ID } selected?={ view.Project == p.ID }>{ p.Name }</option>
+						}
+					</select>
+					<select name="sort" aria-label="Sort by" aria-controls="project-results">
+						for _, o := range SessionSorts {
+							<option value={ o.Value } selected?={ view.Sort == o.Value }>{ o.Label }</option>
+						}
+					</select>
+				}
+				<noscript><button class="btn" data-size="sm" type="submit">Apply</button></noscript>
+			</div>
+		</form>
+	}
+}
+
+templ playIcon() {
+	<svg viewBox="0 0 24 24" aria-hidden="true"><path stroke-linejoin="round" d="M6 4v16l13-8z"></path></svg>
+}
+
+templ selectionAction(action, label string) {
+	<button class="admin-nav-action" type="button" data-bulk={ action } title={ label } aria-label={ label }>
 		{ children... }
 	</button>
 }
 
-templ NewProjectFields(form NewProjectForm) {
-	<form
-		id="project-form"
-		class="project-form"
-		method="post"
-		action="/web/projects"
-		hx-post="/web/projects"
-		hx-target="this"
-		hx-swap="outerHTML"
-		hx-disabled-elt="find button[data-create]"
-	>
-		// Enter in a text field refreshes the form instead of creating the project.
-		@refreshButton("refresh", "1", "sr-only", templ.Attributes{"tabindex": "-1", "aria-hidden": "true"})
-		<input type="hidden" name="source" value={ form.Source.ID }/>
-		@fieldError("project-error", form.Error)
-		<section class="project-card" aria-labelledby="project-repository-title">
-			<header class="project-card-header">
-				<span class="project-step-number" aria-hidden="true">1</span>
-				<div class="min-w-0 flex-1">
-					<div class="flex flex-wrap items-center justify-between gap-2">
-						<h3 id="project-repository-title" class="text-sm font-semibold">Repository</h3>
-						if len(form.Sources) > 1 {
-							<a class="text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" href="/web/settings/git">Manage providers</a>
+templ ProjectResultList(res ProjectResults) {
+	<div id="project-results" class="project-results">
+		<div class="list-summary">
+			<p class="text-xs text-muted-foreground" role="status">{ resultCount(res) }</p>
+			if !res.Directory && len(res.Rows)>0 {
+				<div data-selection hidden role="group" aria-label="Selected session actions">
+					<span class="mr-2" aria-live="polite"></span>
+					@selectionAction("start", "Start stopped or failed sessions") {
+						@playIcon()
+					}
+					if res.CanStar {
+						@selectionAction("star", "Star selected sessions") {
+							@starIcon()
 						}
-					</div>
-					<p class="text-sm text-muted-foreground">Choose where Mobius clones the code from.</p>
-				</div>
-			</header>
-			if len(form.Sources) > 1 {
-				<div class="source-tabs" role="group" aria-label="Git provider">
-					for _, source := range form.Sources {
-						@refreshButton("switch", source.ID, "source-tab", templ.Attributes{"aria-pressed": fmt.Sprint(source.ID == form.Source.ID)}) {
-							<span class="grid size-5 place-items-center" aria-hidden="true">
-								if source.ID == SourceURL {
-									@linkIcon()
-								} else {
-									@gitProviderIcon(source.ID)
-								}
-							</span>
-							<span>{ source.Name }</span>
-							if source.Default && len(form.Sources) > 2 {
-								<span class="repo-tag">Default</span>
-							}
+						@selectionAction("unstar", "Unstar selected sessions") {
+							<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 2l20 20M9.8 6.5 12 2l3.1 6.3 6.9 1-4.7 4.6M16.8 16.8l.9 4.2-5.7-3.2L5.8 21 7 14.1 2 9.3l6.2-.9"></path></svg>
 						}
+					}
+					@selectionAction("delete", "Delete selected sessions") {
+						@trashIcon()
+					}
+					@selectionAction("clear", "Clear selection") {
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>
 					}
 				</div>
 			}
-			<div class="grid gap-2">
-				switch  {
-					case form.Source.ID == SourceURL:
-						@repositoryURLField(form)
-					case form.Selected != nil:
-						@selectedRepository(form)
-					default:
-						@repositoryCombobox(form)
-				}
-				@fieldError("project-repository-error", form.RepositoryError)
-			</div>
-		</section>
-		<section class="project-card" aria-labelledby="project-details-title">
-			<header class="project-card-header">
-				<span class="project-step-number" aria-hidden="true">2</span>
-				<div>
-					<h3 id="project-details-title" class="text-sm font-semibold">Project details</h3>
-					<p class="text-sm text-muted-foreground">Name the project and choose the branch sessions start from.</p>
-				</div>
-			</header>
-			<div class="grid gap-4 sm:grid-cols-2">
-				<label class="grid gap-2">
-					<span class="text-sm font-medium">Name</span>
-					<input
-						class="input w-full"
-						name="name"
-						value={ form.Name }
-						maxlength="120"
-						autocomplete="off"
-						placeholder="Defaults to the repository name"
-						if form.NameError != "" {
-							aria-invalid="true"
-							aria-describedby="project-name-error"
-						}
-					/>
-					@fieldError("project-name-error", form.NameError)
-				</label>
-				<label class="grid gap-2">
-					<span class="text-sm font-medium">Branch</span>
-					<input
-						class="input w-full font-mono"
-						name="branch"
-						value={ form.Branch }
-						maxlength="255"
-						autocomplete="off"
-						spellcheck="false"
-						placeholder={ branchPlaceholder(form) }
-						if form.BranchError != "" {
-							aria-invalid="true"
-							aria-describedby="project-branch-error"
-						}
-					/>
-					@fieldError("project-branch-error", form.BranchError)
-				</label>
-			</div>
-			<details class="project-advanced" open?={ form.Description != "" || form.Setup != "" }>
-				<summary>Advanced setup</summary>
-				<div class="grid gap-4 pt-3">
-					<label class="grid gap-2">
-						<span class="text-sm font-medium">Description</span>
-						<textarea class="textarea w-full" name="description" rows="2" maxlength="2000" placeholder="What the project does.">{ form.Description }</textarea>
-					</label>
-					<label class="grid gap-2">
-						<span class="text-sm font-medium">Setup instructions</span>
-						<textarea class="textarea w-full font-mono text-xs" name="setup" rows="4" maxlength="8000" placeholder="Optional notes. Add .mobius/setup.sh to the repository to prepare each session’s sandbox.">{ form.Setup }</textarea>
-					</label>
-				</div>
-			</details>
-		</section>
-		<footer class="flex flex-wrap items-center justify-end gap-2">
-			<a class="btn" data-variant="ghost" href="/web/">Cancel</a>
-			<button class="btn" type="submit" data-create>
-				Create project
-			</button>
-		</footer>
-	</form>
-}
-
-func branchPlaceholder(form NewProjectForm) string {
-	if form.Selected != nil && form.Selected.DefaultBranch != "" {
-		return form.Selected.DefaultBranch + " (default)"
-	}
-	return "Repository default"
-}
-
-templ repositoryURLField(form NewProjectForm) {
-	<label class="grid gap-2">
-		<span class="text-sm font-medium">Repository URL</span>
-		<input
-			class="input w-full font-mono"
-			type="url"
-			name="repository_url"
-			value={ form.RepositoryURL }
-			required
-			maxlength="2048"
-			autocomplete="off"
-			spellcheck="false"
-			placeholder="https://example.com/owner/repository.git"
-			aria-describedby="project-url-help"
-			if form.RepositoryError != "" {
-				aria-invalid="true"
-			}
-		/>
-		<span id="project-url-help" class="text-sm text-muted-foreground">
-			Any HTTPS Git remote.
-			if len(form.Sources) == 1 {
-				To browse and clone private repositories, <a class="font-medium text-foreground underline underline-offset-4" href="/web/settings/git">connect a Git provider</a>.
-			} else {
-				Private repositories need a connected provider for their host.
-			}
-		</span>
-	</label>
-}
-
-templ repositoryCombobox(form NewProjectForm) {
-	<div class="repo-combobox" data-combobox>
-		<label for="repository-query" class="text-sm font-medium">
-			{ form.Source.Name } repository
-			if form.Source.Login != "" && form.Source.Host != "" {
-				<span class="font-normal text-muted-foreground">({ "@" + form.Source.Login } on { form.Source.Host })</span>
-			} else if form.Source.Login != "" {
-				<span class="font-normal text-muted-foreground">({ "@" + form.Source.Login })</span>
-			} else if form.Source.Host != "" {
-				<span class="font-normal text-muted-foreground">({ form.Source.Host })</span>
-			}
-		</label>
-		<div class="repo-search">
-			@searchIcon()
-			<input
-				id="repository-query"
-				class="input w-full"
-				type="search"
-				name="query"
-				value={ form.Query }
-				role="combobox"
-				aria-expanded="true"
-				aria-controls="repository-options"
-				aria-autocomplete="list"
-				autocomplete="off"
-				spellcheck="false"
-				placeholder={ "Search " + form.Source.Name + " by name or owner" }
-				hx-get="/web/projects/new/repositories"
-				hx-trigger="input changed delay:250ms, search"
-				hx-include="closest form"
-				hx-target="#repository-options"
-				hx-swap="outerHTML"
-				hx-sync="this:replace"
-				hx-indicator="closest .repo-combobox"
-			/>
-			<span class="repo-search-spinner" aria-hidden="true"></span>
 		</div>
-		<noscript>
-			@refreshButton("refresh", "1", "btn w-fit", templ.Attributes{"data-variant": "outline"}) {
-				Search
-			}
-		</noscript>
-		@RepositoryOptions(form)
-	</div>
-}
-
-templ RepositoryOptions(form NewProjectForm) {
-	<ul id="repository-options" class="repo-options" role="listbox" aria-label="Repositories">
-		if form.OptionsError != "" {
-			<li class="repo-options-message text-destructive" role="none">{ form.OptionsError }</li>
-		} else if len(form.Options) == 0 {
-			<li class="repo-options-message" role="none">
-				if form.Query == "" {
-					No repositories found for this account.
-				} else {
-					No repositories match “{ form.Query }”.
-				}
-			</li>
+		<p class="text-xs text-destructive" role="alert" data-list-error></p>
+		if len(res.Rows)+len(res.Projects)==0 {
+			<p class="py-6 text-sm text-muted-foreground">Nothing matches. Try a different search or filter.</p>
 		} else {
-			<li class="repo-options-heading" role="none" aria-hidden="true">
-				if form.Query == "" {
-					Recently updated
-				} else if len(form.Options) == 1 {
-					1 match
-				} else {
-					{ fmt.Sprintf("%d matches", len(form.Options)) }
-				}
-			</li>
-		}
-		for i, option := range form.Options {
-			<li role="none">
-				@refreshButton("pick", option.FullName, "repo-option", templ.Attributes{"id": fmt.Sprintf("repository-option-%d", i), "role": "option", "aria-selected": "false"}) {
-					<span class="grid min-w-0 flex-1 gap-0.5 text-left">
-						<span class="flex min-w-0 items-center gap-2">
-							@repositoryName(option)
-							@repositoryTags(option)
-						</span>
-						if option.Description != "" {
-							<span class="truncate text-xs text-muted-foreground">{ option.Description }</span>
-						}
-					</span>
-					<span class="repo-option-meta">
-						if option.Updated != "" {
-							<span title={ "Updated " + option.Updated }>{ option.Updated }</span>
-						}
-						<svg class="repo-option-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>
-					</span>
-				}
-			</li>
-		}
-	</ul>
-}
-
-templ repositoryName(option RepositoryOption) {
-	<span class="truncate text-sm">
-		<span class="text-muted-foreground">{ option.Owner }/</span><span class="font-medium text-foreground">{ option.Name }</span>
-	</span>
-}
-
-templ repositoryTags(option RepositoryOption) {
-	if option.Private {
-		<span class="repo-tag">
-			<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>
-			Private
-		</span>
-	}
-	if option.Fork {
-		<span class="repo-tag">Fork</span>
-	}
-	if option.Archived {
-		<span class="repo-tag">Archived</span>
-	}
-}
-
-templ selectedRepository(form NewProjectForm) {
-	<input type="hidden" name="repository" value={ form.Selected.FullName }/>
-	<div class="repo-selected">
-		<svg class="repo-selected-check" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8.5 12.5 2.5 2.5 4.5-5"></path></svg>
-		<div class="grid min-w-0 flex-1 gap-1">
-			<div class="flex min-w-0 items-center gap-2">
-				@repositoryName(*form.Selected)
-				@repositoryTags(*form.Selected)
-			</div>
-			<p class="text-xs text-muted-foreground">
-				{ form.Source.Name }
-				if form.Source.Host != "" {
-					· <span class="font-mono">{ form.Source.Host }</span>
-				}
-				if form.Selected.DefaultBranch != "" {
-					· default branch <code class="font-mono">{ form.Selected.DefaultBranch }</code>
-				}
-			</p>
-		</div>
-		@refreshButton("pick", "", "btn", templ.Attributes{"data-variant": "outline", "data-size": "sm"}) {
-			Change
+			if res.Directory {
+				<div class="repository-line list-labels"><span>Project</span><span>Repository</span><span>Sessions</span></div>
+			} else {
+				<div class="session-line list-labels">
+					<input type="checkbox" data-check-all aria-label="Select all loaded sessions" title="Select all loaded sessions" hidden/>
+					<div class="session-columns"><span>Session</span><span>Project</span><span>Last active</span></div>
+					<span class="row-tools">Actions</span>
+				</div>
+			}
+			<ul aria-label={ resultCount(res) }>
+				@ProjectRows(res)
+			</ul>
 		}
 	</div>
 }
 
-templ linkIcon() {
-	<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"></path><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"></path></svg>
+func resultCount(res ProjectResults) string {
+	if res.Directory {
+		return plural(res.Total, "project", "projects")
+	}
+	sessions := plural(res.Total, "session", "sessions")
+	if res.Total != res.AllSessions {
+		sessions = fmt.Sprintf("%d of %s", res.Total, plural(res.AllSessions, "session", "sessions"))
+	}
+	return sessions + " in " + plural(res.ProjectCount, "project", "projects")
 }
 
-templ searchIcon() {
-	<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="repo-search-icon" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-}
-
-// ProjectRow is a project on the projects page.
-type ProjectRow struct {
-	ID         string
-	Name       string
-	Repository string
-}
-
-// Projects lists projects. needsProfile explains that a session could not
-// start because the owner has no LLM profile that sessions can use.
-templ Projects(rows []ProjectRow, needsProfile bool) {
-	@components.AdminLayout("Projects", "projects") {
-		<section class="settings-section">
-			<header class="settings-section-header">
-				<div>
-					<h2 class="text-base font-semibold tracking-tight">Projects</h2>
-					<p class="mt-1 text-sm text-muted-foreground">Each session clones its project’s repository into its own sandbox.</p>
-				</div>
-				<a class="btn w-fit" href={ templ.SafeURL(newProjectPath) }>
-					@plusIcon()
-					New project
-				</a>
-			</header>
-			if needsProfile {
-				<div class="alert" data-variant="destructive" role="alert">
-					<h4>Add an LLM profile to start a session</h4>
-					<section>
-						<p>Sessions need an LLM profile whose connection uses an API key. ChatGPT sign-in can’t run sessions yet.</p>
-						<p><a class="underline" href="/web/settings/llm-profiles/new">Add an LLM profile</a></p>
-					</section>
-				</div>
+templ ProjectRows(res ProjectResults) {
+	for _, p := range res.Projects {
+		<li class="repository-line">
+			<a class="truncate font-medium hover:underline" href={ templ.SafeURL("/web/projects?view=sessions&project=" + p.ID) }>{ p.Name }</a>
+			<span class="truncate text-muted-foreground" title={ p.Repository }>{ p.Repository }</span>
+			<span>{ fmt.Sprint(p.Sessions) }</span>
+			@components.RowMenu("project-menu-"+p.ID, "Actions for "+p.Name) {
+				<a class="admin-nav-menu-item" role="menuitem" href={ templ.SafeURL("/web/projects?view=sessions&project=" + p.ID) }>View sessions</a>
+				@components.DeleteMenuItem("/web/projects/"+p.ID+"/delete", "Delete project", "Delete “"+p.Name+"”? Its sessions, containers and workspaces will be removed.")
 			}
-			if len(rows) == 0 {
-				<div class="settings-empty">
-					<h3 class="text-sm font-medium">No projects yet</h3>
-					<p class="text-sm text-muted-foreground">Create a project from a repository to start sessions on it.</p>
+		</li>
+	}
+	for _, row := range res.Rows {
+		<li class="session-line" data-session-id={ row.ID }>
+			<input type="checkbox" data-check-session aria-label={ "Select " + row.Title } hidden/>
+			<a class="session-list-row" href={ templ.SafeURL(row.Href) }>
+				<div class="session-columns">
+					<span class="flex min-w-0 items-center gap-2">
+						<span class="admin-nav-session-dot" data-status={ row.Status } title={ row.StatusLabel } aria-hidden="true"></span>
+						<span class="truncate" data-session-title>{ row.Title }</span>
+						<span class="sr-only" data-session-sr-status>{ ", "+row.StatusLabel }</span>
+						if row.PRNumber>0 {
+							<span class="admin-nav-session-pr" data-pr-state={ row.PRState } title={ fmt.Sprintf("Pull request #%d (%s)", row.PRNumber, row.PRState) }>#{ fmt.Sprint(row.PRNumber) }</span>
+						}
+					</span>
+					<span class="truncate text-muted-foreground">{ row.Project }</span>
+					<time class="text-xs text-muted-foreground" title={ "Created " + row.Created } datetime={ row.ActivityTime }>{ row.Activity }</time>
 				</div>
-			} else {
-				<ul class="settings-list">
-					for _, row := range rows {
-						<li>
-							<div class="settings-row">
-								<span class="grid min-w-0 gap-1">
-									<span class="truncate text-sm font-medium">{ row.Name }</span>
-									<span class="truncate font-mono text-xs text-muted-foreground">{ row.Repository }</span>
-								</span>
-							</div>
-						</li>
+			</a>
+			<div class="row-tools">
+				if row.StarAction!="" {
+					@sessionStarButton(row.ID, row.StarAction, projectsListPath, row.Starred)
+				}
+				<form action={ templ.SafeURL(row.Href + "/start") } method="post" data-start>
+					<button type="submit" class="admin-nav-action" title="Start sandbox" aria-label={ "Start " + row.Title } disabled?={ row.Status!=components.SessionIdle && row.Status!=components.SessionFailed }>
+						@playIcon()
+					</button>
+				</form>
+				@components.RowMenu("list-menu-"+row.ID, "Actions for "+row.Title) {
+					<a class="admin-nav-menu-item" role="menuitem" href={ templ.SafeURL(row.Href) }>Open session</a>
+					if row.RenameAction!="" {
+						<button type="button" class="admin-nav-menu-item" role="menuitem" data-rename-action={ row.RenameAction } data-rename-title={ row.Title }>Rename session</button>
 					}
-				</ul>
-			}
-		</section>
+					<a class="admin-nav-menu-item" role="menuitem" href={ templ.SafeURL("/web/projects?view=sessions&project=" + row.ProjectID) }>Show project sessions</a>
+					@components.DeleteMenuItem(row.Href+"/delete", "Delete session", "Delete “"+row.Title+"”? Its sandbox and workspace will be removed.")
+				}
+			</div>
+		</li>
+	}
+	if res.More!="" {
+		<li class="py-3 text-center text-sm">
+			<a href={ templ.SafeURL(res.More) } hx-get={ res.More } hx-trigger="intersect once, click" hx-target="closest li" hx-swap="outerHTML">Show more</a>
+		</li>
 	}
 }
 
