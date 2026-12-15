@@ -143,12 +143,12 @@ func (a llmAdmin) saveAPIKey(w http.ResponseWriter, r *http.Request, form pages.
 		a.renderProviderSetup(w, r, http.StatusUnprocessableEntity, form)
 		return
 	}
-	result, err := a.llm.SaveAPIKey(r.Context(), middleware.Principal(r).User.ID, llm.APIKeyInput{
+	_, err := a.llm.SaveAPIKey(r.Context(), middleware.Principal(r).User.ID, llm.APIKeyInput{
 		ID: id, Name: name, Provider: form.Provider.ID, Key: key, Replace: form.Replace,
 	})
 	switch {
 	case err == nil:
-		redirectAdmin(w, r, savedProviderPath(id, result.CreatedProfiles))
+		redirectAdmin(w, r, savedPath("connection", id))
 		return
 	case errors.Is(err, llm.ErrProviderRejected):
 		form.KeyError = "The provider rejected this key."

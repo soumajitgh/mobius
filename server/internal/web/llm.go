@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"net/http"
-	"strconv"
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
@@ -24,7 +23,6 @@ const (
 	llmPagePath   = settingsPath + "/llm"
 	providersPath = settingsPath + "/providers"
 	connectPath   = providersPath + "/connect"
-	profilesPath  = settingsPath + "/llm-profiles"
 )
 
 type llmAdmin struct {
@@ -50,15 +48,6 @@ func (a llmAdmin) routes(r chi.Router, limit func(http.Handler) http.Handler) {
 	r.With(limit).Post("/settings/providers/{id}/signout", a.signOutChatGPT)
 	r.Get("/settings/providers/oauth/{attempt}", a.oauthStatus)
 	r.Post("/settings/providers/oauth/{attempt}/cancel", a.cancelOAuth)
-
-	r.With(limit).Get("/settings/providers/{id}/models", a.profileModels)
-	r.Get("/settings/llm-profiles/new", a.profileForm)
-	r.Post("/settings/llm-profiles/new", a.profileForm)
-	r.Get("/settings/llm-profiles/{id}/edit", a.profileForm)
-	r.Post("/settings/llm-profiles/{id}/edit", a.profileForm)
-	r.Post("/settings/llm-profiles/{id}/thinking", a.updateThinking)
-	r.Post("/settings/llm-profiles/{id}/default", a.setDefaultProfile)
-	r.Post("/settings/llm-profiles/{id}/remove", a.removeProfile)
 }
 
 func isHTMX(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" }
@@ -100,19 +89,8 @@ func (a llmAdmin) renderLLM(w http.ResponseWriter, r *http.Request, status int, 
 		renderLookupError(w, r, err)
 		return
 	}
-	profiles, err := a.llm.ListProfiles(r.Context(), owner)
-	if err != nil {
-		renderLookupError(w, r, err)
-		return
-	}
-	defaultProfile, err := a.llm.DefaultProfile(r.Context(), owner)
-	if err != nil {
-		renderLookupError(w, r, err)
-		return
-	}
 	view.ProviderOptions = providerOptions
 	view.Connections = connectionRows(connections)
-	view.Groups = profileGroups(profiles, view.Connections, defaultProfile)
 	if a.harness != nil {
 		if err := a.fillHarness(r, &view); err != nil {
 			a.logger.Errorw("read default harness", "error", err)
@@ -122,9 +100,6 @@ func (a llmAdmin) renderLLM(w http.ResponseWriter, r *http.Request, status int, 
 	}
 	view.LocalOAuth = localOAuth(r)
 	view.Saved = highlightID(r)
-	if n, err := strconv.Atoi(r.URL.Query().Get("created")); err == nil && n > 0 && n <= 20 {
-		view.Created = strconv.Itoa(n)
-	}
 	a.render(w, r, status, pages.LLMSettings(view))
 }
 
@@ -149,17 +124,10 @@ func highlightID(r *http.Request) string {
 	return ""
 }
 
-// savedPath highlights a saved profile or connection, whose element ID is
-// kind-id, and scrolls to it.
+// savedPath highlights a saved connection, whose element ID is kind-id, and
+// scrolls to it.
 func savedPath(kind, id string) string {
 	return llmPagePath + "?saved=" + id + "#" + kind + "-" + id
-}
-
-func savedProviderPath(id string, created int) string {
-	if created > 0 {
-		return llmPagePath + "?saved=" + id + "&created=" + strconv.Itoa(created) + "#connection-" + id
-	}
-	return savedPath("connection", id)
 }
 
 func connectionLabel(connection llm.ConnectionMetadata) string {

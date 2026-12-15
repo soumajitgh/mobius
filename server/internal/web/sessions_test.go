@@ -376,26 +376,15 @@ func TestRenameSession(t *testing.T) {
 	expect(t, f.request("POST", "/web/projects/"+p.ID+"/sessions/missing123/rename", f.first, url.Values{"title": {"x"}}, false), 404, "")
 }
 
-func TestDefaultProfileInSettingsAndSessions(t *testing.T) {
+func TestDefaultProfileInSessions(t *testing.T) {
 	f := newFixture(t, nil, withProjects)
 	saveProfile(t, f)
 	if err := f.sdk.SaveProfile(t.Context(), f.first.owner, llm.Profile{ID: "fast", Name: "Fast", ConnectionID: "openai-main", Model: "gpt-4.1-mini"}); err != nil {
 		t.Fatal(err)
 	}
-	// First profile ("builder") is default initially.
-	settings := f.request("GET", "/web/settings/llm", f.first, nil, false)
-	expect(t, settings, 200, `<span class="badge shrink-0" data-variant="secondary">Default</span>`)
-	expect(t, settings, 200, `action="/web/settings/llm-profiles/fast/default"`)
-
-	// Switching default in Settings redirects back and highlights the new default.
-	w := f.request("POST", "/web/settings/llm-profiles/fast/default", f.first, nil, false)
-	if w.Code != 303 || w.Header().Get("Location") != "/web/settings/llm?saved=fast#profile-fast" {
-		t.Fatalf("set default returned %d %q", w.Code, w.Header().Get("Location"))
+	if err := f.sdk.SetDefaultProfile(t.Context(), f.first.owner, "fast"); err != nil {
+		t.Fatal(err)
 	}
-	if def, err := f.sdk.DefaultProfile(t.Context(), f.first.owner); err != nil || def != "fast" {
-		t.Fatalf("DefaultProfile() = %q, %v", def, err)
-	}
-
 	// New sessions from the mobile app pick the default profile when none is
 	// explicitly requested.
 	profile, err := web.DefaultSessionProfile(f.sdk)(t.Context(), f.first.owner, session.DefaultHarness)

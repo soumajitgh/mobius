@@ -67,6 +67,8 @@ type pairingKey struct{}
 
 type collapsedKey struct{}
 
+type pairingCollapsedKey struct{}
+
 // WithSidebarCollapsed records whether the sidebar renders as a rail of icons.
 func WithSidebarCollapsed(ctx context.Context, collapsed bool) context.Context {
 	return context.WithValue(ctx, collapsedKey{}, collapsed)
@@ -83,6 +85,25 @@ func sidebarToggleLabel(collapsed bool) string {
 		return "Expand sidebar"
 	}
 	return "Collapse sidebar"
+}
+
+// WithPairingCollapsed records whether the sidebar's pairing QR card renders collapsed.
+func WithPairingCollapsed(ctx context.Context, collapsed bool) context.Context {
+	return context.WithValue(ctx, pairingCollapsedKey{}, collapsed)
+}
+
+// PairingCollapsed reports whether the sidebar's pairing QR card renders collapsed.
+// It defaults to false (open).
+func PairingCollapsed(ctx context.Context) bool {
+	collapsed, _ := ctx.Value(pairingCollapsedKey{}).(bool)
+	return collapsed
+}
+
+func pairingToggleLabel(collapsed bool) string {
+	if collapsed {
+		return "Show pairing QR code"
+	}
+	return "Hide pairing QR code"
 }
 
 // WithNavigation attaches the sidebar's loader to a request context. The

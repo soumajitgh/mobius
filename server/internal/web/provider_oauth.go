@@ -31,7 +31,6 @@ type oauthAttempt struct {
 	cancel     context.CancelFunc
 	url        string
 	revision   int
-	created    int
 	finished   time.Time
 	err        error
 }
@@ -46,7 +45,7 @@ func newOAuthAttempts(ctx context.Context) *oauthAttempts {
 	return &oauthAttempts{ctx: ctx, all: make(map[string]*oauthAttempt)}
 }
 
-func (a *oauthAttempts) start(p identity.Principal, connection string, run func(context.Context, llm.BrowserOpener) (int, error)) (string, error) {
+func (a *oauthAttempts) start(p identity.Principal, connection string, run func(context.Context, llm.BrowserOpener) error) (string, error) {
 	a.mu.Lock()
 	now := time.Now()
 	for id, attempt := range a.all {
@@ -70,7 +69,7 @@ func (a *oauthAttempts) start(p identity.Principal, connection string, run func(
 
 	go func() {
 		defer cancel()
-		created, err := run(ctx, func(ctx context.Context, address string) error {
+		err := run(ctx, func(ctx context.Context, address string) error {
 			url, err := url.Parse(address)
 			if err != nil || url.Scheme != "https" || url.Host != "auth.openai.com" || url.User != nil ||
 				url.Path != "/api/accounts/authorize" || url.Fragment != "" {
@@ -87,7 +86,6 @@ func (a *oauthAttempts) start(p identity.Principal, connection string, run func(
 		})
 		a.mu.Lock()
 		attempt.url = ""
-		attempt.created = created
 		attempt.err = err
 		attempt.finished = time.Now()
 		attempt.revision++
@@ -144,14 +142,14 @@ func localOAuth(r *http.Request) bool {
 
 func (a llmAdmin) beginOAuth(w http.ResponseWriter, r *http.Request, connection, name string) error {
 	p := middleware.Principal(r)
-	id, err := a.oauth.start(p, connection, func(ctx context.Context, open llm.BrowserOpener) (int, error) {
-		result, err := a.llm.ConnectChatGPTWithOptions(ctx, p.User.ID, llm.ChatGPTConnectInput{
+	id, err := a.oauth.start(p, connection, func(ctx context.Context, open llm.BrowserOpener) error {
+		_, err := a.llm.ConnectChatGPTWithOptions(ctx, p.User.ID, llm.ChatGPTConnectInput{
 			ID: connection, Name: name, Open: open,
 			BeforeSave: func(ctx context.Context) error {
 				return a.identity.CheckSession(ctx, p)
 			},
 		})
-		return result.CreatedProfiles, err
+		return err
 	})
 	if err == nil {
 		redirectAdmin(w, r, providersPath+"/oauth/"+id)
@@ -199,7 +197,7 @@ func (a llmAdmin) oauthStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	if !attempt.finished.IsZero() && attempt.err == nil {
-		redirectAdmin(w, r, savedProviderPath(attempt.connection, attempt.created))
+		redirectAdmin(w, r, savedPath("connection", attempt.connection))
 		return
 	}
 	if isHTMX(r) && r.URL.Query().Get("revision") == strconv.Itoa(attempt.revision) {
@@ -222,7 +220,7 @@ func (a llmAdmin) cancelOAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !attempt.finished.IsZero() && attempt.err == nil {
-		redirectAdmin(w, r, savedProviderPath(attempt.connection, attempt.created))
+		redirectAdmin(w, r, savedPath("connection", attempt.connection))
 		return
 	}
 	redirectAdmin(w, r, llmPagePath)
