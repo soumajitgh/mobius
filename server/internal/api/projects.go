@@ -17,6 +17,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	"github.com/soumajitgh/mobius/server/internal/project"
+	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/session"
 	"go.uber.org/zap"
 )
@@ -47,7 +48,10 @@ type turnTracker interface {
 	Running(id string) bool
 }
 
-const projectsPath = "/api/v1/projects"
+const (
+	projectsPath      = "/api/v1/projects"
+	sandboxImagesPath = "/api/v1/sandbox-images"
+)
 
 // Field limits, as published in api/openapi.yaml.
 const (
@@ -56,6 +60,7 @@ const (
 	maxRepositoryURL      = 2048
 	maxBranch             = 255
 	maxSetupInstructions  = 8000
+	maxSandboxImage       = sandbox.MaxImageName
 )
 
 // Page sizes, as published in api/openapi.yaml.
@@ -83,11 +88,12 @@ func ProjectRoutes(
 	r chi.Router,
 	projects ProjectManager,
 	sessions ProjectSessions,
+	images sandbox.Catalog,
 	profile func(ctx context.Context, owner uuid.UUID, harness string) (string, error),
 	auth, limit, readLimit func(http.Handler) http.Handler,
 	logger *zap.SugaredLogger,
 ) {
-	h := projectHandlers{projects: projects, sessions: sessions, profile: profile, logger: logger}
+	h := projectHandlers{projects: projects, sessions: sessions, images: images, profile: profile, logger: logger}
 	protected := r.With(auth)
 	reads, writes := protected, protected
 	if readLimit != nil {
@@ -105,13 +111,16 @@ func ProjectRoutes(
 	protected.Delete(projectsPath+"/{projectId}/sessions/{sessionId}", h.changeSession)
 	protected.Patch(projectsPath+"/{projectId}", h.update)
 	protected.Delete(projectsPath+"/{projectId}", h.delete)
+	reads.Get(sandboxImagesPath, h.sandboxImages)
 }
 
 type projectHandlers struct {
 	projects ProjectManager
 	sessions ProjectSessions
-	profile  func(ctx context.Context, owner uuid.UUID, harness string) (string, error)
-	logger   *zap.SugaredLogger
+	// images is optional; without it no project can choose a sandbox image.
+	images  sandbox.Catalog
+	profile func(ctx context.Context, owner uuid.UUID, harness string) (string, error)
+	logger  *zap.SugaredLogger
 }
 
 // sessionStats is what a project reports about its sessions.
@@ -153,7 +162,7 @@ func (h projectHandlers) activity(ctx context.Context, projectID string) (map[st
 func projectView(p project.Project, stats sessionStats) Project {
 	view := Project{
 		Id: p.ID, Name: p.Name, Description: p.Description, RepositoryUrl: p.RepositoryURL,
-		DefaultBranch: p.DefaultBranch, SetupInstructions: p.SetupInstructions,
+		DefaultBranch: p.DefaultBranch, SetupInstructions: p.SetupInstructions, SandboxImage: p.SandboxImage,
 		Starred: p.Starred(), SessionCount: stats.count, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
 	}
 	if !stats.last.IsZero() {
@@ -454,8 +463,10 @@ func (h projectHandlers) create(w http.ResponseWriter, r *http.Request) {
 		RepositoryURL:     trimmed(input.RepositoryUrl),
 		DefaultBranch:     trimmed(input.DefaultBranch),
 		SetupInstructions: trimmed(input.SetupInstructions),
+		SandboxImage:      trimmed(input.SandboxImage),
 	}
 	fields := checkProjectFields(&req.Name, &req.Description, &req.RepositoryURL, &req.DefaultBranch, &req.SetupInstructions)
+	h.checkSandboxImage(fields, &req.SandboxImage)
 	if req.Name == "" && fields["name"] == "" {
 		if req.RepositoryURL != "" && fields["repository_url"] == "" {
 			req.Name = repositoryName(req.RepositoryURL)
@@ -492,8 +503,10 @@ func (h projectHandlers) update(w http.ResponseWriter, r *http.Request) {
 		Name: trimmedPtr(input.Name), Description: trimmedPtr(input.Description),
 		RepositoryURL: trimmedPtr(input.RepositoryUrl), DefaultBranch: trimmedPtr(input.DefaultBranch),
 		SetupInstructions: trimmedPtr(input.SetupInstructions),
+		SandboxImage:      trimmedPtr(input.SandboxImage),
 	}
 	fields := checkProjectFields(req.Name, req.Description, req.RepositoryURL, req.DefaultBranch, req.SetupInstructions)
+	h.checkSandboxImage(fields, req.SandboxImage)
 	if req.Name != nil && *req.Name == "" && fields["name"] == "" {
 		fields["name"] = "required"
 	}
@@ -589,6 +602,36 @@ func checkProjectFields(name, description, repositoryURL, branch, setup *string)
 		fields["repository_url"] = "invalid"
 	}
 	return fields
+}
+
+// checkSandboxImage accepts an empty sandbox image, for the base image, or
+// the name of one the server offers. A nil name is not checked.
+func (h projectHandlers) checkSandboxImage(fields identity.Fields, name *string) {
+	switch {
+	case name == nil || *name == "":
+	case utf8.RuneCountInString(*name) > maxSandboxImage:
+		fields["sandbox_image"] = "max"
+	case h.images == nil || !h.images.HasImage(*name):
+		fields["sandbox_image"] = "invalid"
+	}
+}
+
+// sandboxImages lists the sandbox images projects can choose.
+func (h projectHandlers) sandboxImages(w http.ResponseWriter, r *http.Request) {
+	out := SandboxImageList{Images: []SandboxImage{}}
+	if h.images != nil {
+		statuses, err := h.images.ImageStatuses(r.Context())
+		if err != nil {
+			h.fail(w, "list sandbox images", err)
+			return
+		}
+		for _, s := range statuses {
+			out.Images = append(out.Images, SandboxImage{Name: s.Name, Reference: s.Reference, Available: s.Available})
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(out)
 }
 
 // cloneableRemote accepts the credential-free HTTPS remotes sessions clone.

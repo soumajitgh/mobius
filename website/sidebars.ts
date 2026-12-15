@@ -16,6 +16,15 @@ const sidebars: SidebarsConfig = {
     },
     {
       type: 'category',
+      label: 'How-to guides',
+      collapsible: false,
+      items: [
+        { type: 'doc', id: 'guides/toolchain', label: 'Install a toolchain' },
+        { type: 'doc', id: 'guides/sandbox-image', label: 'Use a project sandbox image' },
+      ],
+    },
+    {
+      type: 'category',
       label: 'API guides',
       collapsible: false,
       link: { type: 'doc', id: 'api/index' },

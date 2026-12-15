@@ -17,7 +17,7 @@ Identify the type before you write, and follow its template. Each type has a dif
 | Introduction | What Mobius is and where to go next. A few paragraphs and links; no procedures. | None | [`index.md`](./docs/index.md) |
 | API guide | How part of the API behaves as a whole: the model, the rules that the reference cannot express, a complete example, edge cases and errors. Thorough. | [`api-guide.md`](./doc-templates/api-guide.md) | [`api/authentication.md`](./docs/api/authentication.md), [`api/pagination.md`](./docs/api/pagination.md) |
 | Reference table page | A closed set of values, such as error codes or limits, with the meaning of each and what a client should do. Exhaustive. | [`api-guide.md`](./doc-templates/api-guide.md) | [`api/errors.md`](./docs/api/errors.md), [`api/rate-limits.md`](./docs/api/rate-limits.md) |
-| How-to guide | One task from start to verified result, for a reader who already knows the concepts. Prerequisites, numbered steps, a check that it worked. | [`how-to.md`](./doc-templates/how-to.md) | None yet |
+| How-to guide | One task from start to verified result, for a reader who already knows the concepts. Prerequisites, numbered steps, a check that it worked. | [`how-to.md`](./doc-templates/how-to.md) | [`guides/toolchain.md`](./docs/guides/toolchain.md) |
 | Contributor guide | Conventions for building part of Mobius, such as the mobile app. Rules with their reasons, and where the code lives. | None | [`design/mobile.md`](./docs/design/mobile.md) |
 | API reference | Every operation and schema. **Generated** from [`api/openapi.yaml`](../api/openapi.yaml) into `docs/reference/`; never edit it by hand. Improve it by improving the `summary` and `description` fields in the OpenAPI document. | None | Any page under `/docs/reference` |
 
@@ -73,6 +73,9 @@ Mobius terms:
 | project | A Git repository and the setup instructions its sessions follow. |
 | session | A coding agent's work in a project, on its own branch, in its own sandbox. |
 | sandbox | The Docker container a session runs in. |
+| sandbox image | The Docker image a sandbox starts from: the Mobius base image `mobius/base:v1`, or an image built from it that a project chooses. |
+| toolchain | The language runtimes and tools a repository pins in a mise configuration file, which each session installs in its sandbox. |
+| tool cache | The directory of a project that keeps its sessions' installed toolchains, mounted at `/var/lib/mobius-tools`. |
 | dashboard | The web interface served at `/web/`. Lowercase. |
 | mobile app | The Expo app. Write "Expo app" only where the framework matters. |
 | access token, refresh token, token pair | The credentials described in [Authentication](./docs/api/authentication.md). |

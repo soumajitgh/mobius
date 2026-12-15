@@ -18,7 +18,8 @@ import (
 )
 
 // PrepareSessionWorkspace clones the project's repository for one session,
-// on the session's own branch, and creates its state directory. A project
+// on the session's own branch, and creates its state directory, with the home
+// directory inside it, and the project's tool cache. A project
 // without a repository gets an empty one. It does nothing when the session
 // already has a clone, so a session keeps its work across restarts.
 //
@@ -42,10 +43,13 @@ func (w Workspace) PrepareSessionWorkspace(ctx context.Context, p Project, sessi
 	sessionRoot := w.SessionRoot(p.ID, sessionID)
 	wsDir := w.SessionWorkspace(p.ID, sessionID)
 	stateDir := w.SessionState(p.ID, sessionID)
-	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(stateDir, "home"), 0o700); err != nil {
 		return fmt.Errorf("create session state directory: %w", err)
 	}
 	if err := w.RuntimeOwnership(p.ID, stateDir); err != nil {
+		return err
+	}
+	if err := w.PrepareToolCache(p.ID); err != nil {
 		return err
 	}
 	if info, err := os.Lstat(filepath.Join(wsDir, ".git")); err == nil && info.IsDir() {
@@ -141,6 +145,22 @@ func (w Workspace) RemoveSessionWorkspace(projectID, sessionID string) error {
 		return ErrInvalid
 	}
 	return os.RemoveAll(root)
+}
+
+// PrepareToolCache creates the project's tool cache, which every session of
+// the project mounts, if it does not exist. Only a new cache changes owner:
+// an existing one holds toolchains the runtime installed as itself.
+func (w Workspace) PrepareToolCache(id string) error {
+	if err := checkID(id); err != nil {
+		return err
+	}
+	tools := w.ProjectTools(id)
+	if err := os.Mkdir(tools, 0o700); errors.Is(err, fs.ErrExist) {
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("create project tool cache: %w", err)
+	}
+	return w.RuntimeOwnership(id, tools)
 }
 
 // RuntimeOwnership is used only for newly created trees. A root-run native

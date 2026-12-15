@@ -16,6 +16,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/project"
+	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/session"
 	"github.com/soumajitgh/mobius/server/internal/web/templates/components"
 	"github.com/soumajitgh/mobius/server/internal/web/templates/pages"
@@ -42,6 +43,9 @@ type Projects struct {
 	// Conversations is optional; without it session pages show no transcript
 	// and cannot send messages.
 	Conversations SessionConversation
+	// Images is optional; without it projects can choose no sandbox image
+	// but the base image.
+	Images sandbox.Catalog
 }
 
 const projectsPath = "/web/projects"

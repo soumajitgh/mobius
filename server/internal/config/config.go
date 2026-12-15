@@ -36,6 +36,7 @@ type Config struct {
 	DataDir        DataDir
 	RunnerURL      string
 	SandboxLimits  sandbox.Limits
+	SandboxImages  sandbox.Images
 	DevRootUser    *DevRootUser
 	DevAutolink    bool
 	LLMEnvironment llm.EnvironmentKeys
@@ -90,6 +91,15 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		}
 		if err := cfg.SandboxLimits.Validate(); err != nil {
 			return Config{}, fmt.Errorf("invalid MOBIUS_SANDBOX_LIMITS: %w", err)
+		}
+	}
+	if images := value("MOBIUS_SANDBOX_IMAGES", ""); images != "" {
+		dec := json.NewDecoder(strings.NewReader(images))
+		if !strings.HasPrefix(strings.TrimSpace(images), "{") || dec.Decode(&cfg.SandboxImages) != nil || dec.Decode(new(any)) != io.EOF {
+			return Config{}, errors.New("invalid MOBIUS_SANDBOX_IMAGES: want a JSON object of image names to Docker image references")
+		}
+		if err := cfg.SandboxImages.Validate(); err != nil {
+			return Config{}, fmt.Errorf("invalid MOBIUS_SANDBOX_IMAGES: %w", err)
 		}
 	}
 	cfg.RunnerURL = value("MOBIUS_RUNNER_URL", "")

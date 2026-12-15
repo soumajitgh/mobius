@@ -20,6 +20,9 @@ type Project struct {
 	RepositoryURL     string
 	DefaultBranch     string
 	SetupInstructions string
+	// SandboxImage names the sandbox image the project's sessions run, as the
+	// server's configuration lists it; empty for the Mobius base image.
+	SandboxImage string
 	// StarredAt is when the project was starred; zero when it is not.
 	StarredAt time.Time
 	CreatedAt time.Time
@@ -35,6 +38,7 @@ type CreateRequest struct {
 	RepositoryURL     string
 	DefaultBranch     string
 	SetupInstructions string
+	SandboxImage      string
 }
 
 // UpdateRequest changes only the fields supplied. Empty strings clear optional fields.
@@ -44,6 +48,7 @@ type UpdateRequest struct {
 	RepositoryURL     *string
 	DefaultBranch     *string
 	SetupInstructions *string
+	SandboxImage      *string
 }
 
 type Manager interface {

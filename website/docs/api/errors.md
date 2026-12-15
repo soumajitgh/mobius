@@ -123,7 +123,7 @@ Validation errors name the fields that failed:
 | `unsupported_media_type` | 415 | The uploaded file is not a valid PNG, JPEG, WebP or GIF image. |
 | `unsupported_capability` | 422 | The request attaches images, but the session's active harness does not advertise image input. |
 
-Project validation errors use `invalid_input`, with `fields` naming `name`, `description`, `repository_url`, `default_branch` or `setup_instructions`: `required`, `max` (too long) or `invalid`. An invalid `limit`, `query`, `sort` or `filter` on a project, session or repository list is `invalid_input` with `fields` naming the parameter.
+Project validation errors use `invalid_input`, with `fields` naming `name`, `description`, `repository_url`, `default_branch`, `setup_instructions` or `sandbox_image`: `required`, `max` (too long) or `invalid`. A `sandbox_image` the server does not offer is `invalid`. An invalid `limit`, `query`, `sort` or `filter` on a project, session or repository list is `invalid_input` with `fields` naming the parameter.
 
 New codes may appear within API version 1. Handle unknown codes by their HTTP status.
 

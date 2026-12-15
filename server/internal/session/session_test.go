@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -292,17 +293,27 @@ func TestNewRecoversInterruptedStarts(t *testing.T) {
 	}
 }
 
-// setupRuntime records the setup script runs and answers the session host
-// like fakeRuntime.
+// setupRuntime records the toolchain installs and setup script runs, in
+// order, and answers the session host like fakeRuntime. A toolchain install
+// exits with toolchainExit, writing toolchainStderr.
 type setupRuntime struct {
 	*fakeRuntime
-	setups int
+	setups          int
+	steps           []string
+	toolchainExit   int
+	toolchainStderr string
 }
 
 func (r *setupRuntime) ExecSession(ctx context.Context, projectID, sessionID string, argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	if argv[0] == "bash" {
 		r.mu.Lock()
 		defer r.mu.Unlock()
+		if strings.Contains(argv[len(argv)-1], "mise install") {
+			r.steps = append(r.steps, "toolchain")
+			_, _ = io.WriteString(stderr, r.toolchainStderr)
+			return r.toolchainExit, nil
+		}
+		r.steps = append(r.steps, "setup")
 		r.setups++
 		return 0, nil
 	}
@@ -348,6 +359,64 @@ func TestStartClonesWorkspaceAndRunsSetup(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".mobius", "setup.sh")); err != nil {
 		t.Fatal("the restart replaced the session's clone")
+	}
+}
+
+func TestStartInstallsPinnedToolchain(t *testing.T) {
+	runtime := &setupRuntime{fakeRuntime: &fakeRuntime{script: ready}}
+	m, _, p, workspace := setupProject(t, runtime)
+	s := settled(t, m, create(t, m, p.ID).ID)
+	if s.Status != session.Ready || len(runtime.steps) != 0 {
+		t.Fatalf("session without pins = %q %q, steps %v", s.Status, s.LastError, runtime.steps)
+	}
+	dir := workspace.SessionWorkspace(p.ID, s.ID)
+	// A symlink pins nothing: only regular files count.
+	if err := os.Symlink("/etc/hostname", filepath.Join(dir, "mise.toml")); err != nil {
+		t.Fatal(err)
+	}
+	restart := func() *session.Session {
+		t.Helper()
+		if err := m.Start(t.Context(), s.ID); err != nil {
+			t.Fatal(err)
+		}
+		return settled(t, m, s.ID)
+	}
+	if got := restart(); got.Status != session.Ready || len(runtime.steps) != 0 {
+		t.Fatalf("session with a symlinked mise.toml = %q, steps %v", got.Status, runtime.steps)
+	}
+
+	// mise install runs at every start, before the setup script.
+	if err := os.MkdirAll(filepath.Join(dir, ".config", "mise", "conf.d"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".config", "mise", "conf.d", "node.toml"), []byte("[tools]\nnode = \"22\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, ".mobius"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".mobius", "setup.sh"), []byte("true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if got := restart(); got.Status != session.Ready {
+			t.Fatalf("session with pins = %q %q", got.Status, got.LastError)
+		}
+	}
+	if want := []string{"toolchain", "setup", "toolchain", "setup"}; !slices.Equal(runtime.steps, want) {
+		t.Fatalf("start steps = %v, want %v", runtime.steps, want)
+	}
+
+	// A failed install fails the start, before the setup script, and says why.
+	runtime.steps = nil
+	runtime.toolchainExit, runtime.toolchainStderr = 1, "mise ERROR no such version"
+	if got := restart(); got.Status != session.Failed || !strings.Contains(got.LastError, "exited with code 1: mise ERROR no such version") ||
+		!slices.Equal(runtime.steps, []string{"toolchain"}) {
+		t.Fatalf("failed install = %q %q, steps %v", got.Status, got.LastError, runtime.steps)
+	}
+	runtime.toolchainExit, runtime.toolchainStderr = 127, ""
+	if got := restart(); got.Status != session.Failed || !strings.Contains(got.LastError, "has no mise") {
+		t.Fatalf("image without mise = %q %q", got.Status, got.LastError)
 	}
 }
 

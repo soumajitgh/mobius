@@ -550,7 +550,10 @@ type CreateProjectInput struct {
 	Name *string `json:"name,omitempty"`
 
 	// RepositoryUrl Credential-free HTTPS Git remote, such as a clone_url from the repository search.
-	RepositoryUrl     *string `json:"repository_url,omitempty"`
+	RepositoryUrl *string `json:"repository_url,omitempty"`
+
+	// SandboxImage Name of a sandbox image from GET /api/v1/sandbox-images. Omit it, or send an empty string, for the Mobius base image.
+	SandboxImage      *string `json:"sandbox_image,omitempty"`
 	SetupInstructions *string `json:"setup_instructions,omitempty"`
 }
 
@@ -848,6 +851,9 @@ type Project struct {
 	// RepositoryUrl HTTPS Git remote that sessions clone; empty for a project without a repository.
 	RepositoryUrl string `json:"repository_url"`
 
+	// SandboxImage Name of the sandbox image the project's sessions run, from GET /api/v1/sandbox-images; empty for the Mobius base image.
+	SandboxImage string `json:"sandbox_image"`
+
 	// SessionCount Number of sessions in the project.
 	SessionCount int `json:"session_count"`
 
@@ -898,6 +904,24 @@ type RunningSession struct {
 	ProjectName string    `json:"project_name"`
 	Title       string    `json:"title"`
 	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// SandboxImage defines model for SandboxImage.
+type SandboxImage struct {
+	// Available True when the image is on the server's Docker host and built from the Mobius base image, so sessions can start with it.
+	Available bool `json:"available"`
+
+	// Name Name a project sets as sandbox_image.
+	Name string `json:"name"`
+
+	// Reference Docker image reference the server runs for this name.
+	Reference string `json:"reference"`
+}
+
+// SandboxImageList defines model for SandboxImageList.
+type SandboxImageList struct {
+	// Images Configured sandbox images, ordered by name.
+	Images []SandboxImage `json:"images"`
 }
 
 // SaveAgentCredentialInput defines model for SaveAgentCredentialInput.
@@ -1345,10 +1369,13 @@ type UpdateAccountInput struct {
 
 // UpdateProjectInput defines model for UpdateProjectInput.
 type UpdateProjectInput struct {
-	DefaultBranch     *string `json:"default_branch,omitempty"`
-	Description       *string `json:"description,omitempty"`
-	Name              *string `json:"name,omitempty"`
-	RepositoryUrl     *string `json:"repository_url,omitempty"`
+	DefaultBranch *string `json:"default_branch,omitempty"`
+	Description   *string `json:"description,omitempty"`
+	Name          *string `json:"name,omitempty"`
+	RepositoryUrl *string `json:"repository_url,omitempty"`
+
+	// SandboxImage Name of a sandbox image from GET /api/v1/sandbox-images, or an empty string for the Mobius base image. It applies to each session the next time its sandbox starts.
+	SandboxImage      *string `json:"sandbox_image,omitempty"`
 	SetupInstructions *string `json:"setup_instructions,omitempty"`
 
 	// Starred Stars or unstars the project.

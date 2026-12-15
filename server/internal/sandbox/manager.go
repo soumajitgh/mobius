@@ -1,7 +1,9 @@
-// Package sandbox runs each session in its own container. Every container
-// starts from the shared Mobius base image; a session's repository is cloned
-// on the host and mounted at /workspace, and the repository's own
-// .mobius/setup.sh prepares the container when the session starts.
+// Package sandbox runs each session in its own container. A container starts
+// from the shared Mobius base image, or from the sandbox image its project
+// chose; a session's repository is cloned on the host and mounted at
+// /workspace, and the project's tool cache at /var/lib/mobius-tools. The
+// session host installs the toolchains the repository pins with mise and runs
+// the repository's own .mobius/setup.sh when the session starts.
 package sandbox
 
 import (
@@ -10,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -34,20 +37,26 @@ type Lifecycle struct {
 	workspace project.Workspace
 	engine    *docker.Backend
 	limits    Limits
+	images    Images
 }
 
 // New uses the migrated pool from database.OpenSQLite. Its immediate
-// transactions serialize lifecycle mutations across server processes.
-func New(db *sql.DB, workspace project.Workspace, engine *docker.Backend, limits Limits) (*Lifecycle, error) {
+// transactions serialize lifecycle mutations across server processes. images
+// are the sandbox images projects may choose; it may be nil.
+func New(db *sql.DB, workspace project.Workspace, engine *docker.Backend, limits Limits, images Images) (*Lifecycle, error) {
 	if err := limits.Validate(); err != nil {
 		return nil, err
 	}
-	return &Lifecycle{db: db, workspace: workspace, engine: engine, limits: limits}, nil
+	if err := images.Validate(); err != nil {
+		return nil, err
+	}
+	return &Lifecycle{db: db, workspace: workspace, engine: engine, limits: limits, images: maps.Clone(images)}, nil
 }
 
 // EnsureSessionRunning creates and starts the session's container if needed.
-// A container from an older base image is replaced, so rebuilding the base
-// image reaches every session the next time it starts.
+// A container from another image than its project's is replaced, so
+// rebuilding an image, or choosing another for the project, reaches every
+// session the next time it starts.
 func (m *Lifecycle) EnsureSessionRunning(ctx context.Context, projectID, sessionID string) error {
 	_, err := m.running(ctx, projectID, sessionID)
 	return err
@@ -61,10 +70,11 @@ func (m *Lifecycle) running(ctx context.Context, projectID, sessionID string) (d
 		return docker.Container{}, err
 	}
 	defer tx.Rollback()
-	if err := activeProject(ctx, tx, projectID); err != nil {
+	image, err := activeProject(ctx, tx, projectID)
+	if err != nil {
 		return docker.Container{}, err
 	}
-	spec, err := m.sessionSpec(ctx, projectID, sessionID)
+	spec, err := m.sessionSpec(ctx, projectID, sessionID, image)
 	if err != nil {
 		return docker.Container{}, err
 	}
@@ -74,13 +84,20 @@ func (m *Lifecycle) running(ctx context.Context, projectID, sessionID string) (d
 	if err := checkDir(spec.SessionState, "session state"); err != nil {
 		return docker.Container{}, err
 	}
+	// A container also starts outside a session start, for a terminal or the
+	// editor, so the cache may not exist yet, or was removed to free space.
+	if err := m.workspace.PrepareToolCache(projectID); err != nil {
+		return docker.Container{}, err
+	}
 	c, err := m.find(ctx, spec.Labels)
 	if err != nil {
 		return docker.Container{}, err
 	}
-	// Replace a container built from an older base image or created under
-	// other resource caps: the caps are fixed when a container is created.
-	if c.ID != "" && (c.ImageID != spec.ImageID || c.NanoCPUs != spec.NanoCPUs || c.MemoryBytes != spec.MemoryBytes) {
+	// Replace a container built from another image, or created under other
+	// resource caps or another layout of mounts and environment: Docker fixes
+	// them when it creates a container.
+	if c.ID != "" && (c.ImageID != spec.ImageID || c.NanoCPUs != spec.NanoCPUs || c.MemoryBytes != spec.MemoryBytes ||
+		c.Labels[docker.LayoutLabel] != docker.Layout) {
 		if err := m.engine.Discard(ctx, c.ID); err != nil {
 			return docker.Container{}, fmt.Errorf("replace stale session container: %w", err)
 		}
@@ -260,25 +277,25 @@ func sessionLabels(projectID, sessionID string) map[string]string {
 	}
 }
 
-// sessionSpec describes the session's container. It pins the base image's
-// current ID, so a rebuilt base image replaces older containers.
-func (m *Lifecycle) sessionSpec(ctx context.Context, projectID, sessionID string) (docker.ContainerSpec, error) {
+// sessionSpec describes the session's container. It pins the current ID of
+// the project's image, so a rebuilt image replaces older containers.
+func (m *Lifecycle) sessionSpec(ctx context.Context, projectID, sessionID, image string) (docker.ContainerSpec, error) {
 	ws := m.workspace.SessionWorkspace(projectID, sessionID)
 	state := m.workspace.SessionState(projectID, sessionID)
-	if ws == "" || state == "" {
+	tools := m.workspace.ProjectTools(projectID)
+	if ws == "" || state == "" || tools == "" {
 		return docker.ContainerSpec{}, project.ErrInvalid
 	}
-	base, err := m.engine.InspectImage(ctx, BaseImageTag)
-	if errdefs.IsNotFound(err) {
-		return docker.ContainerSpec{}, ErrNoBaseImage
-	} else if err != nil {
-		return docker.ContainerSpec{}, fmt.Errorf("inspect %s: %w", BaseImageTag, err)
+	id, err := m.imageID(ctx, image)
+	if err != nil {
+		return docker.ContainerSpec{}, err
 	}
 	return docker.ContainerSpec{
 		Name:         containerPrefix + sessionID,
-		ImageID:      base.ID,
+		ImageID:      id,
 		Workspace:    ws,
 		SessionState: state,
+		Tools:        tools,
 		Labels:       sessionLabels(projectID, sessionID),
 		NanoCPUs:     int64(math.Round(m.limits.CPUs * 1e9)),
 		MemoryBytes:  m.limits.MemoryBytes,
@@ -308,13 +325,13 @@ func checkDir(path, label string) error {
 	return nil
 }
 
-func activeProject(ctx context.Context, tx *sql.Tx, projectID string) error {
-	var exists bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM projects WHERE id=? AND deleted_at IS NULL)", projectID).Scan(&exists); err != nil {
-		return err
+// activeProject returns the sandbox image an active project chose, empty for
+// the base image.
+func activeProject(ctx context.Context, tx *sql.Tx, projectID string) (string, error) {
+	var image string
+	err := tx.QueryRowContext(ctx, "SELECT sandbox_image FROM projects WHERE id=? AND deleted_at IS NULL", projectID).Scan(&image)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", project.ErrNotFound
 	}
-	if !exists {
-		return project.ErrNotFound
-	}
-	return nil
+	return image, err
 }

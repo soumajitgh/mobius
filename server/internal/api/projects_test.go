@@ -25,6 +25,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	identitysqlite "github.com/soumajitgh/mobius/server/internal/identity/sqlite"
 	"github.com/soumajitgh/mobius/server/internal/project"
+	"github.com/soumajitgh/mobius/server/internal/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/session"
 	"github.com/soumajitgh/mobius/server/internal/system"
 	"github.com/soumajitgh/mobius/server/internal/web"
@@ -169,7 +170,7 @@ func newProjectFixture(t *testing.T) *projectFixture {
 	svc := system.New(journal, time.Now)
 	_ = svc.Start()
 	router := httpserver.Router(ctx, svc, journal, httpserver.NewStream(journal, api.WriteProblem), users, nil, git,
-		web.Projects{Manager: projects, Sessions: sessions}, nil, config.Config{}, log)
+		web.Projects{Manager: projects, Sessions: sessions, Images: stubImages{}}, nil, config.Config{}, log)
 	return &projectFixture{t: t, router: router, users: users, token: pair.Access, owner: principal.User.ID, git: git, projects: projects, sessions: sessions}
 }
 
@@ -279,6 +280,41 @@ func TestProjectsLifecycle(t *testing.T) {
 	f.expect(f.do("GET", route+"/"+scratch.Id, f.token, ""), 404, "not_found")
 	f.expect(f.do("DELETE", route+"/"+scratch.Id, f.token, ""), 404, "not_found")
 	f.expect(f.do("GET", route+"/not-an-id", f.token, ""), 404, "not_found")
+}
+
+// stubImages offers two sandbox images; only ruby is on the Docker host.
+type stubImages struct{}
+
+func (stubImages) HasImage(name string) bool { return name == "ruby" || name == "jdk" }
+
+func (stubImages) ImageStatuses(context.Context) ([]sandbox.ImageStatus, error) {
+	return []sandbox.ImageStatus{
+		{Name: "jdk", Reference: "registry.example.com/mobius-jdk:21"},
+		{Name: "ruby", Reference: "mobius-ruby:3.3", Available: true},
+	}, nil
+}
+
+func TestProjectSandboxImage(t *testing.T) {
+	f := newProjectFixture(t)
+	const route = "/api/v1/projects"
+
+	list := decodeBody[api.SandboxImageList](t, f.expect(f.do("GET", "/api/v1/sandbox-images", f.token, ""), 200, ""))
+	if len(list.Images) != 2 || list.Images[1] != (api.SandboxImage{Name: "ruby", Reference: "mobius-ruby:3.3", Available: true}) || list.Images[0].Available {
+		t.Fatalf("sandbox images = %+v", list)
+	}
+	f.expect(f.do("GET", "/api/v1/sandbox-images", "", ""), 401, "")
+
+	base := decodeBody[api.Project](t, f.expect(f.do("POST", route, f.token, `{"name":"Base"}`), 201, `"sandbox_image":""`))
+	ruby := decodeBody[api.Project](t, f.expect(f.do("POST", route, f.token, `{"name":"Ruby","sandbox_image":" ruby "}`), 201, `"sandbox_image":"ruby"`))
+	f.expect(f.do("POST", route, f.token, `{"name":"x","sandbox_image":"python"}`), 400, `"sandbox_image":"invalid"`)
+	f.expect(f.do("POST", route, f.token, `{"name":"x","sandbox_image":"`+strings.Repeat("a", 64)+`"}`), 400, `"sandbox_image":"max"`)
+
+	// The image applies to the project; an empty string returns to the base image.
+	f.expect(f.do("PATCH", route+"/"+base.Id, f.token, `{"sandbox_image":"jdk"}`), 200, `"sandbox_image":"jdk"`)
+	f.expect(f.do("PATCH", route+"/"+base.Id, f.token, `{"sandbox_image":"python"}`), 400, `"sandbox_image":"invalid"`)
+	f.expect(f.do("PATCH", route+"/"+ruby.Id, f.token, `{"sandbox_image":""}`), 200, `"sandbox_image":""`)
+	f.expect(f.do("PATCH", route+"/"+ruby.Id, f.token, `{"name":"Renamed"}`), 200, `"sandbox_image":""`)
+	f.expect(f.do("GET", route+"/"+base.Id, f.token, ""), 200, `"sandbox_image":"jdk"`)
 }
 
 func TestProjectCreateValidation(t *testing.T) {
@@ -477,7 +513,7 @@ func TestCreateProjectSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	router := chi.NewRouter()
-	api.ProjectRoutes(router, f.projects, f.sessions, func(_ context.Context, owner uuid.UUID, harness string) (string, error) {
+	api.ProjectRoutes(router, f.projects, f.sessions, nil, func(_ context.Context, owner uuid.UUID, harness string) (string, error) {
 		if owner != f.owner {
 			t.Fatalf("unexpected profile owner %s", owner)
 		}

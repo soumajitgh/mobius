@@ -11,10 +11,11 @@ import (
 )
 
 // Workspace derives local paths under the configured projects directory. A
-// project's directory holds only its sessions:
+// project's directory holds its sessions and its tool cache:
 //
 //	<projects>/<project>/sessions/<session>/workspace  the session's clone
-//	<projects>/<project>/sessions/<session>/state      harness state
+//	<projects>/<project>/sessions/<session>/state      harness state and home
+//	<projects>/<project>/tools                         toolchains its sessions share
 type Workspace struct{ root string }
 
 func NewWorkspace(projectsDir string) (Workspace, error) {
@@ -29,6 +30,9 @@ func (w Workspace) Root() string { return w.root }
 
 // The path helpers return an empty string for an invalid ID.
 func (w Workspace) ProjectRoot(projectID string) string { return w.path(projectID) }
+
+// ProjectTools is the project's tool cache, shared by its sessions.
+func (w Workspace) ProjectTools(projectID string) string { return w.path(projectID, "tools") }
 
 func (w Workspace) SessionRoot(projectID, sessionID string) string {
 	return w.sessionPath(projectID, sessionID)

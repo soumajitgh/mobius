@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -112,6 +113,35 @@ func TestDockerLifecycle(t *testing.T) {
 		t.Fatalf("session 2 can see session 1 files (isolation broken), exit %d", exit)
 	}
 
+	// Every process starts in the session's home, with the project's
+	// toolchain first on the image's PATH.
+	var env bytes.Buffer
+	exit, err = first.ExecSession(ctx, p.ID, sid1, []string{"sh", "-c", `printf '%s\n' "$HOME" "$PATH" "$MISE_DATA_DIR" "$CARGO_HOME"`}, nil, &env, io.Discard)
+	check(t, err)
+	if want := "/var/lib/mobius-session/home\n/var/lib/mobius-tools/mise/shims:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n/var/lib/mobius-tools/mise\n/var/lib/mobius-tools/cargo\n"; exit != 0 || env.String() != want {
+		t.Fatalf("session environment = %q, exit %d; want %q", env.String(), exit, want)
+	}
+	exit, err = first.ExecSession(ctx, p.ID, sid1, []string{"sh", "-c", "test -d \"$HOME\" && mise --version"}, nil, io.Discard, io.Discard)
+	check(t, err)
+	if exit != 0 {
+		t.Fatalf("session home or mise is missing, exit %d", exit)
+	}
+
+	// The project's sessions share its tool cache.
+	exit, err = first.ExecSession(ctx, p.ID, sid1, []string{"sh", "-c", "echo shared > /var/lib/mobius-tools/probe"}, nil, io.Discard, io.Discard)
+	check(t, err)
+	if exit != 0 {
+		t.Fatalf("tool cache is not writable, exit %d", exit)
+	}
+	if got, err := os.ReadFile(filepath.Join(workspace.ProjectTools(p.ID), "probe")); err != nil || string(got) != "shared\n" {
+		t.Fatalf("tool cache on the host = %q, %v", got, err)
+	}
+	exit, err = first.ExecSession(ctx, p.ID, sid2, []string{"grep", "-q", "shared", "/var/lib/mobius-tools/probe"}, nil, io.Discard, io.Discard)
+	check(t, err)
+	if exit != 0 {
+		t.Fatalf("session 2 does not share the project's tool cache, exit %d", exit)
+	}
+
 	// ExecSession attaches stdin, and closing it reaches the process as EOF.
 	input, feed := io.Pipe()
 	go func() {
@@ -142,7 +172,7 @@ func TestDockerLifecycle(t *testing.T) {
 	}
 
 	// Other caps replace the container, keeping the workspace; 0 is uncapped.
-	uncapped, err := sandbox.New(db, workspace, engine, sandbox.Limits{PIDs: 512})
+	uncapped, err := sandbox.New(db, workspace, engine, sandbox.Limits{PIDs: 512}, nil)
 	check(t, err)
 	check(t, uncapped.StopSession(ctx, p.ID, sid1))
 	check(t, uncapped.EnsureSessionRunning(ctx, p.ID, sid1))
@@ -190,6 +220,115 @@ func TestDockerLifecycle(t *testing.T) {
 	if found, err := engine.Find(ctx, other); err != nil || len(found) != 1 {
 		t.Fatalf("another server's container after Recover = %+v, %v", found, err)
 	}
+}
+
+func TestDockerProjectImage(t *testing.T) {
+	if os.Getenv("MOBIUS_TEST_DOCKER") != "1" {
+		t.Skip("run make test-sandbox to test against Docker")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	engine, err := docker.New(ctx)
+	check(t, err)
+	t.Cleanup(func() { _ = engine.Close() })
+
+	// A project image built FROM the base image, and one that clears the base
+	// label, as an image not built from it would lack it.
+	tag := "mobius-test/derived:" + nanoid.New()
+	foreign := "mobius-test/foreign:" + nanoid.New()
+	buildImage(t, tag, "FROM "+sandbox.BaseImageTag+"\nENV PATH=/opt/project/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n")
+	buildImage(t, foreign, "FROM "+sandbox.BaseImageTag+"\nLABEL "+sandbox.BaseLabel+"=\"\"\n")
+	derived, err := engine.InspectImage(ctx, tag)
+	check(t, err)
+	base, err := engine.InspectImage(ctx, sandbox.BaseImageTag)
+	check(t, err)
+
+	dir := t.TempDir()
+	db := openDB(t, filepath.Join(dir, "db", "mobius.db"))
+	migrate(t, db)
+	projectsDir := filepath.Join(dir, "projects")
+	projects, err := project.New(ctx, db, projectsDir)
+	check(t, err)
+	workspace, err := project.NewWorkspace(projectsDir)
+	check(t, err)
+	images := sandbox.Images{"derived": tag, "foreign": foreign, "absent": "mobius-test/absent:" + nanoid.New()}
+	m, err := sandbox.New(db, workspace, engine, sandbox.DefaultLimits(), images)
+	check(t, err)
+
+	statuses, err := m.ImageStatuses(ctx)
+	check(t, err)
+	if len(statuses) != 3 || statuses[0].Name != "absent" || statuses[0].Available ||
+		statuses[1] != (sandbox.ImageStatus{Name: "derived", Reference: tag, Available: true}) || statuses[2].Available {
+		t.Fatalf("image statuses = %+v", statuses)
+	}
+
+	p, err := projects.Create(ctx, project.CreateRequest{Name: "Project image", SandboxImage: "derived"})
+	check(t, err)
+	sid := nanoid.New()
+	t.Cleanup(func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := m.RemoveSession(cleanup, p.ID, sid); err != nil {
+			t.Errorf("remove test session: %v", err)
+		}
+	})
+	check(t, workspace.PrepareSessionWorkspace(ctx, *p, sid, protocol.Branch(sid), nil))
+	execSQL(t, db, `INSERT INTO project_sessions(id,project_id,owner_id,profile_id,title,status,created_at,updated_at)
+		VALUES(?,?,?,'p','Session','ready','','')`, sid, p.ID, uuid.NewString())
+
+	// The session runs the project's image, with mise's shims ahead of the
+	// image's own PATH.
+	check(t, m.EnsureSessionRunning(ctx, p.ID, sid))
+	c, err := m.SessionContainer(ctx, p.ID, sid)
+	check(t, err)
+	if c.ImageID != derived.ID {
+		t.Fatalf("session container image = %s, want the project image %s", c.ImageID, derived.ID)
+	}
+	var path bytes.Buffer
+	exit, err := m.ExecSession(ctx, p.ID, sid, []string{"sh", "-c", `printf %s "$PATH"`}, nil, &path, io.Discard)
+	check(t, err)
+	if want := "/var/lib/mobius-tools/mise/shims:/opt/project/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"; exit != 0 || path.String() != want {
+		t.Fatalf("project image PATH = %q, want %q", path.String(), want)
+	}
+
+	// A tool cache removed while the session is stopped comes back empty at
+	// the next start.
+	check(t, m.StopSession(ctx, p.ID, sid))
+	check(t, os.RemoveAll(workspace.ProjectTools(p.ID)))
+	check(t, m.EnsureSessionRunning(ctx, p.ID, sid))
+	exit, err = m.ExecSession(ctx, p.ID, sid, []string{"touch", "/var/lib/mobius-tools/probe"}, nil, io.Discard, io.Discard)
+	check(t, err)
+	if _, statErr := os.Stat(filepath.Join(workspace.ProjectTools(p.ID), "probe")); exit != 0 || statErr != nil {
+		t.Fatalf("recreated tool cache: exit %d, %v", exit, statErr)
+	}
+
+	// Another image replaces the container at the next start.
+	baseImage := ""
+	check(t, projects.Update(ctx, p.ID, project.UpdateRequest{SandboxImage: &baseImage}))
+	check(t, m.EnsureSessionRunning(ctx, p.ID, sid))
+	if c, err = m.SessionContainer(ctx, p.ID, sid); err != nil || c.ImageID != base.ID {
+		t.Fatalf("session container after choosing the base image = %+v, %v", c, err)
+	}
+
+	for name, want := range map[string]error{"absent": sandbox.ErrImageMissing, "foreign": sandbox.ErrNotSandboxImage, "removed": sandbox.ErrImageNotConfigured} {
+		check(t, projects.Update(ctx, p.ID, project.UpdateRequest{SandboxImage: &name}))
+		var imageErr *sandbox.ImageError
+		if err := m.EnsureSessionRunning(ctx, p.ID, sid); !errors.Is(err, want) || !errors.As(err, &imageErr) || imageErr.Name != name {
+			t.Errorf("starting with image %q = %v, want %v", name, err, want)
+		}
+	}
+}
+
+// buildImage builds a local image from a Dockerfile, removed when the test
+// ends.
+func buildImage(t *testing.T, tag, dockerfile string) {
+	t.Helper()
+	build := exec.CommandContext(t.Context(), "docker", "build", "--quiet", "-t", tag, "-")
+	build.Stdin = strings.NewReader(dockerfile)
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("docker build %s: %v\n%s", tag, err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command("docker", "image", "rm", "--force", tag).Run() })
 }
 
 // extraContainer creates a stopped Mobius container with the given resource
