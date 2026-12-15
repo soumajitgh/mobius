@@ -1,0 +1,10 @@
+# Gitignored files copied into new worktrees by `wt step copy-ignored`.
+# Worktrunk, Zed (.zed/tasks.json) and Claude Code desktop read this file.
+.env
+server/.env
+mobile/.env
+mobile/node_modules/
+website/node_modules/
+server/internal/web/node_modules/
+.vale/styles/Google/
+.vale/styles/.vale-config/

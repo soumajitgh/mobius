@@ -1,0 +1,11 @@
+[
+  {
+    "label": "worktree: copy ignored files",
+    "command": "wt",
+    "args": ["step", "copy-ignored", "--require-include"],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "hooks": ["create_worktree"],
+    "reveal": "no_focus",
+    "hide": "on_success"
+  }
+]

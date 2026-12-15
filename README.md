@@ -37,6 +37,15 @@ Use `make help` for targets, `make check` for full verification, `make build-bac
 
 [REST contract](api/openapi.yaml) · [Event schema](api/events/event.schema.json) · [API reference](https://soumajitgh.github.io/mobius/docs/reference/mobius-api)
 
+### Parallel worktrees
+
+Run `make setup` in the primary checkout first. A new Git worktree lacks the ignored environment files and `node_modules`, so the repository copies them from the primary checkout whenever you create one. `.worktreeinclude` lists what to copy, and both entry points run `wt step copy-ignored` from [Worktrunk](https://worktrunk.dev):
+
+- Worktrunk: install it (`brew install worktrunk && wt config shell install`) and create worktrees with `wt switch -c <branch>`. `.config/wt.toml` runs the copy before the worktree opens. Approve the command on first use.
+- Zed: worktrees created from the worktree picker run the `create_worktree` task in `.zed/tasks.json`, which needs `wt` on your `PATH`.
+
+Copies use copy-on-write where the file system supports it, such as APFS. After a branch changes a `package-lock.json`, run `make setup` in that worktree. Each worktree keeps its own `.mobius/` data directory, and only one can listen on the default port 8080 at a time.
+
 ## Instance administration
 
 During initial setup, restrict access to the server until the first administrator is created. Open `/web/onboarding`, enter your name, email (used as your login ID), and password, and confirm your password. The first account receives the admin role and uses your name and email as the default Git commit author identity (configurable under Settings). Once setup completes, sign in at `/web/signin`. API clients exchange credentials for an access token and an opaque refresh token at `/api/v1/auth/signin`. Serialize refresh requests per session and replace both tokens after each successful refresh. Reusing a previous refresh token revokes that session. The REST contract includes user management and pagination.
