@@ -47,6 +47,8 @@ import {
 import { themeColors } from "@/core/theme/tokens";
 import { EmptyState } from "@/features/projects/list-parts";
 
+import { BrowserDock, BrowserViewer } from "./browser-dock";
+import { lastBrowserAction } from "./browser-state";
 import { ChangesTab } from "./changes-tab";
 import { ChatItemRow, PermissionCard, ToolGroup } from "./chat-items";
 import { CommandsSheet } from "./commands-sheet";
@@ -65,6 +67,7 @@ import { PullRequestTab } from "./pr-tab";
 import { SessionHeader, type SessionView } from "./session-header";
 import { SessionComposer, type PendingImage } from "./session-composer";
 import { activityRows, type ActivityRow } from "./activity";
+import { useBrowserView } from "./use-browser";
 import type { SessionAttachment, SessionCommand } from "./transcript";
 import {
   useCancelTurn,
@@ -88,7 +91,14 @@ import {
 } from "./use-session";
 
 type SessionMenuAction =
-  "changes" | "activity" | "rename" | "star" | "restart" | "browser" | "delete";
+  | "changes"
+  | "watch"
+  | "activity"
+  | "rename"
+  | "star"
+  | "restart"
+  | "browser"
+  | "delete";
 
 function errorText(error: unknown, fallback: string): string {
   return isApiError(error) ? error.message : fallback;
@@ -188,6 +198,43 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
   const pushBranch = usePushBranch(sessionId);
 
   const listRef = useRef<FlatList<ActivityRow>>(null);
+
+  // The browser preview: shown on the chat while the browser runs, until
+  // dismissed; a dismissal lasts until the browser restarts.
+  const browserRunning = Boolean(session?.browser_running);
+  const [browserDismissed, setBrowserDismissed] = useState(false);
+  const [browserOpen, setBrowserOpen] = useState(false);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [browserWasRunning, setBrowserWasRunning] = useState(browserRunning);
+  if (browserWasRunning !== browserRunning) {
+    setBrowserWasRunning(browserRunning);
+    if (!browserRunning) {
+      setBrowserDismissed(false);
+      setBrowserOpen(false);
+    }
+  }
+  useEffect(() => {
+    const shown = Keyboard.addListener("keyboardDidShow", () =>
+      setKeyboardOpen(true),
+    );
+    const hidden = Keyboard.addListener("keyboardDidHide", () =>
+      setKeyboardOpen(false),
+    );
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
+  const browserDocked =
+    browserRunning && !browserDismissed && screen === "chat" && !searchOpen;
+  const browser = useBrowserView(sessionId, {
+    enabled: browserRunning && (browserDocked || browserOpen),
+    mode: browserOpen ? "full" : "thumbnail",
+  });
+  const browserAction = useMemo(
+    () => (browserRunning ? lastBrowserAction(transcript.items) : undefined),
+    [browserRunning, transcript.items],
+  );
 
   const navigate = useCallback((next: SessionView) => {
     Keyboard.dismiss();
@@ -468,6 +515,10 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
             },
           );
           break;
+        case "watch":
+          Keyboard.dismiss();
+          setBrowserOpen(true);
+          break;
         case "restart":
           startSession.mutate(undefined, {
             onError: (err) =>
@@ -522,6 +573,9 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
     return [
       ...(screen === "chat"
         ? [{ id: "changes" as const, label: "Review changes" }]
+        : []),
+      ...(session.browser_running
+        ? [{ id: "watch" as const, label: "Watch the agent's browser" }]
         : []),
       {
         id: "activity",
@@ -803,6 +857,25 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
         totals?.file_count ? (
           <ReviewLink changes={totals} onPress={() => navigate("changes")} />
         ) : null}
+        {browserDocked && !keyboardOpen ? (
+          <BrowserDock
+            view={browser.view}
+            streamState={browser.streamState}
+            action={browserAction}
+            onOpen={() => {
+              Keyboard.dismiss();
+              setBrowserOpen(true);
+            }}
+            onDismiss={() => setBrowserDismissed(true)}
+          />
+        ) : null}
+        <BrowserViewer
+          open={browserOpen}
+          view={browser.view}
+          streamState={browser.streamState}
+          action={browserAction}
+          onClose={() => setBrowserOpen(false)}
+        />
         {session &&
           (pending ? (
             <ScrollView
