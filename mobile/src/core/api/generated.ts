@@ -375,11 +375,31 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List usable LLM profiles
-         * @description Lists the signed-in account's LLM profiles that are backed by an active provider connection and can run coding sessions. Each profile lists the harnesses that can run it.
+         * List session models
+         * @description Lists models from the account's active API key providers and saved presets, including the harnesses that can run each choice. Pass the opaque id as profile_id when starting or updating a session. Selecting a discovered model saves its settings automatically. If discovery fails, cached models and saved presets remain available.
          */
         get: operations["listLLMProfiles"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/llm-profiles/star": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Star or unstar a model
+         * @description Set the signed-in account's star on one model choice. A missing choice returns 404.
+         */
+        put: operations["setModelStar"];
         post?: never;
         delete?: never;
         options?: never;
@@ -546,7 +566,7 @@ export interface paths {
         put?: never;
         /**
          * Send message to session
-         * @description Records the user's message (with optional workspace file/folder references and uploaded image attachments) and starts an agent turn. Fails with 409 session_busy while a turn is running, 422 unsupported_capability when images are attached for a harness that does not advertise image input, or 503 session_not_ready while the session is not ready.
+         * @description Records the user's message (with optional workspace file/folder references and uploaded image attachments) and starts an agent turn. Fails with 409 profile_required after the selected model is removed, 409 session_busy while a turn is running, 422 unsupported_capability when images are attached for a harness that does not advertise image input, or 503 session_not_ready while the session is not ready.
          */
         post: operations["sendSessionMessage"];
         delete?: never;
@@ -1043,8 +1063,8 @@ export interface components {
             harness_kind: components["schemas"]["SessionHarness"];
             /** @description Harness that last started, such as "OpenCode 2.4.5"; empty if none has. */
             harness: string;
-            /** @description ID of the LLM profile configured for this session. */
-            profile_id: string;
+            /** @description Selected model ID, or null after removal. Choose another model before sending a message. */
+            profile_id: string | null;
             approval: components["schemas"]["SessionApproval"];
             /** @description Why the latest start failed; empty otherwise. */
             last_error: string;
@@ -1149,13 +1169,20 @@ export interface components {
             model: string;
             provider: string;
             connection_id: string;
+            /** @description Display name of the provider connection, when set. */
+            connection_name?: string;
             thinking?: string;
+            starred: boolean;
             is_default: boolean;
             /** @description Harnesses that can run this profile. */
             harnesses: components["schemas"]["SessionHarness"][];
         };
         LLMProfileList: {
             profiles: components["schemas"]["LLMProfile"][];
+        };
+        ModelStarInput: {
+            id: string;
+            starred: boolean;
         };
         DefaultLLMProfileInput: {
             /** @description ID of one of the account's LLM profiles. */
@@ -2274,6 +2301,29 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["LLMProfileList"];
                 };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setModelStar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelStarInput"];
+            };
+        };
+        responses: {
+            /** @description Model star saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };

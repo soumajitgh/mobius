@@ -434,3 +434,27 @@ func TestSetStarred(t *testing.T) {
 		t.Errorf("starring a missing session = %v, want ErrNotFound", err)
 	}
 }
+
+func TestClearSessionModel(t *testing.T) {
+	m, _, projectID := setup(t, &fakeRuntime{script: ready})
+	s := create(t, m, projectID)
+	settled(t, m, s.ID)
+	if err := m.ClearSessionModel(t.Context(), uuid.New(), s.ProfileID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := m.Get(t.Context(), s.ID); err != nil || got.ProfileID != s.ProfileID {
+		t.Fatal("cleared another owner's choice", err)
+	}
+	if err := m.ClearSessionModel(t.Context(), s.OwnerID, s.ProfileID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := m.Get(t.Context(), s.ID); err != nil || got.ProfileID != "" {
+		t.Fatal("model not cleared", err)
+	}
+	if err := m.Send(t.Context(), s.ID, "test"); !errors.Is(err, session.ErrProfileRequired) {
+		t.Fatal(err)
+	}
+	if err := m.SetProfile(t.Context(), s.ID, s.ProfileID); err != nil {
+		t.Fatal(err)
+	}
+}

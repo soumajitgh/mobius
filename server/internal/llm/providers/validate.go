@@ -21,6 +21,10 @@ var providerChecks = map[string]func(string) keyCheck{
 }
 
 func (v *Validator) ValidateAPIKey(ctx context.Context, provider, key string) ([]string, error) {
+	return v.validate(ctx, provider, key, false)
+}
+
+func (v *Validator) validate(ctx context.Context, provider, key string, requireComplete bool) ([]string, error) {
 	providerCheck, ok := providerChecks[provider]
 	if !ok {
 		return nil, llm.ErrUnsupportedProvider
@@ -51,7 +55,11 @@ func (v *Validator) ValidateAPIKey(ctx context.Context, provider, key string) ([
 	if err := keyStatus(res); err != nil {
 		return nil, err
 	}
-	return v.catalog(ctx, provider, req, res), nil
+	models, err := v.catalog(ctx, provider, req, res)
+	if requireComplete {
+		return models, err
+	}
+	return models, nil
 }
 
 func keyStatus(res *http.Response) error {

@@ -16,6 +16,7 @@ import { projectKeys } from "@/features/projects/use-projects";
 import {
   EMPTY_TRANSCRIPT,
   foldTranscriptEvents,
+  type LLMProfile,
   type Session,
   type SessionEvent,
   type TranscriptState,
@@ -398,6 +399,25 @@ export function usePushBranch(sessionId: string) {
       void cache.invalidateQueries({
         queryKey: sessionKeys.pullRequest(sessionId),
       });
+    },
+  });
+}
+
+export function useModelStar() {
+  const api = useApiClient();
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: (p: LLMProfile) => api.llmProfiles.setStar(p.id, !p.starred),
+    onSuccess: (_, p) => {
+      cache.setQueryData<{ profiles: LLMProfile[] }>(
+        sessionKeys.llmProfiles(),
+        (current) =>
+          current && {
+            profiles: current.profiles.map((item) =>
+              item.id === p.id ? { ...item, starred: !p.starred } : item,
+            ),
+          },
+      );
     },
   });
 }

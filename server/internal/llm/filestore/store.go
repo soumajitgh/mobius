@@ -124,7 +124,12 @@ func insertStarterProfiles(all *catalog, owner uuid.UUID, connectionID string, s
 		if _, used := all.Profiles[owner][p.ID]; used {
 			return 0, llm.ErrConnectionConflict
 		}
+		first := len(all.Profiles[owner]) == 0
 		all.Profiles[owner][p.ID] = p
+		// The first starter follows the provider's curated preference order.
+		if first {
+			all.ensureDefault(owner)
+		}
 		created++
 	}
 	all.ensureDefault(owner)

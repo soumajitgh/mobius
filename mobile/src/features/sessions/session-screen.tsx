@@ -23,7 +23,10 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 
 import { BottomSheet } from "@/components/bottom-sheet";
 import { ErrorSnackbar } from "@/components/error-snackbar";
@@ -74,10 +77,10 @@ import {
   useCancelTurn,
   useDeleteSession,
   useDraftPullRequest,
-  useLLMProfiles,
   usePushBranch,
   useReplyPermission,
   useSendMessage,
+  sessionKeys,
   useSession,
   useSessionChanges,
   useSessionCommands,
@@ -145,11 +148,11 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
   );
 
   const sessionQuery = useSession(sessionId);
-  const profilesQuery = useLLMProfiles();
   const { transcript, streamState, loadingInitial, loadError, reload } =
     useSessionStream(sessionId);
 
   const session = sessionQuery.data;
+  const insets = useSafeAreaInsets();
   const busy = Boolean(session?.busy || transcript.running);
   const notReady = session ? session.status !== "ready" : false;
 
@@ -397,11 +400,25 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
         setReferences([]);
         setPendingImages([]);
       } catch (err) {
-        setActionError(errorText(err, "Couldn't send message."));
+        if (isApiError(err) && err.code === "profile_required") {
+          void cache.invalidateQueries({
+            queryKey: sessionKeys.detail(sessionId),
+          });
+          void cache.invalidateQueries({ queryKey: sessionKeys.llmProfiles() });
+          setActionError("Choose another model to continue.");
+        } else setActionError(errorText(err, "Couldn't send message."));
         throw err;
       }
     },
-    [sendMessage, jumpToLatest, commands, trackCommandUsage, saveDraft],
+    [
+      sendMessage,
+      jumpToLatest,
+      commands,
+      trackCommandUsage,
+      saveDraft,
+      cache,
+      sessionId,
+    ],
   );
 
   const uploadPickedImages = useCallback(
@@ -627,6 +644,23 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
       edges={["top", "left", "right", "bottom"]}
       className="flex-1 bg-background"
     >
+      {session &&
+        !pending &&
+        !keyboardOpen &&
+        screen !== "pr" &&
+        !(screen === "chat" && searchOpen) && (
+          <View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              bottom: 0,
+              left: 0,
+              right: 0,
+              height: insets.bottom,
+              backgroundColor: themeColors.card,
+            }}
+          />
+        )}
       <Stack.Screen
         options={{ gestureEnabled: screen === "chat" && !searchOpen }}
       />
@@ -943,7 +977,6 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
                 commandsFailed={commandsQuery.isError}
                 reviewing={screen === "changes"}
                 session={session}
-                profiles={profilesQuery.data?.profiles ?? []}
                 busy={busy}
                 sending={sendMessage.isPending}
                 cancelling={cancelTurn.isPending}
@@ -964,7 +997,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
                     {
                       onError: (err) =>
                         setActionError(
-                          errorText(err, "Couldn't switch model profile."),
+                          errorText(err, "Couldn't switch models."),
                         ),
                     },
                   );

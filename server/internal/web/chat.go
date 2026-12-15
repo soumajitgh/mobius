@@ -112,7 +112,11 @@ func chatItem(e session.Event) (pages.ChatItem, bool) {
 		item.Kind = pages.ChatTurn
 		item.Text = "Switched to another LLM profile. The next message runs on it."
 		if p := e.Profile; p != nil && p.Name != "" {
-			item.Text = "Switched to " + p.Name + " · " + p.Model + ". The next message runs on it."
+			label := p.Name
+			if p.Model != "" && p.Model != p.Name {
+				label += " · " + p.Model
+			}
+			item.Text = "Switched to " + label + ". The next message runs on it."
 		}
 	case session.EventApprovalChanged:
 		item.Kind = pages.ChatTurn

@@ -123,7 +123,7 @@ export function NewSession({
       Alert.alert(
         "Couldn't start session",
         isApiError(error) && error.status === 409
-          ? "Configure a model profile in your dashboard first."
+          ? "Connect a compatible API key provider in your dashboard first."
           : isApiError(error)
             ? error.message
             : "Check the session list before trying again.",

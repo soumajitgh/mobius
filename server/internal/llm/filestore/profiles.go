@@ -10,14 +10,19 @@ import (
 )
 
 func (s *Store) SaveProfile(ctx context.Context, owner uuid.UUID, profile llm.Profile) error {
-	return s.saveProfile(ctx, owner, profile, false)
+	return s.saveProfile(ctx, owner, profile, false, false)
 }
 
 func (s *Store) UpdateProfile(ctx context.Context, owner uuid.UUID, profile llm.Profile) error {
-	return s.saveProfile(ctx, owner, profile, true)
+	return s.saveProfile(ctx, owner, profile, true, false)
 }
 
-func (s *Store) saveProfile(ctx context.Context, owner uuid.UUID, profile llm.Profile, existing bool) error {
+// Concurrent selections must never overwrite an already edited preset.
+func (s *Store) SaveSelectedModel(ctx context.Context, owner uuid.UUID, p llm.Profile) error {
+	return s.saveProfile(ctx, owner, p, false, true)
+}
+
+func (s *Store) saveProfile(ctx context.Context, owner uuid.UUID, profile llm.Profile, existing, insertOnly bool) error {
 	if owner == uuid.Nil || !profile.Valid() {
 		return llm.ErrInvalidProfile
 	}
@@ -26,8 +31,12 @@ func (s *Store) saveProfile(ctx context.Context, owner uuid.UUID, profile llm.Pr
 		if err != nil {
 			return err
 		}
-		if _, exists := all.Profiles[owner][profile.ID]; existing && !exists {
+		current, exists := all.Profiles[owner][profile.ID]
+		if existing && !exists {
 			return llm.ErrNotFound
+		}
+		if insertOnly && exists {
+			return nil
 		}
 		if _, exists := all.Connections[owner][profile.ConnectionID]; !exists {
 			return llm.ErrNotFound
@@ -37,6 +46,9 @@ func (s *Store) saveProfile(ctx context.Context, owner uuid.UUID, profile llm.Pr
 		}
 		if all.Profiles[owner] == nil {
 			all.Profiles[owner] = make(map[string]llm.Profile)
+		}
+		if exists {
+			profile.Starred = current.Starred
 		}
 		all.Profiles[owner][profile.ID] = profile
 		all.ensureDefault(owner)
@@ -157,6 +169,17 @@ func (s *Store) SetThinking(ctx context.Context, owner uuid.UUID, id, model stri
 		if p.Thinking != "" {
 			p.Temperature = nil
 		}
+		all.Profiles[owner][id] = p
+		return s.write(dir, all, s.aead)
+	})
+}
+
+func (s *Store) SetModelStar(ctx context.Context, owner uuid.UUID, id string, starred bool) error {
+	return s.withProfile(ctx, owner, id, func(dir *os.Root, all catalog, p llm.Profile) error {
+		if p.Starred == starred {
+			return nil
+		}
+		p.Starred = starred
 		all.Profiles[owner][id] = p
 		return s.write(dir, all, s.aead)
 	})

@@ -18,6 +18,7 @@ var (
 // Profile selects a model and a provider connection owned by the same account.
 // A nil temperature and zero output limit let the provider use its defaults.
 type Profile struct {
+	Starred         bool     `json:"starred,omitempty"`
 	ID              string   `json:"id"`
 	Name            string   `json:"name"`
 	ConnectionID    string   `json:"connection_id"`
@@ -53,6 +54,7 @@ type DefaultProfileResolver interface {
 }
 
 type ProfileStore interface {
+	SetModelStar(context.Context, uuid.UUID, string, bool) error
 	ProfileResolver
 	DefaultProfileResolver
 	SetDefaultProfile(ctx context.Context, ownerID uuid.UUID, id string) error

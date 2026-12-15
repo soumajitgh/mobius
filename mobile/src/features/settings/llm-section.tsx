@@ -4,6 +4,7 @@ import { Alert, View } from "react-native";
 import { ListNotice } from "@/components/list-layout";
 import { Text } from "@/components/ui/text";
 import { isApiError } from "@/core/api";
+import { ModelPicker } from "@/features/sessions/model-picker";
 import { useLLMProfiles } from "@/features/sessions/use-session";
 
 import { WebSettingsLink } from "./git-section";
@@ -84,8 +85,8 @@ function ProvidersSetting({ credentials }: { credentials: AgentCredential[] }) {
             </View>
           ))}
           <Text className="pt-3 text-[13px] leading-5 text-muted-foreground">
-            Add, replace or remove API keys, sign in to ChatGPT and edit
-            profiles in the web dashboard.
+            Add, replace or remove API keys, sign in to ChatGPT and manage
+            presets in the web dashboard.
           </Text>
           <WebSettingsLink
             path={webLLMPath}
@@ -97,49 +98,41 @@ function ProvidersSetting({ credentials }: { credentials: AgentCredential[] }) {
   );
 }
 
-function profileDetail(profile: LLMProfile) {
-  const parts = [profile.model];
-  if (profile.thinking) parts.push(`${profile.thinking} thinking`);
-  parts.push(
-    profile.harnesses
-      .map((kind) => harnessOptions[kind]?.label ?? kind)
-      .join(", "),
-  );
-  return parts.join(" · ");
-}
-
 function DefaultProfileSetting({ profiles }: { profiles: LLMProfile[] }) {
+  const [open, setOpen] = useState(false);
   const setDefault = useSetDefaultProfile();
   const feedback = useSelectionFeedback();
-  const current = profiles.find((p) => p.is_default)?.id ?? "";
-  const options = Object.fromEntries(
-    profiles.map((p) => [p.id, { label: p.name, detail: profileDetail(p) }]),
-  );
+  const current = profiles.find((p) => p.is_default);
   return (
-    <ChoiceSetting<string>
-      title="Default profile"
-      description="Used by new sessions when their harness can run it"
-      value={current}
-      options={options}
-      busy={setDefault.isPending}
-      footer={
-        <Text className="pt-3 text-[13px] leading-5 text-muted-foreground">
-          Only profiles with an active API key appear here.
-        </Text>
-      }
-      onChange={(id) =>
-        setDefault.mutate(id, {
-          onSuccess: feedback,
-          onError: (error) =>
-            Alert.alert(
-              "Couldn’t change the default profile",
-              isApiError(error) && error.status === 404
-                ? "That profile no longer exists. Refresh and try again."
-                : settingsErrorMessage(error, "Please try again."),
-            ),
-        })
-      }
-    />
+    <>
+      <SettingRow
+        title="Default model"
+        description="For compatible new sessions"
+        value={current?.model ?? "Choose model"}
+        busy={setDefault.isPending}
+        onPress={() => setOpen(true)}
+      />
+      {open && (
+        <ModelPicker
+          title="Default model"
+          profiles={profiles}
+          value={current?.id}
+          close={() => setOpen(false)}
+          onChange={(id) =>
+            setDefault.mutate(id, {
+              onSuccess: feedback,
+              onError: (error) =>
+                Alert.alert(
+                  "Couldn’t change the default model",
+                  isApiError(error) && error.status === 404
+                    ? "That model is unavailable. Refresh and try again."
+                    : settingsErrorMessage(error, "Please try again."),
+                ),
+            })
+          }
+        />
+      )}
+    </>
   );
 }
 
@@ -215,11 +208,11 @@ export function LLMSection() {
       {usable && usable.length === 0 && (
         <ListNotice
           inline
-          title="No usable profiles"
-          message="Create a profile for an API key provider in the web dashboard."
+          title="No models available"
+          message="Connect a compatible API key provider in the web dashboard."
         />
       )}
-      {!usable && profiles.isPending && <Loading label="Loading profiles…" />}
+      {!usable && profiles.isPending && <Loading label="Loading models…" />}
       {harness.data && (
         <>
           <Divider />

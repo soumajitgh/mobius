@@ -31,9 +31,12 @@ type APIKeyInput struct {
 // Service is the internal SDK for managing and resolving an account's LLM configuration.
 // Callers pass the owner ID from a trusted source, such as an authenticated principal.
 type Service struct {
-	store     Store
-	validator APIKeyValidator
-	chatGPT   ChatGPTAuthenticator
+	// ClearSessionModel detaches a removed model from sessions owned by this account.
+	ClearSessionModel func(context.Context, uuid.UUID, string) error
+	catalogs          sync.Map // modelCacheKey -> *modelCacheEntry
+	store             Store
+	validator         APIKeyValidator
+	chatGPT           ChatGPTAuthenticator
 }
 
 var (
@@ -68,6 +71,8 @@ func (s *Service) SaveAPIKey(ctx context.Context, owner uuid.UUID, input APIKeyI
 	if err != nil {
 		return ConnectionSaveResult{}, err
 	}
+	// Key validation may return only a partial catalog.
+	s.catalogs.Delete(modelCacheKey{owner, input.ID})
 	return result, nil
 }
 
@@ -76,7 +81,11 @@ func (s *Service) ListConnections(ctx context.Context, owner uuid.UUID) ([]Conne
 }
 
 func (s *Service) DeleteConnection(ctx context.Context, owner uuid.UUID, id string) error {
-	return s.store.DeleteConnection(ctx, owner, id)
+	err := s.store.DeleteConnection(ctx, owner, id)
+	if err == nil {
+		s.catalogs.Delete(modelCacheKey{owner, id})
+	}
+	return err
 }
 
 func (s *Service) SaveProfile(ctx context.Context, owner uuid.UUID, profile Profile) error {
@@ -96,7 +105,13 @@ func (s *Service) GetProfile(ctx context.Context, owner uuid.UUID, id string) (P
 }
 
 func (s *Service) DeleteProfile(ctx context.Context, owner uuid.UUID, id string) error {
-	return s.store.DeleteProfile(ctx, owner, id)
+	if err := s.store.DeleteProfile(ctx, owner, id); err != nil {
+		return err
+	}
+	if s.ClearSessionModel != nil {
+		return s.ClearSessionModel(ctx, owner, id)
+	}
+	return nil
 }
 
 func (s *Service) SetThinking(ctx context.Context, owner uuid.UUID, id, model string, index int) error {
@@ -108,6 +123,13 @@ func (s *Service) DefaultProfile(ctx context.Context, owner uuid.UUID) (string, 
 }
 
 func (s *Service) SetDefaultProfile(ctx context.Context, owner uuid.UUID, id string) error {
+	err := s.store.SetDefaultProfile(ctx, owner, id)
+	if !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	if err = s.saveSelectedModel(ctx, owner, id); err != nil {
+		return err
+	}
 	return s.store.SetDefaultProfile(ctx, owner, id)
 }
 
@@ -176,4 +198,15 @@ func (s *Service) validateConnection(ctx context.Context, c Connection) ([]strin
 		return nil, ErrUnsupportedProvider
 	}
 	return s.validator.ValidateAPIKey(ctx, c.Metadata.Provider, c.APIKey)
+}
+
+func (s *Service) SetModelStar(ctx context.Context, owner uuid.UUID, id string, starred bool) error {
+	err := s.store.SetModelStar(ctx, owner, id, starred)
+	if !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	if err = s.saveSelectedModel(ctx, owner, id); err != nil {
+		return err
+	}
+	return s.store.SetModelStar(ctx, owner, id, starred)
 }

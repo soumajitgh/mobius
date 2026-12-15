@@ -431,7 +431,10 @@ func (fakeSessionMonitor) Session(id string, _ time.Duration, _ int64) metrics.S
 
 type staticValidator struct{}
 
-func (staticValidator) ValidateAPIKey(context.Context, string, string) ([]string, error) {
+func (staticValidator) ValidateAPIKey(_ context.Context, provider string, _ string) ([]string, error) {
+	if provider == "anthropic" {
+		return []string{"claude-sonnet-5-5"}, nil
+	}
 	return []string{"gpt-4o", "gpt-4o-mini"}, nil
 }
 
@@ -582,7 +585,7 @@ func TestLLMProfilesAndSessionLifecycle(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
 	}
-	if created.ProfileId != "prof-gpt4" || created.Approval != api.Ask || created.Status != api.SessionStatusStarting || created.Lifecycle != api.SessionLifecycleStarting {
+	if created.ProfileId == nil || *created.ProfileId != "prof-gpt4" || created.Approval != api.Ask || created.Status != api.SessionStatusStarting || created.Lifecycle != api.SessionLifecycleStarting {
 		t.Fatalf("unexpected created session: %+v", created)
 	}
 	if created.Branch == "" || created.ProjectName == nil || *created.ProjectName != "Mobius" {
@@ -616,7 +619,7 @@ func TestLLMProfilesAndSessionLifecycle(t *testing.T) {
 	}
 	var updated api.Session
 	_ = json.Unmarshal(rec.Body.Bytes(), &updated)
-	if updated.Title != "Fix auth" || !updated.Starred || updated.ProfileId != "prof-mini" || updated.Approval != api.Auto {
+	if updated.Title != "Fix auth" || !updated.Starred || updated.ProfileId == nil || *updated.ProfileId != "prof-mini" || updated.Approval != api.Auto {
 		t.Fatalf("unexpected updated session: %+v", updated)
 	}
 
@@ -890,7 +893,7 @@ func TestSessionHarness(t *testing.T) {
 	}
 	var created api.Session
 	_ = json.Unmarshal(rec.Body.Bytes(), &created)
-	if created.HarnessKind != api.Codex || created.ProfileId != "prof-gpt4" {
+	if created.HarnessKind != api.Codex || created.ProfileId == nil || *created.ProfileId != "prof-gpt4" {
 		t.Fatalf("created = %+v", created)
 	}
 
@@ -907,7 +910,7 @@ func TestSessionHarness(t *testing.T) {
 		t.Fatalf("POST claude = %d %s", rec.Code, rec.Body.String())
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &created)
-	if created.HarnessKind != api.Claude || created.ProfileId != "prof-claude" || created.Approval != api.Ask {
+	if created.HarnessKind != api.Claude || created.ProfileId == nil || *created.ProfileId != "prof-claude" || created.Approval != api.Ask {
 		t.Fatalf("claude created = %+v", created)
 	}
 
@@ -972,5 +975,42 @@ func TestDefaultHarnessAndProfile(t *testing.T) {
 	f.handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("PUT harness without token = %d, want 401", rec.Code)
+	}
+}
+
+func TestModelStarAndMissingSelection(t *testing.T) {
+	f := newSessionsFixture(t)
+	if rec := f.do("PUT", "/api/v1/llm-profiles/star", `{"id":"prof-mini"}`); rec.Code != http.StatusBadRequest {
+		t.Fatal(rec.Code)
+	}
+	for _, body := range []string{`{"id":"prof-mini","starred":true}`, `{"id":"prof-mini","starred":false}`} {
+		rec := f.do("PUT", "/api/v1/llm-profiles/star", body)
+		if rec.Code != http.StatusNoContent {
+			t.Fatal(rec.Code, rec.Body.String())
+		}
+		var list api.LLMProfileList
+		if err := json.Unmarshal(f.do("GET", "/api/v1/llm-profiles", "").Body.Bytes(), &list); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(list.Profiles, func(p api.LLMProfile) bool { return p.Id == "prof-mini" && p.Starred == strings.Contains(body, "true") }) {
+			t.Fatal(list)
+		}
+	}
+	var created api.Session
+	rec := f.do("POST", "/api/v1/sessions", `{"project_id":"`+f.project.ID+`"}`)
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	f.hub.items[created.Id].ProfileID = ""
+	f.hub.items[created.Id].Status = session.Ready
+	path := "/api/v1/sessions/" + created.Id
+	if rec := f.do("GET", path, ""); !strings.Contains(rec.Body.String(), `"profile_id":null`) {
+		t.Fatal(rec.Body.String())
+	}
+	if rec := f.do("POST", path+"/messages", `{"text":"hey"}`); rec.Code != http.StatusConflict {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	if rec := f.do("PATCH", path, `{"profile_id":"prof-mini"}`); rec.Code != http.StatusOK {
+		t.Fatal(rec.Code, rec.Body.String())
 	}
 }

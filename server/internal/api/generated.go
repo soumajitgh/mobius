@@ -666,6 +666,9 @@ type InstanceStatus struct {
 type LLMProfile struct {
 	ConnectionId string `json:"connection_id"`
 
+	// ConnectionName Display name of the provider connection, when set.
+	ConnectionName *string `json:"connection_name,omitempty"`
+
 	// Harnesses Harnesses that can run this profile.
 	Harnesses []SessionHarness `json:"harnesses"`
 	Id        string           `json:"id"`
@@ -673,6 +676,7 @@ type LLMProfile struct {
 	Model     string           `json:"model"`
 	Name      string           `json:"name"`
 	Provider  string           `json:"provider"`
+	Starred   bool             `json:"starred"`
 	Thinking  *string          `json:"thinking,omitempty"`
 }
 
@@ -685,6 +689,12 @@ type LLMProfileList struct {
 type LoginInput struct {
 	Email    openapi_types.Email `json:"email"`
 	Password string              `json:"password"`
+}
+
+// ModelStarInput defines model for ModelStarInput.
+type ModelStarInput struct {
+	Id      string `json:"id"`
+	Starred bool   `json:"starred"`
 }
 
 // MonitoringEvent defines model for MonitoringEvent.
@@ -940,9 +950,9 @@ type Session struct {
 	// Live True while the sandbox container and harness are running.
 	Live bool `json:"live"`
 
-	// ProfileId ID of the LLM profile configured for this session.
-	ProfileId string `json:"profile_id"`
-	ProjectId string `json:"project_id"`
+	// ProfileId Selected model ID, or null after removal. Choose another model before sending a message.
+	ProfileId *string `json:"profile_id"`
+	ProjectId string  `json:"project_id"`
 
 	// ProjectName Name of the project this session belongs to, when available.
 	ProjectName        *string                    `json:"project_name,omitempty"`

@@ -6,11 +6,9 @@ import (
 )
 
 type ProfileOption struct {
-	ID    string
-	Label string
-	// Name and Model are the label's parts, for pickers that show them apart.
-	Name  string
-	Model string
+	ID       string
+	Label    string
+	Provider string
 }
 
 templ searchIcon() {
