@@ -585,7 +585,7 @@ func TestLLMProfilesAndSessionLifecycle(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
 	}
-	if created.ProfileId == nil || *created.ProfileId != "prof-gpt4" || created.Approval != api.Ask || created.Status != api.SessionStatusStarting || created.Lifecycle != api.SessionLifecycleStarting {
+	if created.ProfileId == nil || *created.ProfileId != "prof-gpt4" || created.Approval != api.SessionApprovalAsk || created.Status != api.SessionStatusStarting || created.Lifecycle != api.SessionLifecycleStarting {
 		t.Fatalf("unexpected created session: %+v", created)
 	}
 	if created.Branch == "" || created.ProjectName == nil || *created.ProjectName != "Mobius" {
@@ -619,7 +619,7 @@ func TestLLMProfilesAndSessionLifecycle(t *testing.T) {
 	}
 	var updated api.Session
 	_ = json.Unmarshal(rec.Body.Bytes(), &updated)
-	if updated.Title != "Fix auth" || !updated.Starred || updated.ProfileId == nil || *updated.ProfileId != "prof-mini" || updated.Approval != api.Auto {
+	if updated.Title != "Fix auth" || !updated.Starred || updated.ProfileId == nil || *updated.ProfileId != "prof-mini" || updated.Approval != api.SessionApprovalAuto {
 		t.Fatalf("unexpected updated session: %+v", updated)
 	}
 
@@ -910,7 +910,7 @@ func TestSessionHarness(t *testing.T) {
 		t.Fatalf("POST claude = %d %s", rec.Code, rec.Body.String())
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &created)
-	if created.HarnessKind != api.Claude || created.ProfileId == nil || *created.ProfileId != "prof-claude" || created.Approval != api.Ask {
+	if created.HarnessKind != api.Claude || created.ProfileId == nil || *created.ProfileId != "prof-claude" || created.Approval != api.SessionApprovalAsk {
 		t.Fatalf("claude created = %+v", created)
 	}
 

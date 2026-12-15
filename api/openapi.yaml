@@ -729,6 +729,77 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
 
+  /api/v1/tasks:
+    get:
+      operationId: listTasks
+      tags: [Sessions]
+      summary: Get the signed-in user's task board
+      description: Returns pending and running follow-ups and the latest 50 finished tasks in active projects.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Task board and queue capacity.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskBoard"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: enqueueTask
+      tags: [Sessions]
+      summary: Queue a follow-up in an existing session
+      description: >-
+        Uses the session model and approvals at dispatch. Reuse the request ID with
+        the same session and text to retry without adding another task.
+        Each account can have up to 100 queued tasks.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskInput"
+      responses:
+        "202":
+          description: Follow-up accepted.
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/tasks/mode:
+    put:
+      operationId: setTaskMode
+      tags: [Sessions]
+      summary: Limit parallel queued work for the signed-in account
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskSettings"
+      responses:
+        "204":
+          description: Setting saved. Active turns continue.
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/tasks/{taskId}/cancel:
+    post:
+      operationId: cancelTask
+      tags: [Sessions]
+      summary: Cancel a queued follow-up or request cancellation of its running turn
+      security: [{ Bearer: [] }]
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "202":
+          description: Cancelled, cancellation requested or already finished.
+        default:
+          $ref: "#/components/responses/Problem"
+
   /api/v1/sessions:
     get:
       operationId: listSessions
@@ -1849,6 +1920,55 @@ components:
         updated_at:
           type: string
           format: date-time
+    TaskInput:
+      type: object
+      additionalProperties: false
+      required: [session_id, prompt, request_id]
+      properties:
+        session_id: {type: string}
+        prompt: {type: string, minLength: 1, maxLength: 4000}
+        request_id: {type: string, minLength: 8, maxLength: 80}
+    TaskMode:
+      type: string
+      enum: [auto, paused, one, two, four]
+    TaskSettings:
+      type: object
+      required: [mode]
+      properties:
+        mode:
+          $ref: "#/components/schemas/TaskMode"
+    TaskBoard:
+      type: object
+      required: [tasks, mode, capacity, hold]
+      properties:
+        mode:
+          $ref: "#/components/schemas/TaskMode"
+        capacity:
+          type: integer
+          description: Parallelism ceiling for this account based on host size, sandbox limits and queue setting.
+        hold:
+          type: string
+          description: Why dispatch is waiting, or empty when capacity is available.
+        tasks:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentTask"
+    AgentTask:
+      type: object
+      required: [id, session_id, project_name, session_title, harness, prompt, status, detail, created_at, updated_at]
+      properties:
+        id: {type: string}
+        session_id: {type: string}
+        project_name: {type: string}
+        session_title: {type: string}
+        harness: {type: string}
+        prompt: {type: string}
+        status:
+          type: string
+          enum: [queued, running, approval, done, failed, cancelled]
+        detail: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
     ProjectSession:
       $ref: "#/components/schemas/Session"
     SessionPromptCapabilities:

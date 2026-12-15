@@ -134,6 +134,9 @@ func SessionRoutes(
 		writes = writes.With(limit)
 	}
 
+	if q, ok := deps.Sessions.(taskQueue); ok {
+		h.taskRoutes(reads, writes, q)
+	}
 	reads.Get(sessionsPath, h.list)
 	writes.Post(sessionsPath, h.create)
 	reads.Get(sessionsPath+"/{sessionId}", h.get)
@@ -235,7 +238,7 @@ func sessionViewFor(s session.Session, sessions any, projectName string) Session
 	}
 	approval := SessionApproval(s.Approval)
 	if approval == "" {
-		approval = Auto
+		approval = SessionApprovalAuto
 	}
 	view := Session{
 		HarnessKind:    SessionHarness(sessionHarnessKind(s)),

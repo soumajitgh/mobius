@@ -2,6 +2,7 @@ import * as Haptics from "expo-haptics";
 import * as Linking from "expo-linking";
 import { useRouter } from "expo-router";
 import {
+  ChevronLeft,
   ChevronDown,
   ChevronRight,
   EllipsisVertical,
@@ -22,6 +23,7 @@ import {
 import { dateGroup } from "./session-list";
 import { OptionSheet } from "@/components/option-sheet";
 
+import { IconButton } from "@/components/icon-button";
 import { ListToolbar } from "@/components/list-toolbar";
 import { NewSession, useOpenSession } from "./session-navigation";
 import { VStack } from "@/components/ui/vstack";
@@ -166,10 +168,19 @@ export function ProjectsScreen() {
   };
 
   return (
-    <SafeAreaView edges={["top"]} className="flex-1 bg-background">
+    <SafeAreaView edges={["top", "bottom"]} className="flex-1 bg-background">
       <PageGradient />
       <ListToolbar
         title="Projects"
+        leading={
+          <IconButton
+            icon={ChevronLeft}
+            label="Back to sessions"
+            onPress={() =>
+              router.canGoBack() ? router.back() : router.replace("/sessions")
+            }
+          />
+        }
         placeholder="Search projects"
         search={search}
         onSearch={setSearch}

@@ -12,6 +12,7 @@ import {
   Trash2,
   StarOff,
   FolderX,
+  Folder,
   Star,
 } from "lucide-react-native";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -457,6 +458,15 @@ export function ProjectScreen({
       {!selecting && !pending ? (
         <ListToolbar
           title={projectId ? undefined : "Sessions"}
+          trailing={
+            !projectId && (
+              <IconButton
+                icon={Folder}
+                label="Browse projects"
+                onPress={() => router.push("/projects")}
+              />
+            )
+          }
           placeholder="Search sessions"
           search={search}
           onSearch={setSearch}

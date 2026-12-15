@@ -471,6 +471,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the signed-in user's task board
+         * @description Returns pending and running follow-ups and the latest 50 finished tasks in active projects.
+         */
+        get: operations["listTasks"];
+        put?: never;
+        /**
+         * Queue a follow-up in an existing session
+         * @description Uses the session model and approvals at dispatch. Reuse the request ID with the same session and text to retry without adding another task. Each account can have up to 100 queued tasks.
+         */
+        post: operations["enqueueTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tasks/mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Limit parallel queued work for the signed-in account */
+        put: operations["setTaskMode"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tasks/{taskId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel a queued follow-up or request cancellation of its running turn */
+        post: operations["cancelTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions": {
         parameters: {
             query?: never;
@@ -1098,6 +1156,39 @@ export interface components {
              * @description When the harness last started; null if it never has.
              */
             started_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        TaskInput: {
+            session_id: string;
+            prompt: string;
+            request_id: string;
+        };
+        /** @enum {string} */
+        TaskMode: "auto" | "paused" | "one" | "two" | "four";
+        TaskSettings: {
+            mode: components["schemas"]["TaskMode"];
+        };
+        TaskBoard: {
+            mode: components["schemas"]["TaskMode"];
+            /** @description Parallelism ceiling for this account based on host size, sandbox limits and queue setting. */
+            capacity: number;
+            /** @description Why dispatch is waiting, or empty when capacity is available. */
+            hold: string;
+            tasks: components["schemas"]["AgentTask"][];
+        };
+        AgentTask: {
+            id: string;
+            session_id: string;
+            project_name: string;
+            session_title: string;
+            harness: string;
+            prompt: string;
+            /** @enum {string} */
+            status: "queued" | "running" | "approval" | "done" | "failed" | "cancelled";
+            detail: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -2446,6 +2537,94 @@ export interface operations {
         responses: {
             /** @description Default harness updated. */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Task board and queue capacity. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskBoard"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    enqueueTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskInput"];
+            };
+        };
+        responses: {
+            /** @description Follow-up accepted. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setTaskMode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskSettings"];
+            };
+        };
+        responses: {
+            /** @description Setting saved. Active turns continue. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    cancelTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cancelled, cancellation requested or already finished. */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

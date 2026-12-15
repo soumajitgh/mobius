@@ -43,8 +43,9 @@ const (
 
 // turn is a running turn of one session.
 type turn struct {
-	kill context.CancelFunc
-	done chan struct{}
+	taskID string
+	kill   context.CancelFunc
+	done   chan struct{}
 
 	mu        sync.Mutex
 	host      *host
@@ -132,6 +133,10 @@ func (m *Manager) Send(ctx context.Context, id, text string) error {
 // SendMessage records a user message with optional workspace file/directory
 // references and uploaded image attachments, then starts a turn.
 func (m *Manager) SendMessage(ctx context.Context, id string, input MessageInput) error {
+	return m.sendMessage(ctx, id, input, nil)
+}
+
+func (m *Manager) sendMessage(ctx context.Context, id string, input MessageInput, task *queuedTask) error {
 	text := strings.TrimSpace(input.Text)
 	refs, err := normalizeReferences(input.References)
 	if err != nil {
@@ -177,6 +182,11 @@ func (m *Manager) SendMessage(ctx context.Context, id string, input MessageInput
 			shouldName = true
 		}
 	}
+	if task != nil {
+		if err := m.claimTask(ctx, task); err != nil {
+			return err
+		}
+	}
 	if _, err := m.record(ctx, id, Event{
 		Type: EventUserMessage, ItemID: "user-" + nanoid.New(),
 		Text: text, References: refs, Images: images,
@@ -197,6 +207,9 @@ func (m *Manager) SendMessage(ctx context.Context, id string, input MessageInput
 	}
 	turnCtx, kill := context.WithTimeout(m.ctx, turnTimeout)
 	t := &turn{kill: kill, done: make(chan struct{}), pending: map[string]pendingRequest{}}
+	if task != nil {
+		t.taskID = task.id
+	}
 	m.turns[id] = t
 	m.holdHost(m.hosts[id])
 	m.wg.Add(1)
