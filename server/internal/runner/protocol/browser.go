@@ -21,10 +21,10 @@ const (
 )
 
 // BrowserDir holds the browser's profile, the browser tools' output and the
-// session host's control socket. It is on the container's own filesystem,
-// in the sandbox user's home: the session state directory is a bind mount,
-// and Docker Desktop's file sharing cannot hold Unix sockets.
-const BrowserDir = "/home/mobius/.cache/mobius-browser"
+// session host's control socket. The workspace owner may not have access
+// to the image user's home. Keep the socket on container-local storage
+// because Docker Desktop bind mounts cannot hold Unix sockets.
+const BrowserDir = "/tmp/mobius-browser"
 
 // Browser view frame kinds. A frame has the terminal's layout: its kind, the
 // payload's length as a big-endian uint32, then the payload.

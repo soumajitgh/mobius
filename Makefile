@@ -143,11 +143,14 @@ test-browser: sandbox-base ## Run the session browser tests inside the sandbox i
 	mkdir -p server/bin/browser-test/state && chmod 0777 server/bin/browser-test/state
 	cd server && GOOS=linux GOARCH=$$(docker info --format '{{.Architecture}}' | sed 's/x86_64/amd64/;s/aarch64/arm64/') \
 		CGO_ENABLED=0 go test -c -o bin/browser-test/browser.test ./internal/runner/browser
-	docker run --rm --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges \
-		--memory 4g --memory-swap 4g --pids-limit 512 -e MOBIUS_TEST_BROWSER=1 -e HOME=/tmp \
-		-v "$(CURDIR)/server/bin/browser-test/state:/var/lib/mobius-session" \
-		-v "$(CURDIR)/server/bin/browser-test:/t:ro" \
-		--entrypoint /t/browser.test $(SANDBOX_BASE_IMAGE) -test.v -test.timeout 180s
+	@set -e; for user in 10001:10001 501:20; do \
+		echo "Testing browser as $$user"; \
+		docker run --rm --user "$$user" --cap-drop ALL --security-opt no-new-privileges \
+			--memory 4g --memory-swap 4g --pids-limit 512 -e MOBIUS_TEST_BROWSER=1 -e HOME=/workspace \
+			-v "$(CURDIR)/server/bin/browser-test/state:/var/lib/mobius-session" \
+			-v "$(CURDIR)/server/bin/browser-test:/t:ro" \
+			--entrypoint /t/browser.test $(SANDBOX_BASE_IMAGE) -test.v -test.timeout 180s; \
+	done
 
 vuln: ## Check server dependencies against the Go vulnerability database
 	cd server && go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...

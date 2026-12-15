@@ -256,14 +256,12 @@ func openHarness(ctx context.Context, req protocol.StartRequest, hooks harnessHo
 	// The browser starts only when the harness first uses its tools. The
 	// harness works without them if they cannot be set up.
 	mcpServers := []any{}
-	if browser.Available() {
-		supervisor, err := browser.Start(browser.Dir(protocol.BrowserDir), hooks.browser)
-		if err != nil {
-			log.Printf("browser tools unavailable: %v", err)
-		} else {
-			cleanup = append(cleanup, supervisor.Close)
-			mcpServers = append(mcpServers, browserMCPServer())
-		}
+	supervisor, err := browser.Start(browser.Dir(protocol.BrowserDir), hooks.browser)
+	if err != nil {
+		log.Printf("browser tools unavailable (uid=%d gid=%d): %v", os.Geteuid(), os.Getegid(), err)
+	} else {
+		cleanup = append(cleanup, supervisor.Close)
+		mcpServers = append(mcpServers, browserMCPServer())
 	}
 	process, err := startACP(ctx, argv, paths.Workspace, env, hooks.handler())
 	if err != nil {

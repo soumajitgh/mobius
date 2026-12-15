@@ -75,6 +75,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     git gh bash curl wget ca-certificates build-essential unzip tar coreutils \
     # The shared libraries headless Chromium links, and fonts to draw pages.
     libglib2.0-0t64 libnspr4 libnss3 libatk1.0-0t64 libatspi2.0-0t64 libdbus-1-3 libasound2t64 \
+    libatk-bridge2.0-0t64 libcups2t64 libpango-1.0-0 libcairo2 \
     libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libxkbcommon0 libgbm1 \
     fontconfig fonts-liberation fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/* \

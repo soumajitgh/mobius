@@ -20,6 +20,30 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 )
 
+func TestPrepareDir(t *testing.T) {
+	root := t.TempDir()
+	dir := Dir(filepath.Join(root, "browser"))
+	if err := prepareDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareDir(dir); err != nil {
+		t.Fatalf("reuse after restart: %v", err)
+	}
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(string(dir), link); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareDir(Dir(link)); err == nil {
+		t.Fatal("accepted a symlink")
+	}
+	if err := os.Chmod(string(dir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareDir(dir); err == nil {
+		t.Fatal("accepted a shared directory")
+	}
+}
+
 func TestNormalizeConfig(t *testing.T) {
 	for _, tc := range []struct{ in, want protocol.BrowserViewConfig }{
 		{protocol.BrowserViewConfig{}, protocol.BrowserViewConfig{MaxWidth: WindowWidth, MaxHeight: WindowHeight, Quality: defaultQuality}},
@@ -98,10 +122,7 @@ func TestBrowserInSandbox(t *testing.T) {
 	if os.Getenv("MOBIUS_TEST_BROWSER") != "1" {
 		t.Skip("run inside the sandbox image with MOBIUS_TEST_BROWSER=1")
 	}
-	if !Available() {
-		t.Fatal("the browser is not installed")
-	}
-	dir := Dir(t.TempDir())
+	dir := Dir(protocol.BrowserDir)
 	changes := make(chan bool, 8)
 	sup, err := Start(dir, func(running bool) { changes <- running })
 	if err != nil {
@@ -316,7 +337,12 @@ func TestMCPInSandbox(t *testing.T) {
 	}
 	call(1, "initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "test", "version": "0"}})
 	_, _ = stdin.Write([]byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n"))
-	call(2, "tools/list", map[string]any{})
+	tools := call(2, "tools/list", map[string]any{})
+	for _, name := range []string{"browser_navigate", "browser_snapshot"} {
+		if !bytes.Contains(tools, []byte(`"name":"`+name+`"`)) {
+			t.Fatalf("missing MCP tool %s", name)
+		}
+	}
 	// Listing the tools does not start the browser.
 	if _, _, err := Endpoint(ctx, dir); err != ErrNotRunning {
 		t.Fatalf("the browser runs before any tool used it: %v", err)
@@ -333,6 +359,10 @@ func TestMCPInSandbox(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the supervisor did not report the browser starting")
+	}
+	result = call(4, "tools/call", map[string]any{"name": "browser_snapshot", "arguments": map[string]any{}})
+	if !strings.Contains(string(result), "Lazy start") || strings.Contains(string(result), `"isError":true`) {
+		t.Fatalf("snapshot result = %s", result)
 	}
 	// Snapshots stay in session state, out of the working directory.
 	if entries, _ := os.ReadDir(cmd.Dir); len(entries) != 0 {
@@ -357,7 +387,7 @@ func TestMCPInSandbox(t *testing.T) {
 	// Playwright MCP needs a moment to notice the lost connection: a call
 	// made right after the crash fails, and the one after it recovers.
 	time.Sleep(time.Second)
-	result = call(4, "tools/call", map[string]any{"name": "browser_navigate", "arguments": map[string]any{"url": "data:text/html,<title>After crash</title>hi"}})
+	result = call(5, "tools/call", map[string]any{"name": "browser_navigate", "arguments": map[string]any{"url": "data:text/html,<title>After crash</title>hi"}})
 	if !strings.Contains(string(result), "After crash") || strings.Contains(string(result), `"isError":true`) {
 		t.Fatalf("navigate after a crash = %s", result)
 	}
