@@ -91,9 +91,8 @@ func shortBranch(branch string) string {
 	return strings.TrimPrefix(branch, "mobius/session/")
 }
 
-// sessionPRButton sits in the session header on non-Chat tabs (Changes and
-// Terminal). Clicking opens the PR dialog and loads an auto-generated draft
-// (or existing PR summary) via HTMX.
+// sessionPRButton sits in the session header. Clicking opens the PR dialog and
+// loads an auto-generated draft (or existing PR summary) via HTMX.
 templ sessionPRButton(p SessionPage) {
 	if p.PR != nil && p.PR.Number > 0 {
 		<a

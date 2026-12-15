@@ -18,19 +18,16 @@ func TestSessionPRUIAndWorkflow(t *testing.T) {
 	}
 	location := newSession(t, f, p.ID)
 
-	// The Chat tab has no right sidebar and no Git panel.
+	// The session page has no right sidebar or Git panel, and surfaces Create PR in the header.
 	page := f.request(http.MethodGet, location, f.first, nil, false)
 	expect(t, page, http.StatusOK, `class="chat-workspace"`)
-	for _, gone := range []string{`class="session-side-panel"`, `id="session-git-panel"`, `data-git-panel-toggle`, `hx-get="` + location + `/pr"`} {
+	expect(t, page, http.StatusOK, "Create PR")
+	expect(t, page, http.StatusOK, `hx-get="`+location+`/pr"`)
+	for _, gone := range []string{`class="session-side-panel"`, `id="session-git-panel"`, `data-git-panel-toggle`} {
 		if strings.Contains(page.Body.String(), gone) {
 			t.Fatalf("the session page still renders %q", gone)
 		}
 	}
-
-	// Changes tab toolbar also surfaces Create PR.
-	diff := f.request(http.MethodGet, location+"/changes/diff", f.first, nil, true)
-	expect(t, diff, http.StatusOK, "Create PR")
-	expect(t, diff, http.StatusOK, `hx-get="`+location+`/pr"`)
 
 	// Opening the PR dialog via HTMX loads the draft form with branch & diff summary.
 	dialog := f.request(http.MethodGet, location+"/pr", f.first, nil, true)

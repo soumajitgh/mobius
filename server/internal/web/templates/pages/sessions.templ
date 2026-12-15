@@ -32,9 +32,9 @@ type SessionPage struct {
 	// MetricsURL serves the sandbox's recent CPU and memory; empty without a
 	// metrics collector.
 	MetricsURL string
-	// ChangesURL is the session's Changes tab; empty when sessions cannot
-	// show their changes.
-	ChangesURL string
+	// EditorURL opens the session's web editor in a new tab; empty when
+	// sessions cannot launch an editor.
+	EditorURL string
 	// RenameAction renames the session; empty when sessions cannot be
 	// renamed.
 	RenameAction string
@@ -44,9 +44,6 @@ type SessionPage struct {
 	// StarAction toggles the session's starred state; empty when sessions
 	// cannot be starred.
 	StarAction string
-	// TerminalURL is the session's Terminal tab; empty when sessions cannot
-	// run shells.
-	TerminalURL string
 	// PRURL opens the session's Pull Request dialog; empty when PR actions are
 	// disabled.
 	PRURL string
@@ -54,9 +51,7 @@ type SessionPage struct {
 	PR *PRBadge
 	// PRDialog is set when rendering the non-JS fallback PR page.
 	PRDialog *PRDialogView
-	// View is the tab the page shows: SessionViewChat or SessionViewChanges.
-	View string
-	Chat ChatView
+	Chat     ChatView
 	// MobileURL opens the session in the mobile app, and MobileQR is an
 	// inline SVG QR code of it; both are empty when the page offers no
 	// hand-off.
@@ -68,8 +63,15 @@ func sessionPath(p SessionPage, suffix string) templ.SafeURL {
 	return templ.SafeURL(p.URL + suffix)
 }
 
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + many
+}
+
 templ SessionDetail(p SessionPage) {
-	@components.AdminHeaderLayout(p.Title, "session/"+p.ID, sessionTabs(p), sessionHeaderActions(p)) {
+	@components.AdminHeaderLayout(p.Title, "session/"+p.ID, sessionTitleMeta(p), sessionHeaderActions(p)) {
 		<div class="session-page" data-state={ p.Status }>
 			<div class="chat-workspace">
 				if p.Status == SessionReady || p.Status == SessionStarting {
@@ -84,11 +86,55 @@ templ SessionDetail(p SessionPage) {
 	}
 }
 
-// sessionHeaderActions sit at the right of the page header: the sandbox's
-// usage while it runs, the star/pin button, and the session's actions menu.
-// The Changes and Terminal tabs keep a compact PR button in the header.
+// sessionTitleMeta sits after the session's title: a button that renames it,
+// shown on hover, and a compact PR chip when the session has an open/merged PR.
+templ sessionTitleMeta(p SessionPage) {
+	if p.RenameAction != "" {
+		@components.RenameSessionButton(p.RenameAction, p.Title, "session-rename-button")
+	}
+	if p.PR != nil && p.PR.Number > 0 && p.PR.URL != "" {
+		<a
+			href={ templ.SafeURL(p.PR.URL) }
+			class="session-title-pr-chip"
+			data-pr-state={ p.PR.State }
+			target="_blank"
+			rel="noopener noreferrer"
+			title={ "Pull Request #" + strconv.Itoa(p.PR.Number) + " (" + prStateLabel(p.PR.State) + ") — Open on Git provider" }
+		>
+			@prIcon()
+			<span>#{ strconv.Itoa(p.PR.Number) }</span>
+		</a>
+	}
+}
+
+// sessionEditorButton opens OpenVSCode Server for the session's sandbox
+// workspace in a new tab.
+templ sessionEditorButton(p SessionPage) {
+	<a
+		href={ templ.SafeURL(p.EditorURL) }
+		class="session-editor-button"
+		target="_blank"
+		rel="noopener noreferrer"
+		title="Open this session's workspace in the web editor"
+	>
+		@editorIcon()
+		<span>Open Editor</span>
+		@externalLinkIcon()
+	</a>
+}
+
+templ editorIcon() {
+	<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+}
+
+// sessionHeaderActions sit at the right of the page header: the web editor
+// launcher, PR button, sandbox usage while it runs, the star/pin button, and
+// the session's actions menu.
 templ sessionHeaderActions(p SessionPage) {
-	if p.Status == SessionReady && p.PRURL != "" && p.View != "" && p.View != SessionViewChat {
+	if p.Status == SessionReady && p.EditorURL != "" {
+		@sessionEditorButton(p)
+	}
+	if p.Status == SessionReady && p.PRURL != "" {
 		@sessionPRButton(p)
 	}
 	if p.Status == SessionReady && p.MetricsURL != "" {
