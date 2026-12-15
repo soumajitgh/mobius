@@ -250,17 +250,18 @@ func TestAdminProviderAndLLMProfileForms(t *testing.T) {
 	expect(t, profileSettings, 200, "claude-sonnet-4-6")
 	expect(t, profileSettings, 200, "Profile saved.")
 	expect(t, profileSettings, 200, "Team account")
-	// The profile is listed under its connection with Claude's logo, its
-	// thinking dropdown shows the saved level, and the page has no header
-	// actions.
+	// The profile is listed under its connection with Claude's logo, and its
+	// thinking dropdown shows the saved level.
 	expect(t, profileSettings, 200, `src="/web/assets/logos/anthropic.svg"`)
 	expect(t, profileSettings, 200, `aria-label="Team account profiles"`)
 	expect(t, profileSettings, 200, `data-connection="`+c+`" data-lab="Anthropic" data-thinking="supported"`)
 	expect(t, profileSettings, 200, `src="/web/assets/logos/claude-color.svg"`)
 	expect(t, profileSettings, 200, `<option value="3" selected>High</option>`)
 	expect(t, profileSettings, 200, `data-profile-search`)
-	if strings.Contains(profileSettings.Body.String(), "admin-header-actions") {
-		t.Fatal("LLM configuration still puts buttons in the page header")
+	_, actions, _ := strings.Cut(profileSettings.Body.String(), `class="admin-header-actions"`)
+	header, _, _ := strings.Cut(actions, "</header>")
+	if !strings.Contains(header, "Connect provider") || !strings.Contains(header, "Add profile") {
+		t.Fatal("LLM configuration is missing its page header actions")
 	}
 	expect(t, f.request("GET", profiles+"/new?connection="+c, f.first, nil, true), 200, `<option value="`+c+`" selected>`)
 	expect(t, f.request("POST", providers+"/"+c+"/remove", f.first, nil, false), 409, "used by an LLM profile")

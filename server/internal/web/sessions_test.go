@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 	"github.com/soumajitgh/mobius/server/internal/session"
+	"github.com/soumajitgh/mobius/server/internal/web"
 	"github.com/soumajitgh/mobius/server/internal/web/templates/pages"
 )
 
@@ -87,21 +89,11 @@ func TestAdminSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	projectPath := "/web/projects/" + p.ID
-	newSession := projectPath + "/sessions"
+	sessionsPath := "/web/projects/" + p.ID + "/sessions"
 
-	// Every project can start sessions straight away.
-	page := f.request("GET", "/web/", f.first, nil, false)
-	expect(t, page, 200, `<form method="post" action="`+newSession+`">`)
-	expect(t, page, 200, `aria-label="New session in demo"`)
-
-	// The sidebar button posts no profile: the first usable profile is used.
-	w := f.request("POST", newSession, f.first, nil, false)
-	location := w.Header().Get("Location")
-	if w.Code != 303 || !strings.HasPrefix(location, newSession+"/") {
-		t.Fatalf("create session returned %d %q", w.Code, location)
-	}
-	id := strings.TrimPrefix(location, newSession+"/")
+	// Sessions start in the mobile app.
+	location := newSession(t, f, p.ID)
+	id := strings.TrimPrefix(location, sessionsPath+"/")
 	ready := f.waitFor(t, location+"/status", "Session ready")
 	expect(t, ready, 200, "OpenCode 2.4.5")
 	if strings.Contains(ready.Body.String(), "hx-trigger") {
@@ -111,17 +103,28 @@ func TestAdminSessions(t *testing.T) {
 	if w := f.request("GET", location+"/status", f.first, nil, true); w.Header().Get("HX-Refresh") != "true" {
 		t.Fatal("the status poll did not reload a ready session's page")
 	}
-	page = f.request("GET", location, f.first, nil, false)
+	page := f.request("GET", location, f.first, nil, false)
 	expect(t, page, 200, "mobius/session/"+id)
-	expect(t, page, 200, "Builder · gpt-5")
 	expect(t, page, 200, `x-data="sessionChat"`)
 	expect(t, page, 200, `data-stream="`+location+`/stream"`)
-	expect(t, page, 200, "Ask the agent to work on this project")
+	expect(t, page, 200, "No messages yet")
+	// The page is read-only: no composer, and a QR code that continues the
+	// session in the mobile app.
+	expect(t, page, 200, `<h2 id="mobile-handoff-title" class="text-sm font-semibold">Continue on mobile</h2>`)
+	expect(t, page, 200, `<span class="font-medium text-foreground">This chat is read-only on the web.</span>`)
+	expect(t, page, 200, `href="mobius://sessions/`+id+`"`)
+	expect(t, page, 200, `<div class="mobile-handoff-qr" title="mobius://sessions/`+id+`"><svg`)
+	for _, gone := range []string{`id="chat-input"`, `class="chat-composer"`, `aria-label="Send"`, `data-git-panel`} {
+		if strings.Contains(page.Body.String(), gone) {
+			t.Errorf("session page still renders %q", gone)
+		}
+	}
 	// The sidebar marks the current session and its sandbox's lifecycle, and
 	// offers a menu that deletes it.
 	expect(t, page, 200, `href="`+location+`" class="admin-nav-session" aria-current="page">`)
 	expect(t, page, 200, `class="admin-nav-session-dot" data-status="`)
-	expect(t, page, 200, `<span class="min-w-0 flex-1 truncate">New session</span>`)
+	expect(t, page, 200, `<span class="admin-nav-session-title" data-session-title>New session</span>`)
+	expect(t, page, 200, `<span class="min-w-0 truncate">demo</span>`)
 	expect(t, page, 200, `popovertarget="session-menu-`+id+`"`)
 	expect(t, page, 200, `<form method="post" action="`+location+`/delete" data-confirm=`)
 	expect(t, page, 200, `<input type="hidden" name="return" value="`+location+`">`)
@@ -131,18 +134,16 @@ func TestAdminSessions(t *testing.T) {
 		t.Fatalf("old session address returned %d %q", w.Code, w.Header().Get("Location"))
 	}
 	expect(t, f.request("GET", "/web/projects/"+nanoid.New()+"/sessions/"+id, f.first, nil, false), 404, "")
-	expect(t, f.request("POST", newSession, f.first, url.Values{"profile": {"other"}}, false), 303, "")
 
 	expect(t, f.request("POST", location+"/start", f.first, nil, false), 303, "")
 	f.waitFor(t, location+"/status", "Session ready")
 
-	expect(t, f.request("GET", newSession+"/"+nanoid.New(), f.first, nil, false), 404, "")
+	expect(t, f.request("GET", sessionsPath+"/"+nanoid.New(), f.first, nil, false), 404, "")
 
 	// Deleting from another page returns there; deleting from the session's
 	// own page lands on the dashboard.
-	second := f.request("POST", newSession, f.first, nil, false).Header().Get("Location")
-	f.waitFor(t, second+"/status", "Session ready")
-	w = f.request("POST", second+"/delete", f.first, url.Values{"return": {location}}, false)
+	second := newSession(t, f, p.ID)
+	w := f.request("POST", second+"/delete", f.first, url.Values{"return": {location}}, false)
 	if w.Code != 303 || w.Header().Get("Location") != location {
 		t.Fatalf("delete returned %d %q", w.Code, w.Header().Get("Location"))
 	}
@@ -153,53 +154,75 @@ func TestAdminSessions(t *testing.T) {
 	expect(t, f.request("GET", location, f.first, nil, false), 404, "")
 }
 
-func TestAdminSidebarFoldsSessions(t *testing.T) {
+func TestAdminSidebarRecentSessions(t *testing.T) {
 	f := newFixture(t, nil, withProjects)
 	saveProfile(t, f)
-	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "demo"})
+	demo, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "demo"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	empty, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "empty"})
+	other, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "other"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	location := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false).Header().Get("Location")
-	f.waitFor(t, location+"/status", "Session ready")
+	start := func(p *project.Project) string {
+		location := newSession(t, f, p.ID)
+		return location[strings.LastIndex(location, "/")+1:]
+	}
+	first, second, third := start(demo), start(other), start(demo)
 
-	get := func(path, folded string) string {
-		r := httptest.NewRequest("GET", "http://127.0.0.1"+path, nil)
+	// Sessions are not grouped by project: one list, most recently active
+	// first, each naming its project.
+	body := f.request("GET", "/web/", f.first, nil, false).Body.String()
+	for _, gone := range []string{"data-fold", "nav-sessions-", "project-menu-"} {
+		if strings.Contains(body, gone) {
+			t.Fatalf("the sidebar still groups sessions by project: %q", gone)
+		}
+	}
+	rows := func(body string) []int {
+		var at []int
+		for _, id := range []string{third, second, first} {
+			at = append(at, strings.Index(body, `data-session-id="`+id+`"`))
+		}
+		return at
+	}
+	if at := rows(body); at[0] < 0 || at[0] > at[1] || at[1] > at[2] {
+		t.Fatalf("sidebar order = %v, want the newest session first", at)
+	}
+	expect(t, f.request("GET", "/web/", f.first, nil, false), 200, `<ul id="nav-recent" class="admin-nav-sessions"`)
+	if !strings.Contains(body, `<span class="min-w-0 truncate">other</span>`) {
+		t.Fatal("the sidebar does not name a session's project")
+	}
+	// Nothing is pinned yet, so the pinned list is hidden.
+	if !strings.Contains(body, `data-nav-pinned hidden`) {
+		t.Fatal("the sidebar shows an empty pinned list")
+	}
+
+	// The next page follows a cursor; its rows act for the page the sidebar
+	// is on.
+	page := func(query, current string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "http://127.0.0.1/web/sessions/sidebar?"+query, nil)
 		r.AddCookie(&http.Cookie{Name: "mobius_access", Value: f.first.token})
-		if folded != "" {
-			r.AddCookie(&http.Cookie{Name: "mobius_nav_folded", Value: folded})
+		r.Header.Set("HX-Request", "true")
+		if current != "" {
+			r.Header.Set("HX-Current-URL", current)
 		}
 		w := httptest.NewRecorder()
 		f.router.ServeHTTP(w, r)
-		if w.Code != 200 {
-			t.Fatalf("GET %s returned %d", path, w.Code)
-		}
-		return w.Body.String()
+		return w
 	}
-	list := `<ul id="nav-sessions-` + p.ID + `" class="admin-nav-sessions" aria-label="demo sessions"`
-
-	// The project name toggles its sessions; a project without any has no toggle.
-	body := get("/web/", "")
-	if !strings.Contains(body, `aria-expanded="true" aria-controls="nav-sessions-`+p.ID+`" data-fold="`+p.ID+`"`) || !strings.Contains(body, list+">") {
-		t.Fatal("the sidebar did not render the project's sessions open with a fold toggle")
+	future := strconv.FormatInt(time.Now().Add(time.Hour).UnixNano(), 10)
+	current := "/web/projects/" + demo.ID + "/sessions/" + first
+	w := page(url.Values{"before": {future}, "id": {"zzzzzzzzzzzz"}}.Encode(), "http://127.0.0.1"+current)
+	expect(t, w, 200, `href="`+current+`" class="admin-nav-session" aria-current="page">`)
+	expect(t, w, 200, `<input type="hidden" name="return" value="`+current+`">`)
+	if strings.Contains(w.Body.String(), "<html") || strings.Contains(w.Body.String(), "admin-nav-more") {
+		t.Fatal("the sidebar page rendered more than its rows")
 	}
-	if strings.Contains(body, `data-fold="`+empty.ID+`"`) || strings.Contains(body, "admin-nav-row-label\"><svg") {
-		t.Fatal("the sidebar offered a fold toggle without sessions, or kept the folder icon")
+	if at := rows(w.Body.String()); at[0] < 0 || at[0] > at[1] || at[1] > at[2] {
+		t.Fatalf("sidebar page order = %v", at)
 	}
-
-	// The cookie folds it away, ignoring values that are not project IDs.
-	body = get("/web/", "junk."+p.ID)
-	if !strings.Contains(body, `aria-expanded="false"`) || !strings.Contains(body, list+" hidden>") {
-		t.Fatal("the sidebar did not fold the project named in the cookie")
-	}
-	// The project holding the current session stays open.
-	if body := get(location, p.ID); !strings.Contains(body, list+">") {
-		t.Fatal("the sidebar folded the current session's project")
-	}
+	expect(t, page("before=junk", ""), 400, "")
 }
 
 // sessionMonitor serves canned samples for each session's sandbox.
@@ -225,8 +248,7 @@ func TestSessionHeaderMetrics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	location := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false).Header().Get("Location")
-	f.waitFor(t, location+"/status", "Session ready")
+	location := newSession(t, f, p.ID)
 	id := location[strings.LastIndex(location, "/")+1:]
 
 	// One header: the graphs and details sit in the page's top row, with no
@@ -294,8 +316,7 @@ func TestSessionChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	location := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false).Header().Get("Location")
-	f.waitFor(t, location+"/status", "Session ready")
+	location := newSession(t, f, p.ID)
 	changes := location + "/changes"
 
 	// The header switches between the conversation and the changes.
@@ -352,8 +373,7 @@ func TestRenameSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	location := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false).Header().Get("Location")
-	f.waitFor(t, location+"/status", "Session ready")
+	location := newSession(t, f, p.ID)
 	rename := location + "/rename"
 
 	// The header and the sidebar each offer a button that opens the page's
@@ -381,7 +401,7 @@ func TestRenameSession(t *testing.T) {
 		t.Fatalf("rename returned %d %q", w.Code, w.Header().Get("Location"))
 	}
 	expect(t, f.request("GET", location, f.first, nil, false), 200, `>Fix the login</h1>`)
-	expect(t, f.request("GET", location, f.first, nil, false), 200, `<span class="min-w-0 flex-1 truncate">Fix the login</span>`)
+	expect(t, f.request("GET", location, f.first, nil, false), 200, `<span class="admin-nav-session-title" data-session-title>Fix the login</span>`)
 
 	expect(t, f.request("POST", rename, f.first, url.Values{"title": {"   "}}, false), 400, "")
 	expect(t, f.request("POST", "/web/projects/"+p.ID+"/sessions/missing123/rename", f.first, url.Values{"title": {"x"}}, false), 404, "")
@@ -407,17 +427,11 @@ func TestDefaultProfileInSettingsAndSessions(t *testing.T) {
 		t.Fatalf("DefaultProfile() = %q, %v", def, err)
 	}
 
-	// New sessions pick the default profile when none is explicitly requested.
-	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "app"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	location := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false).Header().Get("Location")
-	f.waitFor(t, location+"/status", "Session ready")
-	id := location[strings.LastIndex(location, "/")+1:]
-	s, err := f.builds.sessions.Get(t.Context(), id)
-	if err != nil || s.ProfileID != "fast" {
-		t.Fatalf("session profile = %q, want %q (err=%v)", s.ProfileID, "fast", err)
+	// New sessions from the mobile app pick the default profile when none is
+	// explicitly requested.
+	profile, err := web.DefaultSessionProfile(f.sdk)(t.Context(), f.first.owner, session.DefaultHarness)
+	if err != nil || profile != "fast" {
+		t.Fatalf("session profile = %q, want %q (err=%v)", profile, "fast", err)
 	}
 }
 
@@ -447,19 +461,14 @@ func TestStartingSessionShowsChatSkeleton(t *testing.T) {
 		`data-state="starting"`,
 		`data-starting="true"`,
 		`data-chat-skeleton`,
-		`id="chat-input"`,
-		`x-bind:disabled="starting || sending"`,
-		`aria-label="Send"`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("starting session page missing %q", want)
 		}
 	}
-	// Textarea must remain ready to type (not disabled).
-	idx := strings.Index(html, `id="chat-input"`)
-	end := strings.Index(html[idx:], `</textarea>`)
-	if idx < 0 || end < 0 || strings.Contains(html[idx:idx+end], "disabled") {
-		t.Errorf("chat-input textarea should not be disabled while starting")
+	// The page is read-only, even while the session starts.
+	if strings.Contains(html, `id="chat-input"`) {
+		t.Error("the starting session page offers a message box")
 	}
 }
 
@@ -471,10 +480,8 @@ func TestStarSession(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	loc1 := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false).Header().Get("Location")
-	f.waitFor(t, loc1+"/status", "Session ready")
-	loc2 := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false).Header().Get("Location")
-	f.waitFor(t, loc2+"/status", "Session ready")
+	loc1 := newSession(t, f, p.ID)
+	loc2 := newSession(t, f, p.ID)
 	id1 := loc1[strings.LastIndex(loc1, "/")+1:]
 	id2 := loc2[strings.LastIndex(loc2, "/")+1:]
 
@@ -532,8 +539,7 @@ func TestNavSessionsStatusEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	location := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false).Header().Get("Location")
-	f.waitFor(t, location+"/status", "Session ready")
+	location := newSession(t, f, p.ID)
 	id := location[strings.LastIndex(location, "/")+1:]
 
 	// Sidebar rows carry data-session-id so nav.js can update dots in place.
@@ -605,15 +611,10 @@ func TestDefaultHarnessSetting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	location := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false).Header().Get("Location")
-	f.waitFor(t, location+"/status", "Session ready")
+	location := newSession(t, f, p.ID)
 	id := location[strings.LastIndex(location, "/")+1:]
 	s, err := f.builds.sessions.Get(t.Context(), id)
 	if err != nil || s.HarnessKind != session.HarnessCodex || s.ProfileID != "builder" {
 		t.Fatalf("session = %+v, %v", s, err)
-	}
-	sessionPage := f.request("GET", location, f.first, nil, false)
-	if body := sessionPage.Body.String(); sessionPage.Code != 200 || !strings.Contains(body, `value="builder"`) || strings.Contains(body, `value="warm"`) {
-		t.Fatalf("session page offers a profile Codex cannot run: %d", sessionPage.Code)
 	}
 }

@@ -94,8 +94,39 @@ const (
 	newProfilePath   = "/web/settings/llm-profiles/new"
 )
 
+templ llmActions(view LLMView) {
+	<div class="llm-actions flex items-center gap-2">
+		if len(view.Connections) > 0 {
+			<a
+				class="btn"
+				data-size="sm"
+				data-variant="outline"
+				href={ templ.SafeURL(newProfilePath) }
+				hx-get={ newProfilePath }
+				hx-target="#profile-form"
+				hx-swap="outerHTML"
+				data-dialog-open={ profileDialogID }
+			>
+				@plusIcon()
+				Add profile
+			</a>
+		}
+		<a
+			class="btn"
+			data-size="sm"
+			if view.ProviderEditor==nil {
+				data-dialog-open={ providerDialogID }
+			}
+			href="/web/settings/providers/connect"
+		>
+			@plusIcon()
+			Connect provider
+		</a>
+	</div>
+}
+
 templ LLMSettings(view LLMView) {
-	@components.AdminLayout("LLM configuration", "settings/llm") {
+	@components.AdminHeaderLayout("LLM configuration", "settings/llm", nil, llmActions(view)) {
 		<script src="/web/assets/dialog.js" defer></script>
 		<script src="/web/assets/profiles.js" defer></script>
 		<script src="/web/assets/thinking-slider.js" defer></script>
@@ -138,17 +169,6 @@ templ providersSection(view LLMView) {
 				<h2 id="providers-title" class="text-base font-semibold tracking-tight">Providers</h2>
 				<p class="mt-1 text-sm text-muted-foreground">API keys and sign-ins that profiles use to reach a model.</p>
 			</div>
-			<a
-				class="btn"
-				data-size="sm"
-				if view.ProviderEditor==nil {
-					data-dialog-open={ providerDialogID }
-				}
-				href="/web/settings/providers/connect"
-			>
-				@plusIcon()
-				Connect provider
-			</a>
 		</header>
 		if view.ProviderMessage != "" {
 			<p class="rounded-md border border-border px-4 py-3 text-sm" role="alert">{ view.ProviderMessage }</p>
@@ -277,21 +297,6 @@ templ profilesSection(view LLMView) {
 				<h2 id="profiles-title" class="text-base font-semibold tracking-tight">Profiles</h2>
 				<p class="mt-1 text-sm text-muted-foreground">A model on a provider, with its thinking level. Sessions start on the default profile.</p>
 			</div>
-			if len(view.Connections) > 0 {
-				<a
-					class="btn"
-					data-size="sm"
-					data-variant="outline"
-					href={ templ.SafeURL(newProfilePath) }
-					hx-get={ newProfilePath }
-					hx-target="#profile-form"
-					hx-swap="outerHTML"
-					data-dialog-open={ profileDialogID }
-				>
-					@plusIcon()
-					Add profile
-				</a>
-			}
 		</header>
 		if profileCount(view.Groups) == 0 {
 			<div class="settings-empty">

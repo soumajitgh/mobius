@@ -2,7 +2,7 @@
 
 Mobius is a self-hosted control plane for project sandboxes, with a Go server, a web dashboard and an Expo mobile app. Each project gets a persistent workspace and a Docker runtime that starts on demand. The Go server exposes a versioned REST API and publishes system events over WebSocket. The web dashboard and the Expo app connect to the same server.
 
-The dashboard is available at `/web/` after you sign in. `GET /api/v1/system/status` reports readiness, version and uptime, so you can check that the server is ready and that your phone, emulator or simulator can reach it.
+The dashboard is available at `/web/` after you sign in. Create projects and sessions in the mobile app. On **Projects** in the dashboard, search for sessions or filter by project. Select multiple sessions to start their sandboxes, star or unstar them, or delete them. **Select all** applies to loaded sessions only. Open **Repositories** to see projects without sessions or delete a project and its sessions. `GET /api/v1/system/status` reports readiness, version and uptime, so you can check that the server is ready and that your phone, emulator or simulator can reach it.
 
 For setup instructions and source code, see the [Mobius repository](https://github.com/soumajitgh/mobius#quick-start).
 

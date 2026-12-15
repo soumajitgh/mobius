@@ -16,7 +16,7 @@ const (
 	SessionFailed = "failed"
 )
 
-// NavSession is a session listed under its project in the sidebar.
+// NavSession is a session listed in the sidebar's recent sessions.
 type NavSession struct {
 	ID       string
 	Title    string
@@ -25,6 +25,12 @@ type NavSession struct {
 	Starred  bool
 	PRNumber int
 	PRState  string
+	// Project names the project the session belongs to.
+	Project string
+	// Activity says when the session last changed, such as "3h ago", and
+	// ActivityKey orders sessions by it: Unix milliseconds.
+	Activity    string
+	ActivityKey int64
 	// DeleteAction is the form action that deletes the session.
 	DeleteAction string
 	// RenameAction is the form action that renames the session; empty when
@@ -35,18 +41,14 @@ type NavSession struct {
 	StarAction string
 }
 
-// NavProject is a project listed in the sidebar.
-type NavProject struct {
-	ID       string
-	Name     string
-	Sessions []NavSession
-	// NewSessionAction is the form action that starts a session in the
-	// project. It is empty when the project cannot start one.
-	NewSessionAction string
-	// DeleteAction is the form action that deletes the project.
-	DeleteAction string
-	// Folded hides the project's sessions in the sidebar.
-	Folded bool
+// Navigation is what the sidebar lists: the pinned sessions and the first
+// page of the other sessions, most recently active first.
+type Navigation struct {
+	Pinned []NavSession
+	Recent []NavSession
+	// More is the address of the next page of recent sessions; empty when
+	// there is none.
+	More string
 }
 
 // SidebarPairing holds the QR code and manual fallback code rendered at the
@@ -83,9 +85,9 @@ func sidebarToggleLabel(collapsed bool) string {
 	return "Collapse sidebar"
 }
 
-// WithProjects attaches the sidebar's project loader to a request context.
-// The sidebar calls it only when a page renders the admin layout.
-func WithProjects(ctx context.Context, load func(context.Context) []NavProject) context.Context {
+// WithNavigation attaches the sidebar's loader to a request context. The
+// sidebar calls it only when a page renders the admin layout.
+func WithNavigation(ctx context.Context, load func(context.Context) Navigation) context.Context {
 	return context.WithValue(ctx, navKey{}, load)
 }
 
@@ -100,20 +102,6 @@ func returnPath(ctx context.Context) string {
 	return path
 }
 
-// sessionsFolded reports whether the sidebar folds a project's sessions. The
-// project holding the current page's session always stays open.
-func sessionsFolded(p NavProject, section string) bool {
-	if !p.Folded {
-		return false
-	}
-	for _, s := range p.Sessions {
-		if section == "session/"+s.ID {
-			return false
-		}
-	}
-	return true
-}
-
 // WithPairing attaches the sidebar's pairing QR loader to a request context.
 func WithPairing(ctx context.Context, load func(context.Context) *SidebarPairing) context.Context {
 	return context.WithValue(ctx, pairingKey{}, load)
@@ -126,11 +114,11 @@ func sidebarPairing(ctx context.Context) *SidebarPairing {
 	return nil
 }
 
-func sidebarProjects(ctx context.Context) []NavProject {
-	if load, ok := ctx.Value(navKey{}).(func(context.Context) []NavProject); ok {
+func sidebarNavigation(ctx context.Context) Navigation {
+	if load, ok := ctx.Value(navKey{}).(func(context.Context) Navigation); ok {
 		return load(ctx)
 	}
-	return nil
+	return Navigation{}
 }
 
 func SessionStatusLabel(status string) string {
@@ -145,11 +133,4 @@ func SessionStatusLabel(status string) string {
 		return "Sandbox stopped"
 	}
 	return "Sandbox failed"
-}
-
-func foldTitle(folded bool) string {
-	if folded {
-		return "Show sessions"
-	}
-	return "Hide sessions"
 }

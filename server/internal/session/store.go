@@ -129,6 +129,37 @@ func listSessions(ctx context.Context, q queryer, projectID string) ([]Session, 
 	return out, rows.Err()
 }
 
+// LastActivity returns when each session's conversation last changed: the
+// time of its latest stored event, keyed by session ID. Sessions without
+// events are left out.
+func (m *Manager) LastActivity(ctx context.Context) (map[string]time.Time, error) {
+	// The primary key (session_id, seq) finds each session's latest event.
+	rows, err := m.db.QueryContext(ctx, `SELECT s.id,
+		(SELECT e.created_at FROM session_events e WHERE e.session_id = s.id ORDER BY e.seq DESC LIMIT 1)
+		FROM project_sessions s`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]time.Time{}
+	for rows.Next() {
+		var id string
+		var at sql.NullString
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, err
+		}
+		if !at.Valid || at.String == "" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339Nano, at.String)
+		if err != nil {
+			return nil, fmt.Errorf("session %s activity: %w", id, err)
+		}
+		out[id] = t
+	}
+	return out, rows.Err()
+}
+
 func insertSession(ctx context.Context, q queryer, s *Session) error {
 	if s.Approval == "" {
 		s.Approval = ApprovalAuto

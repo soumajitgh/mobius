@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -60,7 +61,6 @@ func sessionURL(projectID, id string) string {
 
 func (a projectAdmin) sessionRoutes(r chi.Router, limit func(http.Handler) http.Handler) {
 	const base = "/projects/{id}/sessions/{session}"
-	r.With(limit).Post("/projects/{id}/sessions", a.createSession)
 	r.Get(base, a.sessionPage)
 	r.Get(base+"/status", a.sessionStatus)
 	r.Get(base+"/changes", a.sessionChangesPage)
@@ -88,37 +88,9 @@ func (a projectAdmin) sessionRoutes(r chi.Router, limit func(http.Handler) http.
 	r.Post(base+"/rename", a.renameSession)
 	r.Post(base+"/star", a.starSession)
 	r.Get("/sessions/status", a.navSessionsStatus)
+	r.Get("/sessions/sidebar", a.sidebarSessions)
 	// Session pages used to live outside their project.
 	r.Get("/sessions/{session}", a.movedSession)
-}
-
-// navSessions groups sessions by project for the sidebar.
-func (a projectAdmin) navSessions(ctx context.Context) map[string][]components.NavSession {
-	if a.Sessions == nil {
-		return nil
-	}
-	sessions, err := a.Sessions.List(ctx, "")
-	if err != nil {
-		a.logger.Warnw("list sessions for navigation", "error", err)
-		return nil
-	}
-	activity, _ := a.Sessions.(sessionActivity)
-	out := map[string][]components.NavSession{}
-	for _, s := range sessions {
-		url := sessionURL(s.ProjectID, s.ID)
-		nav := components.NavSession{
-			ID: s.ID, Title: s.Title, Href: url, Status: sandboxLifecycle(s, activity), Starred: s.Starred(),
-			DeleteAction: url + "/delete",
-			RenameAction: a.renameAction(url),
-			StarAction:   a.starAction(url),
-		}
-		if s.PR != nil && s.PR.Number > 0 {
-			nav.PRNumber = s.PR.Number
-			nav.PRState = s.PR.State
-		}
-		out[s.ProjectID] = append(out[s.ProjectID], nav)
-	}
-	return out
 }
 
 type navSessionState struct {
@@ -224,36 +196,6 @@ func (a projectAdmin) sessionProfile(ctx context.Context, owner uuid.UUID, reque
 	return "", nil
 }
 
-func (a projectAdmin) createSession(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.load(w, r)
-	if !ok || !parseForm(w, r) {
-		return
-	}
-	owner := middleware.Principal(r).User.ID
-	harness, err := a.defaultHarness(r.Context(), owner)
-	if err != nil {
-		a.logger.Errorw("read default harness", "project", p.ID, "error", err)
-		Error(w, r, http.StatusServiceUnavailable)
-		return
-	}
-	profile, err := a.sessionProfile(r.Context(), owner, r.PostForm.Get("profile"), harness)
-	if err != nil {
-		Error(w, r, http.StatusServiceUnavailable)
-		return
-	}
-	if profile == "" {
-		redirectAdmin(w, r, projectsPath+"?notice=profile")
-		return
-	}
-	s, err := a.Sessions.Create(r.Context(), session.CreateRequest{ProjectID: p.ID, OwnerID: owner, ProfileID: profile, Harness: harness})
-	if err != nil {
-		a.logger.Errorw("create session", "project", p.ID, "error", err)
-		Error(w, r, http.StatusServiceUnavailable)
-		return
-	}
-	redirectAdmin(w, r, sessionURL(s.ProjectID, s.ID))
-}
-
 // loadSession returns the requested session when it belongs to the caller
 // and to the project in the path.
 func (a projectAdmin) loadSession(w http.ResponseWriter, r *http.Request) (*session.Session, bool) {
@@ -301,6 +243,11 @@ func (a projectAdmin) sessionView(r *http.Request, s *session.Session) pages.Ses
 	return view
 }
 
+// mobileSessionURL opens the session's page in the mobile app.
+func mobileSessionURL(id string) string {
+	return "mobius://sessions/" + url.PathEscape(id)
+}
+
 // movedSession redirects a session's old address to its page.
 func (a projectAdmin) movedSession(w http.ResponseWriter, r *http.Request) {
 	s, err := a.Sessions.Get(r.Context(), chi.URLParam(r, "session"))
@@ -334,6 +281,12 @@ func (a projectAdmin) sessionPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view.Chat.Notice = chatNotice(r.URL.Query().Get("notice"))
+	view.MobileURL = mobileSessionURL(s.ID)
+	if qr, err := renderQRSVG(view.MobileURL); err != nil {
+		a.logger.Warnw("render mobile hand-off QR", "session", s.ID, "error", err)
+	} else {
+		view.MobileQR = qr
+	}
 	llmAdmin{logger: a.logger}.render(w, r, http.StatusOK, pages.SessionDetail(view))
 }
 
@@ -357,9 +310,27 @@ func (a projectAdmin) startSession(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := a.Sessions.Start(r.Context(), s.ID); err != nil && !errors.Is(err, session.ErrBusy) {
+	fromList := r.Header.Get("Mobius-Nav") == "1"
+	if fromList {
+		activity, _ := a.Sessions.(sessionActivity)
+		status := sandboxLifecycle(*s, activity)
+		if status != components.SessionIdle && status != components.SessionFailed {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+	}
+	err := a.Sessions.Start(r.Context(), s.ID)
+	if fromList && errors.Is(err, session.ErrBusy) {
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	if err != nil && !errors.Is(err, session.ErrBusy) {
 		a.logger.Errorw("start session", "session", s.ID, "error", err)
 		Error(w, r, http.StatusServiceUnavailable)
+		return
+	}
+	if fromList {
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	redirectAdmin(w, r, sessionURL(s.ProjectID, s.ID))
@@ -373,6 +344,10 @@ func (a projectAdmin) deleteSession(w http.ResponseWriter, r *http.Request) {
 	if err := a.Sessions.Delete(r.Context(), s.ID); err != nil && !errors.Is(err, session.ErrNotFound) {
 		a.logger.Errorw("delete session", "session", s.ID, "error", err)
 		Error(w, r, http.StatusServiceUnavailable)
+		return
+	}
+	if r.Header.Get("Mobius-Nav") == "1" {
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	redirectAdmin(w, r, returnTo(r, sessionURL(s.ProjectID, s.ID)+"/"))
@@ -433,7 +408,7 @@ func (a projectAdmin) starAction(url string) string {
 	return url + "/star"
 }
 
-// starSession pins or unpins a session under its project in the sidebar.
+// starSession pins or unpins a session above the recent ones in the sidebar.
 func (a projectAdmin) starSession(w http.ResponseWriter, r *http.Request) {
 	starrer, ok := a.Sessions.(sessionStarrer)
 	if !ok {
@@ -475,14 +450,6 @@ func (a projectAdmin) starSession(w http.ResponseWriter, r *http.Request) {
 type HarnessPreferences interface {
 	DefaultHarness(ctx context.Context, owner uuid.UUID) (string, error)
 	SetDefaultHarness(ctx context.Context, owner uuid.UUID, kind string) error
-}
-
-// defaultHarness returns the harness kind the owner's new sessions run.
-func (a projectAdmin) defaultHarness(ctx context.Context, owner uuid.UUID) (string, error) {
-	if prefs, ok := a.Sessions.(HarnessPreferences); ok {
-		return prefs.DefaultHarness(ctx, owner)
-	}
-	return session.DefaultHarness, nil
 }
 
 // sessionHarness returns the session's harness kind; sessions created before

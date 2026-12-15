@@ -147,8 +147,7 @@ func readySession(t *testing.T, f fixture) (string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	location := f.request("POST", "/web/projects/"+p.ID+"/sessions", f.first, nil, false).Header().Get("Location")
-	f.waitFor(t, location+"/status", "Session ready")
+	location := newSession(t, f, p.ID)
 	return location, strings.TrimPrefix(location, "/web/projects/"+p.ID+"/sessions/")
 }
 
@@ -189,7 +188,7 @@ func TestSessionTranscript(t *testing.T) {
 	if strings.Count(body, `id="chat-call_1"`) != 1 {
 		t.Fatal("a tool call's updates were not folded into one entry")
 	}
-	if strings.Contains(body, "Ask the agent to work on this project") {
+	if strings.Contains(body, "No messages yet") {
 		t.Fatal("a session with a transcript showed the empty state")
 	}
 
@@ -203,7 +202,6 @@ func TestSessionTranscript(t *testing.T) {
 	if w.Header().Get("Location") != location+"?notice=busy" {
 		t.Fatalf("a busy session accepted a message: %q", w.Header().Get("Location"))
 	}
-	expect(t, f.request("GET", location+"?notice=busy", f.first, nil, false), 200, "The agent is still working.")
 	expect(t, f.request("GET", location, f.first, nil, false), 200, "Run the tests")
 
 	// The chat script gets status codes instead of redirects.
@@ -247,7 +245,10 @@ func TestSessionTranscript(t *testing.T) {
 	}
 	page = f.request("GET", location, f.first, nil, false)
 	expect(t, page, 200, `<p class="chat-turn">Switched to Builder · gpt-5. The next message runs on it.</p>`)
-	expect(t, page, 200, `<select id="chat-profile" class="select session-profile-select" name="profile" form="chat-profile-form"`)
+	// The page is read-only: messages and settings come from the mobile app.
+	if strings.Contains(page.Body.String(), `id="chat-profile"`) {
+		t.Fatal("the session page still offers the composer's profile picker")
+	}
 }
 
 func TestSessionPermissions(t *testing.T) {

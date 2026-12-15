@@ -15,7 +15,6 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/llm"
-	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/project"
 	"github.com/soumajitgh/mobius/server/internal/session"
 	"github.com/soumajitgh/mobius/server/internal/web/templates/components"
@@ -45,11 +44,7 @@ type Projects struct {
 	Conversations SessionConversation
 }
 
-const (
-	projectsPath     = "/web/projects"
-	repositoryLimit  = 12
-	repositorySearch = 200
-)
+const projectsPath = "/web/projects"
 
 type projectAdmin struct {
 	Projects
@@ -64,22 +59,22 @@ type projectAdmin struct {
 
 func (a projectAdmin) routes(r chi.Router, limit func(http.Handler) http.Handler) {
 	r.Get("/projects", a.list)
-	r.Get("/projects/new", a.newProject)
-	r.Get("/projects/new/repositories", a.repositories)
-	r.With(limit).Post("/projects", a.create)
 	r.Post("/projects/{id}/delete", a.deleteProject)
 	if a.Sessions != nil {
 		a.sessionRoutes(r, limit)
 	}
 }
 
-// withNavigation lets the sidebar list projects on pages that render it, and
-// tells its actions which page to come back to.
+// withNavigation lets the sidebar list projects and sessions on pages that
+// render it, and tells its actions which page to come back to.
 func (a projectAdmin) withNavigation(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		folded := foldedProjects(r)
-		ctx := components.WithProjects(r.Context(), func(ctx context.Context) []components.NavProject {
-			return a.navigation(ctx, folded)
+		ctx := components.WithNavigation(r.Context(), func(ctx context.Context) components.Navigation {
+			principal, ok := middleware.Optional(r.WithContext(ctx))
+			if !ok {
+				return components.Navigation{}
+			}
+			return a.navigation(ctx, principal.User.ID)
 		})
 		if r.Method == http.MethodGet {
 			ctx = components.WithReturnPath(ctx, r.URL.RequestURI())
@@ -88,109 +83,48 @@ func (a projectAdmin) withNavigation(next http.Handler) http.Handler {
 	})
 }
 
-// foldedCookie lists the projects whose sessions the sidebar folds away, as
-// project IDs joined by dots. nav.js writes it when a project is toggled, so
-// the server renders the sidebar folded without a flash on the next page.
-const foldedCookie = "mobius_nav_folded"
-
-func foldedProjects(r *http.Request) map[string]bool {
-	c, err := r.Cookie(foldedCookie)
-	if err != nil {
-		return nil
-	}
-	out := map[string]bool{}
-	for id := range strings.SplitSeq(c.Value, ".") {
-		if nanoid.Valid(id) {
-			out[id] = true
-		}
-	}
-	return out
-}
-
-func (a projectAdmin) navigation(ctx context.Context, folded map[string]bool) []components.NavProject {
-	projects, err := a.Manager.List(ctx)
-	if err != nil {
-		a.logger.Warnw("list projects for navigation", "error", err)
-		return nil
-	}
-	sessions := a.navSessions(ctx)
-	nav := make([]components.NavProject, len(projects))
-	for i, p := range projects {
-		nav[i] = components.NavProject{ID: p.ID, Name: p.Name, Sessions: sessions[p.ID], DeleteAction: projectsPath + "/" + p.ID + "/delete", Folded: folded[p.ID]}
-		if a.Sessions != nil {
-			nav[i].NewSessionAction = projectsPath + "/" + p.ID + "/sessions"
-		}
-	}
-	return nav
-}
-
+// list serves the session table and the project directory.
 func (a projectAdmin) list(w http.ResponseWriter, r *http.Request) {
 	projects, err := a.Manager.List(r.Context())
 	if err != nil {
 		Error(w, r, http.StatusServiceUnavailable)
 		return
 	}
-	rows := make([]pages.ProjectRow, len(projects))
+	names := make(map[string]string, len(projects))
+	options := make([]pages.ProjectOption, len(projects))
 	for i, p := range projects {
-		repo := p.RepositoryURL
-		if repo == "" {
-			repo = "Empty repository"
-		}
-		rows[i] = pages.ProjectRow{ID: p.ID, Name: p.Name, Repository: repo}
+		names[p.ID] = p.Name
+		options[i] = pages.ProjectOption{ID: p.ID, Name: p.Name}
 	}
-	llmAdmin{logger: a.logger}.render(w, r, http.StatusOK, pages.Projects(rows, r.URL.Query().Get("notice") == "profile"))
-}
-
-// sources lists the repository picker tabs: each provider the owner has
-// connected and this server can browse (default provider first), then a public URL.
-func (a projectAdmin) sources(r *http.Request) ([]pages.ProjectSource, error) {
-	var sources []pages.ProjectSource
-	if a.git != nil {
-		connections, err := a.git.Connections(r.Context(), middleware.Principal(r).User.ID)
-		if err != nil {
-			return nil, err
-		}
-		for _, p := range a.git.Providers() {
-			kind := p.Kind()
-			if !a.git.Browsable(kind) {
-				continue
-			}
-			i := slices.IndexFunc(connections, func(c gitprovider.Connection) bool {
-				return c.Provider == kind && c.Status != gitprovider.StatusInvalid
-			})
-			if i < 0 {
-				continue
-			}
-			c := connections[i]
-			src := pages.ProjectSource{
-				ID:      string(kind),
-				Name:    p.Name(),
-				Login:   c.Login,
-				Host:    c.Host,
-				Default: c.Default,
-			}
-			if c.Default {
-				sources = append([]pages.ProjectSource{src}, sources...)
-			} else {
-				sources = append(sources, src)
-			}
+	slices.SortFunc(options, func(x, y pages.ProjectOption) int { return compareFold(x.Name, y.Name) })
+	filter := readSessionFilter(r.URL.Query(), names)
+	var entries []sessionEntry
+	if a.Sessions != nil {
+		if entries, err = a.ownedSessions(r.Context(), middleware.Principal(r).User.ID); err != nil {
+			a.logger.Errorw("list sessions for projects page", "error", err)
+			Error(w, r, http.StatusServiceUnavailable)
+			return
 		}
 	}
-	return append(sources, pages.ProjectSource{ID: pages.SourceURL, Name: "Public URL"}), nil
-}
-
-// pickSource returns the requested source, or the first one listed.
-func pickSource(sources []pages.ProjectSource, id string) pages.ProjectSource {
-	for _, s := range sources {
-		if s.ID == id {
-			return s
+	filter.Directory = filter.Directory || a.Sessions == nil || len(entries) == 0 && r.URL.Query().Get("view") != "sessions"
+	results := a.projectResults(projects, names, entries, filter)
+	render := llmAdmin{logger: a.logger}.render
+	w.Header().Add("Vary", "HX-Request")
+	if isHTMX(r) && r.Header.Get("HX-History-Restore-Request") != "true" {
+		if filter.Page > 0 {
+			render(w, r, http.StatusOK, pages.ProjectRows(results))
+		} else {
+			render(w, r, http.StatusOK, pages.ProjectResultList(results))
 		}
+		return
 	}
-	return sources[0]
+	render(w, r, http.StatusOK, pages.Projects(pages.ProjectsView{
+		Query: filter.Query, Project: filter.Project, Sort: filter.Sort,
+		Options: options,
+		Results: results, SessionsEnabled: a.Sessions != nil,
+	}))
 }
 
-// profiles lists LLM profiles that can build sandboxes: those whose
-// connection uses an API key and is usable.
 // profiles lists the owner's LLM profiles a session on the harness kind can
 // run.
 func (a projectAdmin) profiles(ctx context.Context, owner uuid.UUID, harness string) ([]pages.ProfileOption, error) {
@@ -221,78 +155,6 @@ func (a projectAdmin) profiles(ctx context.Context, owner uuid.UUID, harness str
 	return out, nil
 }
 
-// readForm restores the new project form from query or form values, so the
-// picker keeps its state across refreshes with or without JavaScript.
-func (a projectAdmin) readForm(r *http.Request) (pages.NewProjectForm, error) {
-	owner := middleware.Principal(r).User.ID
-	v := r.Form
-	form := pages.NewProjectForm{
-		Query:         clip(v.Get("query"), repositorySearch),
-		RepositoryURL: strings.TrimSpace(v.Get("repository_url")),
-		Name:          v.Get("name"),
-		Branch:        strings.TrimSpace(v.Get("branch")),
-		Description:   v.Get("description"),
-		Setup:         v.Get("setup"),
-	}
-	sources, err := a.sources(r)
-	if err != nil {
-		return form, err
-	}
-	form.Sources = sources
-	requested := v.Get("source")
-	switched := v.Get("switch")
-	if switched != "" && switched != requested {
-		requested, form.Query = switched, ""
-		v.Del("repository")
-	}
-	form.Source = pickSource(sources, requested)
-	if form.Source.ID == pages.SourceURL {
-		return form, nil
-	}
-	repository := v.Get("repository")
-	if v.Has("pick") {
-		repository = v.Get("pick")
-	}
-	if repository != "" {
-		summary, err := a.git.LookupRepository(r.Context(), owner, gitprovider.Kind(form.Source.ID), repository)
-		if err != nil {
-			form.RepositoryError = repositoryProblem(err, form.Source.Name)
-		} else {
-			option := repositoryOption(summary, time.Now())
-			form.Selected = &option
-			if strings.TrimSpace(form.Name) == "" {
-				form.Name = summary.Name
-			}
-			return form, nil
-		}
-	}
-	a.fillOptions(r, &form)
-	return form, nil
-}
-
-func (a projectAdmin) fillOptions(r *http.Request, form *pages.NewProjectForm) {
-	repos, err := a.git.Repositories(r.Context(), middleware.Principal(r).User.ID, gitprovider.Kind(form.Source.ID), form.Query, repositoryLimit)
-	if err != nil {
-		form.OptionsError = repositoryProblem(err, form.Source.Name)
-		return
-	}
-	now := time.Now()
-	for _, repo := range repos {
-		form.Options = append(form.Options, repositoryOption(repo, now))
-	}
-}
-
-func repositoryOption(r gitprovider.RepositorySummary, now time.Time) pages.RepositoryOption {
-	option := pages.RepositoryOption{
-		FullName: r.String(), CloneURL: r.CloneURL, Owner: r.Owner, Name: r.Name, Description: r.Description,
-		DefaultBranch: r.DefaultBranch, Private: r.Private, Archived: r.Archived, Fork: r.Fork,
-	}
-	if !r.PushedAt.IsZero() {
-		option.Updated = ago(now.Sub(r.PushedAt))
-	}
-	return option
-}
-
 func ago(d time.Duration) string {
 	switch {
 	case d < time.Minute:
@@ -309,152 +171,12 @@ func ago(d time.Duration) string {
 	return fmt.Sprintf("%dy ago", int(d.Hours()/24/365))
 }
 
-func repositoryProblem(err error, provider string) string {
-	switch {
-	case errors.Is(err, gitprovider.ErrNotConnected):
-		return "Connect " + provider + " under Settings to browse its repositories."
-	case errors.Is(err, gitprovider.ErrRepositoryAccess):
-		return "The saved " + provider + " token cannot read this repository."
-	case errors.Is(err, gitprovider.ErrInvalidRemote):
-		return "Enter a repository as owner/name."
-	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
-		return provider + " took too long to answer. Try again."
-	}
-	if problem := tokenProblem(err, provider); problem != "" {
-		return problem
-	}
-	return provider + " could not list repositories. Try again."
-}
-
 func clip(s string, n int) string {
 	s = strings.TrimSpace(s)
 	if len(s) > n {
 		return s[:n]
 	}
 	return s
-}
-
-func (a projectAdmin) newProject(w http.ResponseWriter, r *http.Request) {
-	if r.ParseForm() != nil {
-		Error(w, r, http.StatusBadRequest)
-		return
-	}
-	form, err := a.readForm(r)
-	if err != nil {
-		a.logger.Errorw("prepare new project form", "error", err)
-		Error(w, r, http.StatusServiceUnavailable)
-		return
-	}
-	a.renderForm(w, r, http.StatusOK, form)
-}
-
-func (a projectAdmin) renderForm(w http.ResponseWriter, r *http.Request, status int, form pages.NewProjectForm) {
-	w.Header().Add("Vary", "HX-Request")
-	if isHTMX(r) {
-		// HTMX swaps only 2xx responses by default.
-		llmAdmin{logger: a.logger}.render(w, r, http.StatusOK, pages.NewProjectFields(form))
-		return
-	}
-	llmAdmin{logger: a.logger}.render(w, r, status, pages.NewProject(form))
-}
-
-func (a projectAdmin) repositories(w http.ResponseWriter, r *http.Request) {
-	if r.ParseForm() != nil {
-		Error(w, r, http.StatusBadRequest)
-		return
-	}
-	sources, err := a.sources(r)
-	if err != nil {
-		Error(w, r, http.StatusServiceUnavailable)
-		return
-	}
-	form := pages.NewProjectForm{Source: pickSource(sources, r.Form.Get("source")), Query: clip(r.Form.Get("query"), repositorySearch)}
-	if form.Source.ID == pages.SourceURL {
-		Error(w, r, http.StatusNotFound)
-		return
-	}
-	a.fillOptions(r, &form)
-	llmAdmin{logger: a.logger}.render(w, r, http.StatusOK, pages.RepositoryOptions(form))
-}
-
-func (a projectAdmin) create(w http.ResponseWriter, r *http.Request) {
-	if !parseForm(w, r) {
-		return
-	}
-	form, err := a.readForm(r)
-	if err != nil {
-		a.logger.Errorw("prepare new project form", "error", err)
-		Error(w, r, http.StatusServiceUnavailable)
-		return
-	}
-	req := project.CreateRequest{
-		Name: strings.TrimSpace(form.Name), Description: strings.TrimSpace(form.Description),
-		SetupInstructions: strings.TrimSpace(form.Setup), DefaultBranch: form.Branch,
-	}
-	switch {
-	case form.Source.ID == pages.SourceURL:
-		if problem := checkRemote(form.RepositoryURL); problem != "" {
-			form.RepositoryError = problem
-		} else {
-			req.RepositoryURL = form.RepositoryURL
-			if req.Name == "" {
-				req.Name = remoteName(form.RepositoryURL)
-			}
-		}
-	case form.Selected != nil:
-		req.RepositoryURL = form.Selected.CloneURL
-	case form.RepositoryError == "":
-		form.RepositoryError = "Choose a repository."
-	}
-	if req.Name == "" && form.RepositoryError == "" {
-		form.NameError = "Enter a project name."
-	}
-	if form.RepositoryError != "" || form.NameError != "" {
-		a.renderForm(w, r, http.StatusUnprocessableEntity, form)
-		return
-	}
-	_, err = a.Manager.Create(r.Context(), req)
-	if errors.Is(err, project.ErrInvalid) {
-		message := strings.TrimPrefix(err.Error(), project.ErrInvalid.Error()+": ")
-		if strings.Contains(message, "branch") {
-			form.BranchError = "Enter a valid branch name."
-		} else {
-			form.Error = strings.ToUpper(message[:1]) + message[1:] + "."
-		}
-		a.renderForm(w, r, http.StatusUnprocessableEntity, form)
-		return
-	}
-	if err != nil {
-		a.logger.Errorw("create project", "error", err)
-		form.Error = "The project could not be created."
-		a.renderForm(w, r, http.StatusServiceUnavailable, form)
-		return
-	}
-	redirectAdmin(w, r, projectsPath)
-}
-
-// checkRemote accepts the credential-free HTTPS remotes that sessions clone.
-func checkRemote(raw string) string {
-	u, err := url.Parse(raw)
-	if raw == "" {
-		return "Enter a repository URL."
-	}
-	if err != nil || u.Scheme != "https" || u.Host == "" || strings.Trim(u.Path, "/") == "" {
-		return "Enter an HTTPS Git URL, such as https://github.com/owner/repository.git."
-	}
-	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return "Remove credentials, query strings and fragments from the URL. Connect a Git provider for private repositories."
-	}
-	return ""
-}
-
-func remoteName(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return ""
-	}
-	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-	return strings.TrimSuffix(parts[len(parts)-1], ".git")
 }
 
 func (a projectAdmin) load(w http.ResponseWriter, r *http.Request) (*project.Project, bool) {

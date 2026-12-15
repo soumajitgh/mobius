@@ -43,6 +43,9 @@ var formJS []byte
 //go:embed assets/dialog.js
 var dialogJS []byte
 
+//go:embed assets/session-list.js
+var sessionListJS []byte
+
 //go:embed assets/nav.js
 var navJS []byte
 
@@ -51,9 +54,6 @@ var profilesJS []byte
 
 //go:embed assets/thinking-slider.js
 var thinkingSliderJS []byte
-
-//go:embed assets/projects.js
-var projectsJS []byte
 
 //go:embed assets/monitoring.js
 var monitoringJS []byte
@@ -126,10 +126,10 @@ var assets = map[string]struct {
 }{
 	"form.js":              {"application/javascript", formJS},
 	"dialog.js":            {"application/javascript", dialogJS},
+	"session-list.js":      {"application/javascript", sessionListJS},
 	"nav.js":               {"application/javascript", navJS},
 	"profiles.js":          {"application/javascript", profilesJS},
 	"thinking-slider.js":   {"application/javascript", thinkingSliderJS},
-	"projects.js":          {"application/javascript", projectsJS},
 	"monitoring.js":        {"application/javascript", monitoringJS},
 	"session.js":           {"application/javascript", sessionJS},
 	"session-metrics.js":   {"application/javascript", sessionMetricsJS},

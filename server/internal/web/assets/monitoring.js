@@ -493,8 +493,8 @@
 
   // ---- Polling ------------------------------------------------------------
 
-  const indicator = root.querySelector('[data-live-indicator]');
-  const indicatorLabel = root.querySelector('[data-live-label]');
+  const indicator = document.querySelector('[data-live-indicator]');
+  const indicatorLabel = document.querySelector('[data-live-label]');
   const labels = { live: 'Live', auto: 'Auto-refresh', offline: 'Reconnecting', connecting: 'Connecting' };
   const setIndicator = mode => {
     indicator.hidden = false;
