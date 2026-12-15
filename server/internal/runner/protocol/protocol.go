@@ -182,6 +182,10 @@ const (
 	// EventCommandsUpdated reports the harness's current list of advertised
 	// ACP slash commands.
 	EventCommandsUpdated EventType = "commands_updated"
+
+	// EventBrowser reports that the session's browser started or stopped, in
+	// Browser. It may arrive at any time after ready, inside a turn or not.
+	EventBrowser EventType = "browser"
 )
 
 // PermissionOption is one answer the harness offers to a permission
@@ -253,6 +257,8 @@ type Event struct {
 	Options []PermissionOption `json:"options,omitempty"`
 	Option  string             `json:"option,omitempty"`
 	Outcome string             `json:"outcome,omitempty"`
+	// Browser is an EventBrowser's status.
+	Browser *BrowserStatus `json:"browser,omitempty"`
 }
 
 // Branch returns the Git branch of a session's isolated repository clone.

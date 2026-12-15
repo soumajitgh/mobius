@@ -27,6 +27,7 @@ const sidebars: SidebarsConfig = {
         'api/realtime',
         'api/monitoring',
         'api/projects',
+        'api/browser',
       ],
     },
   ],

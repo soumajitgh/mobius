@@ -137,7 +137,7 @@ clean: ## Remove binaries, bundle exports, coverage and documentation output
 	+$(MAKE) -C mobile clean
 	rm -rf website/build website/.docusaurus website/docs/reference
 
-.PHONY: test test-integration test-sandbox vuln
+.PHONY: test test-integration test-sandbox test-browser vuln
 test: ## Run Go tests with the race detector
 	cd server && CGO_ENABLED=1 go test -race ./...
 
@@ -146,6 +146,15 @@ test-integration: ## Run the SQLite identity integration tests
 
 test-sandbox: sandbox-base ## Run sandbox lifecycle tests against Docker
 	cd server && MOBIUS_TEST_DOCKER=1 go test -race -count=1 -v ./internal/sandbox
+
+test-browser: sandbox-base ## Run the session browser tests inside the sandbox image
+	cd server && GOOS=linux GOARCH=$$(docker info --format '{{.Architecture}}' | sed 's/x86_64/amd64/;s/aarch64/arm64/') \
+		CGO_ENABLED=0 go test -c -o bin/browser-test/browser.test ./internal/runner/browser
+	docker run --rm --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges \
+		--memory 4g --memory-swap 4g --pids-limit 512 -e MOBIUS_TEST_BROWSER=1 -e HOME=/tmp \
+		--tmpfs /var/lib/mobius-session:uid=10001,gid=10001,mode=0700 \
+		-v "$(CURDIR)/server/bin/browser-test:/t:ro" \
+		--entrypoint /t/browser.test $(SANDBOX_BASE_IMAGE) -test.v -test.timeout 180s
 
 vuln: ## Check server dependencies against the Go vulnerability database
 	cd server && go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...

@@ -54,6 +54,7 @@ type host struct {
 	// setSink returns only once no earlier sink is running.
 	sink       func(protocol.Event)
 	onCommands func([]protocol.AvailableCommand)
+	onBrowser  func(running bool)
 	failure    string
 }
 
@@ -73,6 +74,15 @@ func (h *host) setSink(f func(protocol.Event)) {
 }
 
 func (h *host) dispatch(e protocol.Event) {
+	if e.Type == protocol.EventBrowser {
+		h.mu.Lock()
+		cb := h.onBrowser
+		h.mu.Unlock()
+		if cb != nil && e.Browser != nil {
+			cb(e.Browser.Running)
+		}
+		return
+	}
 	if e.Type == protocol.EventCommandsUpdated {
 		h.mu.Lock()
 		cb := h.onCommands
@@ -152,6 +162,7 @@ func (m *Manager) startHost(ctx context.Context, s Session, launch protocol.Star
 	h := &host{
 		projectID: s.ProjectID, launch: launch, stdin: stdinW, kill: kill, done: make(chan struct{}),
 		onCommands: func(cmds []protocol.AvailableCommand) { m.noteCommands(s.ID, cmds) },
+		onBrowser:  func(running bool) { m.noteBrowser(s.ID, running) },
 	}
 
 	type result struct {
@@ -204,6 +215,8 @@ func (m *Manager) startHost(ctx context.Context, s Session, launch protocol.Star
 		h.mu.Lock()
 		h.exit = hostExit{code: r.code, err: r.err, stderr: stderr.String(), failure: h.failure}
 		h.mu.Unlock()
+		// The host stops the browser when it exits.
+		m.noteBrowser(s.ID, false)
 		kill()
 		close(h.done)
 	}()

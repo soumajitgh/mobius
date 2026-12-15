@@ -45,6 +45,9 @@ const (
 	// EventCommandsUpdated is a transient notification carrying the harness's
 	// current list of advertised ACP slash commands.
 	EventCommandsUpdated EventType = "commands_updated"
+	// EventBrowserChanged is a transient notification that the session's
+	// browser started or stopped, in Browser.
+	EventBrowserChanged EventType = "browser_changed"
 )
 
 // Event is one entry of a session's transcript: what the user sent and what
@@ -79,6 +82,8 @@ type Event struct {
 	// Permission is a permission request's options and, once resolved, its
 	// answer.
 	Permission *Permission
+	// Browser is a browser_changed event's status.
+	Browser *BrowserStatus
 	// StopReason says why a turn ended, such as "end_turn" or "cancelled".
 	StopReason string
 	Time       time.Time

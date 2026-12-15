@@ -78,6 +78,9 @@ func sessionHost(ctx context.Context, input *bufio.Reader, out *emitter, open op
 				t.update(params)
 			}
 		},
+		browser: func(running bool) {
+			out.emit(protocol.Event{Type: protocol.EventBrowser, Browser: &protocol.BrowserStatus{Running: running}})
+		},
 		// Only a running turn can ask; a request outside one is refused.
 		permission: func(ctx context.Context, params json.RawMessage) any {
 			t := current.Load()

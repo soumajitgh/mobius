@@ -31,12 +31,23 @@ const (
 // MaxTerminalFrame bounds one frame's payload.
 const MaxTerminalFrame = 64 << 10
 
-var errTerminalFrame = errors.New("invalid terminal frame")
+var errFrame = errors.New("invalid frame")
 
 // WriteTerminalFrame writes one frame.
 func WriteTerminalFrame(w io.Writer, kind byte, payload []byte) error {
-	if len(payload) > MaxTerminalFrame {
-		return fmt.Errorf("%w: %d bytes", errTerminalFrame, len(payload))
+	return writeFrame(w, kind, payload, MaxTerminalFrame)
+}
+
+// ReadTerminalFrame reads one frame. It returns io.EOF only between frames.
+func ReadTerminalFrame(r io.Reader) (byte, []byte, error) {
+	return readFrame(r, MaxTerminalFrame)
+}
+
+// writeFrame writes a frame of the layout the terminal and browser view
+// share: the kind, the payload's length as a big-endian uint32, the payload.
+func writeFrame(w io.Writer, kind byte, payload []byte, limit int) error {
+	if len(payload) > limit {
+		return fmt.Errorf("%w: %d bytes", errFrame, len(payload))
 	}
 	frame := make([]byte, 5+len(payload))
 	frame[0] = kind
@@ -46,22 +57,22 @@ func WriteTerminalFrame(w io.Writer, kind byte, payload []byte) error {
 	return err
 }
 
-// ReadTerminalFrame reads one frame. It returns io.EOF only between frames.
-func ReadTerminalFrame(r io.Reader) (byte, []byte, error) {
+// readFrame reads one frame. It returns io.EOF only between frames.
+func readFrame(r io.Reader, limit int) (byte, []byte, error) {
 	var head [5]byte
 	if _, err := io.ReadFull(r, head[:]); err != nil {
 		if errors.Is(err, io.ErrUnexpectedEOF) {
-			return 0, nil, errTerminalFrame
+			return 0, nil, errFrame
 		}
 		return 0, nil, err
 	}
 	n := binary.BigEndian.Uint32(head[1:])
-	if n > MaxTerminalFrame {
-		return 0, nil, fmt.Errorf("%w: %d bytes", errTerminalFrame, n)
+	if n > uint32(limit) {
+		return 0, nil, fmt.Errorf("%w: %d bytes", errFrame, n)
 	}
 	payload := make([]byte, n)
 	if _, err := io.ReadFull(r, payload); err != nil {
-		return 0, nil, errTerminalFrame
+		return 0, nil, errFrame
 	}
 	return head[0], payload, nil
 }

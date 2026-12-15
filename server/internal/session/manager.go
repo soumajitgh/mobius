@@ -93,6 +93,9 @@ type Options struct {
 	// TerminalGrace is how long a shell runs with nobody watching; zero
 	// means session.TerminalGrace.
 	TerminalGrace time.Duration
+	// BrowserViewGrace is how long a browser view streams with nobody
+	// watching; zero means session.BrowserViewGrace.
+	BrowserViewGrace time.Duration
 }
 
 type Manager struct {
@@ -130,6 +133,13 @@ type Manager struct {
 	terminals   map[string][]*terminal
 	terminalSeq map[string]int
 	termGrace   time.Duration
+
+	// browserMu guards browsers, the sessions whose browser runs, and
+	// browserHubs, each session's live browser view.
+	browserMu    sync.Mutex
+	browsers     map[string]bool
+	browserHubs  map[string]*browserHub
+	browserGrace time.Duration
 }
 
 // New marks starts a previous server process left unfinished as failed, and
@@ -158,6 +168,7 @@ func New(ctx context.Context, db *sql.DB, opts Options) (*Manager, error) {
 		db: db, runtime: opts.Runtime, workspace: opts.Workspace, projects: opts.Projects, git: opts.Git, gitIdentity: opts.GitIdentity, secrets: opts.Secrets, profiles: opts.Profiles, harnesses: opts.Harnesses, notifier: opts.Notifier, namer: opts.TitleGenerator, prDrafter: opts.PRDraftGenerator, logger: opts.Logger,
 		ctx: base, stop: stop, starts: map[string]chan struct{}{}, turns: map[string]*turn{},
 		hosts: map[string]*host{}, switching: map[string]bool{}, termGrace: opts.TerminalGrace,
+		browsers: map[string]bool{}, browserHubs: map[string]*browserHub{}, browserGrace: opts.BrowserViewGrace,
 	}
 	if err := m.recoverTurns(ctx); err != nil {
 		stop()
@@ -316,6 +327,7 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 		h.stop()
 	}
 	m.closeTerminals(id)
+	m.closeBrowserViews(id)
 	cleanup, cancel := context.WithTimeout(m.ctx, deleteTimeout)
 	defer cancel()
 	if err := m.runtime.RemoveSession(cleanup, s.ProjectID, s.ID); err != nil {
