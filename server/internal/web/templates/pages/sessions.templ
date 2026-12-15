@@ -79,7 +79,6 @@ templ SessionDetail(p SessionPage) {
 						@SessionStatus(p)
 					</div>
 				}
-				@sessionMobilePanel(p)
 			</div>
 		</div>
 	}
@@ -160,44 +159,35 @@ templ sessionMenu(p SessionPage) {
 	</div>
 }
 
-// sessionMobilePanel is the session page's fixed right sidebar. The web
-// dashboard only shows the conversation; the mobile app is where the user
-// talks to the agent, so the panel hands the session over to it with a QR
-// code of its deep link.
-templ sessionMobilePanel(p SessionPage) {
-	<aside class="session-side-panel" aria-label="Session sidebar">
-		if p.MobileURL != "" {
-			<section class="mobile-handoff" aria-labelledby="mobile-handoff-title">
-				<h2 id="mobile-handoff-title" class="text-sm font-semibold">Continue on mobile</h2>
-				<p class="text-xs text-muted-foreground">Scan with your phone’s camera to open this session in the Mobius app.</p>
-				if p.MobileQR != "" {
-					<div class="mobile-handoff-qr" title={ p.MobileURL }>
-						@templ.Raw(p.MobileQR)
-					</div>
-				}
-				<a class="mobile-handoff-link" href={ templ.SafeURL(p.MobileURL) }>{ p.MobileURL }</a>
-			</section>
-		}
-	</aside>
-}
-
 // chatReadOnly sits over the end of the transcript, on a fade, and says that
-// the conversation continues on the phone. Narrow screens, which have no
-// side panel, get a link that opens the app.
+// the conversation continues on the phone. The web dashboard only shows the
+// conversation; the mobile app is where the user talks to the agent. Wide
+// screens get a QR code of the session's deep link to scan with the phone;
+// narrow screens, likely the phone itself, get a link that opens the app.
 templ chatReadOnly(p SessionPage) {
 	<div class="chat-readonly">
-		<p class="chat-readonly-note" role="note">
+		<div class="chat-readonly-note" role="note">
+			if p.MobileQR != "" {
+				<div class="chat-readonly-qr" title={ p.MobileURL }>
+					@templ.Raw(p.MobileQR)
+				</div>
+			}
 			<span class="chat-readonly-icon" aria-hidden="true">
 				@phoneIcon()
 			</span>
-			<span class="min-w-0">
+			<p class="chat-readonly-text">
 				<span class="font-medium text-foreground">This chat is read-only on the web.</span>
-				Use your mobile to continue.
-			</span>
-			if p.MobileURL != "" {
-				<a class="chat-readonly-open" href={ templ.SafeURL(p.MobileURL) }>Open app</a>
-			}
-		</p>
+				if p.MobileQR != "" {
+					<span class="chat-readonly-scan">Scan with your phone’s camera to continue in the Mobius app.</span>
+					<span class="chat-readonly-use">Use your mobile to continue.</span>
+				} else {
+					<span>Use your mobile to continue.</span>
+				}
+				if p.MobileURL != "" {
+					<a class="chat-readonly-open" href={ templ.SafeURL(p.MobileURL) }>Open app</a>
+				}
+			</p>
+		</div>
 	</div>
 }
 

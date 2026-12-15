@@ -958,7 +958,7 @@
     @apply overflow-y-auto;
   }
 
-  /* Chat workspace with the session's flush right sidebar */
+  /* The chat workspace runs edge to edge; the transcript pads itself. */
   .page-content:has(> .session-page > .chat-workspace) {
     @apply py-0;
     padding-inline: 0 !important;
@@ -976,30 +976,8 @@
     @apply min-h-0 min-w-0 flex-1 px-4 pb-6 sm:px-6 lg:px-8;
   }
 
-  /* The session's fixed right sidebar: it does not fold, and holds only the
-     hand-off to the mobile app. */
-  .session-side-panel {
-    @apply hidden h-full w-72 shrink-0 flex-col overflow-y-auto border-l border-border bg-background lg:flex xl:w-80;
-  }
-
   .session-workspace-main {
     @apply min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8;
-  }
-
-  .mobile-handoff {
-    @apply grid gap-2 border-b border-border p-4;
-  }
-
-  .mobile-handoff-qr {
-    @apply mx-auto mt-1 aspect-square w-full max-w-44 rounded-lg bg-white p-2 text-neutral-950;
-  }
-
-  .mobile-handoff-qr svg {
-    @apply size-full;
-  }
-
-  .mobile-handoff-link {
-    @apply truncate text-center font-mono text-[11px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline;
   }
 
   /* Header star button: pins or unpins the session under its project in the
@@ -2177,8 +2155,13 @@
     @apply mx-auto mt-4 flex max-w-5xl items-center gap-2 text-sm text-muted-foreground;
   }
 
+  /* Clears the read-only note, which is taller where it shows the QR code. */
   .chat-jump {
     @apply absolute bottom-28 left-1/2 z-10 -translate-x-1/2 rounded-full shadow-md;
+  }
+
+  .chat:has(.chat-readonly-qr) .chat-jump {
+    @apply lg:bottom-48;
   }
 
   /* The end of the transcript fades into the page under a note that the
@@ -2193,6 +2176,23 @@
     @apply pointer-events-auto flex max-w-full items-center gap-2 py-2 text-xs text-muted-foreground;
   }
 
+  /* Wide screens show the session's QR code in place of the phone icon. */
+  .chat-readonly-note:has(.chat-readonly-qr) {
+    @apply lg:gap-4;
+  }
+
+  .chat-readonly-qr {
+    @apply hidden size-28 shrink-0 rounded-lg bg-white p-1.5 text-neutral-950 lg:block;
+  }
+
+  .chat-readonly-qr svg {
+    @apply size-full;
+  }
+
+  .chat-readonly-note:has(.chat-readonly-qr) .chat-readonly-icon {
+    @apply lg:hidden;
+  }
+
   .chat-readonly-icon {
     @apply grid shrink-0 place-items-center;
   }
@@ -2204,9 +2204,29 @@
     stroke-linejoin: round;
   }
 
-  /* With the side panel in view its QR code is the way to the app. */
+  .chat-readonly-text {
+    @apply min-w-0;
+  }
+
+  .chat-readonly-note:has(.chat-readonly-qr) .chat-readonly-text {
+    @apply lg:grid lg:max-w-64 lg:gap-1 lg:text-sm;
+  }
+
+  .chat-readonly-scan {
+    @apply hidden lg:inline;
+  }
+
+  .chat-readonly-use {
+    @apply lg:hidden;
+  }
+
+  /* With the QR code in view it is the way to the app. */
   .chat-readonly-open {
-    @apply shrink-0 font-medium text-foreground underline underline-offset-4 lg:hidden;
+    @apply ml-1 font-medium whitespace-nowrap text-foreground underline underline-offset-4;
+  }
+
+  .chat-readonly-note:has(.chat-readonly-qr) .chat-readonly-open {
+    @apply lg:hidden;
   }
 
   .chat-composer {
