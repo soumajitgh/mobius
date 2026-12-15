@@ -63,17 +63,14 @@ func (a projectAdmin) sessionRoutes(r chi.Router, limit func(http.Handler) http.
 	const base = "/projects/{id}/sessions/{session}"
 	r.Get(base, a.sessionPage)
 	r.Get(base+"/status", a.sessionStatus)
-	r.Get(base+"/changes", a.sessionChangesPage)
-	r.Get(base+"/changes/diff", a.sessionChangesDiff)
+	r.Get(base+"/editor", a.openSessionEditor)
+	r.HandleFunc("/editor/{session}", a.proxySessionEditor)
+	r.HandleFunc("/editor/{session}/*", a.proxySessionEditor)
 	r.Get(base+"/pr", a.sessionPRDialog)
 	r.With(limit).Post(base+"/pr", a.submitSessionPR)
 	r.With(limit).Post(base+"/pr/draft", a.regeneratePRDraft)
 	r.With(limit).Post(base+"/pr/refresh", a.refreshSessionPR)
 	r.With(limit).Post(base+"/push", a.pushSessionBranch)
-	r.Get(base+"/terminal", a.sessionTerminalPage)
-	r.With(limit).Post(base+"/terminals", a.openTerminal)
-	r.Post(base+"/terminals/{terminal}/close", a.closeTerminal)
-	r.Get(base+"/terminals/{terminal}/socket", a.terminalSocket)
 	if a.monitor != nil {
 		r.Get(base+"/metrics", a.sessionMetrics)
 	}
@@ -222,8 +219,8 @@ func (a projectAdmin) sessionView(r *http.Request, s *session.Session) pages.Ses
 	if a.monitor != nil {
 		view.MetricsURL = sessionURL(s.ProjectID, s.ID) + "/metrics"
 	}
-	if a.changes() != nil {
-		view.ChangesURL = sessionURL(s.ProjectID, s.ID) + "/changes"
+	if a.editors() != nil {
+		view.EditorURL = sessionURL(s.ProjectID, s.ID) + "/editor"
 	}
 	if a.prService() != nil {
 		view.PRURL = sessionURL(s.ProjectID, s.ID) + "/pr"
@@ -232,9 +229,6 @@ func (a projectAdmin) sessionView(r *http.Request, s *session.Session) pages.Ses
 	view.RenameAction = a.renameAction(sessionURL(s.ProjectID, s.ID))
 	view.Starred = s.Starred()
 	view.StarAction = a.starAction(sessionURL(s.ProjectID, s.ID))
-	if a.terminals() != nil {
-		view.TerminalURL = sessionURL(s.ProjectID, s.ID) + "/terminal"
-	}
 	view.ProfileID = s.ProfileID
 	view.Approval = string(s.Approval)
 	if view.Status == pages.SessionFailed {

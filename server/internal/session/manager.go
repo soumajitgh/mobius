@@ -96,6 +96,9 @@ type Options struct {
 	// BrowserViewGrace is how long a browser view streams with nobody
 	// watching; zero means session.BrowserViewGrace.
 	BrowserViewGrace time.Duration
+	// EditorGrace is how long an idle editor stays running with no active
+	// connections; zero means session.EditorGrace.
+	EditorGrace time.Duration
 }
 
 type Manager struct {
@@ -140,6 +143,13 @@ type Manager struct {
 	browsers     map[string]bool
 	browserHubs  map[string]*browserHub
 	browserGrace time.Duration
+
+	// editorMu guards editors and editorStarting, each session's live
+	// OpenVSCode Server tunnel.
+	editorMu       sync.Mutex
+	editors        map[string]*EditorTunnel
+	editorStarting map[string]chan struct{}
+	editorGrace    time.Duration
 }
 
 // New marks starts a previous server process left unfinished as failed, and
@@ -169,6 +179,7 @@ func New(ctx context.Context, db *sql.DB, opts Options) (*Manager, error) {
 		ctx: base, stop: stop, starts: map[string]chan struct{}{}, turns: map[string]*turn{},
 		hosts: map[string]*host{}, switching: map[string]bool{}, termGrace: opts.TerminalGrace,
 		browsers: map[string]bool{}, browserHubs: map[string]*browserHub{}, browserGrace: opts.BrowserViewGrace,
+		editors: map[string]*EditorTunnel{}, editorStarting: map[string]chan struct{}{}, editorGrace: opts.EditorGrace,
 	}
 	if err := m.recoverTurns(ctx); err != nil {
 		stop()
@@ -328,6 +339,7 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 	}
 	m.closeTerminals(id)
 	m.closeBrowserViews(id)
+	m.closeEditor(id)
 	cleanup, cancel := context.WithTimeout(m.ctx, deleteTimeout)
 	defer cancel()
 	if err := m.runtime.RemoveSession(cleanup, s.ProjectID, s.ID); err != nil {

@@ -30,6 +30,15 @@ var htmx []byte
 
 func Security(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isEditorProxyPath(r.URL.Path) {
+			// OpenVSCode Server serves its own workbench, web workers, styles,
+			// and webview iframes; keep clickjacking and referrer protections
+			// without applying the dashboard's strict script-src policy.
+			w.Header().Set("Referrer-Policy", "same-origin")
+			w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+			next.ServeHTTP(w, r)
+			return
+		}
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("X-Frame-Options", "DENY")
@@ -63,24 +72,6 @@ var sessionJS []byte
 
 //go:embed assets/session-metrics.js
 var sessionMetricsJS []byte
-
-//go:embed assets/changes.js
-var changesJS []byte
-
-//go:embed assets/terminal.js
-var terminalJS []byte
-
-//go:embed assets/xterm.js
-var xtermJS []byte
-
-//go:embed assets/xterm-addon-fit.js
-var xtermFitJS []byte
-
-//go:embed assets/xterm-addon-webgl.js
-var xtermWebglJS []byte
-
-//go:embed assets/xterm.css
-var xtermCSS []byte
 
 //go:embed assets/alpine.min.js
 var alpineJS []byte
@@ -124,35 +115,29 @@ var assets = map[string]struct {
 	contentType string
 	body        []byte
 }{
-	"form.js":              {"application/javascript", formJS},
-	"dialog.js":            {"application/javascript", dialogJS},
-	"session-list.js":      {"application/javascript", sessionListJS},
-	"nav.js":               {"application/javascript", navJS},
-	"profiles.js":          {"application/javascript", profilesJS},
-	"thinking-slider.js":   {"application/javascript", thinkingSliderJS},
-	"monitoring.js":        {"application/javascript", monitoringJS},
-	"session.js":           {"application/javascript", sessionJS},
-	"session-metrics.js":   {"application/javascript", sessionMetricsJS},
-	"changes.js":           {"application/javascript", changesJS},
-	"terminal.js":          {"application/javascript", terminalJS},
-	"xterm.js":             {"application/javascript", xtermJS},
-	"xterm-addon-fit.js":   {"application/javascript", xtermFitJS},
-	"xterm-addon-webgl.js": {"application/javascript", xtermWebglJS},
-	"xterm.css":            {"text/css; charset=utf-8", xtermCSS},
-	"alpine.min.js":        {"application/javascript", alpineJS},
-	"uplot.min.js":         {"application/javascript", uplotJS},
-	"app.css":              {"text/css; charset=utf-8", css},
-	"htmx.min.js":          {"text/javascript; charset=utf-8", htmx},
-	"favicon.svg":          {"image/svg+xml", faviconSVG},
-	"chevron-down.svg":     {"image/svg+xml", chevronSVG},
-	"geist.woff2":          {"font/woff2", geist},
-	"geist-mono.woff2":     {"font/woff2", geistMono},
+	"form.js":            {"application/javascript", formJS},
+	"dialog.js":          {"application/javascript", dialogJS},
+	"session-list.js":    {"application/javascript", sessionListJS},
+	"nav.js":             {"application/javascript", navJS},
+	"profiles.js":        {"application/javascript", profilesJS},
+	"thinking-slider.js": {"application/javascript", thinkingSliderJS},
+	"monitoring.js":      {"application/javascript", monitoringJS},
+	"session.js":         {"application/javascript", sessionJS},
+	"session-metrics.js": {"application/javascript", sessionMetricsJS},
+	"alpine.min.js":      {"application/javascript", alpineJS},
+	"uplot.min.js":       {"application/javascript", uplotJS},
+	"app.css":            {"text/css; charset=utf-8", css},
+	"htmx.min.js":        {"text/javascript; charset=utf-8", htmx},
+	"favicon.svg":        {"image/svg+xml", faviconSVG},
+	"chevron-down.svg":   {"image/svg+xml", chevronSVG},
+	"geist.woff2":        {"font/woff2", geist},
+	"geist-mono.woff2":   {"font/woff2", geistMono},
 }
 
 func Routes(ctx context.Context, service *system.Service, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects Projects, monitor Monitor, limit func(http.Handler) http.Handler, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(Security, requestTimeout, sidebarState)
-	projectPages := projectAdmin{Projects: projects, git: gitService, llm: llmService, monitor: monitor, stopping: ctx, logger: logger}
+	projectPages := projectAdmin{Projects: projects, git: gitService, llm: llmService, monitor: monitor, editorProxy: &editorProxies{}, stopping: ctx, logger: logger}
 	if projects.Manager != nil {
 		r.Use(projectPages.withNavigation)
 	}
@@ -236,15 +221,26 @@ func sidebarState(next http.Handler) http.Handler {
 }
 
 // requestTimeout bounds every dashboard request except a session's event
-// stream, which stays open while the page does.
+// stream and proxied web editor traffic, which stay open while the page does.
 func requestTimeout(next http.Handler) http.Handler {
 	timed := middleware.Timeout(10 * time.Second)(next)
 	prTimed := middleware.Timeout(30 * time.Second)(next)
+	editorLaunchTimed := middleware.Timeout(35 * time.Second)(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Event streams and terminal sockets stay open.
-		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, projectsPath+"/") &&
-			(strings.HasSuffix(r.URL.Path, "/stream") || strings.HasSuffix(r.URL.Path, "/socket")) {
+		if isEditorProxyPath(r.URL.Path) {
 			next.ServeHTTP(w, r)
+			return
+		}
+		// Event streams stay open.
+		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, projectsPath+"/") &&
+			strings.HasSuffix(r.URL.Path, "/stream") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// Launching OpenVSCode Server inside a sandbox may take a few seconds on cold start.
+		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, projectsPath+"/") &&
+			strings.HasSuffix(r.URL.Path, "/editor") {
+			editorLaunchTimed.ServeHTTP(w, r)
 			return
 		}
 		// PR draft generation may call an LLM and read git diffs.

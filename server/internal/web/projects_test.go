@@ -40,12 +40,16 @@ type projectServices struct {
 }
 
 func newProjectServices(t *testing.T, db *sql.DB, dir string) *projectServices {
+	return newProjectServicesWithRuntime(t, db, dir, scriptedRunner{})
+}
+
+func newProjectServicesWithRuntime(t *testing.T, db *sql.DB, dir string, runtime session.Runtime) *projectServices {
 	t.Helper()
 	manager, err := project.New(t.Context(), db, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessions, err := session.New(t.Context(), db, session.Options{Runtime: scriptedRunner{}, Profiles: fixedProfile{}})
+	sessions, err := session.New(t.Context(), db, session.Options{Runtime: runtime, Profiles: fixedProfile{}})
 	if err != nil {
 		t.Fatal(err)
 	}
