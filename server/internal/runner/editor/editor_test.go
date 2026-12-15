@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -111,5 +113,40 @@ func TestRunTunnelsHTTPThroughYamux(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("Run returned error: %v", err)
+	}
+}
+
+func TestSeedDefaultSettings(t *testing.T) {
+	dir := t.TempDir()
+	machineDir := filepath.Join(dir, "Machine")
+	userDir := filepath.Join(dir, "User")
+
+	if err := seedDefaultSettings(machineDir, userDir); err != nil {
+		t.Fatalf("seedDefaultSettings: %v", err)
+	}
+	for _, d := range []string{machineDir, userDir} {
+		data, err := os.ReadFile(filepath.Join(d, "settings.json"))
+		if err != nil {
+			t.Fatalf("read seeded settings in %s: %v", d, err)
+		}
+		if !strings.Contains(string(data), `"workbench.colorTheme": "Default Dark Modern"`) {
+			t.Fatalf("unexpected settings in %s: %q", d, data)
+		}
+	}
+
+	// Existing user customization must not be overwritten.
+	custom := `{"workbench.colorTheme": "Default Light Modern"}`
+	if err := os.WriteFile(filepath.Join(userDir, "settings.json"), []byte(custom), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := seedDefaultSettings(machineDir, userDir); err != nil {
+		t.Fatalf("second seedDefaultSettings: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(userDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != custom {
+		t.Fatalf("user settings overwritten: got %q, want %q", data, custom)
 	}
 }
