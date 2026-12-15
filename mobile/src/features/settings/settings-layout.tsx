@@ -1,26 +1,44 @@
+import * as Haptics from "expo-haptics";
 import { Check, ChevronRight } from "lucide-react-native";
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { Keyboard, Pressable, ScrollView, Switch, View } from "react-native";
 
 import { BottomSheet } from "@/components/bottom-sheet";
 import { Text } from "@/components/ui/text";
+import { useSettings } from "@/core/settings";
 import { themeColors } from "@/core/theme/tokens";
+
+/** Returns a light tap that respects the Haptic feedback setting. */
+export function useSelectionFeedback() {
+  const { settings } = useSettings();
+  const enabled = settings.hapticsEnabled;
+  return useCallback(() => {
+    if (enabled) void Haptics.selectionAsync().catch(() => undefined);
+  }, [enabled]);
+}
 
 type RowProps = {
   title: string;
   description: string;
+  /** Blocks the row while its change is saving. */
+  busy?: boolean;
 } & (
   | { value: string; onPress: () => void }
   | { value: boolean; onChange: (next: boolean) => void }
 );
 
 export function SettingRow(props: RowProps) {
-  const { title, description, value } = props;
+  const { title, description, value, busy = false } = props;
   const toggle = "onChange" in props;
   return (
     <Pressable
       accessibilityRole={toggle ? "switch" : "button"}
-      accessibilityState={toggle ? { checked: props.value } : undefined}
+      disabled={busy}
+      accessibilityState={
+        toggle
+          ? { checked: props.value, disabled: busy, busy }
+          : { disabled: busy, busy }
+      }
       onPress={() => {
         if (toggle) props.onChange(!props.value);
         else {
@@ -49,6 +67,7 @@ export function SettingRow(props: RowProps) {
           accessible={false}
           importantForAccessibility="no"
           value={props.value}
+          disabled={busy}
           onValueChange={props.onChange}
           trackColor={{
             false: themeColors.secondary,
@@ -105,10 +124,14 @@ export function ChoiceSetting<T extends string>({
   value,
   options,
   onChange,
+  busy = false,
+  footer,
 }: Omit<RowProps, "value" | "onPress"> & {
   value: T;
   options: Record<T, { label: string; detail: string }>;
   onChange: (value: T) => void;
+  /** Shown under the options, such as where to change what they list. */
+  footer?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
@@ -117,7 +140,8 @@ export function ChoiceSetting<T extends string>({
       <SettingRow
         title={title}
         description={description}
-        value={options[value].label}
+        value={busy ? "Saving…" : (options[value]?.label ?? "None")}
+        busy={busy}
         onPress={() => setOpen(true)}
       />
       {open && (
@@ -148,6 +172,7 @@ export function ChoiceSetting<T extends string>({
               </View>
             </Pressable>
           ))}
+          {footer}
         </SettingSheet>
       )}
     </>

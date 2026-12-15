@@ -7,6 +7,7 @@ test("settings search matches groups, synonyms and multiword queries", () => {
     connection: false,
     dataSaver: true,
     haptics: true,
+    git: false,
     danger: false,
   });
   assert.equal(matchSettings("Vibration").haptics, true);
@@ -28,6 +29,7 @@ test("connection matches local details only when paired", () => {
     connection: true,
     dataSaver: true,
     haptics: true,
+    git: true,
     danger: true,
   });
   assert.equal(Object.values(matchSettings("zzzz")).some(Boolean), false);
@@ -39,4 +41,17 @@ test("danger zone holds unpair and appears only when paired", () => {
   assert.equal(paired.danger, true);
   assert.equal(paired.connection, false);
   assert.equal(matchSettings("log out", "", "https://local").danger, true);
+});
+
+test("git matches its settings and loaded providers only when paired", () => {
+  assert.equal(matchSettings("github").git, false);
+  assert.equal(matchSettings("github", "", "https://local").git, true);
+  assert.equal(matchSettings("commit author", "", "https://local").git, true);
+  assert.equal(matchSettings("octocat", "", "https://local").git, false);
+  assert.equal(
+    matchSettings("OctoCat", "", "https://local", {
+      git: "GitHub github.com octocat",
+    }).git,
+    true,
+  );
 });

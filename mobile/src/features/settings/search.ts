@@ -1,4 +1,12 @@
-export function matchSettings(query: string, email?: string, server?: string) {
+/** Values loaded from the server that search should also match. */
+export type SettingsSearchText = { git?: string };
+
+export function matchSettings(
+  query: string,
+  email?: string,
+  server?: string,
+  loaded: SettingsSearchText = {},
+) {
   const terms = query.toLowerCase().trim().split(/\s+/);
   const matches = (keywords: string) =>
     terms.every((term) => keywords.includes(term));
@@ -14,6 +22,11 @@ export function matchSettings(query: string, email?: string, server?: string) {
     haptics: matches(
       "preferences haptic feedback haptics vibrate vibration taps chart interactions",
     ),
+    git:
+      Boolean(server) &&
+      matches(
+        `git providers default provider github gitlab gitea bitbucket azure devops token commit author name email identity noreply ${loaded.git ?? ""}`.toLowerCase(),
+      ),
     danger:
       Boolean(server) &&
       matches(

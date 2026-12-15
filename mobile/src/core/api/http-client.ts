@@ -94,6 +94,20 @@ export type MobiusApiClient = {
       params?: SessionListParams,
     ) => Promise<components["schemas"]["SessionList"]>;
   };
+  account: {
+    get: (options?: {
+      signal?: AbortSignal;
+    }) => Promise<components["schemas"]["Account"]>;
+    update: (
+      body: components["schemas"]["UpdateAccountInput"],
+    ) => Promise<void>;
+  };
+  git: {
+    sources: (options?: {
+      signal?: AbortSignal;
+    }) => Promise<components["schemas"]["GitSourceList"]>;
+    setDefault: (provider: string) => Promise<void>;
+  };
   llmProfiles: {
     list: (options?: {
       signal?: AbortSignal;
@@ -501,6 +515,44 @@ export function createMobiusApiClient(
           throw apiErrorFromResponse(response, error);
         }
         return data;
+      },
+    },
+    account: {
+      async get(options) {
+        const { data, error, response } = await raw.GET("/api/v1/auth/me", {
+          signal: options?.signal,
+        });
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+      async update(body) {
+        const { error, response } = await raw.PATCH("/api/v1/auth/me", {
+          body,
+        });
+        if (!response.ok) {
+          throw apiErrorFromResponse(response, error);
+        }
+      },
+    },
+    git: {
+      async sources(options) {
+        const { data, error, response } = await raw.GET("/api/v1/git/sources", {
+          signal: options?.signal,
+        });
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+      async setDefault(provider) {
+        const { error, response } = await raw.PUT("/api/v1/git/default", {
+          body: { provider },
+        });
+        if (!response.ok) {
+          throw apiErrorFromResponse(response, error);
+        }
       },
     },
     llmProfiles: {

@@ -128,6 +128,8 @@ function friendlyMessage(status: number, code: string, title: string): string {
       return "This mobius server has not completed initial setup yet.";
     case "not_ready":
       return "The server is still starting up.";
+    case "git_provider_not_connected":
+      return "Connect this Git provider before making it the default.";
     default:
       if (status >= 500) {
         return "The mobius server encountered an unexpected error.";
