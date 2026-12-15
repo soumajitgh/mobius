@@ -239,7 +239,7 @@ func (s *Service) RedeemPairingCode(ctx context.Context, rawCode, agent, ip stri
 
 	sid := uuid.New()
 	token := randomToken()
-	if err := s.repo.Open(ctx, creds, sid, digestToken(token), agent, ip, ""); err != nil {
+	if err := s.repo.Open(ctx, creds, sid, digestToken(token), agent, ip, DeviceKindMobile, ""); err != nil {
 		return Pair{}, err
 	}
 	return s.pair(Principal{creds.Account, sid}, token)
@@ -280,7 +280,7 @@ func (s *Service) DevAutolink(ctx context.Context, agent, ip string) (pair Pair,
 
 	sid := uuid.New()
 	token := randomToken()
-	if err := s.repo.Open(ctx, creds, sid, digestToken(token), agent, ip, ""); err != nil {
+	if err := s.repo.Open(ctx, creds, sid, digestToken(token), agent, ip, DeviceKindMobile, ""); err != nil {
 		return Pair{}, err
 	}
 	return s.pair(Principal{creds.Account, sid}, token)

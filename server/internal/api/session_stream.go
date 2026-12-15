@@ -12,6 +12,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/go-chi/chi/v5"
+	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
 	"github.com/soumajitgh/mobius/server/internal/identity"
 	"github.com/soumajitgh/mobius/server/internal/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/session"
@@ -163,7 +164,8 @@ func (h sessionHandlers) stream(w http.ResponseWriter, r *http.Request) {
 		principal = p
 		sess = s
 	}
-	_ = principal
+	h.Identity.RecordActivity(ctx, principal.Session, middleware.IP(r), "WS /api/v1/sessions/stream")
+	defer h.Identity.TrackStream(principal.Session)()
 
 	events, err := h.Conversations.Subscribe(ctx, sess.ID, after)
 	if err != nil {
