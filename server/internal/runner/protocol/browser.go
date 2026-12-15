@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"path/filepath"
 )
 
 // Browser subcommands.
@@ -21,9 +20,11 @@ const (
 	BrowserViewCommand = "browser-view"
 )
 
-// BrowserDir is the session state directory that holds the browser's
-// profile, the browser tools' output and the session host's control socket.
-var BrowserDir = filepath.Join(SessionStatePath, "browser")
+// BrowserDir holds the browser's profile, the browser tools' output and the
+// session host's control socket. It is on the container's own filesystem,
+// in the sandbox user's home: the session state directory is a bind mount,
+// and Docker Desktop's file sharing cannot hold Unix sockets.
+const BrowserDir = "/home/mobius/.cache/mobius-browser"
 
 // Browser view frame kinds. A frame has the terminal's layout: its kind, the
 // payload's length as a big-endian uint32, then the payload.

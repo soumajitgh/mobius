@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"net/url"
 	"os"
 	"path"
@@ -252,15 +253,17 @@ func openHarness(ctx context.Context, req protocol.StartRequest, hooks harnessHo
 	if err != nil {
 		return nil, err
 	}
-	// The browser starts only when the harness first uses its tools.
+	// The browser starts only when the harness first uses its tools. The
+	// harness works without them if they cannot be set up.
 	mcpServers := []any{}
 	if browser.Available() {
-		supervisor, err := browser.Start(browser.Dir(paths.browser()), hooks.browser)
+		supervisor, err := browser.Start(browser.Dir(protocol.BrowserDir), hooks.browser)
 		if err != nil {
-			return nil, err
+			log.Printf("browser tools unavailable: %v", err)
+		} else {
+			cleanup = append(cleanup, supervisor.Close)
+			mcpServers = append(mcpServers, browserMCPServer())
 		}
-		cleanup = append(cleanup, supervisor.Close)
-		mcpServers = append(mcpServers, browserMCPServer())
 	}
 	process, err := startACP(ctx, argv, paths.Workspace, env, hooks.handler())
 	if err != nil {
@@ -343,8 +346,6 @@ func pathsFor(id string) (sessionPaths, error) {
 func (p sessionPaths) home() string { return filepath.Join(p.State, "home") }
 
 func (p sessionPaths) harnessID() string { return filepath.Join(p.State, "harness-session") }
-
-func (p sessionPaths) browser() string { return filepath.Join(p.State, "browser") }
 
 // browserMCPServer is the ACP stdio MCP server that gives the harness the
 // session's browser.
