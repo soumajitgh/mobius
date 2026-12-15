@@ -74,6 +74,9 @@ templ adminSidebar(section string) {
 			@navLink("/web/projects", "Projects", "admin-nav-link admin-nav-projects-link", strings.HasPrefix(section, "project")) {
 				@folderIcon()
 			}
+			@navLink("/web/devices", "Devices", "admin-nav-link", section == "devices") {
+				<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"></rect><path d="M10.5 18h3"></path></svg>
+			}
 			<section class="admin-nav-section" aria-labelledby="admin-nav-settings-title">
 				<h2 id="admin-nav-settings-title" class="admin-nav-section-title">Settings</h2>
 				@navLink("/web/settings/git", "Git providers", "admin-nav-link", section == "settings/git") {

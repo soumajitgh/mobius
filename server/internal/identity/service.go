@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/go-playground/validator/v10"
 	"github.com/google/uuid"
@@ -33,10 +34,14 @@ type Repository interface {
 	SyncRoot(context.Context, string, string, func() string, func(string) (bool, bool)) (SyncAction, error)
 	Update(context.Context, uuid.UUID, Changes) error
 	ByEmail(context.Context, string) (Credentials, error)
-	Open(context.Context, Credentials, uuid.UUID, string, string, string, string) error
+	Open(context.Context, Credentials, uuid.UUID, string, string, string, string, string) error
 	Current(context.Context, uuid.UUID) (Account, error)
 	Rotate(context.Context, string, string) (Principal, error)
 	Close(context.Context, uuid.UUID) error
+	ListSessions(context.Context, uuid.UUID) ([]Device, error)
+	RenameSession(context.Context, uuid.UUID, uuid.UUID, string) error
+	RevokeSession(context.Context, uuid.UUID, uuid.UUID) error
+	TouchSession(context.Context, uuid.UUID, time.Time, string) error
 }
 type Service struct {
 	repo           Repository
@@ -46,6 +51,7 @@ type Service struct {
 	v              *validator.Validate
 	log            *zap.SugaredLogger
 	pairing        *pairingStore
+	activity       *activityTracker
 	afterBootstrap func(context.Context) error
 }
 
@@ -59,6 +65,7 @@ func New(r Repository, key []byte, log *zap.SugaredLogger, afterBootstrap ...fun
 		v:         newValidator(),
 		log:       log,
 		pairing:   newPairingStore(),
+		activity:  newActivityTracker(),
 		afterBootstrap: func(ctx context.Context) error {
 			for _, hook := range afterBootstrap {
 				if err := hook(ctx); err != nil {
@@ -92,7 +99,11 @@ func (s *Service) Login(c context.Context, i LoginInput, agent, ip string, admin
 	}
 	sid := uuid.New()
 	token := randomToken()
-	if e = s.repo.Open(c, u, sid, digestToken(token), agent, ip, replacement); e != nil {
+	kind := DeviceKindAPI
+	if admin {
+		kind = DeviceKindWeb
+	}
+	if e = s.repo.Open(c, u, sid, digestToken(token), agent, ip, kind, replacement); e != nil {
 		return Pair{}, e
 	}
 	return s.pair(Principal{u.Account, sid}, token)
@@ -142,6 +153,7 @@ func (s *Service) CheckSession(ctx context.Context, p Principal) error {
 }
 func (s *Service) Logout(c context.Context, p Principal) error {
 	s.pairing.revokeSession(p.Session)
+	s.activity.forget(p.Session)
 	e := s.repo.Close(c, p.Session)
 	if e == nil {
 		s.log.Infow("logout and session revocation", "user", p.User.ID)

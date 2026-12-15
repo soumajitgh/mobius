@@ -33,7 +33,7 @@ func (r *stubPairingRepo) ByEmail(_ context.Context, email string) (Credentials,
 	}
 	return r.creds, nil
 }
-func (r *stubPairingRepo) Open(context.Context, Credentials, uuid.UUID, string, string, string, string) error {
+func (r *stubPairingRepo) Open(context.Context, Credentials, uuid.UUID, string, string, string, string, string) error {
 	r.opened++
 	return nil
 }
@@ -54,6 +54,18 @@ func (r *stubPairingRepo) Close(_ context.Context, session uuid.UUID) error {
 		r.activeSession = uuid.Nil
 	}
 	r.closed++
+	return nil
+}
+func (r *stubPairingRepo) ListSessions(context.Context, uuid.UUID) ([]Device, error) {
+	return nil, nil
+}
+func (r *stubPairingRepo) RenameSession(context.Context, uuid.UUID, uuid.UUID, string) error {
+	return nil
+}
+func (r *stubPairingRepo) RevokeSession(context.Context, uuid.UUID, uuid.UUID) error {
+	return nil
+}
+func (r *stubPairingRepo) TouchSession(context.Context, uuid.UUID, time.Time, string) error {
 	return nil
 }
 

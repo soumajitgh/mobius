@@ -472,6 +472,29 @@
     @apply mt-1 min-w-0 text-sm wrap-anywhere;
   }
 
+  /* Connected devices: activity dot and pairing modal. */
+  .device-status-dot {
+    @apply inline-block size-2 shrink-0 rounded-full;
+    background: var(--muted-foreground);
+  }
+
+  .device-status-dot[data-status="active"],
+  .device-status-dot[data-status="recent"] {
+    background: var(--status-ready);
+  }
+
+  .devices-pair-modal {
+    @apply grid justify-items-center gap-4;
+  }
+
+  .devices-pair-qr {
+    @apply flex size-44 items-center justify-center rounded-lg bg-white p-3 text-black;
+  }
+
+  .devices-pair-qr .admin-pair-qr-svg {
+    @apply size-full;
+  }
+
   /* Sidebar sessions, most recently active first, with the pinned ones
      above. Narrow screens link to the projects page instead. Each session
      shows a dot for its sandbox's lifecycle, its title, and its project with
@@ -2180,12 +2203,12 @@
   }
 
   .chat-readonly-note {
-    @apply pointer-events-auto flex max-w-full items-center gap-2 py-2 text-xs text-muted-foreground;
+    @apply pointer-events-auto flex max-w-full items-start gap-2.5 py-2 text-sm leading-5 text-muted-foreground;
   }
 
   /* Wide screens show the session's QR code in place of the phone icon. */
   .chat-readonly-note:has(.chat-readonly-qr) {
-    @apply lg:gap-4;
+    @apply lg:items-center lg:gap-5;
   }
 
   .chat-readonly-qr {
@@ -2201,26 +2224,26 @@
   }
 
   .chat-readonly-icon {
-    @apply grid shrink-0 place-items-center;
+    @apply mt-0.5 grid shrink-0 place-items-center;
   }
 
   .chat-readonly-icon svg {
-    @apply size-3.5 fill-none stroke-current;
+    @apply size-4 fill-none stroke-current;
     stroke-width: 1.8;
     stroke-linecap: round;
     stroke-linejoin: round;
   }
 
   .chat-readonly-text {
-    @apply min-w-0;
+    @apply min-w-0 text-left;
   }
 
   .chat-readonly-note:has(.chat-readonly-qr) .chat-readonly-text {
-    @apply lg:grid lg:max-w-64 lg:gap-1 lg:text-sm;
+    @apply lg:flex lg:max-w-xs lg:flex-col lg:justify-center lg:gap-1.5 lg:text-base lg:leading-snug;
   }
 
   .chat-readonly-scan {
-    @apply hidden lg:inline;
+    @apply hidden lg:block lg:text-balance;
   }
 
   .chat-readonly-use {

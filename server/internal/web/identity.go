@@ -99,6 +99,9 @@ func forms(r chi.Router, s *identity.Service, limit func(http.Handler) http.Hand
 				redirect(w, r, "")
 				return
 			}
+			if !strings.HasPrefix(path, "/web/partials/") && !strings.HasSuffix(path, "/series") {
+				s.RecordActivity(r.Context(), p.Session, middleware.IP(r), r.Method+" "+path)
+			}
 			next.ServeHTTP(w, middleware.With(r, p))
 		})
 	})

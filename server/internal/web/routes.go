@@ -67,6 +67,9 @@ var thinkingSliderJS []byte
 //go:embed assets/monitoring.js
 var monitoringJS []byte
 
+//go:embed assets/devices.js
+var devicesJS []byte
+
 //go:embed assets/session.js
 var sessionJS []byte
 
@@ -122,6 +125,7 @@ var assets = map[string]struct {
 	"profiles.js":        {"application/javascript", profilesJS},
 	"thinking-slider.js": {"application/javascript", thinkingSliderJS},
 	"monitoring.js":      {"application/javascript", monitoringJS},
+	"devices.js":         {"application/javascript", devicesJS},
 	"session.js":         {"application/javascript", sessionJS},
 	"session-metrics.js": {"application/javascript", sessionMetricsJS},
 	"alpine.min.js":      {"application/javascript", alpineJS},
@@ -156,6 +160,8 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 	})
 	if identityService != nil {
 		pairing.routes(r, limit)
+		devices := devicesAdmin{identity: identityService, pairing: pairing, logger: logger}
+		devices.routes(r, limit)
 	}
 	// Git providers and LLM configuration have pages of their own; the rest
 	// is here.
