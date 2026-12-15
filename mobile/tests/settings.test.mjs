@@ -8,6 +8,7 @@ test("settings search matches groups, synonyms and multiword queries", () => {
     dataSaver: true,
     haptics: true,
     git: false,
+    llm: false,
     danger: false,
   });
   assert.equal(matchSettings("Vibration").haptics, true);
@@ -30,6 +31,7 @@ test("connection matches local details only when paired", () => {
     dataSaver: true,
     haptics: true,
     git: true,
+    llm: true,
     danger: true,
   });
   assert.equal(Object.values(matchSettings("zzzz")).some(Boolean), false);
@@ -52,6 +54,19 @@ test("git matches its settings and loaded providers only when paired", () => {
     matchSettings("OctoCat", "", "https://local", {
       git: "GitHub github.com octocat",
     }).git,
+    true,
+  );
+});
+
+test("llm matches providers, profiles and harnesses only when paired", () => {
+  assert.equal(matchSettings("harness").llm, false);
+  assert.equal(matchSettings("harness", "", "https://local").llm, true);
+  assert.equal(matchSettings("api key", "", "https://local").llm, true);
+  assert.equal(matchSettings("gpt-4o", "", "https://local").llm, false);
+  assert.equal(
+    matchSettings("GPT-4o", "", "https://local", {
+      llm: "conn-openai OpenAI Platform Fast gpt-4o",
+    }).llm,
     true,
   );
 });

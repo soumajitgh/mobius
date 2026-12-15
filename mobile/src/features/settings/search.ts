@@ -1,5 +1,5 @@
 /** Values loaded from the server that search should also match. */
-export type SettingsSearchText = { git?: string };
+export type SettingsSearchText = { git?: string; llm?: string };
 
 export function matchSettings(
   query: string,
@@ -26,6 +26,11 @@ export function matchSettings(
       Boolean(server) &&
       matches(
         `git providers default provider github gitlab gitea bitbucket azure devops token commit author name email identity noreply ${loaded.git ?? ""}`.toLowerCase(),
+      ),
+    llm:
+      Boolean(server) &&
+      matches(
+        `llm ai model models profile profiles default provider providers api key keys openai chatgpt anthropic gemini openrouter harness opencode codex claude code thinking agent ${loaded.llm ?? ""}`.toLowerCase(),
       ),
     danger:
       Boolean(server) &&
