@@ -1,1 +1,1 @@
-Follow the agent instructions in [`AGENTS.md`](../AGENTS.md) at the repository root. For documentation in `website/docs/`, they require [`website/STYLE_GUIDE.md`](../website/STYLE_GUIDE.md), its templates and `make docs-lint`.
+Follow the agent instructions in [`AGENTS.md`](../AGENTS.md) at the repository root. For documentation in `website/docs/`, they require [`website/STYLE_GUIDE.md`](../website/STYLE_GUIDE.md), its templates and `make docs-build`.
