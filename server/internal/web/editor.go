@@ -84,14 +84,21 @@ func (p *editorProxies) get(tunnel *session.EditorTunnel) *httputil.ReverseProxy
 			}
 			pr.Out.Header.Set("X-Forwarded-Proto", proto)
 			pr.Out.Header.Set("X-Forwarded-Host", pr.In.Host)
-			// Inject the per-launch connection token server-side so it never
-			// appears in the browser's address bar or history.
-			if token != "" {
-				q := pr.Out.URL.Query()
-				if q.Get("tkn") == "" {
-					q.Set("tkn", token)
-					pr.Out.URL.RawQuery = q.Encode()
+			// Strip Mobius auth cookies so sandboxed extensions never see them,
+			// and inject the per-launch connection token via the vscode-tkn
+			// cookie instead of a ?tkn= query parameter (OpenVSCode Server
+			// 302-redirects any ?tkn= URL to strip it, which would otherwise
+			// loop forever).
+			pr.Out.Header.Del("Cookie")
+			for _, c := range pr.In.Cookies() {
+				switch c.Name {
+				case "mobius_access", "mobius_refresh", "mobius_sidebar", "vscode-tkn":
+					continue
 				}
+				pr.Out.AddCookie(c)
+			}
+			if token != "" {
+				pr.Out.AddCookie(&http.Cookie{Name: "vscode-tkn", Value: token})
 			}
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, _ error) {

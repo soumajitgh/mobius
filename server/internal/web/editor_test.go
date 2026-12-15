@@ -35,11 +35,18 @@ func (r editorTestRunner) ExecSession(ctx context.Context, projectID, sessionID 
 }
 
 func TestSessionEditorRedirectAndProxy(t *testing.T) {
-	var gotPath, gotFolder, gotToken string
+	var gotPath, gotFolder, gotQueryToken, gotCookieToken string
+	var leakedMobiusCookie bool
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
 		gotFolder = r.URL.Query().Get("folder")
-		gotToken = r.URL.Query().Get("tkn")
+		gotQueryToken = r.URL.Query().Get("tkn")
+		if c, err := r.Cookie("vscode-tkn"); err == nil {
+			gotCookieToken = c.Value
+		}
+		if _, err := r.Cookie("mobius_access"); err == nil {
+			leakedMobiusCookie = true
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "public, max-age=60")
 		_, _ = w.Write([]byte("<html>openvscode-workbench</html>"))
@@ -62,7 +69,9 @@ func TestSessionEditorRedirectAndProxy(t *testing.T) {
 		t.Fatalf("GET /editor returned %d %q, want 302 %q", launch.Code, launch.Header().Get("Location"), wantRedirect)
 	}
 
-	// Following the redirect proxies to OpenVSCode Server with the connection token injected server-side.
+	// Following the redirect proxies to OpenVSCode Server with the connection
+	// token injected via cookie (never ?tkn=, which triggers redirect loops)
+	// and without leaking Mobius auth cookies into the sandbox.
 	proxied := f.request(http.MethodGet, wantRedirect, f.first, nil, false)
 	expect(t, proxied, http.StatusOK, "openvscode-workbench")
 	if gotPath != "/web/editor/"+sessionID+"/" {
@@ -71,8 +80,14 @@ func TestSessionEditorRedirectAndProxy(t *testing.T) {
 	if gotFolder != "/workspace" {
 		t.Fatalf("backend folder = %q, want /workspace", gotFolder)
 	}
-	if gotToken == "" {
-		t.Fatal("expected server-side connection token to be injected into proxied query")
+	if gotQueryToken != "" {
+		t.Fatalf("expected no ?tkn= query param (causes OpenVSCode redirect loop), got %q", gotQueryToken)
+	}
+	if gotCookieToken == "" {
+		t.Fatal("expected server-side vscode-tkn cookie to be injected into proxied request")
+	}
+	if leakedMobiusCookie {
+		t.Fatal("mobius_access cookie must not be forwarded to the sandbox editor")
 	}
 	if csp := proxied.Header().Get("Content-Security-Policy"); csp != "" {
 		t.Fatalf("editor proxy should not apply dashboard CSP, got %q", csp)
