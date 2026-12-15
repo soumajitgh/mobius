@@ -3,8 +3,10 @@ package browser
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image"
 	"image/jpeg"
 	"io"
 	"net"
@@ -14,9 +16,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 )
 
@@ -113,6 +118,171 @@ func TestEndpoint(t *testing.T) {
 	writePort(t, dir, "not-a-port")
 	if _, _, err := Endpoint(t.Context(), dir); err != ErrNotRunning {
 		t.Fatalf("endpoint with a bad port file = %v, want ErrNotRunning", err)
+	}
+}
+
+func tinyJPEG(t *testing.T, w, h int) string {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, w, h)), nil); err != nil {
+		t.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(buf.Bytes())
+}
+
+func TestViewFollowRetriesAfterStartScreencastFailureAndIgnoresDuplicateDiscovery(t *testing.T) {
+	imgData := tinyJPEG(t, 320, 180)
+	var (
+		mu              sync.Mutex
+		attachedTargets []string
+		screencastTries int
+		capturedClip    map[string]float64
+	)
+	readyToEmit := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer ws.CloseNow()
+		ctx := r.Context()
+		var writeMu sync.Mutex
+		send := func(msg any) {
+			writeMu.Lock()
+			defer writeMu.Unlock()
+			_ = wsjson.Write(ctx, ws, msg)
+		}
+		go func() {
+			<-readyToEmit
+			// Trigger a targetInfoChanged event on t2 so the view retries following it.
+			send(map[string]any{
+				"method": "Target.targetInfoChanged",
+				"params": map[string]any{
+					"targetInfo": targetInfo{TargetID: "t2", Type: "page", URL: "https://example.com/loaded", Title: "Loaded"},
+				},
+			})
+		}()
+		for {
+			var msg cdpMessage
+			if err := wsjson.Read(ctx, ws, &msg); err != nil {
+				return
+			}
+			switch msg.Method {
+			case "Target.getTargets":
+				send(map[string]any{
+					"id": msg.ID,
+					"result": map[string]any{
+						"targetInfos": []targetInfo{
+							{TargetID: "t1", Type: "page", URL: "https://first.test/", Title: "First"},
+							{TargetID: "t2", Type: "page", URL: "https://example.com/", Title: "Second"},
+						},
+					},
+				})
+			case "Target.setDiscoverTargets":
+				// Replay targetCreated in reverse order, as Chromium does for existing targets.
+				send(map[string]any{
+					"method": "Target.targetCreated",
+					"params": map[string]any{"targetInfo": targetInfo{TargetID: "t2", Type: "page", URL: "https://example.com/", Title: "Second"}},
+				})
+				send(map[string]any{
+					"method": "Target.targetCreated",
+					"params": map[string]any{"targetInfo": targetInfo{TargetID: "t1", Type: "page", URL: "https://first.test/", Title: "First"}},
+				})
+				send(map[string]any{"id": msg.ID, "result": map[string]any{}})
+			case "Target.attachToTarget":
+				var p struct {
+					TargetID string `json:"targetId"`
+				}
+				_ = json.Unmarshal(msg.Params, &p)
+				mu.Lock()
+				attachedTargets = append(attachedTargets, p.TargetID)
+				sid := fmt.Sprintf("s-%d", len(attachedTargets))
+				mu.Unlock()
+				send(map[string]any{"id": msg.ID, "result": map[string]any{"sessionId": sid}})
+			case "Target.detachFromTarget":
+				send(map[string]any{"id": msg.ID, "result": map[string]any{}})
+			case "Page.startScreencast":
+				mu.Lock()
+				screencastTries++
+				try := screencastTries
+				mu.Unlock()
+				if try == 1 {
+					send(map[string]any{"id": msg.ID, "error": map[string]any{"code": -32000, "message": "not ready"}})
+					close(readyToEmit)
+					continue
+				}
+				send(map[string]any{"id": msg.ID, "result": map[string]any{}})
+			case "Page.getLayoutMetrics":
+				// Report a resized viewport (800x600) instead of the default 1280x720.
+				send(map[string]any{
+					"id": msg.ID,
+					"result": map[string]any{
+						"cssLayoutViewport": map[string]any{"clientWidth": 800, "clientHeight": 600},
+					},
+				})
+			case "Page.captureScreenshot":
+				var p struct {
+					Clip map[string]float64 `json:"clip"`
+				}
+				_ = json.Unmarshal(msg.Params, &p)
+				mu.Lock()
+				capturedClip = p.Clip
+				mu.Unlock()
+				send(map[string]any{"id": msg.ID, "result": map[string]any{"data": imgData}})
+			}
+		}
+	}))
+	defer srv.Close()
+
+	outR, outW := io.Pipe()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	v := &view{
+		out:     &frameWriter{w: outW},
+		configs: make(chan protocol.BrowserViewConfig, 1),
+		cfg:     protocol.BrowserViewConfig{MaxWidth: 320, MaxHeight: 180, Quality: 60},
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- v.watch(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"))
+		_ = outW.Close()
+	}()
+
+	// Wait until the view recovers from the initial startScreencast failure and
+	// emits a frame for t2.
+	var gotFrame protocol.BrowserFrameHeader
+	for {
+		kind, payload, err := protocol.ReadBrowserFrame(outR)
+		if err != nil {
+			t.Fatalf("read frame before image: %v", err)
+		}
+		if kind == protocol.BrowserFrame {
+			gotFrame, _, err = protocol.ParseImage(payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+	}
+	cancel()
+	_, _ = io.Copy(io.Discard, outR)
+	<-done
+
+	if gotFrame.Tab != "t2" {
+		t.Fatalf("frame tab = %q, want t2", gotFrame.Tab)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if screencastTries < 2 {
+		t.Fatalf("screencastTries = %d, want retry after initial failure", screencastTries)
+	}
+	for _, target := range attachedTargets {
+		if target != "t2" {
+			t.Fatalf("attachedTargets = %v, duplicate targetCreated unexpectedly switched to %q", attachedTargets, target)
+		}
+	}
+	if capturedClip["width"] != 800 || capturedClip["height"] != 600 {
+		t.Fatalf("captureScreenshot clip = %v, want 800x600 from layout metrics", capturedClip)
 	}
 }
 
