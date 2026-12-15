@@ -48,6 +48,13 @@ type sessionActivity interface {
 	Live(id string) bool
 }
 
+// sessionBrowser reports whether a session's browser runs and shows it to
+// viewers.
+type sessionBrowser interface {
+	BrowserRunning(id string) bool
+	AttachBrowser(ctx context.Context, id string, mode session.BrowserMode) (session.BrowserViewer, error)
+}
+
 type sessionStarter interface {
 	Start(ctx context.Context, id string) error
 }
@@ -180,6 +187,7 @@ func SessionStreamRoutes(r chi.Router, deps SessionDependencies) {
 	}
 	h := newSessionHandlers(deps)
 	r.Get(sessionsPath+"/{sessionId}/stream", h.stream)
+	r.Get(sessionsPath+"/{sessionId}/browser/stream", h.browserStream)
 }
 
 type sessionHandlers struct {
@@ -217,27 +225,32 @@ func sessionViewFor(s session.Session, sessions any, projectName string) Session
 	} else if turns, ok := sessions.(turnTracker); ok && turns != nil {
 		busy = turns.Running(s.ID)
 	}
+	var browserRunning bool
+	if b, ok := sessions.(sessionBrowser); ok && b != nil {
+		browserRunning = b.BrowserRunning(s.ID)
+	}
 	approval := SessionApproval(s.Approval)
 	if approval == "" {
 		approval = Auto
 	}
 	view := Session{
-		HarnessKind: SessionHarness(sessionHarnessKind(s)),
-		Id:          s.ID,
-		ProjectId:   s.ProjectID,
-		Title:       s.Title,
-		Status:      SessionStatus(s.Status),
-		Busy:        busy,
-		Live:        live,
-		Lifecycle:   computeSessionLifecycle(s, busy, live, sessions != nil),
-		Starred:     s.Starred(),
-		Branch:      protocol.Branch(s.ID),
-		Harness:     s.Harness,
-		ProfileId:   s.ProfileID,
-		Approval:    approval,
-		LastError:   s.LastError,
-		CreatedAt:   s.CreatedAt.UTC(),
-		UpdatedAt:   s.UpdatedAt.UTC(),
+		HarnessKind:    SessionHarness(sessionHarnessKind(s)),
+		Id:             s.ID,
+		ProjectId:      s.ProjectID,
+		Title:          s.Title,
+		Status:         SessionStatus(s.Status),
+		Busy:           busy,
+		Live:           live,
+		BrowserRunning: browserRunning,
+		Lifecycle:      computeSessionLifecycle(s, busy, live, sessions != nil),
+		Starred:        s.Starred(),
+		Branch:         protocol.Branch(s.ID),
+		Harness:        s.Harness,
+		ProfileId:      s.ProfileID,
+		Approval:       approval,
+		LastError:      s.LastError,
+		CreatedAt:      s.CreatedAt.UTC(),
+		UpdatedAt:      s.UpdatedAt.UTC(),
 	}
 	if projectName != "" {
 		name := projectName
@@ -963,6 +976,9 @@ func sessionEventView(sessionID string, e session.Event) SessionEvent {
 	if len(e.Commands) > 0 {
 		cmds := sessionCommandViews(e.Commands)
 		out.Commands = &cmds
+	}
+	if e.Browser != nil {
+		out.Browser = &SessionBrowserStatus{Running: e.Browser.Running}
 	}
 	if e.Permission != nil {
 		opts := make([]SessionPermissionOption, 0, len(e.Permission.Options))

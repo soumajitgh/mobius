@@ -35,9 +35,11 @@ type ContainerSpec struct {
 	Workspace    string
 	SessionState string
 	Labels       map[string]string
-	NanoCPUs     int64
-	MemoryBytes  int64
-	PIDs         int64
+	// NanoCPUs and MemoryBytes cap the container's CPU and memory; 0 leaves
+	// the resource uncapped. PIDs must be positive.
+	NanoCPUs    int64
+	MemoryBytes int64
+	PIDs        int64
 }
 
 type Container struct {
@@ -50,6 +52,10 @@ type Container struct {
 	Labels  map[string]string
 	// Workspace is the host directory mounted at /workspace.
 	Workspace string
+	// NanoCPUs and MemoryBytes are the container's resource caps; 0 is
+	// uncapped.
+	NanoCPUs    int64
+	MemoryBytes int64
 }
 
 func (b *Backend) Create(ctx context.Context, spec ContainerSpec) error {
@@ -166,7 +172,8 @@ func (b *Backend) Verify(ctx context.Context, id string, spec ContainerSpec) err
 		len(h.PortBindings) != 0 || len(h.Devices) != 0 || len(h.DeviceRequests) != 0 ||
 		len(h.CapAdd) != 0 || !slices.Contains(h.CapDrop, "ALL") || !slices.Contains(h.SecurityOpt, "no-new-privileges") ||
 		len(h.Binds) != 0 || len(h.Mounts) != len(wantMounts) || len(cur.Mounts) != len(wantMounts) ||
-		h.NanoCPUs <= 0 || h.Memory <= 0 || h.MemorySwap != h.Memory || h.PidsLimit == nil || *h.PidsLimit <= 0 {
+		h.NanoCPUs != spec.NanoCPUs || h.Memory != spec.MemoryBytes || h.MemorySwap != spec.MemoryBytes ||
+		h.PidsLimit == nil || *h.PidsLimit <= 0 {
 		return errors.New("runtime isolation policy does not match")
 	}
 	for _, want := range wantMounts {
@@ -242,6 +249,9 @@ func summarize(cur container.InspectResponse) Container {
 	c := Container{ID: cur.ID, Name: strings.TrimPrefix(cur.Name, "/"), ImageID: cur.Image}
 	if cur.Config != nil {
 		c.Labels = cur.Config.Labels
+	}
+	if h := cur.HostConfig; h != nil {
+		c.NanoCPUs, c.MemoryBytes = h.NanoCPUs, h.Memory
 	}
 	for _, m := range cur.Mounts {
 		if m.Destination == workspaceTarget {

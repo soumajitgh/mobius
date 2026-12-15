@@ -135,6 +135,28 @@ func TestDockerLifecycle(t *testing.T) {
 	}
 	check(t, second.EnsureSessionRunning(ctx, p.ID, sid1))
 	waitForRunner(t, ctx, second, p.ID, sid1)
+	capped, err := second.SessionContainer(ctx, p.ID, sid1)
+	check(t, err)
+	if want := sandbox.DefaultLimits(); capped.NanoCPUs != int64(want.CPUs*1e9) || capped.MemoryBytes != want.MemoryBytes {
+		t.Fatalf("session container caps = %d nano-CPUs, %d bytes; want %+v", capped.NanoCPUs, capped.MemoryBytes, want)
+	}
+
+	// Other caps replace the container, keeping the workspace; 0 is uncapped.
+	uncapped, err := sandbox.New(db, workspace, engine, sandbox.Limits{PIDs: 512})
+	check(t, err)
+	check(t, uncapped.StopSession(ctx, p.ID, sid1))
+	check(t, uncapped.EnsureSessionRunning(ctx, p.ID, sid1))
+	replaced, err := uncapped.SessionContainer(ctx, p.ID, sid1)
+	check(t, err)
+	if replaced.ID == capped.ID || replaced.NanoCPUs != 0 || replaced.MemoryBytes != 0 {
+		t.Fatalf("uncapped session container = %+v, was %s", replaced, capped.ID)
+	}
+	waitForRunner(t, ctx, uncapped, p.ID, sid1)
+	exit, err = uncapped.ExecSession(ctx, p.ID, sid1, []string{"test", "-e", "/workspace/only-in-s1.txt"}, nil, io.Discard, io.Discard)
+	check(t, err)
+	if exit != 0 {
+		t.Fatalf("replaced container lost the session workspace, exit %d", exit)
+	}
 
 	// Delete session 1 container; session 2 must remain running.
 	check(t, second.RemoveSession(ctx, p.ID, sid1))

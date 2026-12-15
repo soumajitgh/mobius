@@ -15,6 +15,7 @@ import (
 
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/soumajitgh/mobius/server/internal/nanoid"
+	"github.com/soumajitgh/mobius/server/internal/runner/browser"
 	"github.com/soumajitgh/mobius/server/internal/runner/harness"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 	"golang.org/x/sys/unix"
@@ -26,6 +27,8 @@ import (
 type harnessHooks struct {
 	updates    func(json.RawMessage)
 	permission func(context.Context, json.RawMessage) any
+	// browser receives each start and stop of the session's browser.
+	browser func(running bool)
 }
 
 // handler answers the harness's ACP requests and notifications with the hooks.
@@ -249,13 +252,23 @@ func openHarness(ctx context.Context, req protocol.StartRequest, hooks harnessHo
 	if err != nil {
 		return nil, err
 	}
+	// The browser starts only when the harness first uses its tools.
+	mcpServers := []any{}
+	if browser.Available() {
+		supervisor, err := browser.Start(browser.Dir(paths.browser()), hooks.browser)
+		if err != nil {
+			return nil, err
+		}
+		cleanup = append(cleanup, supervisor.Close)
+		mcpServers = append(mcpServers, browserMCPServer())
+	}
 	process, err := startACP(ctx, argv, paths.Workspace, env, hooks.handler())
 	if err != nil {
 		return nil, err
 	}
 	cleanup = append(cleanup, process.stop)
 
-	sessionID, resumed, err := openHarnessSession(ctx, process.conn, paths)
+	sessionID, resumed, err := openHarnessSession(ctx, process.conn, paths, mcpServers)
 	if err != nil {
 		return nil, err
 	}
@@ -281,11 +294,11 @@ func openHarness(ctx context.Context, req protocol.StartRequest, hooks harnessHo
 
 // openHarnessSession resumes the session's harness conversation, or starts a
 // new one when there is none or it cannot be loaded.
-func openHarnessSession(ctx context.Context, conn *acp.Connection, paths sessionPaths) (string, bool, error) {
+func openHarnessSession(ctx context.Context, conn *acp.Connection, paths sessionPaths, mcpServers []any) (string, bool, error) {
 	if saved, err := os.ReadFile(paths.harnessID()); err == nil && len(saved) > 0 {
 		id := strings.TrimSpace(string(saved))
 		_, err := acp.SendRequest[json.RawMessage](conn, ctx, acp.AgentMethodSessionLoad, map[string]any{
-			"sessionId": id, "cwd": paths.Workspace, "mcpServers": []any{},
+			"sessionId": id, "cwd": paths.Workspace, "mcpServers": mcpServers,
 		})
 		if err == nil {
 			return id, true, nil
@@ -298,7 +311,7 @@ func openHarnessSession(ctx context.Context, conn *acp.Connection, paths session
 	}
 	created, err := acp.SendRequest[struct {
 		SessionID string `json:"sessionId"`
-	}](conn, ctx, acp.AgentMethodSessionNew, map[string]any{"cwd": paths.Workspace, "mcpServers": []any{}})
+	}](conn, ctx, acp.AgentMethodSessionNew, map[string]any{"cwd": paths.Workspace, "mcpServers": mcpServers})
 	if err != nil {
 		return "", false, fmt.Errorf("start harness session: %w", describe(err))
 	}
@@ -330,6 +343,19 @@ func pathsFor(id string) (sessionPaths, error) {
 func (p sessionPaths) home() string { return filepath.Join(p.State, "home") }
 
 func (p sessionPaths) harnessID() string { return filepath.Join(p.State, "harness-session") }
+
+func (p sessionPaths) browser() string { return filepath.Join(p.State, "browser") }
+
+// browserMCPServer is the ACP stdio MCP server that gives the harness the
+// session's browser.
+func browserMCPServer() map[string]any {
+	return map[string]any{
+		"name":    "browser",
+		"command": "/mobius-runner",
+		"args":    []string{protocol.BrowserMCPCommand},
+		"env":     []any{},
+	}
+}
 
 // lockSession keeps two commands from sharing one harness state directory.
 func lockSession(paths sessionPaths) (func(), error) {

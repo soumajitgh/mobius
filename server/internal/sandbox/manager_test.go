@@ -2,6 +2,7 @@ package sandbox_test
 
 import (
 	"database/sql"
+	"math"
 	"testing"
 
 	"github.com/soumajitgh/mobius/server/internal/database"
@@ -47,10 +48,15 @@ func migrate(t *testing.T, db *sql.DB) {
 }
 
 func TestLimitsValidate(t *testing.T) {
-	if err := sandbox.DefaultLimits().Validate(); err != nil {
-		t.Fatal(err)
+	for _, l := range []sandbox.Limits{sandbox.DefaultLimits(), {PIDs: 1}, {CPUs: 0.5, PIDs: 1}, {MemoryBytes: 6 << 20, PIDs: 1}} {
+		if err := l.Validate(); err != nil {
+			t.Errorf("Validate(%+v) = %v", l, err)
+		}
 	}
-	for _, l := range []sandbox.Limits{{CPUs: 0, MemoryBytes: 1 << 30, PIDs: 1}, {CPUs: 1, MemoryBytes: 1 << 20, PIDs: 1}, {CPUs: 1, MemoryBytes: 1 << 30}} {
+	for _, l := range []sandbox.Limits{
+		{CPUs: -1, PIDs: 1}, {CPUs: math.NaN(), PIDs: 1}, {CPUs: math.Inf(1), PIDs: 1}, {CPUs: 1e-12, PIDs: 1},
+		{MemoryBytes: -1, PIDs: 1}, {MemoryBytes: 1 << 20, PIDs: 1}, {CPUs: 1, MemoryBytes: 1 << 30},
+	} {
 		if err := l.Validate(); err == nil {
 			t.Errorf("Validate(%+v) accepted invalid limits", l)
 		}

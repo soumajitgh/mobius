@@ -52,6 +52,10 @@ type fakeSessionHub struct {
 	prReqs   []session.PRRequest
 	// harness is the default harness; empty means session.DefaultHarness.
 	harness string
+	// browsers marks sessions whose browser runs; browser is the view
+	// AttachBrowser returns.
+	browsers map[string]bool
+	browser  *fakeBrowserViewer
 }
 
 func (f *fakeSessionHub) DefaultHarness(context.Context, uuid.UUID) (string, error) {

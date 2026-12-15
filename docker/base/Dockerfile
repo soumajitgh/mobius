@@ -23,6 +23,20 @@ WORKDIR /opt/mobius/claude-acp
 COPY docker/base/claude/package.json docker/base/claude/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
+# Install Playwright MCP, the harness's browser tools, from its lock file, and
+# the headless Chromium build that Playwright release pins, for the target
+# platform. Drop the ffmpeg Playwright adds for video recording, which Mobius
+# does not use.
+FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS browser
+WORKDIR /opt/mobius/browser/mcp
+COPY docker/base/browser/package.json docker/base/browser/package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
+    && PLAYWRIGHT_BROWSERS_PATH=/opt/mobius/browser/ms-playwright \
+       node node_modules/playwright-core/cli.js install --only-shell chromium \
+    && rm -rf /opt/mobius/browser/ms-playwright/ffmpeg-* \
+    && set -- /opt/mobius/browser/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux*/chrome-headless-shell \
+    && test -x "$1" && ln -s "$1" /opt/mobius/browser/chromium
+
 # Cross-compile the runner natively instead of emulating Go for each platform.
 FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine3.23@sha256:f70850ef6ce341e8b6427f677049145d63c0b7ce002d4d7e3d464828b1b96dcd AS build
 ARG TARGETOS TARGETARCH
@@ -38,6 +52,10 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=readonly -trim
 FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     git gh bash curl wget ca-certificates build-essential unzip tar coreutils \
+    # The shared libraries headless Chromium links, and fonts to draw pages.
+    libglib2.0-0t64 libnspr4 libnss3 libatk1.0-0t64 libatspi2.0-0t64 libdbus-1-3 libasound2t64 \
+    libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libxkbcommon0 libgbm1 \
+    fontconfig fonts-liberation fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 10001 --shell /bin/bash mobius \
     && install -d -o mobius -g mobius /workspace \
@@ -50,6 +68,7 @@ COPY --from=opencode /opt/mobius/opencode /opt/mobius/opencode
 COPY --from=codex /opt/mobius/node /opt/mobius/node
 COPY --from=codex /opt/mobius/codex-acp /opt/mobius/codex-acp
 COPY --from=claude /opt/mobius/claude-acp /opt/mobius/claude-acp
+COPY --from=browser /opt/mobius/browser /opt/mobius/browser
 # Serve the binary's own interpreter path (/lib/ld-musl-<arch>.so.1) and point
 # musl's loader at the bundled C++ runtime instead of Ubuntu's glibc libraries.
 RUN set -- /opt/mobius/opencode/ld-musl-*.so.1 \
@@ -66,7 +85,7 @@ COPY docker/base/mobius-prompt.sh /etc/profile.d/mobius-prompt.sh
 EXPOSE 8081
 USER mobius
 WORKDIR /workspace
-RUN opencode --version && codex-acp --version && claude-acp --version
+RUN opencode --version && codex-acp --version && claude-acp --version && /opt/mobius/browser/chromium --version
 ENTRYPOINT ["/mobius-runner"]
 
 HEALTHCHECK --interval=10s --timeout=3s CMD ["/mobius-runner","healthcheck"]

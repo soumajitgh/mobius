@@ -55,6 +55,15 @@ Use `components/search-field.tsx` in place of the title while searching. Match f
 - **Failure**: isolate the affected region. Offer retry for failed reads and explain when an edit may only last until restart.
 - **Pending action**: prevent duplicate submissions, expose the busy state and restore the action if it fails.
 
+## Show the agent's browser
+
+While a session's browser runs, the chat shows a pop-up between the review link and the composer, or the permission card when one waits. It holds a live thumbnail on the left, a **Live** label with the page's host, and the agent's current browser action or the page title. The code lives in `features/sessions/browser-dock.tsx`.
+
+- **Placement**: keep the pop-up out of the way of typing. Hide it while the keyboard is open, while searching and outside the chat, so the composer keeps its place.
+- **Live picture**: load each new picture on top of the previous one and swap only after it has drawn, so the thumbnail never flashes empty. Open the stream only while the pop-up or the full view is visible and the app is in the foreground.
+- **Full view**: tapping the pop-up opens the browser at full size over the session. It follows the agent's active tab and is view-only, so say so instead of offering controls that do nothing.
+- **Dismissal**: ✕ hides the pop-up until the browser stops and starts again. Keep a **Watch the agent's browser** menu item so the view stays reachable.
+
 ## Review on a phone
 
 1. Check a narrow screen and enlarged text. Let rows grow, keep values readable and make truncated identifiers available in full.

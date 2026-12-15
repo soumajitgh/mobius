@@ -161,6 +161,14 @@ export function useSessionStream(sessionId: string) {
                 frame.event
               ) {
                 const ev = frame.event;
+                if (ev.type === "browser_changed" && ev.browser) {
+                  const running = ev.browser.running;
+                  cache.setQueryData<Session>(
+                    sessionKeys.detail(sessionId),
+                    (prev) =>
+                      prev ? { ...prev, browser_running: running } : prev,
+                  );
+                }
                 if (ev.type === "commands_updated" && ev.commands) {
                   cache.setQueryData(sessionKeys.commands(sessionId), {
                     commands: ev.commands,

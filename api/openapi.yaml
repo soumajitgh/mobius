@@ -1660,6 +1660,7 @@ components:
         - status
         - busy
         - live
+        - browser_running
         - lifecycle
         - starred
         - branch
@@ -1692,6 +1693,14 @@ components:
         live:
           type: boolean
           description: True while the sandbox container and harness are running.
+        browser_running:
+          type: boolean
+          description: >-
+            True while the session's web browser runs. The agent starts it the
+            first time it uses its browser tools, and it stops with the
+            harness. Watch it live on the WebSocket at
+            /api/v1/sessions/{sessionId}/browser/stream; a transient
+            browser_changed event reports each change.
         lifecycle:
           $ref: "#/components/schemas/SessionLifecycle"
         starred:
@@ -2015,7 +2024,7 @@ components:
           description: Monotonically increasing sequence number for persisted events; 0 for ephemeral deltas and transients.
         type:
           type: string
-          description: Event type such as user_message, agent_message, agent_thought, tool_call, plan, turn_started, turn_ended, error, profile_changed, approval_changed, permission_requested, permission_resolved, title_changed, commands_updated.
+          description: Event type such as user_message, agent_message, agent_thought, tool_call, plan, turn_started, turn_ended, error, profile_changed, approval_changed, permission_requested, permission_resolved, title_changed, commands_updated, browser_changed.
         item_id:
           type: string
         text:
@@ -2048,6 +2057,8 @@ components:
           $ref: "#/components/schemas/SessionProfileRef"
         permission:
           $ref: "#/components/schemas/SessionPermission"
+        browser:
+          $ref: "#/components/schemas/SessionBrowserStatus"
         stop_reason:
           type: string
         time:
@@ -2086,6 +2097,101 @@ components:
           format: int64
         event:
           $ref: "#/components/schemas/SessionEvent"
+    SessionBrowserStatus:
+      type: object
+      description: Whether the session's browser runs, on a transient browser_changed event.
+      required: [running]
+      properties:
+        running:
+          type: boolean
+    BrowserTab:
+      type: object
+      required: [id, url, title]
+      properties:
+        id:
+          type: string
+        url:
+          type: string
+        title:
+          type: string
+    BrowserState:
+      type: object
+      description: >-
+        What the session's browser shows. The view follows the tab the agent
+        most recently opened or navigated; active names it.
+      required: [running, tabs]
+      properties:
+        running:
+          type: boolean
+        tabs:
+          type: array
+          items:
+            $ref: "#/components/schemas/BrowserTab"
+        active:
+          type: string
+          description: ID of the tab the frames show; absent while no tab is open.
+    BrowserImage:
+      type: object
+      description: One JPEG picture of the followed tab.
+      required: [tab, width, height, time, data]
+      properties:
+        tab:
+          type: string
+        width:
+          type: integer
+        height:
+          type: integer
+        time:
+          type: string
+          format: date-time
+          description: When the browser drew the picture.
+        data:
+          type: string
+          format: byte
+          description: Base64 JPEG.
+    BrowserStreamFrame:
+      type: object
+      description: >-
+        JSON frame sent over the /api/v1/sessions/{sessionId}/browser/stream
+        WebSocket. The stream opens with the latest state and picture, then
+        sends a state frame whenever the tabs change and an image frame each
+        time the followed tab redraws. A thumbnail stream gets small pictures
+        at most twice a second; a full stream gets the browser window's size,
+        every frame. An ended frame closes the stream: not_running when the
+        browser does not run, sandbox_stopped when the session's sandbox
+        stopped.
+      required: [frame]
+      properties:
+        frame:
+          type: string
+          enum: [state, image, ended]
+        state:
+          $ref: "#/components/schemas/BrowserState"
+        image:
+          $ref: "#/components/schemas/BrowserImage"
+        reason:
+          type: string
+          enum: [not_running, sandbox_stopped]
+    BrowserStreamMessage:
+      type: object
+      description: >-
+        JSON message a client sends over the browser stream. Without an
+        Authorization header, the first message must be auth with an access
+        token. Send mode to switch between a thumbnail and the full view; a
+        stream starts in the mode of its mode query parameter, thumbnail by
+        default.
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [auth, mode]
+        token:
+          type: string
+        mode:
+          $ref: "#/components/schemas/BrowserViewMode"
+    BrowserViewMode:
+      type: string
+      enum: [thumbnail, full]
     SendMessageInput:
       type: object
       additionalProperties: false

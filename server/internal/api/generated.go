@@ -50,6 +50,81 @@ func (e AgentCredentialAuthType) Valid() bool {
 	}
 }
 
+// Defines values for BrowserStreamFrameFrame.
+const (
+	Ended BrowserStreamFrameFrame = "ended"
+	Image BrowserStreamFrameFrame = "image"
+	State BrowserStreamFrameFrame = "state"
+)
+
+// Valid indicates whether the value is a known member of the BrowserStreamFrameFrame enum.
+func (e BrowserStreamFrameFrame) Valid() bool {
+	switch e {
+	case Ended:
+		return true
+	case Image:
+		return true
+	case State:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BrowserStreamFrameReason.
+const (
+	NotRunning     BrowserStreamFrameReason = "not_running"
+	SandboxStopped BrowserStreamFrameReason = "sandbox_stopped"
+)
+
+// Valid indicates whether the value is a known member of the BrowserStreamFrameReason enum.
+func (e BrowserStreamFrameReason) Valid() bool {
+	switch e {
+	case NotRunning:
+		return true
+	case SandboxStopped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BrowserStreamMessageType.
+const (
+	Auth BrowserStreamMessageType = "auth"
+	Mode BrowserStreamMessageType = "mode"
+)
+
+// Valid indicates whether the value is a known member of the BrowserStreamMessageType enum.
+func (e BrowserStreamMessageType) Valid() bool {
+	switch e {
+	case Auth:
+		return true
+	case Mode:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BrowserViewMode.
+const (
+	Full      BrowserViewMode = "full"
+	Thumbnail BrowserViewMode = "thumbnail"
+)
+
+// Valid indicates whether the value is a known member of the BrowserViewMode enum.
+func (e BrowserViewMode) Valid() bool {
+	switch e {
+	case Full:
+		return true
+	case Thumbnail:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HealthStatus.
 const (
 	HealthStatusOk HealthStatus = "ok"
@@ -407,6 +482,64 @@ type AgentCredential struct {
 
 // AgentCredentialAuthType defines model for AgentCredential.AuthType.
 type AgentCredentialAuthType string
+
+// BrowserImage One JPEG picture of the followed tab.
+type BrowserImage struct {
+	// Data Base64 JPEG.
+	Data   []byte `json:"data"`
+	Height int    `json:"height"`
+	Tab    string `json:"tab"`
+
+	// Time When the browser drew the picture.
+	Time  time.Time `json:"time"`
+	Width int       `json:"width"`
+}
+
+// BrowserState What the session's browser shows. The view follows the tab the agent most recently opened or navigated; active names it.
+type BrowserState struct {
+	// Active ID of the tab the frames show; absent while no tab is open.
+	Active  *string      `json:"active,omitempty"`
+	Running bool         `json:"running"`
+	Tabs    []BrowserTab `json:"tabs"`
+}
+
+// BrowserStreamFrame JSON frame sent over the /api/v1/sessions/{sessionId}/browser/stream WebSocket. The stream opens with the latest state and picture, then sends a state frame whenever the tabs change and an image frame each time the followed tab redraws. A thumbnail stream gets small pictures at most twice a second; a full stream gets the browser window's size, every frame. An ended frame closes the stream: not_running when the browser does not run, sandbox_stopped when the session's sandbox stopped.
+type BrowserStreamFrame struct {
+	Frame BrowserStreamFrameFrame `json:"frame"`
+
+	// Image One JPEG picture of the followed tab.
+	Image  *BrowserImage             `json:"image,omitempty"`
+	Reason *BrowserStreamFrameReason `json:"reason,omitempty"`
+
+	// State What the session's browser shows. The view follows the tab the agent most recently opened or navigated; active names it.
+	State *BrowserState `json:"state,omitempty"`
+}
+
+// BrowserStreamFrameFrame defines model for BrowserStreamFrame.Frame.
+type BrowserStreamFrameFrame string
+
+// BrowserStreamFrameReason defines model for BrowserStreamFrame.Reason.
+type BrowserStreamFrameReason string
+
+// BrowserStreamMessage JSON message a client sends over the browser stream. Without an Authorization header, the first message must be auth with an access token. Send mode to switch between a thumbnail and the full view; a stream starts in the mode of its mode query parameter, thumbnail by default.
+type BrowserStreamMessage struct {
+	Mode  *BrowserViewMode         `json:"mode,omitempty"`
+	Token *string                  `json:"token,omitempty"`
+	Type  BrowserStreamMessageType `json:"type"`
+}
+
+// BrowserStreamMessageType defines model for BrowserStreamMessage.Type.
+type BrowserStreamMessageType string
+
+// BrowserTab defines model for BrowserTab.
+type BrowserTab struct {
+	Id    string `json:"id"`
+	Title string `json:"title"`
+	Url   string `json:"url"`
+}
+
+// BrowserViewMode defines model for BrowserViewMode.
+type BrowserViewMode string
 
 // CreateProjectInput defines model for CreateProjectInput.
 type CreateProjectInput struct {
@@ -770,6 +903,9 @@ type Session struct {
 	// Branch Git branch name dedicated to this session.
 	Branch string `json:"branch"`
 
+	// BrowserRunning True while the session's web browser runs. The agent starts it the first time it uses its browser tools, and it stops with the harness. Watch it live on the WebSocket at /api/v1/sessions/{sessionId}/browser/stream; a transient browser_changed event reports each change.
+	BrowserRunning bool `json:"browser_running"`
+
 	// Busy True while the agent is running a turn.
 	Busy      bool      `json:"busy"`
 	CreatedAt time.Time `json:"created_at"`
@@ -830,6 +966,11 @@ type SessionAttachment struct {
 	Size      int64      `json:"size"`
 	Url       string     `json:"url"`
 	Width     int        `json:"width"`
+}
+
+// SessionBrowserStatus Whether the session's browser runs, on a transient browser_changed event.
+type SessionBrowserStatus struct {
+	Running bool `json:"running"`
 }
 
 // SessionChangeFile defines model for SessionChangeFile.
@@ -899,6 +1040,8 @@ type SessionCommandList struct {
 
 // SessionEvent defines model for SessionEvent.
 type SessionEvent struct {
+	// Browser Whether the session's browser runs, on a transient browser_changed event.
+	Browser    *SessionBrowserStatus   `json:"browser,omitempty"`
 	Commands   *[]SessionCommand       `json:"commands,omitempty"`
 	Delta      *bool                   `json:"delta,omitempty"`
 	Images     *[]SessionAttachment    `json:"images,omitempty"`
@@ -917,7 +1060,7 @@ type SessionEvent struct {
 	Transient  *bool            `json:"transient,omitempty"`
 	Truncated  *bool            `json:"truncated,omitempty"`
 
-	// Type Event type such as user_message, agent_message, agent_thought, tool_call, plan, turn_started, turn_ended, error, profile_changed, approval_changed, permission_requested, permission_resolved, title_changed, commands_updated.
+	// Type Event type such as user_message, agent_message, agent_thought, tool_call, plan, turn_started, turn_ended, error, profile_changed, approval_changed, permission_requested, permission_resolved, title_changed, commands_updated, browser_changed.
 	Type string `json:"type"`
 }
 

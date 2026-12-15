@@ -989,6 +989,8 @@ export interface components {
             busy: boolean;
             /** @description True while the sandbox container and harness are running. */
             live: boolean;
+            /** @description True while the session's web browser runs. The agent starts it the first time it uses its browser tools, and it stops with the harness. Watch it live on the WebSocket at /api/v1/sessions/{sessionId}/browser/stream; a transient browser_changed event reports each change. */
+            browser_running: boolean;
             lifecycle: components["schemas"]["SessionLifecycle"];
             /** @description True when the session is pinned under its project. */
             starred: boolean;
@@ -1155,7 +1157,7 @@ export interface components {
              * @description Monotonically increasing sequence number for persisted events; 0 for ephemeral deltas and transients.
              */
             seq: number;
-            /** @description Event type such as user_message, agent_message, agent_thought, tool_call, plan, turn_started, turn_ended, error, profile_changed, approval_changed, permission_requested, permission_resolved, title_changed, commands_updated. */
+            /** @description Event type such as user_message, agent_message, agent_thought, tool_call, plan, turn_started, turn_ended, error, profile_changed, approval_changed, permission_requested, permission_resolved, title_changed, commands_updated, browser_changed. */
             type: string;
             item_id?: string;
             text?: string;
@@ -1169,6 +1171,7 @@ export interface components {
             commands?: components["schemas"]["SessionCommand"][];
             profile?: components["schemas"]["SessionProfileRef"];
             permission?: components["schemas"]["SessionPermission"];
+            browser?: components["schemas"]["SessionBrowserStatus"];
             stop_reason?: string;
             /** Format: date-time */
             time: string;
@@ -1190,6 +1193,56 @@ export interface components {
             latest_seq?: number;
             event?: components["schemas"]["SessionEvent"];
         };
+        /** @description Whether the session's browser runs, on a transient browser_changed event. */
+        SessionBrowserStatus: {
+            running: boolean;
+        };
+        BrowserTab: {
+            id: string;
+            url: string;
+            title: string;
+        };
+        /** @description What the session's browser shows. The view follows the tab the agent most recently opened or navigated; active names it. */
+        BrowserState: {
+            running: boolean;
+            tabs: components["schemas"]["BrowserTab"][];
+            /** @description ID of the tab the frames show; absent while no tab is open. */
+            active?: string;
+        };
+        /** @description One JPEG picture of the followed tab. */
+        BrowserImage: {
+            tab: string;
+            width: number;
+            height: number;
+            /**
+             * Format: date-time
+             * @description When the browser drew the picture.
+             */
+            time: string;
+            /**
+             * Format: byte
+             * @description Base64 JPEG.
+             */
+            data: string;
+        };
+        /** @description JSON frame sent over the /api/v1/sessions/{sessionId}/browser/stream WebSocket. The stream opens with the latest state and picture, then sends a state frame whenever the tabs change and an image frame each time the followed tab redraws. A thumbnail stream gets small pictures at most twice a second; a full stream gets the browser window's size, every frame. An ended frame closes the stream: not_running when the browser does not run, sandbox_stopped when the session's sandbox stopped. */
+        BrowserStreamFrame: {
+            /** @enum {string} */
+            frame: "state" | "image" | "ended";
+            state?: components["schemas"]["BrowserState"];
+            image?: components["schemas"]["BrowserImage"];
+            /** @enum {string} */
+            reason?: "not_running" | "sandbox_stopped";
+        };
+        /** @description JSON message a client sends over the browser stream. Without an Authorization header, the first message must be auth with an access token. Send mode to switch between a thumbnail and the full view; a stream starts in the mode of its mode query parameter, thumbnail by default. */
+        BrowserStreamMessage: {
+            /** @enum {string} */
+            type: "auth" | "mode";
+            token?: string;
+            mode?: components["schemas"]["BrowserViewMode"];
+        };
+        /** @enum {string} */
+        BrowserViewMode: "thumbnail" | "full";
         SendMessageInput: {
             text?: string;
             references?: components["schemas"]["SessionFileReference"][];

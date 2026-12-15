@@ -1,0 +1,8 @@
+{
+  "name": "mobius-browser-mcp",
+  "private": true,
+  "description": "Pins Playwright MCP, the browser tools the Mobius sandbox image gives each harness, and the Playwright release whose headless Chromium the image ships.",
+  "dependencies": {
+    "@playwright/mcp": "0.0.87"
+  }
+}

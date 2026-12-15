@@ -23,22 +23,19 @@ import { EmptyState } from "@/features/projects/list-parts";
 import { LineCounts } from "./review-parts";
 import type { SessionChangeFile, SessionChanges } from "./transcript";
 
-function statusBadge(status: SessionChangeFile["status"]) {
+/** A file's status as the color of its name, and the word screen readers say. */
+function fileStatus(status: SessionChangeFile["status"]) {
   switch (status) {
     case "added":
-      return { letter: "A", word: "Added", color: themeColors.statusReady };
+      return { word: "Added", color: themeColors.statusReady };
     case "deleted":
-      return { letter: "D", word: "Deleted", color: themeColors.destructive };
+      return { word: "Deleted", color: themeColors.destructive };
     case "renamed":
-      return {
-        letter: "R",
-        word: "Renamed",
-        color: themeColors.statusBuilding,
-      };
+      return { word: "Renamed", color: themeColors.statusBuilding };
     case "copied":
-      return { letter: "C", word: "Copied", color: themeColors.statusBuilding };
+      return { word: "Copied", color: themeColors.statusBuilding };
     default:
-      return { letter: "M", word: "Modified", color: themeColors.statusQueued };
+      return { word: "Modified", color: themeColors.statusQueued };
   }
 }
 
@@ -84,7 +81,7 @@ function DiffBody({ file }: { file: SessionChangeFile }) {
       <View className="min-w-full pb-2">
         {file.hunks.map((hunk, hi) => (
           <View key={hi}>
-            <View className="bg-secondary/50 px-4 py-1.5">
+            <View className="bg-secondary/50 px-4 py-1">
               <Text className="font-mono text-[12px] text-muted-foreground">
                 {hunk.header}
                 {hunk.section ? ` ${hunk.section}` : ""}
@@ -111,10 +108,10 @@ function DiffBody({ file }: { file: SessionChangeFile }) {
                       isAdd ? "bg-status-ready" : isDel ? "bg-destructive" : ""
                     }`}
                   />
-                  <Text className="w-9 pr-2 text-right font-mono text-[12px] leading-[18px] text-muted-foreground/60">
+                  <Text className="w-8 pr-1.5 text-right font-mono text-[12px] leading-[18px] text-muted-foreground/60">
                     {line.old_line ?? ""}
                   </Text>
-                  <Text className="w-9 pr-2 text-right font-mono text-[12px] leading-[18px] text-muted-foreground/60">
+                  <Text className="w-8 pr-1.5 text-right font-mono text-[12px] leading-[18px] text-muted-foreground/60">
                     {line.new_line ?? ""}
                   </Text>
                   <Text
@@ -156,7 +153,7 @@ function ChangeFileRow({
   onAsk: (path: string) => void;
 }) {
   const [expanded, setExpanded] = useState(initial && !file.hidden_reason);
-  const badge = statusBadge(file.status);
+  const status = fileStatus(file.status);
   const slash = file.path.lastIndexOf("/");
   const name = file.path.slice(slash + 1);
   const dir = slash >= 0 ? file.path.slice(0, slash) : "";
@@ -167,50 +164,42 @@ function ChangeFileRow({
       {!first ? <View className="h-px bg-border" /> : null}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${badge.word} ${file.path}, ${file.additions} added, ${file.deletions} removed`}
+        accessibilityLabel={`${status.word} ${file.path}, ${file.additions} added, ${file.deletions} removed`}
         accessibilityState={{ expanded }}
         onPress={() => setExpanded((v) => !v)}
-        className="min-h-16 flex-row items-center gap-3 px-4 py-3 active:opacity-60"
+        className="min-h-11 flex-row items-center gap-2 px-4 py-1.5 active:opacity-60"
       >
-        <Chevron size={16} color={themeColors.mutedForeground} />
-        <View
-          className="h-6 w-6 items-center justify-center rounded-md"
-          style={{ backgroundColor: `${badge.color}22` }}
-        >
-          <Text
-            className="font-mono-semibold text-[12px]"
-            style={{ color: badge.color }}
-          >
-            {badge.letter}
-          </Text>
-        </View>
-        <View className="flex-1 gap-0.5">
-          <Text
-            numberOfLines={1}
-            className="font-mono-medium text-[14px] leading-5 text-foreground"
-          >
-            {name}
-          </Text>
-          {dir ? (
+        <Chevron size={14} color={themeColors.mutedForeground} />
+        <View className="flex-1">
+          <Text numberOfLines={1} className="font-mono text-[13px] leading-5">
             <Text
-              numberOfLines={1}
-              ellipsizeMode="middle"
-              className="font-mono text-[13px] leading-5 text-muted-foreground"
+              className={`font-mono-medium text-[13px] ${file.status === "deleted" ? "line-through" : ""}`}
+              style={{ color: status.color }}
             >
-              {dir}
+              {name}
             </Text>
-          ) : null}
+            {dir ? (
+              <Text className="font-mono text-[12px] text-muted-foreground">
+                {"  "}
+                {dir}
+              </Text>
+            ) : null}
+          </Text>
           {file.old_path ? (
             <Text
               numberOfLines={1}
               ellipsizeMode="middle"
-              className="font-mono text-[13px] leading-5 text-muted-foreground"
+              className="font-mono text-[12px] leading-4 text-muted-foreground"
             >
               from {file.old_path}
             </Text>
           ) : null}
         </View>
-        <LineCounts additions={file.additions} deletions={file.deletions} />
+        <LineCounts
+          additions={file.additions}
+          deletions={file.deletions}
+          size={12}
+        />
       </Pressable>
 
       {expanded ? (
@@ -218,7 +207,7 @@ function ChangeFileRow({
           {dir || file.old_path ? (
             <Text
               selectable
-              className="px-4 pb-2 font-mono text-[12px] leading-[18px] text-muted-foreground"
+              className="px-4 pb-1.5 font-mono text-[12px] leading-[18px] text-muted-foreground"
             >
               {file.path}
             </Text>
@@ -228,9 +217,9 @@ function ChangeFileRow({
             accessibilityRole="button"
             accessibilityLabel={`Ask about ${file.path}`}
             onPress={() => onAsk(file.path)}
-            className="mx-4 mb-2 min-h-11 flex-row items-center gap-2 self-start active:opacity-60"
+            className="mx-4 min-h-11 flex-row items-center gap-2 self-start active:opacity-60"
           >
-            <MessageSquarePlus size={16} color={themeColors.primary} />
+            <MessageSquarePlus size={15} color={themeColors.primary} />
             <Text className="font-sans-medium text-[13px] text-primary">
               Ask about this file
             </Text>
@@ -330,25 +319,23 @@ export function ChangesTab({
       ) : null}
 
       {changes ? (
-        <View className="min-h-16 flex-row items-center gap-3 px-4 py-3">
-          <View className="flex-1 gap-0.5">
-            <Text className="font-sans-medium text-[15px] leading-5 text-foreground">
-              {changes.file_count} {changes.file_count === 1 ? "file" : "files"}{" "}
-              changed
+        <View className="min-h-11 flex-row items-center gap-3 px-4 py-2">
+          <Text
+            numberOfLines={1}
+            className="flex-1 text-[13px] leading-5 text-muted-foreground"
+          >
+            <Text className="font-sans-medium text-[13px] text-foreground">
+              {changes.file_count} {changes.file_count === 1 ? "file" : "files"}
+            </Text>{" "}
+            vs{" "}
+            <Text className="font-mono text-[12px] text-muted-foreground">
+              {changes.base || "an empty tree"}
             </Text>
-            <Text
-              numberOfLines={1}
-              className="text-[13px] leading-5 text-muted-foreground"
-            >
-              Compared with{" "}
-              <Text className="font-mono text-[13px] text-muted-foreground">
-                {changes.base || "an empty tree"}
-              </Text>
-            </Text>
-          </View>
+          </Text>
           <LineCounts
             additions={changes.additions}
             deletions={changes.deletions}
+            size={12}
           />
         </View>
       ) : null}
