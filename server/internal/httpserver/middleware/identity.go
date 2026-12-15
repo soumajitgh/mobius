@@ -41,6 +41,7 @@ func Bearer(s *identity.Service) func(http.Handler) http.Handler {
 			token = strings.TrimSpace(token)
 			if found && strings.EqualFold(scheme, "Bearer") && token != "" && !strings.ContainsAny(token, " \t") {
 				if p, e := s.Authenticate(r.Context(), token); e == nil && p.User.IsActive {
+					s.RecordActivity(r.Context(), p.Session, IP(r), r.Method+" "+r.URL.Path)
 					next.ServeHTTP(w, With(r, p))
 					return
 				}

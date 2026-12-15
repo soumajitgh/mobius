@@ -472,6 +472,29 @@
     @apply mt-1 min-w-0 text-sm wrap-anywhere;
   }
 
+  /* Connected devices: activity dot and pairing modal. */
+  .device-status-dot {
+    @apply inline-block size-2 shrink-0 rounded-full;
+    background: var(--muted-foreground);
+  }
+
+  .device-status-dot[data-status="active"],
+  .device-status-dot[data-status="recent"] {
+    background: var(--status-ready);
+  }
+
+  .devices-pair-modal {
+    @apply grid justify-items-center gap-4;
+  }
+
+  .devices-pair-qr {
+    @apply flex size-44 items-center justify-center rounded-lg bg-white p-3 text-black;
+  }
+
+  .devices-pair-qr .admin-pair-qr-svg {
+    @apply size-full;
+  }
+
   /* Sidebar sessions, most recently active first, with the pinned ones
      above. Narrow screens link to the projects page instead. Each session
      shows a dot for its sandbox's lifecycle, its title, and its project with

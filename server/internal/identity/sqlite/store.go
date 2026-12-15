@@ -131,13 +131,18 @@ func (s *Store) ByEmail(c context.Context, email string) (u identity.Credentials
 		Take(&u).Error)
 	return
 }
-func (s *Store) Open(c context.Context, u identity.Credentials, id uuid.UUID, hash, agent, ip, replacement string) error {
+func (s *Store) Open(c context.Context, u identity.Credentials, id uuid.UUID, hash, agent, ip, kind, replacement string) error {
 	if ip != "" {
 		parsed, err := netip.ParseAddr(ip)
 		if err != nil || parsed.Zone() != "" {
 			return errors.New("invalid sign-in IP address")
 		}
 		ip = parsed.String()
+	}
+	switch kind {
+	case identity.DeviceKindMobile, identity.DeviceKindWeb, identity.DeviceKindAPI, identity.DeviceKindUnknown:
+	default:
+		kind = identity.DeviceKindUnknown
 	}
 	return s.db.WithContext(c).Transaction(func(tx *gorm.DB) error {
 		now := time.Now().UTC()
@@ -148,7 +153,7 @@ func (s *Store) Open(c context.Context, u identity.Credentials, id uuid.UUID, ha
 		if r.RowsAffected != 1 {
 			return identity.ErrDenied
 		}
-		return tx.Exec("INSERT INTO sessions(id,user_id,token_family_id,refresh_token_hash,user_agent,ip_address,expires_at) VALUES(?,?,?,?,?,nullif(?,''),?)", id, u.ID, uuid.New(), hash, agent, ip, now.AddDate(0, 0, 30).Format(database.SQLiteTimestamp)).Error
+		return tx.Exec("INSERT INTO sessions(id,user_id,token_family_id,refresh_token_hash,user_agent,ip_address,kind,expires_at) VALUES(?,?,?,?,?,nullif(?,''),?,?)", id, u.ID, uuid.New(), hash, agent, ip, kind, now.AddDate(0, 0, 30).Format(database.SQLiteTimestamp)).Error
 	})
 }
 func current(db *gorm.DB, id uuid.UUID) (u identity.Account, e error) {
@@ -201,6 +206,106 @@ func (s *Store) Rotate(c context.Context, old, next string) (p identity.Principa
 }
 func (s *Store) Close(c context.Context, id uuid.UUID) error {
 	return s.db.WithContext(c).Exec("UPDATE sessions SET revoked_at=? WHERE id=? AND revoked_at IS NULL", time.Now().UTC().Format(database.SQLiteTimestamp), id).Error
+}
+
+func (s *Store) ListSessions(c context.Context, owner uuid.UUID) ([]identity.Device, error) {
+	now := time.Now().UTC().Format(database.SQLiteTimestamp)
+	var rows []struct {
+		ID         string
+		Name       string
+		Kind       string
+		UserAgent  string
+		IPAddress  string
+		CreatedAt  string
+		LastUsedAt string
+		ExpiresAt  string
+	}
+	err := s.db.WithContext(c).
+		Table("sessions").
+		Select("id, coalesce(name,'') AS name, coalesce(kind,'unknown') AS kind, user_agent, coalesce(ip_address,'') AS ip_address, created_at, last_used_at, expires_at").
+		Where("user_id=? AND revoked_at IS NULL AND expires_at>?", owner.String(), now).
+		Order("last_used_at DESC, created_at DESC").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make([]identity.Device, 0, len(rows))
+	for _, row := range rows {
+		id, err := uuid.Parse(row.ID)
+		if err != nil {
+			continue
+		}
+		out = append(out, identity.Device{
+			ID:         id,
+			Name:       row.Name,
+			Kind:       row.Kind,
+			UserAgent:  row.UserAgent,
+			IPAddress:  row.IPAddress,
+			CreatedAt:  parseTimestamp(row.CreatedAt),
+			LastUsedAt: parseTimestamp(row.LastUsedAt),
+			ExpiresAt:  parseTimestamp(row.ExpiresAt),
+		})
+	}
+	return out, nil
+}
+
+func (s *Store) RenameSession(c context.Context, owner, session uuid.UUID, name string) error {
+	now := time.Now().UTC().Format(database.SQLiteTimestamp)
+	r := s.db.WithContext(c).Exec(
+		"UPDATE sessions SET name=? WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>?",
+		name, session.String(), owner.String(), now,
+	)
+	if r.Error != nil {
+		return r.Error
+	}
+	if r.RowsAffected == 0 {
+		return identity.ErrMissing
+	}
+	return nil
+}
+
+func (s *Store) RevokeSession(c context.Context, owner, session uuid.UUID) error {
+	now := time.Now().UTC().Format(database.SQLiteTimestamp)
+	r := s.db.WithContext(c).Exec(
+		"UPDATE sessions SET revoked_at=? WHERE id=? AND user_id=? AND revoked_at IS NULL",
+		now, session.String(), owner.String(),
+	)
+	if r.Error != nil {
+		return r.Error
+	}
+	if r.RowsAffected == 0 {
+		return identity.ErrMissing
+	}
+	return nil
+}
+
+func (s *Store) TouchSession(c context.Context, session uuid.UUID, at time.Time, ip string) error {
+	if ip != "" {
+		parsed, err := netip.ParseAddr(ip)
+		if err != nil || parsed.Zone() != "" {
+			ip = ""
+		} else {
+			ip = parsed.String()
+		}
+	}
+	return s.db.WithContext(c).Exec(
+		"UPDATE sessions SET last_used_at=?, ip_address=coalesce(nullif(?,''), ip_address) WHERE id=? AND revoked_at IS NULL",
+		at.UTC().Format(database.SQLiteTimestamp), ip, session.String(),
+	).Error
+}
+
+func parseTimestamp(raw string) time.Time {
+	for _, layout := range []string{
+		database.SQLiteTimestamp,
+		time.RFC3339Nano,
+		time.RFC3339,
+		"2006-01-02 15:04:05",
+	} {
+		if t, err := time.Parse(layout, raw); err == nil {
+			return t.UTC()
+		}
+	}
+	return time.Time{}
 }
 
 // Owner returns the sole account, while keeping archived rows available to foreign keys.
