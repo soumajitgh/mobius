@@ -136,8 +136,8 @@ function eventToChatItem(e: SessionEvent): ChatItem | null {
         ...base,
         kind: "note",
         text: e.profile?.name
-          ? `Switched model to ${e.profile.name}${e.profile.model ? ` · ${e.profile.model}` : ""}.`
-          : "Switched LLM profile.",
+          ? `Switched model to ${e.profile.name}${e.profile.model && e.profile.model !== e.profile.name ? ` · ${e.profile.model}` : ""}.`
+          : "Switched models.",
       };
     case "approval_changed":
       return {

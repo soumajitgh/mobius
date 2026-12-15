@@ -196,8 +196,6 @@ func TestAdminProviderAndLLMProfileForms(t *testing.T) {
 	expect(t, page, 200, "<title>Mobius · LLM configuration</title>")
 	expect(t, page, 200, `href="/web/settings/llm" class="admin-nav-link" title="LLM configuration" aria-current="page"`)
 	expect(t, page, 200, `<h2 id="providers-title" class="text-base font-semibold tracking-tight">Providers</h2>`)
-	expect(t, page, 200, `<h2 id="profiles-title" class="text-base font-semibold tracking-tight">Profiles</h2>`)
-	expect(t, page, 200, "No profiles yet")
 	expect(t, page, 200, `href="/web/settings/providers/connect?provider=anthropic"`)
 	expect(t, page, 200, `<img src="/web/assets/logos/openai.svg" alt="" class="llm-logo-mono"`)
 	expect(t, f.request("GET", "/web/assets/logos/claude-color.svg", f.first, nil, false), 200, "<svg")
@@ -231,7 +229,7 @@ func TestAdminProviderAndLLMProfileForms(t *testing.T) {
 	list := f.request("GET", result.Header().Get("HX-Redirect"), f.first, nil, false)
 	expect(t, list, 200, "Team account")
 	expect(t, list, 200, "Connection saved.")
-	expect(t, list, 200, "Starter profiles created: 1")
+	expect(t, list, 200, "Connection saved.")
 	starters, err := f.sdk.ListProfiles(t.Context(), f.first.owner)
 	if err != nil || len(starters) != 1 || starters[0].ConnectionID != c || starters[0].Name != "claude-sonnet-4-6" {
 		t.Fatal(starters, err)
@@ -260,8 +258,8 @@ func TestAdminProviderAndLLMProfileForms(t *testing.T) {
 	expect(t, profileSettings, 200, `data-profile-search`)
 	_, actions, _ := strings.Cut(profileSettings.Body.String(), `class="admin-header-actions"`)
 	header, _, _ := strings.Cut(actions, "</header>")
-	if !strings.Contains(header, "Connect provider") || !strings.Contains(header, "Add profile") {
-		t.Fatal("LLM configuration is missing its page header actions")
+	if !strings.Contains(header, "Connect provider") || strings.Contains(header, "Add profile") {
+		t.Fatal("LLM setup should prompt only for a provider")
 	}
 	expect(t, f.request("GET", profiles+"/new?connection="+c, f.first, nil, true), 200, `<option value="`+c+`" selected>`)
 	expect(t, f.request("POST", providers+"/"+c+"/remove", f.first, nil, false), 409, "used by an LLM profile")
@@ -321,7 +319,7 @@ func TestAdminChatGPTOAuth(t *testing.T) {
 	c := redirect.Query().Get("saved")
 	list := f.request("GET", saved.Header().Get("HX-Redirect"), f.first, nil, false)
 	expect(t, list, 200, "Personal ChatGPT")
-	expect(t, list, 200, "Starter profiles created: 2")
+	expect(t, list, 200, "Connection saved.")
 	starters, err := f.sdk.ListProfiles(t.Context(), f.first.owner)
 	if err != nil || len(starters) != 2 {
 		t.Fatal("ChatGPT OAuth did not create starter profiles", starters, err)

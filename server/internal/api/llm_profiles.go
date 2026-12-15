@@ -48,6 +48,32 @@ func LLMProfileRoutes(
 		}
 		writeJSON(w, LLMProfileList{Profiles: profiles})
 	})
+	r.With(auth).Put(llmProfilesPath+"/star", func(w http.ResponseWriter, r *http.Request) {
+		// Distinguish an omitted star from an explicit request to unstar.
+		input, err := decode[struct {
+			Id      string `json:"id"`
+			Starred *bool  `json:"starred"`
+		}](w, r)
+		if err != nil {
+			failure(w, err)
+			return
+		}
+		if input.Starred == nil {
+			failure(w, identity.Fields{"starred": "required"})
+			return
+		}
+		err = service.SetModelStar(r.Context(), middleware.Principal(r).User.ID, input.Id, *input.Starred)
+		switch {
+		case err == nil:
+			w.WriteHeader(http.StatusNoContent)
+		case errors.Is(err, llm.ErrInvalidProfile):
+			failure(w, identity.Fields{"id": "invalid"})
+		case errors.Is(err, llm.ErrNotFound):
+			WriteProblem(w, http.StatusNotFound, "not_found")
+		default:
+			WriteProblem(w, http.StatusInternalServerError, "internal_error")
+		}
+	})
 	r.With(auth).Put(llmDefaultProfilePath, func(w http.ResponseWriter, r *http.Request) {
 		input, err := decode[DefaultLLMProfileInput](w, r)
 		if err != nil {
@@ -81,7 +107,7 @@ func usableLLMProfiles(ctx context.Context, service *llm.Service, owner uuid.UUI
 	if err != nil {
 		return nil, err
 	}
-	profiles, err := service.ListProfiles(ctx, owner)
+	profiles, err := service.SessionProfiles(ctx, owner, connections)
 	if err != nil {
 		return nil, err
 	}
@@ -112,6 +138,10 @@ func usableLLMProfiles(ctx context.Context, service *llm.Service, owner uuid.UUI
 			Provider:     c.Provider,
 			ConnectionId: p.ConnectionID,
 			IsDefault:    p.ID == defaultID,
+			Starred:      p.Starred,
+		}
+		if c.Name != "" {
+			item.ConnectionName = &c.Name
 		}
 		if p.Thinking != "" {
 			thinking := p.Thinking

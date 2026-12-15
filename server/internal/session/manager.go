@@ -518,3 +518,10 @@ func (m *Manager) launchNaming(s Session, message string) {
 		}
 	}()
 }
+
+// ClearSessionModel leaves the session unconfigured until its owner chooses a
+// replacement. The empty storage value is exposed as null on the wire.
+func (m *Manager) ClearSessionModel(ctx context.Context, owner uuid.UUID, id string) error {
+	_, err := m.db.ExecContext(ctx, "UPDATE project_sessions SET profile_id='' WHERE owner_id=? AND profile_id=?", owner.String(), id)
+	return err
+}

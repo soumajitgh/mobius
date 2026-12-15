@@ -77,7 +77,10 @@ export function SettingRow(props: RowProps) {
         />
       ) : (
         <>
-          <Text className="font-sans-medium text-sm text-muted-foreground">
+          <Text
+            numberOfLines={2}
+            className="max-w-[50%] font-sans-medium text-sm text-muted-foreground"
+          >
             {value}
           </Text>
           <ChevronRight size={16} color={themeColors.mutedForeground} />

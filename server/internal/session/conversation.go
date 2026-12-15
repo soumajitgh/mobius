@@ -141,6 +141,9 @@ func (m *Manager) SendMessage(ctx context.Context, id string, input MessageInput
 	if err != nil {
 		return err
 	}
+	if s.ProfileID == "" {
+		return ErrProfileRequired
+	}
 	if s.Status != Ready {
 		return ErrNotReady
 	}
@@ -152,6 +155,11 @@ func (m *Manager) SendMessage(ctx context.Context, id string, input MessageInput
 		return fmt.Errorf("%w: the message is empty", ErrInvalid)
 	}
 	launch, ref, problem := m.harnessLaunch(ctx, *s)
+	// Discovery can confirm a removal during this send. Reject before
+	// recording the user message so the client can keep its draft.
+	if ref == nil {
+		return ErrProfileRequired
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.ctx.Err() != nil {
@@ -385,8 +393,11 @@ func (m *Manager) reconfigure(ctx context.Context, id string, launch protocol.St
 func (m *Manager) harnessLaunch(ctx context.Context, s Session) (protocol.StartRequest, *ProfileRef, string) {
 	profile, err := m.profiles.ResolveProfile(ctx, s.OwnerID, s.ProfileID)
 	if err != nil {
+		if errors.Is(err, llm.ErrNotFound) {
+			return protocol.StartRequest{}, nil, "This model is unavailable. Choose another model."
+		}
 		m.logger.Warnw("resolve session profile", "session", s.ID, "error", err)
-		return protocol.StartRequest{}, &ProfileRef{ID: s.ProfileID}, "The session's LLM profile is unavailable. Choose another profile or check it under Settings."
+		return protocol.StartRequest{}, &ProfileRef{ID: s.ProfileID}, "This model is unavailable. Choose another model."
 	}
 	h, err := m.harnessFor(s)
 	if err != nil {

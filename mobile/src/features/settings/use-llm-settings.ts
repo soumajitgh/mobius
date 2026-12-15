@@ -12,18 +12,7 @@ export const llmSettingsKeys = {
   harness: ["harness", "default"] as const,
 };
 
-/** Provider names as the web dashboard shows them. */
-const providerNames: Record<string, string> = {
-  chatgpt: "ChatGPT",
-  openai: "OpenAI Platform",
-  anthropic: "Anthropic",
-  gemini: "Google Gemini",
-  openrouter: "OpenRouter",
-};
-
-export function providerName(provider: string) {
-  return providerNames[provider] ?? provider;
-}
+export { providerName } from "../sessions/model-options";
 
 /** Harness names and what each runs, as the web dashboard describes them. */
 export const harnessOptions: Record<

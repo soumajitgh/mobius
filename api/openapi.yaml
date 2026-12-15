@@ -612,11 +612,13 @@ paths:
     get:
       operationId: listLLMProfiles
       tags: [LLM Profiles]
-      summary: List usable LLM profiles
+      summary: List session models
       description: >-
-        Lists the signed-in account's LLM profiles that are backed by an active
-        provider connection and can run coding sessions. Each profile lists the
-        harnesses that can run it.
+        Lists models from the account's active API key providers and saved
+        presets, including the harnesses that can run each choice. Pass the
+        opaque id as profile_id when starting or updating a session. Selecting
+        a discovered model saves its settings automatically. If discovery
+        fails, cached models and saved presets remain available.
       security: [{ Bearer: [] }]
       responses:
         "200":
@@ -625,6 +627,25 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/LLMProfileList"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/llm-profiles/star:
+    put:
+      operationId: setModelStar
+      tags: [LLM Profiles]
+      summary: Star or unstar a model
+      description: Set the signed-in account's star on one model choice. A missing choice returns 404.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModelStarInput"
+      responses:
+        "204":
+          description: Model star saved.
         default:
           $ref: "#/components/responses/Problem"
 
@@ -932,7 +953,8 @@ paths:
       description: >-
         Records the user's message (with optional workspace file/folder
         references and uploaded image attachments) and starts an agent turn.
-        Fails with 409 session_busy while a turn is running, 422
+        Fails with 409 profile_required after the selected model is removed,
+        409 session_busy while a turn is running, 422
         unsupported_capability when images are attached for a harness that does
         not advertise image input, or 503 session_not_ready while the session
         is not ready.
@@ -1776,7 +1798,8 @@ components:
           description: Harness that last started, such as "OpenCode 2.4.5"; empty if none has.
         profile_id:
           type: string
-          description: ID of the LLM profile configured for this session.
+          nullable: true
+          description: Selected model ID, or null after removal. Choose another model before sending a message.
         approval:
           $ref: "#/components/schemas/SessionApproval"
         last_error:
@@ -1965,7 +1988,7 @@ components:
           $ref: "#/components/schemas/SessionApproval"
     LLMProfile:
       type: object
-      required: [id, name, model, provider, connection_id, is_default, harnesses]
+      required: [id, name, model, provider, connection_id, is_default, starred, harnesses]
       properties:
         id:
           type: string
@@ -1977,8 +2000,13 @@ components:
           type: string
         connection_id:
           type: string
+        connection_name:
+          type: string
+          description: Display name of the provider connection, when set.
         thinking:
           type: string
+        starred:
+          type: boolean
         is_default:
           type: boolean
         harnesses:
@@ -1994,6 +2022,15 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/LLMProfile"
+    ModelStarInput:
+      type: object
+      additionalProperties: false
+      required: [id, starred]
+      properties:
+        id:
+          type: string
+        starred:
+          type: boolean
     DefaultLLMProfileInput:
       type: object
       additionalProperties: false

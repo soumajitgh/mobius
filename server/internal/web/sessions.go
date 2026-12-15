@@ -237,8 +237,8 @@ func (a projectAdmin) sessionView(r *http.Request, s *session.Session) pages.Ses
 	}
 	view.ProfileID = s.ProfileID
 	view.Approval = string(s.Approval)
-	if profiles, err := a.profiles(r.Context(), s.OwnerID, sessionHarness(*s)); err == nil {
-		view.Profiles = profiles
+	if view.Status == pages.SessionFailed {
+		view.Profiles, _ = a.profiles(r.Context(), s.OwnerID, sessionHarness(*s))
 	}
 	return view
 }

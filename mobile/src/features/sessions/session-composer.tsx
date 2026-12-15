@@ -33,14 +33,11 @@ import { HStack } from "@/components/ui/hstack";
 import { Text } from "@/components/ui/text";
 import { themeColors } from "@/core/theme/tokens";
 
+import { ModelPicker } from "./model-picker";
+import { useLLMProfiles } from "./use-session";
 import type { RankedCommand } from "./command-ranking";
 import type { WorkspaceReference } from "./file-tree-model";
-import type {
-  LLMProfile,
-  Session,
-  SessionAttachment,
-  SessionCommand,
-} from "./transcript";
+import type { Session, SessionAttachment, SessionCommand } from "./transcript";
 
 export type PendingImage = {
   localId: string;
@@ -77,7 +74,6 @@ export function SessionComposer({
   commandsLoading,
   commandsFailed,
   reviewing,
-  profiles,
   busy,
   sending,
   cancelling,
@@ -106,7 +102,6 @@ export function SessionComposer({
   commandsLoading: boolean;
   commandsFailed: boolean;
   reviewing: boolean;
-  profiles: readonly LLMProfile[];
   busy: boolean;
   sending: boolean;
   cancelling: boolean;
@@ -146,8 +141,24 @@ export function SessionComposer({
     .filter((id): id is string => Boolean(id));
   const hasPayload =
     trimmed.length > 0 || references.length > 0 || readyImageIds.length > 0;
+  const models = useLLMProfiles();
+  const profiles = models.data?.profiles ?? [];
+  const selectedModel = profiles.find(
+    (p) =>
+      p.id === session.profile_id && p.harnesses.includes(session.harness_kind),
+  );
+  const missingModel =
+    !session.profile_id || (Boolean(models.data) && !selectedModel);
+  const profileLabel =
+    selectedModel?.model ?? (missingModel ? "Select model" : "Model");
   const canSend =
-    ready && !busy && !sending && !uploadingAny && !failedAny && hasPayload;
+    !missingModel &&
+    ready &&
+    !busy &&
+    !sending &&
+    !uploadingAny &&
+    !failedAny &&
+    hasPayload;
 
   const imageSupported =
     session.prompt_capabilities === undefined
@@ -166,17 +177,6 @@ export function SessionComposer({
     return { name: cmd.name, hint: cmd.input_hint };
   }, [text, commands]);
 
-  const activeProfile = profiles.find((p) => p.id === session.profile_id);
-  const profileLabel = activeProfile
-    ? activeProfile.name || activeProfile.model
-    : session.profile_id || "Model";
-
-  const profileOptions: Option<string>[] = profiles
-    .filter((p) => p.harnesses.includes(session.harness_kind))
-    .map((p) => ({
-      id: p.id,
-      label: `${p.name} · ${p.model}${p.is_default ? " (default)" : ""}`,
-    }));
   const approvalOptions =
     session.harness_kind === "codex"
       ? APPROVAL_OPTIONS.filter((o) => o.id === "auto")
@@ -223,9 +223,17 @@ export function SessionComposer({
 
   return (
     <View
-      className="border-t bg-background px-2 pb-1 pt-1"
+      className="rounded-t-3xl border-t bg-card px-2 pb-1 pt-2"
       style={{ borderColor: focused ? themeColors.input : themeColors.border }}
     >
+      {missingModel && (
+        <Text
+          accessibilityLiveRegion="polite"
+          className="px-2.5 pt-1 text-[13px] text-primary"
+        >
+          Choose another model to continue.
+        </Text>
+      )}
       {showCommandSuggestions ? (
         <CommandSuggestions
           query={text.slice(1)}
@@ -361,7 +369,7 @@ export function SessionComposer({
         }}
       />
 
-      <HStack className="items-center gap-1">
+      <HStack className="mt-3 items-center gap-1">
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={
@@ -393,9 +401,13 @@ export function SessionComposer({
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Model profile: ${profileLabel}`}
-          disabled={busy || profiles.length === 0}
-          onPress={() => setProfileSheetOpen(true)}
+          accessibilityLabel={`Model: ${profileLabel}`}
+          disabled={busy}
+          onPress={() => {
+            Keyboard.dismiss();
+            setProfileSheetOpen(true);
+            if (models.isStale) void models.refetch();
+          }}
           className={`min-h-11 shrink flex-row items-center gap-1 px-1.5 active:opacity-60 ${
             busy ? "opacity-50" : ""
           }`}
@@ -542,15 +554,23 @@ export function SessionComposer({
         </BottomSheet>
       ) : null}
 
-      <OptionSheet
-        isOpen={profileSheetOpen}
-        onClose={() => setProfileSheetOpen(false)}
-        title="Model profile"
-        options={profileOptions}
-        value={session.profile_id}
-        onChange={onChangeProfile}
-        hapticsEnabled={hapticsEnabled}
-      />
+      {profileSheetOpen && (
+        <ModelPicker
+          profiles={profiles}
+          harness={session.harness_kind}
+          value={selectedModel?.id}
+          loading={models.isFetching}
+          failed={models.isError}
+          retry={() => void models.refetch()}
+          close={() => setProfileSheetOpen(false)}
+          onChange={(id) => {
+            if (!busy) {
+              tick();
+              onChangeProfile(id);
+            }
+          }}
+        />
+      )}
 
       <OptionSheet
         isOpen={approvalSheetOpen}

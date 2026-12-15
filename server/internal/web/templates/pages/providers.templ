@@ -96,21 +96,6 @@ const (
 
 templ llmActions(view LLMView) {
 	<div class="llm-actions flex items-center gap-2">
-		if len(view.Connections) > 0 {
-			<a
-				class="btn"
-				data-size="sm"
-				data-variant="outline"
-				href={ templ.SafeURL(newProfilePath) }
-				hx-get={ newProfilePath }
-				hx-target="#profile-form"
-				hx-swap="outerHTML"
-				data-dialog-open={ profileDialogID }
-			>
-				@plusIcon()
-				Add profile
-			</a>
-		}
 		<a
 			class="btn"
 			data-size="sm"
@@ -146,7 +131,9 @@ templ LLMSettings(view LLMView) {
 		}
 		<div class="settings-content">
 			@providersSection(view)
-			@profilesSection(view)
+			if len(view.Connections) > 0 {
+				@profilesSection(view)
+			}
 			if view.Harness != nil {
 				@harnessSection(*view.Harness)
 			}
@@ -167,7 +154,7 @@ templ providersSection(view LLMView) {
 		<header class="settings-section-header">
 			<div>
 				<h2 id="providers-title" class="text-base font-semibold tracking-tight">Providers</h2>
-				<p class="mt-1 text-sm text-muted-foreground">API keys and sign-ins that profiles use to reach a model.</p>
+				<p class="mt-1 text-sm text-muted-foreground">Connect an API key to choose compatible models directly in a session.</p>
 			</div>
 		</header>
 		if view.ProviderMessage != "" {
@@ -179,7 +166,7 @@ templ providersSection(view LLMView) {
 			<ul class="item-list" aria-label="Provider connections">
 				for _, g := range view.Groups {
 					if g.Connection.ID != "" {
-						@providerRow(g.Connection, len(g.Profiles), view)
+						@providerRow(g.Connection, view)
 					}
 				}
 			</ul>
@@ -218,7 +205,7 @@ templ harnessSection(h HarnessSettings) {
 	</section>
 }
 
-templ providerRow(c ProviderConnection, profiles int, view LLMView) {
+templ providerRow(c ProviderConnection, view LLMView) {
 	<li id={ "connection-" + c.ID } class={ "item-row", templ.KV("item-row-saved", c.ID == view.Saved) }>
 		@logoMark(c.Logo, c.Provider, "llm-logo-tile")
 		<div class="item-text">
@@ -230,22 +217,14 @@ templ providerRow(c ProviderConnection, profiles int, view LLMView) {
 					<span class="badge shrink-0" data-variant="secondary">{ c.Status }</span>
 				}
 			</div>
-			<p class="item-subtitle">{ connectionDetails(c, profiles) }</p>
+			<p class="item-subtitle">{ connectionDetails(c) }</p>
 			if c.ID == view.Saved {
 				<p class="mt-0.5 text-xs text-muted-foreground" role="status">
 					Connection saved.
-					if view.Created != "" {
-						Starter profiles created: { view.Created }
-					}
 				</p>
 			}
 		</div>
 		<div class="item-actions">
-			if !c.Disabled {
-				@profileDialogTrigger(newProfilePath+"?connection="+c.ID, "Add profile to "+c.Name) {
-					@plusIcon()
-				}
-			}
 			@providerMenu(c, view.LocalOAuth)
 		</div>
 	</li>
@@ -295,18 +274,27 @@ templ profilesSection(view LLMView) {
 		<header class="settings-section-header">
 			<div>
 				<h2 id="profiles-title" class="text-base font-semibold tracking-tight">Profiles</h2>
-				<p class="mt-1 text-sm text-muted-foreground">A model on a provider, with its thinking level. Sessions start on the default profile.</p>
+				<p class="mt-1 text-sm text-muted-foreground">Optional presets let you customize thinking levels and choose a default model.</p>
 			</div>
+			<a
+				class="btn"
+				data-size="sm"
+				data-variant="outline"
+				href={ templ.SafeURL(newProfilePath) }
+				hx-get={ newProfilePath }
+				hx-target="#profile-form"
+				hx-swap="outerHTML"
+				data-dialog-open={ profileDialogID }
+			>
+				@plusIcon()
+				Add profile
+			</a>
 		</header>
 		if profileCount(view.Groups) == 0 {
 			<div class="settings-empty">
 				<h3 class="text-sm font-medium">No profiles yet</h3>
 				<p class="text-sm text-muted-foreground">
-					if len(view.Connections) == 0 {
-						Connect a provider first. Connecting one creates starter profiles.
-					} else {
-						Add a profile to choose a model on one of your providers.
-					}
+					Choose a model in a session to save it here.
 				</p>
 			</div>
 		} else {
@@ -487,18 +475,10 @@ func groupLabel(c ProviderConnection) string {
 	return c.Name
 }
 
-func connectionDetails(c ProviderConnection, profiles int) string {
+func connectionDetails(c ProviderConnection) string {
 	parts := []string{c.Provider}
 	if c.Method != "" {
 		parts = append(parts, c.Method)
-	}
-	switch profiles {
-	case 0:
-		parts = append(parts, "No profiles")
-	case 1:
-		parts = append(parts, "1 profile")
-	default:
-		parts = append(parts, strconv.Itoa(profiles)+" profiles")
 	}
 	return strings.Join(parts, " · ")
 }

@@ -419,3 +419,75 @@ func TestEnvironmentKeysAutoSeedValidProvidersOnce(t *testing.T) {
 		t.Fatalf("restart recreated deleted starter profiles: got %d, want %d (err=%v)", len(after), len(list)-1, err)
 	}
 }
+
+func TestProviderModelChoices(t *testing.T) {
+	ctx, owner := t.Context(), uuid.New()
+	store := testStore(t, filepath.Join(t.TempDir(), "credentials", "providers.json"), bytes.Repeat([]byte{42}, 32))
+	validator := providerCatalogValidator{models: map[string][]string{"openai": {"gpt-5.4-mini", "gpt-5", "extra", "extra", "text-embedding-3-large", "bad id", "other", "another"}}, reject: map[string]error{}}
+	service := llm.NewService(store, validator, nil)
+	for _, id := range []string{"team", "personal"} {
+		if err := store.SaveConnection(ctx, owner, llm.Connection{Metadata: llm.ConnectionMetadata{ID: id, Provider: "openai", AuthType: llm.AuthAPIKey}, APIKey: "key"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	conns, _ := service.ListConnections(ctx, owner)
+	choices, err := service.SessionProfiles(ctx, owner, conns)
+	if err != nil || len(choices) != 10 {
+		t.Fatal(choices, err)
+	}
+	if saved, _ := service.ListProfiles(ctx, owner); len(saved) != 0 {
+		t.Fatal("listing should not save the whole catalog")
+	}
+	var extra, mini string
+	for _, p := range choices {
+		if p.ConnectionID != "team" {
+			continue
+		}
+		if p.Model == "extra" {
+			extra = p.ID
+		}
+		if p.Model == "gpt-5.4-mini" {
+			mini = p.ID
+		}
+	}
+	if err := service.SetDefaultProfile(ctx, owner, extra); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := service.WorkflowDefaults().DefaultProfile(ctx, owner); err != nil || id != mini {
+		t.Fatal("workflow selection", id, err)
+	}
+	if err := service.SetModelStar(ctx, owner, mini, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SetModelStar(ctx, uuid.New(), mini, false); !errors.Is(err, llm.ErrNotFound) {
+		t.Fatal("cross-owner star", err)
+	}
+	service = llm.NewService(store, validator, nil)
+	validator.reject["openai"] = llm.ErrProviderUnavailable
+	if p, err := service.ResolveProfile(ctx, owner, mini); err != nil || !p.Profile.Starred || p.Connection.Metadata.ID != "team" {
+		t.Fatal("offline choice", err)
+	}
+	if err := service.SetModelStar(ctx, owner, mini, false); err != nil {
+		t.Fatal(err)
+	}
+	delete(validator.reject, "openai")
+	validator.models["openai"] = []string{"extra"}
+	cleared := ""
+	service.ClearSessionModel = func(_ context.Context, u uuid.UUID, id string) error {
+		if u != owner {
+			t.Fatal("owner")
+		}
+		cleared = id
+		return nil
+	}
+	if err := store.ReplaceConnection(ctx, owner, llm.Connection{Metadata: llm.ConnectionMetadata{ID: "team", Provider: "openai", AuthType: llm.AuthAPIKey}, APIKey: "rotated"}); err != nil {
+		t.Fatal(err)
+	}
+	choices, err = service.SessionProfiles(ctx, owner, conns)
+	if err != nil || cleared != mini || len(choices) != 2 || choices[0].ID != extra || choices[1].ConnectionID != "personal" {
+		t.Fatal(choices, cleared, err)
+	}
+	if _, err := service.ResolveProfile(ctx, owner, mini); !errors.Is(err, llm.ErrNotFound) {
+		t.Fatal("removed model", err)
+	}
+}

@@ -97,3 +97,17 @@ func TestModelDiscovery(t *testing.T) {
 		})
 	}
 }
+
+func TestPartialCatalogCannotConfirmRemoval(t *testing.T) {
+	validator := NewValidator(roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body := `{"data":[{"id":"one"}],"has_more":true,"last_id":"one"}`
+		if req.URL.Query().Has("after_id") {
+			body = "invalid"
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	}))
+	_, err := validator.ListConnectionModels(t.Context(), llm.Connection{Metadata: llm.ConnectionMetadata{Provider: Anthropic}, APIKey: "test"})
+	if !errors.Is(err, llm.ErrProviderUnavailable) {
+		t.Fatal(err)
+	}
+}

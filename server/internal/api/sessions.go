@@ -250,11 +250,13 @@ func sessionViewFor(s session.Session, sessions any, projectName string) Session
 		Starred:        s.Starred(),
 		Branch:         protocol.Branch(s.ID),
 		Harness:        s.Harness,
-		ProfileId:      s.ProfileID,
 		Approval:       approval,
 		LastError:      s.LastError,
 		CreatedAt:      s.CreatedAt.UTC(),
 		UpdatedAt:      s.UpdatedAt.UTC(),
+	}
+	if s.ProfileID != "" {
+		view.ProfileId = &s.ProfileID
 	}
 	if projectName != "" {
 		name := projectName
@@ -761,6 +763,10 @@ func (h sessionHandlers) sendMessage(w http.ResponseWriter, r *http.Request) {
 		WriteProblem(w, http.StatusServiceUnavailable, "session_not_ready")
 		return
 	}
+	if s.ProfileID == "" {
+		WriteProblem(w, http.StatusConflict, "profile_required")
+		return
+	}
 	input, err := decodeLimit[SendMessageInput](w, r, 64<<10)
 	if err != nil {
 		failure(w, err)
@@ -814,6 +820,8 @@ func (h sessionHandlers) sendMessage(w http.ResponseWriter, r *http.Request) {
 		err = h.Conversations.Send(r.Context(), s.ID, text)
 	}
 	switch {
+	case errors.Is(err, session.ErrProfileRequired):
+		WriteProblem(w, http.StatusConflict, "profile_required")
 	case errors.Is(err, session.ErrBusy):
 		WriteProblem(w, http.StatusConflict, "session_busy")
 	case errors.Is(err, session.ErrNotReady):

@@ -71,6 +71,7 @@ var ErrConnectionActive = errors.New("sign out of the provider before removing t
 // from a trusted source. Implementations reject a zero owner ID.
 type Store interface {
 	ProfileStore
+	SaveSelectedModel(ctx context.Context, owner uuid.UUID, profile Profile) error
 	ChatGPTStore
 
 	// SaveConnection creates or replaces the owner's connection. A referenced connection

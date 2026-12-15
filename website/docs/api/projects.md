@@ -38,7 +38,19 @@ Pass `harness_kind` to [`POST /api/v1/sessions`](/docs/reference/create-session)
 
 Codex runs in its full access mode, without its own sandbox, because that sandbox cannot start inside the session container. The session container isolates it instead. For the same reason a Codex session cannot ask before it acts.
 
-Each profile from [`GET /api/v1/llm-profiles`](/docs/reference/list-llm-profiles) lists the harnesses that can run it in `harnesses`. A new session without `profile_id` uses the account's default profile when its harness can run it, else the first profile it can run. Set the default profile with [`PUT /api/v1/llm-profiles/default`](/docs/reference/set-default-llm-profile); an `id` that is not one of the account's profiles fails with `404 not_found`. Choosing a profile or an approval policy that the harness cannot run fails with `400 invalid_input`, naming `profile_id` or `approval` in `fields`. A session's `harness_kind` reports its harness, and `harness` names the harness build that last started, such as `Codex 2.14.1`.
+## Choosing a model
+
+Connect a provider with an API key under **LLM configuration** in the web dashboard. In the mobile session, tap the model name and search by model or provider. You can choose a model without creating a profile first.
+
+[`GET /api/v1/llm-profiles`](/docs/reference/list-llm-profiles) returns discovered models and saved presets. Each entry lists the harnesses that can run it in `harnesses`. Group entries by `provider`. Use `connection_name` or `connection_id` to distinguish accounts on the same provider. Pass the entry's `id` as `profile_id` when you create or update a session. Mobius saves the selection so the session can use it after a restart. If a provider fails to list models, Mobius can still show cached results and saved presets.
+
+ To star a model, send `{"id":"<model choice ID>","starred":true}` to [`PUT /api/v1/llm-profiles/star`](/docs/reference/set-model-star). Send `false` to remove the star. Stars belong to the account and leave the default unchanged.
+
+When you delete a saved profile or a complete catalog refresh confirms that the provider removed a model, affected sessions return `profile_id: null`. Choose another model with `PATCH /api/v1/sessions/{sessionId}` before sending a message. The server caches successful catalogs for one minute.
+
+Session titles and pull request drafts use the default connection. Mobius prefers a lightweight model from the provider's curated list, such as OpenAI's `gpt-5-nano`, Anthropic's `claude-haiku-4-5` or Google's `gemini-2.5-flash`. If none of the curated models are available, it uses the account default when available.
+
+A new session without `profile_id` uses the account's default profile when its harness can run it, else the first profile it can run. Set the default profile with [`PUT /api/v1/llm-profiles/default`](/docs/reference/set-default-llm-profile); an `id` that is not one of the account's profiles fails with `404 not_found`. Choosing a profile or an approval policy that the harness cannot run fails with `400 invalid_input`, naming `profile_id` or `approval` in `fields`. A session's `harness_kind` reports its harness, and `harness` names the harness build that last started, such as `Codex 2.14.1`.
 
 ## Listing a project's sessions
 

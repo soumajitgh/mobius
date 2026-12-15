@@ -141,8 +141,8 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 		Runtime: sandboxes, Workspace: workspace, Projects: projects, Git: gitService,
 		GitIdentity: identityStore.GitIdentity,
 		Secrets:     secretRegistry, Profiles: llmService,
-		TitleGenerator:   session.NewEinoTitleGenerator(llmService, llmService),
-		PRDraftGenerator: session.NewEinoPRDraftGenerator(llmService, llmService),
+		TitleGenerator:   session.NewEinoTitleGenerator(llmService, llmService.WorkflowDefaults()),
+		PRDraftGenerator: session.NewEinoPRDraftGenerator(llmService, llmService.WorkflowDefaults()),
 		Notifier:         notifier, Logger: logger,
 	})
 	if err != nil {
@@ -150,6 +150,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	}
 	// Closing cancels running turns and records them before the database closes.
 	defer sessions.Close()
+	llmService.ClearSessionModel = sessions.ClearSessionModel
 	projectServices.Sessions = sessions
 	projectServices.Conversations = sessions
 

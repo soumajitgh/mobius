@@ -280,12 +280,12 @@ templ SessionStatus(p SessionPage) {
 			<p class="text-sm text-muted-foreground">Harness: { p.Harness }</p>
 		}
 		if p.Status == SessionFailed {
-			if len(p.Profiles) > 1 {
+			if len(p.Profiles) > 1 || (len(p.Profiles) == 1 && !hasProfile(p.Profiles, p.ProfileID)) {
 				<form class="session-profile-form" method="post" action={ sessionPath(p, "/profile") }>
-					<label class="label" for="session-failed-profile">LLM profile</label>
+					<label class="label" for="session-failed-profile">Model</label>
 					<div class="flex flex-wrap items-center gap-2">
 						@profileSelect(p, "session-failed-profile")
-						<button class="btn" data-variant="outline" type="submit">Switch profile</button>
+						<button class="btn" data-variant="outline" type="submit">Switch model</button>
 					</div>
 				</form>
 			}
@@ -301,10 +301,10 @@ templ SessionStatus(p SessionPage) {
 templ profileSelect(p SessionPage, id string) {
 	<select id={ id } class="select session-profile-select" name="profile">
 		if !hasProfile(p.Profiles, p.ProfileID) {
-			<option value="" selected disabled>Unavailable profile</option>
+			<option value="" selected disabled>Unavailable model</option>
 		}
 		for _, o := range p.Profiles {
-			<option value={ o.ID } selected?={ o.ID == p.ProfileID } data-name={ o.Name } data-detail={ o.Model }>{ o.Label }</option>
+			<option value={ o.ID } selected?={ o.ID == p.ProfileID }>{ o.Provider + " · " + o.Label }</option>
 		}
 	</select>
 }

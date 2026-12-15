@@ -59,9 +59,10 @@ Use `components/search-field.tsx` in place of the title while searching. Match f
 
 ## Compose a message
 
-The composer spans the full width at the bottom of the session, separated from the chat by a single rule. The code lives in `features/sessions/session-composer.tsx`.
+The composer spans the full width at the bottom of the session, on a raised card with rounded top corners. Leave 12 units between the message field and toolbar. The code lives in `features/sessions/session-composer.tsx`.
 
-- **Toolbar**: keep one add button, the model, the approval mode and send. Drop the provider prefix from the model name and show the full name in its sheet.
+- **Toolbar**: keep one add button, the model, the approval mode and send. Drop the provider prefix from the model name in the toolbar.
+- **Model picker**: show full model IDs grouped by provider. Search by model, provider or connection name. Show only models the session harness can run. Show starred models first with their provider names. Mark the current choice with a check and label the account default separately. If the model disappears, prompt for another choice and keep the draft.
 - **Commands**: when the draft is only `/` and a query, list matching commands between the chat and the field, ranked like the command sheet. Picking one fills `/name ` and keeps the keyboard open. Typing a space closes the list.
 - **Add**: the add button opens one sheet with files, photos, camera and the full command list. Turn off the image choices when the harness does not accept images or the message already has 4, and say why under the choices.
 
