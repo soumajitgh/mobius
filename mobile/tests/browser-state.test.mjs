@@ -5,6 +5,7 @@ import {
   activeTab,
   applyBrowserFrame,
   browserTool,
+  browserViewerStatus,
   lastBrowserAction,
   pageHost,
 } from "../src/features/sessions/browser-state.ts";
@@ -133,5 +134,30 @@ test("the dock names the agent's latest browser action", () => {
   assert.equal(
     lastBrowserAction([{ kind: "tool", tool: { title: "Bash" } }]),
     undefined,
+  );
+});
+
+test("viewer status distinguishes reconnecting and initial open from stopped", () => {
+  assert.equal(browserViewerStatus(EMPTY_BROWSER, "paused"), "");
+  assert.equal(browserViewerStatus(EMPTY_BROWSER, "connecting"), "");
+  assert.equal(
+    browserViewerStatus(EMPTY_BROWSER, "reconnecting"),
+    "Reconnecting…",
+  );
+  assert.equal(
+    browserViewerStatus(EMPTY_BROWSER, "connected"),
+    "The browser stopped.",
+  );
+  assert.equal(
+    browserViewerStatus({ ...EMPTY_BROWSER, running: true }, "connected"),
+    "",
+  );
+  assert.equal(
+    browserViewerStatus({ ...EMPTY_BROWSER, running: true }, "reconnecting"),
+    "Reconnecting…",
+  );
+  assert.equal(
+    browserViewerStatus({ ...EMPTY_BROWSER, ended: true }, "ended"),
+    "The browser stopped.",
   );
 });
