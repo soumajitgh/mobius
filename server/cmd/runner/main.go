@@ -11,6 +11,7 @@ import (
 
 	"github.com/soumajitgh/mobius/server/internal/runner"
 	"github.com/soumajitgh/mobius/server/internal/runner/browser"
+	"github.com/soumajitgh/mobius/server/internal/runner/editor"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 	"github.com/soumajitgh/mobius/server/internal/runner/terminal"
 )
@@ -51,9 +52,12 @@ func run(ctx context.Context, args []string) error {
 	if len(args) == 1 && args[0] == protocol.BrowserViewCommand {
 		return browser.RunView(ctx, os.Stdin, os.Stdout, browser.Dir(protocol.BrowserDir))
 	}
+	if len(args) == 1 && args[0] == protocol.EditorCommand {
+		return editor.Run(ctx, os.Stdin, os.Stdout, editor.Options{})
+	}
 	if len(args) != 0 {
-		return fmt.Errorf("usage: mobius-runner [healthcheck | %s | %s | %s | %s]",
-			protocol.HostCommand, protocol.TerminalCommand, protocol.BrowserMCPCommand, protocol.BrowserViewCommand)
+		return fmt.Errorf("usage: mobius-runner [healthcheck | %s | %s | %s | %s | %s]",
+			protocol.HostCommand, protocol.TerminalCommand, protocol.BrowserMCPCommand, protocol.BrowserViewCommand, protocol.EditorCommand)
 	}
 	return runner.Run(ctx)
 }

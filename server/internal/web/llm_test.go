@@ -22,6 +22,7 @@ import (
 	identitysqlite "github.com/soumajitgh/mobius/server/internal/identity/sqlite"
 	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/llm/filestore"
+	"github.com/soumajitgh/mobius/server/internal/session"
 	"github.com/soumajitgh/mobius/server/internal/system"
 	"github.com/soumajitgh/mobius/server/internal/web"
 	"github.com/soumajitgh/mobius/server/migrations"
@@ -104,6 +105,14 @@ func newMonitoredFixture(t *testing.T, oauth llm.ChatGPTAuthenticator, projects 
 }
 
 func newFixtureWithGit(t *testing.T, oauth llm.ChatGPTAuthenticator, projects int, monitor web.Monitor, providers ...gitprovider.Provider) fixture {
+	return newFixtureWithOptions(t, oauth, projects, monitor, scriptedRunner{}, providers...)
+}
+
+func newFixtureWithRuntime(t *testing.T, runtime session.Runtime) fixture {
+	return newFixtureWithOptions(t, nil, withProjects, nil, runtime)
+}
+
+func newFixtureWithOptions(t *testing.T, oauth llm.ChatGPTAuthenticator, projects int, monitor web.Monitor, runtime session.Runtime, providers ...gitprovider.Provider) fixture {
 	t.Helper()
 	ctx := t.Context()
 	dir := t.TempDir()
@@ -151,7 +160,7 @@ func newFixtureWithGit(t *testing.T, oauth llm.ChatGPTAuthenticator, projects in
 	var services web.Projects
 	var builds *projectServices
 	if projects != noProjects {
-		builds = newProjectServices(t, db.Pool, filepath.Join(dir, "projects"))
+		builds = newProjectServicesWithRuntime(t, db.Pool, filepath.Join(dir, "projects"), runtime)
 		services = builds.admin()
 	}
 	router := httpserver.Router(ctx, system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), ids, sdk, git, services, monitor, config.Config{}, log)

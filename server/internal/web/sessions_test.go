@@ -260,7 +260,9 @@ func TestSessionHeaderMetrics(t *testing.T) {
 			t.Errorf("session page still renders %q", gone)
 		}
 	}
-	if !strings.Contains(body, `<div class="admin-header-actions"><div class="session-metrics"`) {
+	headerStart := strings.Index(body, `<div class="admin-header-actions">`)
+	pageStart := strings.Index(body, `<div class="session-page"`)
+	if headerStart < 0 || pageStart < headerStart || !strings.Contains(body[headerStart:pageStart], `<div class="session-metrics"`) {
 		t.Error("the graphs are not in the page header")
 	}
 	// A three-dot menu in the header holds the session's actions.
@@ -308,7 +310,7 @@ func TestSessionHeaderMetrics(t *testing.T) {
 	expect(t, f.request("GET", "/web/projects/"+p.ID+"/sessions/missing123/metrics", f.first, nil, false), 404, "")
 }
 
-func TestSessionChanges(t *testing.T) {
+func TestSessionHeaderAndScrappedTabs(t *testing.T) {
 	f := newFixture(t, nil, withProjects)
 	saveProfile(t, f)
 	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "demo"})
@@ -316,53 +318,21 @@ func TestSessionChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	location := newSession(t, f, p.ID)
-	changes := location + "/changes"
 
-	// The header switches between the conversation and the changes.
+	// The session header offers Open Editor instead of Changes/Terminal tabs.
 	chat := f.request("GET", location, f.first, nil, false)
 	expect(t, chat, 200, `<div class="admin-header-title"><h1`)
-	expect(t, chat, 200, `<a href="`+location+`" class="session-tab" aria-current="page">`)
-	expect(t, chat, 200, `<a href="`+changes+`" class="session-tab">`)
-
-	// The Changes tab keeps the header and loads the diff after the page.
-	page := f.request("GET", changes, f.first, nil, false)
-	expect(t, page, 200, `<a href="`+changes+`" class="session-tab" aria-current="page">`)
-	expect(t, page, 200, `hx-get="`+changes+`/diff" hx-trigger="load"`)
-	expect(t, page, 200, `popovertarget="session-menu"`)
-	expect(t, page, 200, `<script src="/web/assets/changes.js" defer>`)
-	if strings.Contains(page.Body.String(), `x-data="sessionChat"`) {
-		t.Error("the Changes tab renders the conversation")
-	}
-
-	diff := f.request("GET", changes+"/diff", f.first, nil, true)
-	expect(t, diff, 200, `<strong>3 files</strong> changed`)
-	expect(t, diff, 200, `<span class="changes-base">against <code>main</code></span>`)
-	body := diff.Body.String()
-	// Directories come first in the list, and the diffs follow its order.
-	if src, readme := strings.Index(body, `id="file-1" class="changes-file" data-changes-file data-path="src/app.go"`), strings.Index(body, `data-path="README.md"`); src < 0 || readme < 0 {
-		t.Fatalf("diff is missing files:\n%s", body)
-	}
-	for _, want := range []string{
-		`<span class="changes-dir-name" title="src">`,
-		// A file's status colours its name, and screen readers hear it.
-		`data-changes-link="file-1" data-status="added"`,
-		`<span class="sr-only">, added</span>`,
-		`<td class="changes-ln" data-ln="2"></td><td class="changes-ln" data-ln=""></td>`,
-		`old &lt;/script&gt;`,
-		// Lockfiles wait for a click.
-		`data-path="go.sum" data-fingerprint=`,
-		`Generated files are not shown by default.`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("changes are missing %q", want)
+	expect(t, chat, 200, `href="`+location+`/editor" class="session-editor-button" target="_blank"`)
+	for _, gone := range []string{`class="session-tab"`, `href="` + location + `/changes"`, `href="` + location + `/terminal"`} {
+		if strings.Contains(chat.Body.String(), gone) {
+			t.Errorf("session page still renders %q", gone)
 		}
 	}
-	if !strings.Contains(body[strings.Index(body, `data-path="go.sum" data-fingerprint=`):], `data-hidden`) {
-		t.Error("the lockfile's diff is not hidden")
-	}
 
-	expect(t, f.request("GET", "/web/projects/"+p.ID+"/sessions/missing123/changes", f.first, nil, false), 404, "")
-	expect(t, f.request("GET", "/web/projects/"+p.ID+"/sessions/missing123/changes/diff", f.first, nil, true), 404, "")
+	// The scrapped Changes and Terminal routes return 404.
+	expect(t, f.request("GET", location+"/changes", f.first, nil, false), 404, "")
+	expect(t, f.request("GET", location+"/changes/diff", f.first, nil, true), 404, "")
+	expect(t, f.request("GET", location+"/terminal", f.first, nil, false), 404, "")
 }
 
 func TestRenameSession(t *testing.T) {
@@ -394,9 +364,9 @@ func TestRenameSession(t *testing.T) {
 	}
 
 	// Renaming returns to the page the dialog opened on.
-	changes := location + "/changes"
-	w := f.request("POST", rename, f.first, url.Values{"title": {"  Fix the login  "}, "return": {changes}}, false)
-	if w.Code != 303 || w.Header().Get("Location") != changes {
+	back := "/web/projects"
+	w := f.request("POST", rename, f.first, url.Values{"title": {"  Fix the login  "}, "return": {back}}, false)
+	if w.Code != 303 || w.Header().Get("Location") != back {
 		t.Fatalf("rename returned %d %q", w.Code, w.Header().Get("Location"))
 	}
 	expect(t, f.request("GET", location, f.first, nil, false), 200, `>Fix the login</h1>`)

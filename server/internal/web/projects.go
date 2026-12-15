@@ -52,6 +52,8 @@ type projectAdmin struct {
 	llm *llm.Service
 	// monitor is optional; without it session pages chart no sandbox usage.
 	monitor Monitor
+	// editorProxy caches HTTP transports per live OpenVSCode Server tunnel.
+	editorProxy *editorProxies
 	// stopping ends when the server shuts down; long-lived streams end with it.
 	stopping context.Context
 	logger   *zap.SugaredLogger
