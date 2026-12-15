@@ -387,6 +387,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/llm-profiles/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set default LLM profile
+         * @description Sets the signed-in account's default LLM profile. A new session without `profile_id` uses it when its harness can run it. An `id` that is not one of the account's profiles fails with `404 not_found`.
+         */
+        put: operations["setDefaultLLMProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/harness/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get default harness
+         * @description Returns the harness that the signed-in account's new sessions run when they name none. It is `opencode` until the account chooses another.
+         */
+        get: operations["getDefaultHarness"];
+        /**
+         * Set default harness
+         * @description Sets the harness that the signed-in account's new sessions run when they name none. Existing sessions keep their harness.
+         */
+        put: operations["setDefaultHarness"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions": {
         parameters: {
             query?: never;
@@ -1112,6 +1156,13 @@ export interface components {
         };
         LLMProfileList: {
             profiles: components["schemas"]["LLMProfile"][];
+        };
+        DefaultLLMProfileInput: {
+            /** @description ID of one of the account's LLM profiles. */
+            id: string;
+        };
+        DefaultHarness: {
+            harness_kind: components["schemas"]["SessionHarness"];
         };
         SessionProfileRef: {
             id: string;
@@ -2223,6 +2274,73 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["LLMProfileList"];
                 };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setDefaultLLMProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DefaultLLMProfileInput"];
+            };
+        };
+        responses: {
+            /** @description Default LLM profile updated. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getDefaultHarness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account's default harness. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DefaultHarness"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setDefaultHarness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DefaultHarness"];
+            };
+        };
+        responses: {
+            /** @description Default harness updated. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };
