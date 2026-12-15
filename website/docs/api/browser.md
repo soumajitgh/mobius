@@ -50,7 +50,7 @@ The stream first sends the latest state and the latest picture, then each change
 {"frame":"image","image":{"tab":"9A3F","width":320,"height":180,"time":"2026-12-15T10:00:00.250Z","data":"/9j/4AAQ..."}}
 ```
 
-- **`state`**: the browser's open tabs. `active` names the tab the pictures show: the tab the agent most recently opened or navigated. It is absent while no tab is open. When Chromium exits on its own, the stream stays open and sends a state with `running` `false`; the next tool call starts a new browser.
+- **`state`**: the browser's open tabs. `active` names the tab the pictures show: the tab the agent most recently opened or navigated. It is absent while no tab is open. When Chromium exits on its own, the stream stays open and sends a state with `running` `false`; a later tool call starts a new browser.
 - **`image`**: one base64-encoded JPEG of the active tab. `width` and `height` are the picture's size, and `time` is when the browser drew it. A page that does not change sends no new pictures, so the last picture stays current.
 - **`ended`**: the last frame before the server closes the stream with `1000 Normal Closure`. `reason` is `not_running` when the browser did not run at connect, or `sandbox_stopped` when the session's sandbox stopped. Do not reconnect until `browser_running` is `true` again.
 

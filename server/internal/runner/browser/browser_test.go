@@ -339,6 +339,29 @@ func TestMCPInSandbox(t *testing.T) {
 		t.Fatalf("the browser tools wrote into the working directory: %v", entries)
 	}
 
+	// After the browser crashes, the next tool call starts a new one.
+	sup.mu.Lock()
+	pid := sup.cmd.Process.Pid
+	sup.mu.Unlock()
+	if p, err := os.FindProcess(pid); err == nil {
+		_ = p.Kill()
+	}
+	select {
+	case running := <-changes:
+		if running {
+			t.Fatal("got a start, want the crash")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the supervisor did not report the crash")
+	}
+	// Playwright MCP needs a moment to notice the lost connection: a call
+	// made right after the crash fails, and the one after it recovers.
+	time.Sleep(time.Second)
+	result = call(4, "tools/call", map[string]any{"name": "browser_navigate", "arguments": map[string]any{"url": "data:text/html,<title>After crash</title>hi"}})
+	if !strings.Contains(string(result), "After crash") || strings.Contains(string(result), `"isError":true`) {
+		t.Fatalf("navigate after a crash = %s", result)
+	}
+
 	_ = stdin.Close()
 	if err := cmd.Wait(); err != nil {
 		t.Fatalf("browser-mcp exit: %v", err)
