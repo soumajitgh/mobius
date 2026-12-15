@@ -57,6 +57,14 @@ Use `components/search-field.tsx` in place of the title while searching. Match f
 - **Failure**: isolate the affected region. Offer retry for failed reads and explain when an edit may only last until restart.
 - **Pending action**: prevent duplicate submissions, expose the busy state and restore the action if it fails.
 
+## Compose a message
+
+The composer spans the full width at the bottom of the session, separated from the chat by a single rule. The code lives in `features/sessions/session-composer.tsx`.
+
+- **Toolbar**: keep one add button, the model, the approval mode and send. Drop the provider prefix from the model name and show the full name in its sheet.
+- **Commands**: when the draft is only `/` and a query, list matching commands between the chat and the field, ranked like the command sheet. Picking one fills `/name ` and keeps the keyboard open. Typing a space closes the list.
+- **Add**: the add button opens one sheet with files, photos, camera and the full command list. Turn off the image choices when the harness does not accept images or the message already has 4, and say why under the choices.
+
 ## Show the agent's browser
 
 While a session's browser runs, the chat shows a pop-up between the review link and the composer, or the permission card when one waits. It holds a live thumbnail on the left, a **Live** label with the page's host, and the agent's current browser action or the page title. The code lives in `features/sessions/browser-dock.tsx`.

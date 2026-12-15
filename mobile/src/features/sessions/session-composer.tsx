@@ -4,7 +4,6 @@ import {
   ArrowUp,
   Camera,
   ChevronDown,
-  Cpu,
   FileCode2,
   Folder,
   FolderSearch,
@@ -12,9 +11,10 @@ import {
   Plus,
   Shield,
   ShieldCheck,
-  Slash,
   Square,
+  SquareSlash,
   X,
+  type LucideIcon,
 } from "lucide-react-native";
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -33,6 +33,7 @@ import { HStack } from "@/components/ui/hstack";
 import { Text } from "@/components/ui/text";
 import { themeColors } from "@/core/theme/tokens";
 
+import type { RankedCommand } from "./command-ranking";
 import type { WorkspaceReference } from "./file-tree-model";
 import type {
   LLMProfile,
@@ -54,6 +55,14 @@ const APPROVAL_OPTIONS: readonly Option<"auto" | "ask">[] = [
   { id: "ask", label: "Ask — confirm commands & edits" },
 ];
 
+const MAX_IMAGES = 4;
+
+/** Drops a provider prefix such as `meta/` so the model name fits the toolbar. */
+function shortModelLabel(label: string): string {
+  const tail = label.split("/").pop();
+  return tail || label;
+}
+
 export function SessionComposer({
   session,
   inputRef,
@@ -64,6 +73,9 @@ export function SessionComposer({
   images,
   onRemoveImage,
   commands,
+  commandSuggestions,
+  commandsLoading,
+  commandsFailed,
   reviewing,
   profiles,
   busy,
@@ -72,6 +84,7 @@ export function SessionComposer({
   hapticsEnabled,
   onOpenFilePicker,
   onOpenCommands,
+  onSelectCommand,
   onPickPhotos,
   onTakePhoto,
   onSend,
@@ -88,6 +101,10 @@ export function SessionComposer({
   images: readonly PendingImage[];
   onRemoveImage: (localId: string) => void;
   commands: readonly SessionCommand[];
+  /** Ranked matches while the draft is a bare `/query`; null otherwise. */
+  commandSuggestions: readonly RankedCommand[] | null;
+  commandsLoading: boolean;
+  commandsFailed: boolean;
   reviewing: boolean;
   profiles: readonly LLMProfile[];
   busy: boolean;
@@ -96,6 +113,7 @@ export function SessionComposer({
   hapticsEnabled: boolean;
   onOpenFilePicker: () => void;
   onOpenCommands: () => void;
+  onSelectCommand: (command: SessionCommand) => void;
   onPickPhotos: () => void;
   onTakePhoto: () => void;
   onSend: (payload: {
@@ -110,7 +128,7 @@ export function SessionComposer({
   const [focused, setFocused] = useState(false);
   const [profileSheetOpen, setProfileSheetOpen] = useState(false);
   const [approvalSheetOpen, setApprovalSheetOpen] = useState(false);
-  const [attachSheetOpen, setAttachSheetOpen] = useState(false);
+  const [addSheetOpen, setAddSheetOpen] = useState(false);
 
   useEffect(() => {
     const hide = Keyboard.addListener("keyboardDidHide", () =>
@@ -135,7 +153,8 @@ export function SessionComposer({
     session.prompt_capabilities === undefined
       ? true
       : session.prompt_capabilities.image;
-  const maxImagesReached = images.length >= 4;
+  const maxImagesReached = images.length >= MAX_IMAGES;
+  const imagesDisabled = !imageSupported || maxImagesReached;
 
   const activeCommandHint = useMemo(() => {
     if (!text.startsWith("/")) return null;
@@ -162,6 +181,10 @@ export function SessionComposer({
     session.harness_kind === "codex"
       ? APPROVAL_OPTIONS.filter((o) => o.id === "auto")
       : APPROVAL_OPTIONS;
+
+  const tick = () => {
+    if (hapticsEnabled) void Haptics.selectionAsync().catch(() => undefined);
+  };
 
   const handleSend = async () => {
     if (!canSend) return;
@@ -195,16 +218,28 @@ export function SessionComposer({
 
   const hasTray = references.length > 0 || images.length > 0;
   const totalAttachments = references.length + images.length;
+  const showCommandSuggestions =
+    focused && ready && commandSuggestions !== null;
 
   return (
     <View
-      className="mx-3 mt-2 rounded-[24px] border bg-card px-2 pb-1.5 pt-1"
-      style={{
-        marginBottom: 10,
-        backgroundImage: "linear-gradient(155deg, #23242a 0%, #1b1c21 72%)",
-        borderColor: focused ? themeColors.primary + "99" : themeColors.input,
-      }}
+      className="border-t bg-background px-2 pb-1 pt-1"
+      style={{ borderColor: focused ? themeColors.input : themeColors.border }}
     >
+      {showCommandSuggestions ? (
+        <CommandSuggestions
+          query={text.slice(1)}
+          suggestions={commandSuggestions}
+          loading={commandsLoading}
+          failed={commandsFailed}
+          available={commands.length > 0}
+          onSelect={(command) => {
+            tick();
+            onSelectCommand(command);
+          }}
+        />
+      ) : null}
+
       {hasTray ? (
         <ScrollView
           horizontal
@@ -302,6 +337,7 @@ export function SessionComposer({
       <TextInput
         ref={inputRef}
         accessibilityLabel={reviewing ? "Ask about the diff" : "Message Mobius"}
+        accessibilityHint="Type / to run a command"
         value={text}
         onChangeText={setText}
         onFocus={() => setFocused(true)}
@@ -315,7 +351,7 @@ export function SessionComposer({
         textAlignVertical="center"
         style={{
           color: themeColors.foreground,
-          paddingHorizontal: 9,
+          paddingHorizontal: 10,
           paddingVertical: 10,
           minHeight: 44,
           maxHeight: 130,
@@ -324,29 +360,30 @@ export function SessionComposer({
           fontFamily: "Geist_400Regular",
         }}
       />
-      <HStack className="items-center gap-0.5">
+
+      <HStack className="items-center gap-1">
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={
             totalAttachments > 0
-              ? `Attach files or images (${totalAttachments} attached)`
-              : "Attach files or images"
+              ? `Add files, images or commands (${totalAttachments} attached)`
+              : "Add files, images or commands"
           }
           disabled={!ready || sending}
           onPress={() => {
             Keyboard.dismiss();
-            if (hapticsEnabled) {
-              void Haptics.selectionAsync().catch(() => undefined);
-            }
-            setAttachSheetOpen(true);
+            tick();
+            setAddSheetOpen(true);
           }}
-          className={`relative h-11 w-10 items-center justify-center rounded-full active:opacity-60 ${
+          className={`relative h-11 w-11 items-center justify-center active:opacity-60 ${
             !ready || sending ? "opacity-40" : ""
           }`}
         >
-          <Plus size={19} color={themeColors.foreground} />
+          <View className="h-8 w-8 items-center justify-center rounded-full bg-secondary">
+            <Plus size={18} color={themeColors.foreground} />
+          </View>
           {totalAttachments > 0 ? (
-            <View className="absolute right-0.5 top-1.5 min-w-[16px] items-center justify-center rounded-full bg-primary px-1">
+            <View className="absolute right-0 top-0.5 min-w-[16px] items-center justify-center rounded-full bg-primary px-1">
               <Text className="font-mono-semibold text-[10px] text-primary-foreground">
                 {totalAttachments}
               </Text>
@@ -356,60 +393,45 @@ export function SessionComposer({
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Slash commands"
-          disabled={!ready || sending}
-          onPress={() => {
-            Keyboard.dismiss();
-            if (hapticsEnabled) {
-              void Haptics.selectionAsync().catch(() => undefined);
-            }
-            onOpenCommands();
-          }}
-          className={`h-11 w-10 items-center justify-center rounded-full active:opacity-60 ${
-            !ready || sending ? "opacity-40" : ""
-          }`}
-        >
-          <Slash size={16} color={themeColors.mutedForeground} />
-        </Pressable>
-
-        <View className="h-4 w-px bg-input" />
-
-        <Pressable
-          accessibilityRole="button"
           accessibilityLabel={`Model profile: ${profileLabel}`}
           disabled={busy || profiles.length === 0}
           onPress={() => setProfileSheetOpen(true)}
-          className="min-h-11 shrink flex-row items-center gap-1 px-1.5 active:opacity-60"
+          className={`min-h-11 shrink flex-row items-center gap-1 px-1.5 active:opacity-60 ${
+            busy ? "opacity-50" : ""
+          }`}
         >
-          <Cpu size={14} color={themeColors.mutedForeground} />
           <Text
             numberOfLines={1}
-            ellipsizeMode="middle"
-            className="shrink font-sans-medium text-[12px] text-foreground"
+            ellipsizeMode="tail"
+            className="shrink font-sans-medium text-[13px] text-muted-foreground"
           >
-            {profileLabel}
+            {shortModelLabel(profileLabel)}
           </Text>
-          <ChevronDown size={12} color={themeColors.mutedForeground} />
+          <ChevronDown size={13} color={themeColors.mutedForeground} />
         </Pressable>
-        <View className="h-4 w-px bg-input" />
+
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Tool approval: ${session.approval}`}
           disabled={busy}
           onPress={() => setApprovalSheetOpen(true)}
-          className="min-h-11 flex-row items-center gap-1 px-1.5 active:opacity-60"
+          className={`min-h-11 flex-row items-center gap-1 px-1.5 active:opacity-60 ${
+            busy ? "opacity-50" : ""
+          }`}
         >
           {session.approval === "ask" ? (
             <Shield size={14} color={themeColors.statusQueued} />
           ) : (
             <ShieldCheck size={14} color={themeColors.statusReady} />
           )}
-          <Text className="font-sans-medium text-[12px] text-foreground">
+          <Text className="font-sans-medium text-[13px] text-muted-foreground">
             {session.approval === "ask" ? "Ask" : "Auto"}
           </Text>
-          <ChevronDown size={12} color={themeColors.mutedForeground} />
+          <ChevronDown size={13} color={themeColors.mutedForeground} />
         </Pressable>
+
         <View className="grow" />
+
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={busy ? "Stop turn" : "Send message"}
@@ -428,19 +450,19 @@ export function SessionComposer({
           className="h-11 w-11 items-center justify-center active:opacity-70"
         >
           <View
-            className={`h-10 w-10 items-center justify-center rounded-full ${canSend || busy ? "bg-primary" : "bg-input"}`}
+            className={`h-9 w-9 items-center justify-center rounded-full ${canSend || busy ? "bg-primary" : "bg-secondary"}`}
           >
             {(busy ? cancelling : sending || uploadingAny) ? (
               <ActivityIndicator size="small" color={themeColors.foreground} />
             ) : busy ? (
               <Square
-                size={15}
+                size={13}
                 fill={themeColors.primaryForeground}
                 color={themeColors.primaryForeground}
               />
             ) : (
               <ArrowUp
-                size={21}
+                size={19}
                 strokeWidth={2.4}
                 color={
                   canSend
@@ -453,101 +475,70 @@ export function SessionComposer({
         </Pressable>
       </HStack>
 
-      {attachSheetOpen ? (
-        <BottomSheet close={() => setAttachSheetOpen(false)}>
+      {addSheetOpen ? (
+        <BottomSheet close={() => setAddSheetOpen(false)}>
           <View className="min-h-14 flex-row items-center justify-between">
             <Text className="font-sans-semibold text-lg text-foreground">
-              Add context
+              Add to message
             </Text>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Close attach menu"
-              onPress={() => setAttachSheetOpen(false)}
+              accessibilityLabel="Close"
+              onPress={() => setAddSheetOpen(false)}
               className="h-11 w-11 items-center justify-center active:opacity-60"
             >
               <X size={19} color={themeColors.foreground} />
             </Pressable>
           </View>
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Browse workspace files and folders"
-            onPress={() => {
-              setAttachSheetOpen(false);
-              onOpenFilePicker();
-            }}
-            className="min-h-16 flex-row items-center gap-3.5 border-b border-border py-3 active:opacity-65"
-          >
-            <View className="h-10 w-10 items-center justify-center rounded-xl bg-secondary">
-              <FolderSearch size={19} color={themeColors.primary} />
-            </View>
-            <View className="flex-1 gap-0.5">
-              <Text className="font-sans-medium text-[15px] text-foreground">
-                Workspace files & folders
-              </Text>
-              <Text className="font-sans text-[13px] text-muted-foreground">
-                Search or browse the session repository
-              </Text>
-            </View>
-          </Pressable>
+          <HStack className="gap-2 pb-3">
+            <AddTile
+              icon={FolderSearch}
+              label="Files"
+              accessibilityLabel="Browse workspace files and folders"
+              accent
+              onPress={() => {
+                setAddSheetOpen(false);
+                onOpenFilePicker();
+              }}
+            />
+            <AddTile
+              icon={ImageIcon}
+              label="Photos"
+              accessibilityLabel="Choose image from photo library"
+              disabled={imagesDisabled}
+              onPress={() => {
+                setAddSheetOpen(false);
+                onPickPhotos();
+              }}
+            />
+            <AddTile
+              icon={Camera}
+              label="Camera"
+              accessibilityLabel="Take photo with camera"
+              disabled={imagesDisabled}
+              onPress={() => {
+                setAddSheetOpen(false);
+                onTakePhoto();
+              }}
+            />
+            <AddTile
+              icon={SquareSlash}
+              label="Commands"
+              accessibilityLabel="Browse slash commands"
+              onPress={() => {
+                setAddSheetOpen(false);
+                onOpenCommands();
+              }}
+            />
+          </HStack>
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Choose image from photo library"
-            disabled={!imageSupported || maxImagesReached}
-            onPress={() => {
-              setAttachSheetOpen(false);
-              onPickPhotos();
-            }}
-            className={`min-h-16 flex-row items-center gap-3.5 border-b border-border py-3 active:opacity-65 ${
-              !imageSupported || maxImagesReached ? "opacity-45" : ""
-            }`}
-          >
-            <View className="h-10 w-10 items-center justify-center rounded-xl bg-secondary">
-              <ImageIcon size={19} color={themeColors.foreground} />
-            </View>
-            <View className="flex-1 gap-0.5">
-              <Text className="font-sans-medium text-[15px] text-foreground">
-                Photo library
-              </Text>
-              <Text className="font-sans text-[13px] text-muted-foreground">
-                {!imageSupported
-                  ? "This harness did not advertise image support"
-                  : maxImagesReached
-                    ? "Maximum of 4 images attached"
-                    : "Attach screenshots or photos (up to 4)"}
-              </Text>
-            </View>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Take photo with camera"
-            disabled={!imageSupported || maxImagesReached}
-            onPress={() => {
-              setAttachSheetOpen(false);
-              onTakePhoto();
-            }}
-            className={`min-h-16 flex-row items-center gap-3.5 py-3 active:opacity-65 ${
-              !imageSupported || maxImagesReached ? "opacity-45" : ""
-            }`}
-          >
-            <View className="h-10 w-10 items-center justify-center rounded-xl bg-secondary">
-              <Camera size={19} color={themeColors.foreground} />
-            </View>
-            <View className="flex-1 gap-0.5">
-              <Text className="font-sans-medium text-[15px] text-foreground">
-                Take photo
-              </Text>
-              <Text className="font-sans text-[13px] text-muted-foreground">
-                {!imageSupported
-                  ? "This harness did not advertise image support"
-                  : maxImagesReached
-                    ? "Maximum of 4 images attached"
-                    : "Capture a photo directly with your camera"}
-              </Text>
-            </View>
-          </Pressable>
+          <Text className="pb-3 font-sans text-[13px] leading-[18px] text-muted-foreground">
+            {!imageSupported
+              ? "This harness did not advertise image support. "
+              : `${images.length} of ${MAX_IMAGES} images attached. `}
+            Type / in the message to filter commands as you go.
+          </Text>
         </BottomSheet>
       ) : null}
 
@@ -571,5 +562,134 @@ export function SessionComposer({
         hapticsEnabled={hapticsEnabled}
       />
     </View>
+  );
+}
+
+function AddTile({
+  icon: Icon,
+  label,
+  accessibilityLabel,
+  accent,
+  disabled,
+  onPress,
+}: {
+  icon: LucideIcon;
+  label: string;
+  accessibilityLabel: string;
+  accent?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled: Boolean(disabled) }}
+      disabled={disabled}
+      onPress={onPress}
+      className={`min-h-20 flex-1 items-center justify-center gap-2 rounded-2xl bg-secondary px-1 py-3 active:opacity-65 ${
+        disabled ? "opacity-40" : ""
+      }`}
+    >
+      <Icon
+        size={21}
+        color={accent ? themeColors.primary : themeColors.foreground}
+      />
+      <Text
+        numberOfLines={1}
+        className="font-sans-medium text-[13px] text-foreground"
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+const SUGGESTION_ROW_HEIGHT = 44;
+const MAX_VISIBLE_SUGGESTIONS = 5;
+
+function CommandSuggestions({
+  query,
+  suggestions,
+  loading,
+  failed,
+  available,
+  onSelect,
+}: {
+  query: string;
+  suggestions: readonly RankedCommand[];
+  loading: boolean;
+  failed: boolean;
+  available: boolean;
+  onSelect: (command: SessionCommand) => void;
+}) {
+  if (suggestions.length === 0) {
+    const notice = loading
+      ? "Loading commands…"
+      : failed && !available
+        ? "Couldn't load commands. Retry from + › Commands."
+        : !available
+          ? "This harness has not advertised any commands yet."
+          : `No command matches “/${query}”.`;
+    return (
+      <HStack className="min-h-11 items-center gap-2 border-b border-border px-2.5">
+        {loading ? (
+          <ActivityIndicator size="small" color={themeColors.mutedForeground} />
+        ) : null}
+        <Text className="flex-1 font-sans text-[13px] text-muted-foreground">
+          {notice}
+        </Text>
+      </HStack>
+    );
+  }
+
+  return (
+    <ScrollView
+      keyboardShouldPersistTaps="always"
+      accessibilityLabel="Matching commands"
+      className="border-b border-border"
+      style={{
+        maxHeight: SUGGESTION_ROW_HEIGHT * MAX_VISIBLE_SUGGESTIONS + 4,
+        flexGrow: 0,
+      }}
+      contentContainerStyle={{ paddingVertical: 2 }}
+    >
+      {suggestions.map(({ command, badge }) => (
+        <Pressable
+          key={command.name}
+          accessibilityRole="button"
+          accessibilityLabel={`/${command.name}${command.description ? `, ${command.description}` : ""}`}
+          onPress={() => onSelect(command)}
+          className="flex-row items-center gap-2 rounded-lg px-2.5 active:bg-secondary"
+          style={{ minHeight: SUGGESTION_ROW_HEIGHT }}
+        >
+          <Text
+            numberOfLines={1}
+            className="max-w-[55%] font-mono-medium text-[14px] text-foreground"
+          >
+            /{command.name}
+          </Text>
+          {command.input_hint ? (
+            <Text
+              numberOfLines={1}
+              className="max-w-[30%] shrink font-mono text-[11px] text-muted-foreground"
+            >
+              {command.input_hint}
+            </Text>
+          ) : null}
+          <Text
+            numberOfLines={1}
+            className="flex-1 font-sans text-[13px] text-muted-foreground"
+          >
+            {command.description ?? ""}
+          </Text>
+          {badge === "Suggested" ? (
+            <Text className="font-sans-medium text-[11px] text-primary">
+              Suggested
+            </Text>
+          ) : null}
+        </Pressable>
+      ))}
+    </ScrollView>
   );
 }
