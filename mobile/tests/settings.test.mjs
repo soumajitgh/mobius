@@ -7,6 +7,7 @@ test("settings search matches groups, synonyms and multiword queries", () => {
     connection: false,
     dataSaver: true,
     haptics: true,
+    danger: false,
   });
   assert.equal(matchSettings("Vibration").haptics, true);
   assert.equal(matchSettings("battery   saver").dataSaver, true);
@@ -14,7 +15,7 @@ test("settings search matches groups, synonyms and multiword queries", () => {
 });
 
 test("connection matches local details only when paired", () => {
-  assert.equal(matchSettings("unpair").connection, false);
+  assert.equal(matchSettings("server").connection, false);
   assert.equal(
     matchSettings("example", "me@Example.org", "https://local").connection,
     true,
@@ -27,6 +28,15 @@ test("connection matches local details only when paired", () => {
     connection: true,
     dataSaver: true,
     haptics: true,
+    danger: true,
   });
   assert.equal(Object.values(matchSettings("zzzz")).some(Boolean), false);
+});
+
+test("danger zone holds unpair and appears only when paired", () => {
+  assert.equal(matchSettings("unpair").danger, false);
+  const paired = matchSettings("unpair", "", "https://local");
+  assert.equal(paired.danger, true);
+  assert.equal(paired.connection, false);
+  assert.equal(matchSettings("log out", "", "https://local").danger, true);
 });

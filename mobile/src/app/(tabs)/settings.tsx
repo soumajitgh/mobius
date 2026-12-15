@@ -13,6 +13,7 @@ import { PageTitle } from "@/components/page-title";
 import { Text } from "@/components/ui/text";
 import { useSettings, type DataSaverMode } from "@/core/settings";
 import { ConnectionSetting } from "@/features/settings/connection-setting";
+import { DangerZone } from "@/features/settings/danger-zone";
 import { themeColors } from "@/core/theme/tokens";
 import { useAuth } from "@/core/auth/auth-context";
 import { SearchField } from "@/components/search-field";
@@ -38,7 +39,7 @@ export default function SettingsScreen() {
   const { session, account } = useAuth();
   const [query, setQuery] = useState<string | null>(null);
   const searching = query !== null;
-  const { connection, dataSaver, haptics } = matchSettings(
+  const { connection, dataSaver, haptics, danger } = matchSettings(
     query ?? "",
     account?.email,
     session?.serverUrl,
@@ -78,7 +79,7 @@ export default function SettingsScreen() {
         keyboardDismissMode="on-drag"
         contentContainerClassName="pb-8"
       >
-        {!connection && !dataSaver && !haptics && (
+        {!connection && !dataSaver && !haptics && !danger && (
           <ListNotice
             title="No matching settings"
             action={{ label: "Clear search", onPress: () => setQuery("") }}
@@ -157,6 +158,12 @@ export default function SettingsScreen() {
                 Loading preferences…
               </Text>
             )}
+          </>
+        )}
+        {danger && (
+          <>
+            <SectionHeading title="Danger zone" />
+            <DangerZone />
           </>
         )}
       </ScrollView>
