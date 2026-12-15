@@ -15,9 +15,11 @@ import (
 // fakeView plays the runner's browser view: the test writes its frames, and
 // configs collects what the server asks of it.
 type fakeView struct {
-	out     io.Writer
-	configs chan protocol.BrowserViewConfig
-	exited  chan struct{}
+	out        io.Writer
+	configs    chan protocol.BrowserViewConfig
+	stdinEOF   chan struct{}
+	allowExit  chan struct{}
+	exited     chan struct{}
 }
 
 func (v *fakeView) state(t *testing.T, st protocol.BrowserState) {
@@ -54,17 +56,32 @@ func (v *fakeView) config(t *testing.T) protocol.BrowserViewConfig {
 // the test drives.
 type browserRuntime struct {
 	*fakeRuntime
-	views chan *fakeView
+	views     chan *fakeView
+	holdExit  bool
 }
 
 func (r *browserRuntime) ExecSession(ctx context.Context, projectID, sessionID string, argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	if len(argv) == 2 && argv[1] == protocol.BrowserViewCommand {
-		v := &fakeView{out: stdout, configs: make(chan protocol.BrowserViewConfig, 8), exited: make(chan struct{})}
+		v := &fakeView{
+			out:       stdout,
+			configs:   make(chan protocol.BrowserViewConfig, 8),
+			stdinEOF:  make(chan struct{}),
+			allowExit: make(chan struct{}),
+			exited:    make(chan struct{}),
+		}
+		if !r.holdExit {
+			close(v.allowExit)
+		}
 		defer close(v.exited)
 		r.views <- v
 		for {
 			kind, payload, err := protocol.ReadBrowserFrame(stdin)
 			if err != nil {
+				close(v.stdinEOF)
+				select {
+				case <-v.allowExit:
+				case <-ctx.Done():
+				}
 				return 0, nil
 			}
 			var cfg protocol.BrowserViewConfig
@@ -241,5 +258,134 @@ func TestBrowserViewEndsWithSandbox(t *testing.T) {
 	defer cancel()
 	if _, err := v.Next(ctx); !errors.Is(err, session.ErrBrowserViewEnded) {
 		t.Fatalf("next after the view ended = %v, want ErrBrowserViewEnded", err)
+	}
+}
+
+func TestBrowserAttachDuringIdleShutdown(t *testing.T) {
+	start, release := make(chan struct{}), make(chan struct{})
+	close(start)
+	runtime := &browserRuntime{
+		fakeRuntime: &fakeRuntime{script: browserHost(start, release)},
+		views:       make(chan *fakeView, 4),
+		holdExit:    true,
+	}
+	m, _, projectID := setupWith(t, runtime, func(o *session.Options) { o.BrowserViewGrace = 20 * time.Millisecond })
+	t.Cleanup(m.Close)
+	t.Cleanup(func() { close(release) })
+	s := settled(t, m, create(t, m, projectID).ID)
+	waitFor(t, "the browser to run", func() bool { return m.BrowserRunning(s.ID) })
+
+	v1, err := m.AttachBrowser(t.Context(), s.ID, session.BrowserThumbnail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := <-runtime.views
+	t.Cleanup(func() {
+		select {
+		case <-first.allowExit:
+		default:
+			close(first.allowExit)
+		}
+	})
+	first.config(t)
+
+	// Detach so the idle timer fires and closes the first view's stdin, while
+	// the first view process is still exiting.
+	v1.Close()
+	select {
+	case <-first.stdinEOF:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first view stdin did not close after grace period")
+	}
+
+	// Attaching during shutdown must start a fresh hub rather than joining the
+	// dying one.
+	v2, err := m.AttachBrowser(t.Context(), s.ID, session.BrowserThumbnail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v2.Close()
+	var second *fakeView
+	select {
+	case second = <-runtime.views:
+	case <-time.After(5 * time.Second):
+		t.Fatal("re-attach during idle shutdown did not start a new view")
+	}
+	t.Cleanup(func() {
+		select {
+		case <-second.allowExit:
+		default:
+			close(second.allowExit)
+		}
+	})
+
+	// Finishing the first view must not end the second viewer.
+	close(first.allowExit)
+	select {
+	case <-first.exited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first view did not exit")
+	}
+
+	second.state(t, protocol.BrowserState{Running: true, Active: "t1", Tabs: []protocol.BrowserTab{{ID: "t1", URL: "https://example.com/"}}})
+	if u := nextUpdate(t, v2); u.State == nil || !u.State.Running || u.State.Active != "t1" {
+		t.Fatalf("second viewer update = %+v, want running state", u)
+	}
+}
+
+func TestBrowserSetModeFullWakesThrottledViewer(t *testing.T) {
+	start, release := make(chan struct{}), make(chan struct{})
+	close(start)
+	runtime := &browserRuntime{fakeRuntime: &fakeRuntime{script: browserHost(start, release)}, views: make(chan *fakeView, 2)}
+	m, _, projectID := setupWith(t, runtime, func(o *session.Options) { o.BrowserViewGrace = 20 * time.Millisecond })
+	t.Cleanup(m.Close)
+	t.Cleanup(func() { close(release) })
+	s := settled(t, m, create(t, m, projectID).ID)
+	waitFor(t, "the browser to run", func() bool { return m.BrowserRunning(s.ID) })
+
+	// Keep another full viewer attached so switching the thumbnail viewer to
+	// full does not rely on a new frame from the runner to wake Next.
+	anchor, err := m.AttachBrowser(t.Context(), s.ID, session.BrowserFull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer anchor.Close()
+	fake := <-runtime.views
+	fake.config(t)
+
+	v, err := m.AttachBrowser(t.Context(), s.ID, session.BrowserThumbnail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+
+	fake.image(t, "t1", "one")
+	if u := nextUpdate(t, v); u.Frame == nil || string(u.Frame.JPEG) != "one" {
+		t.Fatalf("first update = %+v, want frame one", u)
+	}
+
+	// Send a second frame that will be throttled by the 500ms thumbnail interval.
+	fake.image(t, "t1", "two")
+	got := make(chan session.BrowserUpdate, 1)
+	go func() {
+		u, err := v.Next(t.Context())
+		if err == nil {
+			got <- u
+		}
+	}()
+	time.Sleep(20 * time.Millisecond)
+
+	switched := time.Now()
+	v.SetMode(session.BrowserFull)
+	select {
+	case u := <-got:
+		if u.Frame == nil || string(u.Frame.JPEG) != "two" {
+			t.Fatalf("update after SetMode = %+v, want frame two", u)
+		}
+		if elapsed := time.Since(switched); elapsed > 200*time.Millisecond {
+			t.Fatalf("SetMode(BrowserFull) took %v to wake throttled viewer", elapsed)
+		}
+	case <-time.After(300 * time.Millisecond):
+		t.Fatal("SetMode(BrowserFull) did not wake throttled viewer")
 	}
 }

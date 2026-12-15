@@ -152,6 +152,9 @@ func (m *Manager) AttachBrowser(ctx context.Context, sessionID string, mode Brow
 func (m *Manager) closeBrowserViews(sessionID string) {
 	m.browserMu.Lock()
 	hub := m.browserHubs[sessionID]
+	if hub != nil {
+		delete(m.browserHubs, sessionID)
+	}
 	m.browserMu.Unlock()
 	if hub != nil {
 		hub.stop()
@@ -270,7 +273,7 @@ func (h *browserHub) detach(v *BrowserView) {
 	}
 	delete(h.viewers, v)
 	if len(h.viewers) == 0 && !h.ended {
-		h.idle = time.AfterFunc(h.m.browserViewGrace(), h.stop)
+		h.idle = time.AfterFunc(h.m.browserViewGrace(), h.stopIfIdle)
 		return
 	}
 	h.configureLocked()
@@ -313,6 +316,26 @@ func (h *browserHub) setFrame(f *BrowserFrame) {
 	for v := range h.viewers {
 		v.push(nil, f)
 	}
+}
+
+// stopIfIdle stops the hub if no viewers remain, removing it from the manager
+// first so a concurrent AttachBrowser starts a fresh hub instead of attaching
+// to this dying one.
+func (h *browserHub) stopIfIdle() {
+	h.m.browserMu.Lock()
+	h.mu.Lock()
+	if len(h.viewers) > 0 || h.ended {
+		h.mu.Unlock()
+		h.m.browserMu.Unlock()
+		return
+	}
+	h.idle = nil
+	if h.m.browserHubs[h.sessionID] == h {
+		delete(h.m.browserHubs, h.sessionID)
+	}
+	h.mu.Unlock()
+	h.m.browserMu.Unlock()
+	h.stop()
 }
 
 // stop ends the view: closing its input ends the runner, and a runner that
@@ -386,8 +409,12 @@ func (v *BrowserView) SetMode(mode BrowserMode) {
 		return
 	}
 	v.mu.Lock()
+	changed := v.mode != mode
 	v.mode = mode
 	v.mu.Unlock()
+	if changed {
+		v.signal()
+	}
 	v.hub.mu.Lock()
 	v.hub.configureLocked()
 	v.hub.mu.Unlock()
