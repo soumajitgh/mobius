@@ -188,7 +188,7 @@ func expect(t *testing.T, w *httptest.ResponseRecorder, status int, text string)
 	}
 }
 
-func TestAdminProviderAndLLMProfileForms(t *testing.T) {
+func TestAdminProviderForms(t *testing.T) {
 	f := setup(t, nil)
 	const settings = "/web/settings/llm"
 	const providers, connect, profiles = "/web/settings/providers", "/web/settings/providers/connect", "/web/settings/llm-profiles"
@@ -202,7 +202,7 @@ func TestAdminProviderAndLLMProfileForms(t *testing.T) {
 	if w := f.request("GET", settings, adminSession{}, nil, false); w.Code != 303 || w.Header().Get("Location") != "/web/signin" {
 		t.Fatal("settings did not require sign-in")
 	}
-	for _, oldPath := range []string{"/web/providers", "/web/providers/connect", "/web/llm-profiles"} {
+	for _, oldPath := range []string{"/web/providers", "/web/providers/connect", "/web/llm-profiles", profiles + "/new"} {
 		expect(t, f.request("GET", oldPath, f.first, nil, false), 404, "")
 	}
 	chooser := f.request("GET", connect, f.first, nil, false)
@@ -229,60 +229,30 @@ func TestAdminProviderAndLLMProfileForms(t *testing.T) {
 	list := f.request("GET", result.Header().Get("HX-Redirect"), f.first, nil, false)
 	expect(t, list, 200, "Team account")
 	expect(t, list, 200, "Connection saved.")
-	expect(t, list, 200, "Connection saved.")
-	starters, err := f.sdk.ListProfiles(t.Context(), f.first.owner)
-	if err != nil || len(starters) != 1 || starters[0].ConnectionID != c || starters[0].Name != "claude-sonnet-4-6" {
-		t.Fatal(starters, err)
-	}
-	expect(t, f.request("POST", profiles+"/"+starters[0].ID+"/remove", f.first, nil, false), 303, "")
 	if strings.Contains(list.Body.String(), "example-valid-key") {
 		t.Fatal("provider list exposed the key")
 	}
-	expect(t, f.request("GET", profiles+"/new", f.first, nil, false), 200, "Team account · Anthropic")
-	profile := url.Values{"connection": {c}, "model": {"claude-sonnet-4-6"}, "thinking": {"xhigh"}}
-	expect(t, f.request("POST", profiles+"/new", f.first, profile, true), 200, "Choose a supported thinking level.")
-	profile.Set("thinking", "high")
-	result = f.request("POST", profiles+"/new", f.first, profile, false)
-	expect(t, result, 303, "")
-	profileSettings := f.request("GET", result.Header().Get("Location"), f.first, nil, false)
-	expect(t, profileSettings, 200, "claude-sonnet-4-6")
-	expect(t, profileSettings, 200, "Profile saved.")
-	expect(t, profileSettings, 200, "Team account")
-	// The profile is listed under its connection with Claude's logo, and its
-	// thinking dropdown shows the saved level.
-	expect(t, profileSettings, 200, `src="/web/assets/logos/anthropic.svg"`)
-	expect(t, profileSettings, 200, `aria-label="Team account profiles"`)
-	expect(t, profileSettings, 200, `data-connection="`+c+`" data-lab="Anthropic" data-thinking="supported"`)
-	expect(t, profileSettings, 200, `src="/web/assets/logos/claude-color.svg"`)
-	expect(t, profileSettings, 200, `<option value="3" selected>High</option>`)
-	expect(t, profileSettings, 200, `data-profile-search`)
-	_, actions, _ := strings.Cut(profileSettings.Body.String(), `class="admin-header-actions"`)
+	if strings.Contains(list.Body.String(), `id="profiles"`) || strings.Contains(list.Body.String(), "Add profile") {
+		t.Fatal("LLM settings page still rendered LLM profiles")
+	}
+	_, actions, _ := strings.Cut(list.Body.String(), `class="admin-header-actions"`)
 	header, _, _ := strings.Cut(actions, "</header>")
 	if !strings.Contains(header, "Connect provider") || strings.Contains(header, "Add profile") {
 		t.Fatal("LLM setup should prompt only for a provider")
 	}
-	expect(t, f.request("GET", profiles+"/new?connection="+c, f.first, nil, true), 200, `<option value="`+c+`" selected>`)
+	starters, err := f.sdk.ListProfiles(t.Context(), f.first.owner)
+	if err != nil || len(starters) != 1 || starters[0].ConnectionID != c || starters[0].Name != "claude-sonnet-4-6" {
+		t.Fatal(starters, err)
+	}
 	expect(t, f.request("POST", providers+"/"+c+"/remove", f.first, nil, false), 409, "used by an LLM profile")
 	expect(t, f.request("POST", providers+"/"+c+"/replace", f.first, url.Values{"api_key": {"example-replacement"}}, false), 303, "")
 	got, err := f.store.GetConnection(t.Context(), f.first.owner, c)
 	if err != nil || got.Metadata.Name != "Team account" || got.APIKey != "example-replacement" {
 		t.Fatal("replacing the key changed the connection identity", err)
 	}
-	location, err := url.Parse(result.Header().Get("Location"))
-	if err != nil || location.Path != settings || !strings.HasPrefix(location.Fragment, "profile-") {
-		t.Fatal("profile save did not redirect to its settings section", result.Header().Get("Location"))
+	if err := f.sdk.DeleteProfile(t.Context(), f.first.owner, starters[0].ID); err != nil {
+		t.Fatal(err)
 	}
-	profileID := location.Query().Get("saved")
-	catalog := f.request("GET", providers+"/"+c+"/models", f.first, nil, false)
-	expect(t, catalog, 200, `"claude-sonnet-4-6":["low","medium","high"]`)
-	expect(t, f.request("GET", providers+"/missing/models", f.first, nil, false), 404, "")
-	level := url.Values{"model": {"claude-sonnet-4-6"}, "level": {"4"}}
-	expect(t, f.request("POST", profiles+"/"+profileID+"/thinking", f.first, level, false), 422, "")
-	level.Set("level", "1")
-	expect(t, f.request("POST", profiles+"/"+profileID+"/thinking", f.first, level, false), 303, "")
-
-	expect(t, f.request("GET", profiles+"/"+profileID+"/edit", f.first, nil, false), 200, `<option value="low" selected>Low</option>`)
-	expect(t, f.request("POST", profiles+"/"+profileID+"/remove", f.first, nil, false), 303, "")
 	expect(t, f.request("POST", providers+"/"+c+"/remove", f.first, nil, false), 303, "")
 }
 
@@ -313,8 +283,8 @@ func TestAdminChatGPTOAuth(t *testing.T) {
 	allow <- struct{}{}
 	saved := f.waitFor(t, path, settings+"?saved=")
 	redirect, err := url.Parse(saved.Header().Get("HX-Redirect"))
-	if err != nil || redirect.Query().Get("created") != "2" {
-		t.Fatal("OAuth redirect did not report created starter profiles", saved.Header().Get("HX-Redirect"), err)
+	if err != nil || redirect.Path != settings || redirect.Query().Get("saved") == "" {
+		t.Fatal("OAuth redirect did not report saved connection", saved.Header().Get("HX-Redirect"), err)
 	}
 	c := redirect.Query().Get("saved")
 	list := f.request("GET", saved.Header().Get("HX-Redirect"), f.first, nil, false)

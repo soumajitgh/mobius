@@ -49,12 +49,6 @@ var sessionListJS []byte
 //go:embed assets/nav.js
 var navJS []byte
 
-//go:embed assets/profiles.js
-var profilesJS []byte
-
-//go:embed assets/thinking-slider.js
-var thinkingSliderJS []byte
-
 //go:embed assets/monitoring.js
 var monitoringJS []byte
 
@@ -131,8 +125,6 @@ var assets = map[string]struct {
 	"dialog.js":            {"application/javascript", dialogJS},
 	"session-list.js":      {"application/javascript", sessionListJS},
 	"nav.js":               {"application/javascript", navJS},
-	"profiles.js":          {"application/javascript", profilesJS},
-	"thinking-slider.js":   {"application/javascript", thinkingSliderJS},
 	"monitoring.js":        {"application/javascript", monitoringJS},
 	"devices.js":           {"application/javascript", devicesJS},
 	"session.js":           {"application/javascript", sessionJS},
@@ -227,15 +219,22 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 	return r
 }
 
-// sidebarCookie holds "collapsed" while the sidebar is folded to icons. nav.js
-// writes it when the sidebar is toggled, so the server renders the next page
-// the same way without a flash.
-const sidebarCookie = "mobius_sidebar"
+// sidebarCookie holds "collapsed" while the sidebar is folded to icons, and
+// sidebarPairCookie holds "collapsed" while the pairing QR card is folded.
+// nav.js writes them when toggled, so the server renders the next page the
+// same way without a flash.
+const (
+	sidebarCookie     = "mobius_sidebar"
+	sidebarPairCookie = "mobius_sidebar_pair"
+)
 
 func sidebarState(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if c, err := r.Cookie(sidebarCookie); err == nil && c.Value == "collapsed" {
 			r = r.WithContext(components.WithSidebarCollapsed(r.Context(), true))
+		}
+		if c, err := r.Cookie(sidebarPairCookie); err == nil && c.Value == "collapsed" {
+			r = r.WithContext(components.WithPairingCollapsed(r.Context(), true))
 		}
 		next.ServeHTTP(w, r)
 	})

@@ -1,8 +1,6 @@
 package pages
 
 import (
-	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/soumajitgh/mobius/server/internal/web/templates/components"
@@ -50,25 +48,15 @@ type ProviderSetup struct {
 	KeyError   string
 }
 
-// ProviderGroup is a provider connection and the LLM profiles that use it. A
-// group with a blank connection ID holds profiles whose connection is gone.
-type ProviderGroup struct {
-	Connection ProviderConnection
-	Profiles   []ProfileRow
-}
-
-// LLMView is the LLM configuration page: provider connections, then the LLM
-// profiles grouped by the connection they use.
+// LLMView is the LLM configuration page: provider connections and the default
+// harness.
 type LLMView struct {
 	LocalOAuth      bool
 	Connections     []ProviderConnection
-	Groups          []ProviderGroup
-	Created         string
 	Saved           string
 	ProviderMessage string
 	ProviderOptions []ProviderOption
 	ProviderEditor  templ.Component
-	ProfileEditor   templ.Component
 	// Harness is nil when the server runs no sessions.
 	Harness *HarnessSettings
 }
@@ -88,11 +76,7 @@ type HarnessOption struct {
 	Description string
 }
 
-const (
-	providerDialogID = "llm-provider-dialog"
-	profileDialogID  = "llm-profile-dialog"
-	newProfilePath   = "/web/settings/llm-profiles/new"
-)
+const providerDialogID = "llm-provider-dialog"
 
 templ llmActions(view LLMView) {
 	<div class="llm-actions flex items-center gap-2">
@@ -113,8 +97,6 @@ templ llmActions(view LLMView) {
 templ LLMSettings(view LLMView) {
 	@components.AdminHeaderLayout("LLM configuration", "settings/llm", nil, llmActions(view)) {
 		<script src="/web/assets/dialog.js" defer></script>
-		<script src="/web/assets/profiles.js" defer></script>
-		<script src="/web/assets/thinking-slider.js" defer></script>
 		@components.SettingsDialog(providerDialogID, "Provider connection", "/web/settings/llm", view.ProviderEditor != nil) {
 			if view.ProviderEditor!=nil {
 				@view.ProviderEditor
@@ -122,18 +104,8 @@ templ LLMSettings(view LLMView) {
 				@ProviderPicker(view.ProviderOptions)
 			}
 		}
-		@components.SettingsDialog(profileDialogID, "LLM profile", "/web/settings/llm", view.ProfileEditor != nil) {
-			if view.ProfileEditor!=nil {
-				@view.ProfileEditor
-			} else {
-				@ProfileSetupForm(ProfileSetup{Action: newProfilePath, Connections: view.Connections})
-			}
-		}
 		<div class="settings-content">
 			@providersSection(view)
-			if len(view.Connections) > 0 {
-				@profilesSection(view)
-			}
 			if view.Harness != nil {
 				@harnessSection(*view.Harness)
 			}
@@ -164,10 +136,8 @@ templ providersSection(view LLMView) {
 			@llmEmpty(view.ProviderOptions)
 		} else {
 			<ul class="item-list" aria-label="Provider connections">
-				for _, g := range view.Groups {
-					if g.Connection.ID != "" {
-						@providerRow(g.Connection, view)
-					}
+				for _, c := range view.Connections {
+					@providerRow(c, view)
 				}
 			</ul>
 		}
@@ -260,125 +230,13 @@ templ providerMenu(c ProviderConnection, localOAuth bool) {
 				</a>
 			}
 			if !c.ChatGPT || c.Status!="Connected" {
-				@menuForm(path+"/remove", "Remove “"+c.Name+"”? Profiles that use it must be removed first.", true) {
+				@menuForm(path+"/remove", "Remove “"+c.Name+"”?", true) {
 					@trashIcon()
 					Remove connection
 				}
 			}
 		}
 	}
-}
-
-templ profilesSection(view LLMView) {
-	<section id="profiles" class="settings-section" aria-labelledby="profiles-title" tabindex="-1">
-		<header class="settings-section-header">
-			<div>
-				<h2 id="profiles-title" class="text-base font-semibold tracking-tight">Profiles</h2>
-				<p class="mt-1 text-sm text-muted-foreground">Optional presets let you customize thinking levels and choose a default model.</p>
-			</div>
-			<a
-				class="btn"
-				data-size="sm"
-				data-variant="outline"
-				href={ templ.SafeURL(newProfilePath) }
-				hx-get={ newProfilePath }
-				hx-target="#profile-form"
-				hx-swap="outerHTML"
-				data-dialog-open={ profileDialogID }
-			>
-				@plusIcon()
-				Add profile
-			</a>
-		</header>
-		if profileCount(view.Groups) == 0 {
-			<div class="settings-empty">
-				<h3 class="text-sm font-medium">No profiles yet</h3>
-				<p class="text-sm text-muted-foreground">
-					Choose a model in a session to save it here.
-				</p>
-			</div>
-		} else {
-			<div class="profile-toolbar" data-profile-toolbar hidden>
-				<label class="profile-search">
-					<span class="sr-only">Search profiles</span>
-					<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"></circle><path d="m15 15 5 5"></path></svg>
-					<input class="input w-full" type="search" placeholder="Search profiles or models" autocomplete="off" spellcheck="false" data-profile-search/>
-				</label>
-				<label>
-					<span class="sr-only">Provider</span>
-					<select class="select w-full" data-profile-filter="connection">
-						<option value="">All providers</option>
-						for _, g := range view.Groups {
-							if g.Connection.ID != "" && len(g.Profiles) > 0 {
-								<option value={ g.Connection.ID }>{ g.Connection.Name }</option>
-							}
-						}
-					</select>
-				</label>
-				<label>
-					<span class="sr-only">Model lab</span>
-					<select class="select w-full" data-profile-filter="lab">
-						<option value="">All labs</option>
-						for _, lab := range profileLabs(view.Groups) {
-							<option value={ lab }>{ lab }</option>
-						}
-					</select>
-				</label>
-				<label>
-					<span class="sr-only">Thinking</span>
-					<select class="select w-full" data-profile-filter="thinking">
-						<option value="">Any thinking</option>
-						<option value="supported">Thinking supported</option>
-						<option value="unsupported">No thinking</option>
-					</select>
-				</label>
-				<p class="profile-count" data-profile-count role="status" aria-live="polite"></p>
-			</div>
-			<div class="profile-groups">
-				for _, g := range view.Groups {
-					if len(g.Profiles) > 0 {
-						@profileGroup(g, view.Saved)
-					}
-				}
-				<p class="settings-empty text-sm text-muted-foreground" data-profile-none hidden>No profiles match. Change the search or filters.</p>
-			</div>
-		}
-	</section>
-}
-
-templ profileGroup(g ProviderGroup, saved string) {
-	<section class="profile-group" data-profile-group aria-label={ groupLabel(g.Connection) + " profiles" }>
-		<h3 class="profile-group-title">
-			@logoMark(g.Connection.Logo, g.Connection.Provider, "llm-logo-sm")
-			<span class="truncate">{ groupLabel(g.Connection) }</span>
-			<span class="profile-group-count" data-profile-group-count>{ strconv.Itoa(len(g.Profiles)) }</span>
-		</h3>
-		<ul class="item-list">
-			for _, p := range g.Profiles {
-				@profileRow(p, p.ID == saved)
-			}
-		</ul>
-	</section>
-}
-
-// profileDialogTrigger is an icon button that loads a profile form into the
-// dialog with HTMX and opens it. Without JavaScript it navigates to a page
-// that renders the dialog open.
-templ profileDialogTrigger(path, label string) {
-	<a
-		class="btn"
-		data-variant="ghost"
-		data-size="icon-sm"
-		href={ templ.SafeURL(path) }
-		hx-get={ path }
-		hx-target="#profile-form"
-		hx-swap="outerHTML"
-		data-dialog-open={ profileDialogID }
-		aria-label={ label }
-		title={ label }
-	>
-		{ children... }
-	</a>
 }
 
 // rowMenu is a row's overflow menu behind a vertical three-dot button. It
@@ -444,10 +302,6 @@ templ logoMark(logo Logo, label, class string) {
 	</span>
 }
 
-templ editIcon() {
-	<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-4-4L4 16z"></path><path d="m13.5 6.5 4 4"></path></svg>
-}
-
 templ starIcon() {
 	<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
 }
@@ -468,41 +322,12 @@ templ signOutIcon() {
 	<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4.5h3.5a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H14"></path><path d="M10 16.5 5.5 12 10 7.5"></path><path d="M5.5 12h10"></path></svg>
 }
 
-func groupLabel(c ProviderConnection) string {
-	if c.ID == "" {
-		return "Unavailable connection"
-	}
-	return c.Name
-}
-
 func connectionDetails(c ProviderConnection) string {
 	parts := []string{c.Provider}
 	if c.Method != "" {
 		parts = append(parts, c.Method)
 	}
 	return strings.Join(parts, " · ")
-}
-
-func profileCount(groups []ProviderGroup) int {
-	n := 0
-	for _, g := range groups {
-		n += len(g.Profiles)
-	}
-	return n
-}
-
-// profileLabs lists the model labs of the profiles, in order of first use.
-func profileLabs(groups []ProviderGroup) []string {
-	var labs []string
-	for _, g := range groups {
-		for _, p := range g.Profiles {
-			if p.Lab != "" && !slices.Contains(labs, p.Lab) {
-				labs = append(labs, p.Lab)
-			}
-		}
-	}
-	slices.Sort(labs)
-	return labs
 }
 
 templ ProviderPicker(options []ProviderOption) {

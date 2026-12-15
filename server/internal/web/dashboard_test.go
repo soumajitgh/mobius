@@ -19,6 +19,7 @@ func TestDashboardAndSidebar(t *testing.T) {
 		`href="/web/settings/llm" class="admin-nav-link" title="LLM configuration"`,
 		`href="/web/settings" class="admin-nav-link" title="More settings"`,
 		`aria-expanded="true" aria-label="Collapse sidebar"`,
+		`data-pair-toggle aria-expanded="true" aria-controls="sidebar-pair-body"`,
 	} {
 		expect(t, page, 200, want)
 	}
@@ -27,6 +28,9 @@ func TestDashboardAndSidebar(t *testing.T) {
 	}
 	if strings.Contains(page.Body.String(), `data-sidebar="collapsed"`) {
 		t.Fatal("sidebar rendered collapsed without the cookie")
+	}
+	if strings.Contains(page.Body.String(), `data-pair-collapsed`) {
+		t.Fatal("pairing QR card rendered collapsed without the cookie")
 	}
 	expect(t, f.request("GET", "/web/monitoring", f.first, nil, false), 200, `href="/web/monitoring" class="admin-nav-link" title="Monitoring" aria-current="page"`)
 
@@ -74,5 +78,21 @@ func TestDashboardAndSidebar(t *testing.T) {
 	expect(t, folded, 200, `aria-expanded="false" aria-label="Expand sidebar"`)
 	if strings.Contains(collapsed("junk").Body.String(), `data-sidebar="collapsed"`) {
 		t.Fatal("an unknown cookie value collapsed the sidebar")
+	}
+
+	pairCollapsed := func(value string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/web/", nil)
+		r.AddCookie(&http.Cookie{Name: "mobius_access", Value: f.first.token})
+		r.AddCookie(&http.Cookie{Name: "mobius_sidebar_pair", Value: value})
+		w := httptest.NewRecorder()
+		f.router.ServeHTTP(w, r)
+		return w
+	}
+	pairFolded := pairCollapsed("collapsed")
+	expect(t, pairFolded, 200, `id="sidebar-pairing-card" class="admin-sidebar-pair" aria-labelledby="sidebar-pair-title" data-pair-collapsed`)
+	expect(t, pairFolded, 200, `data-pair-toggle aria-expanded="false" aria-controls="sidebar-pair-body"`)
+	expect(t, pairFolded, 200, `id="sidebar-pair-body" class="admin-pair-body" hidden`)
+	if strings.Contains(pairCollapsed("junk").Body.String(), `data-pair-collapsed`) {
+		t.Fatal("an unknown cookie value collapsed the pairing QR card")
 	}
 }

@@ -183,8 +183,36 @@
     @apply flex items-center justify-between gap-1.5;
   }
 
+  .admin-pair-heading {
+    @apply min-w-0 flex-1;
+  }
+
+  .admin-pair-toggle {
+    @apply flex w-full cursor-pointer items-center gap-1 rounded-md py-0.5 text-left text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2;
+    outline-color: var(--sidebar-ring);
+  }
+
   .admin-pair-title {
-    @apply truncate text-xs font-medium text-muted-foreground;
+    @apply truncate text-xs font-medium text-inherit;
+  }
+
+  .admin-pair-chevron {
+    @apply size-3.5 shrink-0 fill-none stroke-current transition-transform duration-150;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .admin-sidebar-pair[data-pair-collapsed] .admin-pair-chevron {
+    transform: rotate(-90deg);
+  }
+
+  .admin-sidebar-pair[data-pair-collapsed] .admin-pair-refresh {
+    display: none;
+  }
+
+  .admin-pair-body:not([hidden]) {
+    @apply grid gap-2.5;
   }
 
   .admin-pair-qr-frame {
@@ -328,74 +356,6 @@
   /* Keeps a row's actions the same width when it has no menu. */
   .icon-slot {
     @apply grid size-8 place-items-center text-muted-foreground;
-  }
-
-  .profile-toolbar {
-    @apply grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_11rem_11rem_11rem_auto] lg:items-center;
-  }
-
-  .profile-search {
-    @apply relative block sm:col-span-2 lg:col-span-1;
-  }
-
-  .profile-search svg {
-    @apply pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 fill-none stroke-current text-muted-foreground;
-    stroke-width: 1.75;
-    stroke-linecap: round;
-  }
-
-  .profile-search > input.input {
-    padding-left: 2.25rem;
-  }
-
-  .profile-count {
-    @apply text-xs whitespace-nowrap text-muted-foreground sm:col-span-2 lg:col-span-1 lg:text-right;
-  }
-
-  .profile-groups {
-    @apply grid gap-5;
-  }
-
-  .profile-group {
-    @apply grid gap-2;
-  }
-
-  .profile-group-title {
-    @apply flex min-w-0 items-center gap-2 px-1 text-xs font-medium text-muted-foreground;
-  }
-
-  .profile-group-count {
-    @apply rounded-full bg-muted px-1.5 text-[0.6875rem] tabular-nums;
-  }
-
-  .profile-thinking {
-    @apply flex min-w-0 items-end gap-2;
-    grid-area: setting;
-  }
-
-  .profile-thinking-field {
-    @apply flex min-w-0 flex-1 items-center gap-3 md:block;
-  }
-
-  .profile-thinking .select {
-    @apply h-8 w-full text-xs;
-  }
-
-  .profile-thinking-label {
-    @apply text-xs text-muted-foreground md:sr-only;
-  }
-
-  /* thinking-slider.js shows its own label. */
-  .tslider-field .profile-thinking-label {
-    display: none;
-  }
-
-  .tslider-field > .tslider {
-    @apply flex-1;
-  }
-
-  .thinking-setting:not([hidden]) {
-    @apply grid gap-2;
   }
 
   .llm-logo {
@@ -3290,313 +3250,4 @@
 
 .settings-dialog-header h2 {
   @apply text-lg font-semibold tracking-tight;
-}
-
-.model-results:not([hidden]) {
-  @apply mt-1 overflow-y-auto overscroll-contain rounded-md border border-border bg-background p-1;
-  max-height: min(14rem, 32dvh);
-}
-
-.model-results [role="option"] {
-  @apply cursor-pointer rounded-sm px-2.5 py-2 text-sm wrap-anywhere;
-}
-
-.model-results [role="option"]:hover,
-.model-results [data-active] {
-  @apply bg-muted text-foreground;
-}
-
-
-
-/* Thinking level slider, drawn by thinking-slider.js over a hidden select.
-   --pos is the thumb's place along the track, from 0 to 1, and --tone the
-   level's colour, which warms as the level rises. Registering --tone lets
-   it fade from one level's colour to the next. */
-@property --tone {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: oklch(0.708 0 0);
-}
-
-.tslider {
-  --pos: 0;
-  --tone: oklch(0.708 0 0);
-  --spring: cubic-bezier(0.34, 1.5, 0.64, 1);
-  display: grid;
-  gap: 0.25rem;
-  min-width: 0;
-  width: 100%;
-  transition: --tone 320ms ease;
-}
-
-.tslider[data-level="default"] { --tone: oklch(0.78 0 0); }
-.tslider[data-level="low"] { --tone: oklch(0.77 0.11 230); }
-.tslider[data-level="medium"] { --tone: oklch(0.74 0.15 285); }
-.tslider[data-level="high"] { --tone: oklch(0.8 0.15 70); }
-.tslider[data-level="xhigh"] { --tone: oklch(0.71 0.19 32); }
-
-.tslider-head {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  min-height: 1rem;
-  padding-inline: 0.125rem;
-  font-size: 0.75rem;
-  line-height: 1rem;
-}
-
-.tslider-label {
-  color: var(--muted-foreground);
-}
-
-/* Both names share one cell while one slides out and the other in. */
-.tslider-value {
-  display: inline-grid;
-  margin-left: auto;
-  overflow: hidden;
-  font-weight: 500;
-  color: var(--tone);
-}
-
-.tslider-value-text {
-  grid-area: 1 / 1;
-  justify-self: end;
-  white-space: nowrap;
-}
-
-.tslider-check {
-  flex: none;
-  width: 0.875rem;
-  height: 0.875rem;
-  margin-right: -0.125rem;
-  fill: none;
-  stroke: var(--tone);
-  stroke-width: 2.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  opacity: 0;
-}
-
-.tslider-check path {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-}
-
-.tslider.is-saved .tslider-check {
-  animation: tslider-check-out 1.8s ease forwards;
-}
-
-.tslider.is-saved .tslider-check path {
-  animation: tslider-draw 420ms cubic-bezier(0.65, 0, 0.35, 1) 80ms forwards;
-}
-
-.tslider-control {
-  position: relative;
-  display: flex;
-  align-items: center;
-  height: 1.5rem;
-  padding-inline: 0.5rem;
-  border-radius: 9999px;
-  cursor: pointer;
-  outline: none;
-  touch-action: none;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.tslider-track {
-  position: relative;
-  width: 100%;
-  height: 0.375rem;
-}
-
-.tslider-rail {
-  position: absolute;
-  inset: 0;
-  border-radius: 9999px;
-  background: color-mix(in oklch, var(--foreground) 11%, transparent);
-}
-
-.tslider-fill {
-  position: absolute;
-  inset-block: 0;
-  left: 0;
-  width: calc(var(--pos) * 100%);
-  overflow: hidden;
-  border-radius: 9999px;
-  background: linear-gradient(90deg, color-mix(in oklch, var(--tone) 22%, transparent), var(--tone));
-  transition: width 480ms var(--spring);
-}
-
-/* A highlight sweeps the fill while the level saves. */
-.tslider-fill::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.45), transparent);
-  transform: translateX(-100%);
-  opacity: 0;
-}
-
-.tslider.is-saving .tslider-fill::after {
-  opacity: 1;
-  animation: tslider-sweep 900ms ease-in-out infinite;
-}
-
-.tslider-ticks {
-  position: absolute;
-  inset: 0;
-}
-
-.tslider-tick {
-  position: absolute;
-  top: 50%;
-  left: calc(var(--at) * 100%);
-  width: 0.3125rem;
-  height: 0.3125rem;
-  border-radius: 9999px;
-  background: color-mix(in oklch, var(--foreground) 32%, transparent);
-  transform: translate(-50%, -50%) scale(0.8);
-  transition:
-    background-color 240ms ease var(--delay, 0ms),
-    transform 360ms var(--spring) var(--delay, 0ms);
-}
-
-.tslider-tick.is-on {
-  background: color-mix(in oklch, var(--background) 70%, transparent);
-  transform: translate(-50%, -50%) scale(1);
-}
-
-.tslider-tick.is-current {
-  transform: translate(-50%, -50%) scale(0);
-}
-
-.tslider-thumb {
-  position: absolute;
-  top: 50%;
-  left: calc(var(--pos) * 100%);
-  width: 1rem;
-  height: 1rem;
-  border: 2px solid var(--tone);
-  border-radius: 9999px;
-  background: oklch(0.985 0 0);
-  box-shadow:
-    0 0 0 4px color-mix(in oklch, var(--tone) 20%, transparent),
-    0 2px 6px rgb(0 0 0 / 0.45);
-  transform: translate(-50%, -50%);
-  transition:
-    left 480ms var(--spring),
-    transform 200ms var(--spring),
-    box-shadow 240ms ease;
-}
-
-/* A ring spreads from the thumb when a level is set. */
-.tslider-thumb::after {
-  content: "";
-  position: absolute;
-  inset: -2px;
-  border: 2px solid var(--tone);
-  border-radius: inherit;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.tslider-thumb.is-pulsing::after {
-  animation: tslider-pulse 600ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.tslider-control:hover .tslider-thumb {
-  transform: translate(-50%, -50%) scale(1.12);
-}
-
-.tslider-control:focus-visible .tslider-thumb {
-  box-shadow:
-    0 0 0 4px color-mix(in oklch, var(--tone) 20%, transparent),
-    0 0 0 6px var(--ring);
-}
-
-/* The thumb follows the pointer exactly while dragged, then springs. */
-.tslider.is-dragging .tslider-control {
-  cursor: grabbing;
-}
-
-.tslider.is-dragging .tslider-thumb {
-  transform: translate(-50%, -50%) scale(1.25);
-  box-shadow:
-    0 0 0 7px color-mix(in oklch, var(--tone) 26%, transparent),
-    0 4px 12px rgb(0 0 0 / 0.5);
-  transition:
-    transform 200ms var(--spring),
-    box-shadow 240ms ease;
-}
-
-.tslider.is-dragging .tslider-fill {
-  transition: none;
-}
-
-.tslider.is-failed .tslider-control {
-  animation: tslider-shake 420ms ease;
-}
-
-.tslider.is-failed .tslider-value {
-  color: var(--destructive);
-}
-
-/* Models without thinking levels get a flat, dashed track. */
-.tslider.is-unsupported .tslider-control {
-  cursor: default;
-}
-
-.tslider.is-unsupported .tslider-value {
-  color: var(--muted-foreground);
-  font-weight: 400;
-}
-
-.tslider.is-unsupported .tslider-rail {
-  background: repeating-linear-gradient(90deg, color-mix(in oklch, var(--foreground) 14%, transparent) 0 4px, transparent 4px 8px);
-}
-
-.tslider.is-unsupported :is(.tslider-fill, .tslider-thumb, .tslider-ticks) {
-  display: none;
-}
-
-@keyframes tslider-pulse {
-  from { opacity: 0.7; transform: scale(1); }
-  to { opacity: 0; transform: scale(2.6); }
-}
-
-@keyframes tslider-draw {
-  to { stroke-dashoffset: 0; }
-}
-
-@keyframes tslider-check-out {
-  0% { opacity: 0; transform: scale(0.5); }
-  12% { opacity: 1; transform: scale(1); }
-  78% { opacity: 1; transform: scale(1); }
-  100% { opacity: 0; transform: scale(1); }
-}
-
-@keyframes tslider-sweep {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(100%); }
-}
-
-@keyframes tslider-shake {
-  0%, 100% { transform: translateX(0); }
-  20% { transform: translateX(-4px); }
-  40% { transform: translateX(4px); }
-  60% { transform: translateX(-3px); }
-  80% { transform: translateX(2px); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tslider,
-  .tslider * {
-    transition: none !important;
-  }
-
-  .tslider *,
-  .tslider *::after {
-    animation-duration: 1ms !important;
-    animation-iteration-count: 1 !important;
-  }
 }
