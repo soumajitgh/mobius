@@ -51,6 +51,7 @@ import { BrowserDock, BrowserViewer } from "./browser-dock";
 import { lastBrowserAction } from "./browser-state";
 import { ChangesTab } from "./changes-tab";
 import { ChatItemRow, PermissionCard, ToolGroup } from "./chat-items";
+import { rankCommands, type CommandRankingContext } from "./command-ranking";
 import { CommandsSheet } from "./commands-sheet";
 import { FilePickerSheet } from "./file-picker-sheet";
 import type {
@@ -307,6 +308,30 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
   const commands = useMemo<readonly SessionCommand[]>(
     () => commandsQuery.data?.commands ?? [],
     [commandsQuery.data?.commands],
+  );
+
+  const transcriptLength = transcript.items.length;
+  const changedFileCount = totals?.file_count ?? 0;
+  const rankingContext = useMemo<CommandRankingContext | null>(
+    () =>
+      sessionHarnessKind !== undefined
+        ? {
+            harnessKind: sessionHarnessKind,
+            projectId: sessionProjectId ?? "",
+            transcriptLength,
+            changedFileCount,
+          }
+        : null,
+    [sessionHarnessKind, sessionProjectId, transcriptLength, changedFileCount],
+  );
+  // A draft that is only `/query` filters commands inline above the composer.
+  const slashQuery = /^\/(\S*)$/.exec(draft)?.[1];
+  const commandSuggestions = useMemo(
+    () =>
+      slashQuery === undefined || !rankingContext
+        ? null
+        : rankCommands(commands, commandUsage, rankingContext, slashQuery),
+    [slashQuery, commands, commandUsage, rankingContext],
   );
 
   const transcriptTools = useMemo<TranscriptToolSignal[]>(() => {
@@ -913,6 +938,9 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
                   )
                 }
                 commands={commands}
+                commandSuggestions={commandSuggestions}
+                commandsLoading={commandsQuery.isPending}
+                commandsFailed={commandsQuery.isError}
                 reviewing={screen === "changes"}
                 session={session}
                 profiles={profilesQuery.data?.profiles ?? []}
@@ -922,6 +950,9 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
                 hapticsEnabled={haptics}
                 onOpenFilePicker={() => setFilePickerOpen(true)}
                 onOpenCommands={() => setCommandsOpen(true)}
+                onSelectCommand={(command) =>
+                  handleSelectCommand(command, false)
+                }
                 onPickPhotos={handlePickPhotos}
                 onTakePhoto={handleTakePhoto}
                 onSend={handleSend}
@@ -1001,7 +1032,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
         hapticsEnabled={haptics}
       />
 
-      {session ? (
+      {session && rankingContext ? (
         <>
           <FilePickerSheet
             isOpen={filePickerOpen}
@@ -1023,12 +1054,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
             onClose={() => setCommandsOpen(false)}
             commands={commands}
             usage={commandUsage}
-            rankingContext={{
-              harnessKind: session.harness_kind,
-              projectId: session.project_id,
-              transcriptLength: transcript.items.length,
-              changedFileCount: totals?.file_count ?? 0,
-            }}
+            rankingContext={rankingContext}
             isPending={commandsQuery.isPending}
             error={commandsQuery.error}
             canRunImmediately={
