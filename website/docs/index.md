@@ -6,6 +6,8 @@ The dashboard is available at `/web/` after you sign in. Create projects and ses
 
 For setup instructions and source code, see the [Mobius repository](https://github.com/soumajitgh/mobius#quick-start).
 
+To give a project's sessions the runtimes and system packages its repository needs, [install a toolchain](./guides/toolchain.md) or [use a project sandbox image](./guides/sandbox-image.md).
+
 When you build a screen for the Expo app, the [mobile design guide](./design/mobile.md) covers layout, controls, accessibility and how to handle loading and offline states.
 
 ## Build on the API

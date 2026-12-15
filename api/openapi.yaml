@@ -671,6 +671,26 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
 
+  /api/v1/sandbox-images:
+    get:
+      operationId: listSandboxImages
+      tags: [Projects]
+      summary: List sandbox images
+      description: >-
+        Lists the sandbox images the server administrator configured in
+        MOBIUS_SANDBOX_IMAGES, which a project can choose instead of the Mobius
+        base image. The list is empty when none are configured.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Configured sandbox images.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SandboxImageList"
+        default:
+          $ref: "#/components/responses/Problem"
+
   /api/v1/harness/default:
     get:
       operationId: getDefaultHarness
@@ -1630,6 +1650,7 @@ components:
         - repository_url
         - default_branch
         - setup_instructions
+        - sandbox_image
         - starred
         - session_count
         - last_activity_at
@@ -1652,6 +1673,11 @@ components:
         setup_instructions:
           type: string
           description: Instructions the agent follows to set up the workspace.
+        sandbox_image:
+          type: string
+          description: >-
+            Name of the sandbox image the project's sessions run, from
+            GET /api/v1/sandbox-images; empty for the Mobius base image.
         starred:
           type: boolean
           description: True when the project is pinned to the top of project lists.
@@ -2560,6 +2586,12 @@ components:
         setup_instructions:
           type: string
           maxLength: 8000
+        sandbox_image:
+          type: string
+          maxLength: 63
+          description: >-
+            Name of a sandbox image from GET /api/v1/sandbox-images. Omit it, or
+            send an empty string, for the Mobius base image.
     UpdateProjectInput:
       type: object
       additionalProperties: false
@@ -2580,6 +2612,13 @@ components:
         setup_instructions:
           type: string
           maxLength: 8000
+        sandbox_image:
+          type: string
+          maxLength: 63
+          description: >-
+            Name of a sandbox image from GET /api/v1/sandbox-images, or an empty
+            string for the Mobius base image. It applies to each session the
+            next time its sandbox starts.
         starred:
           type: boolean
           description: Stars or unstars the project.
@@ -2614,6 +2653,30 @@ components:
         login:
           type: string
           description: Account the token belongs to, when connected.
+    SandboxImageList:
+      type: object
+      required: [images]
+      properties:
+        images:
+          type: array
+          description: Configured sandbox images, ordered by name.
+          items:
+            $ref: "#/components/schemas/SandboxImage"
+    SandboxImage:
+      type: object
+      required: [name, reference, available]
+      properties:
+        name:
+          type: string
+          description: Name a project sets as sandbox_image.
+        reference:
+          type: string
+          description: Docker image reference the server runs for this name.
+        available:
+          type: boolean
+          description: >-
+            True when the image is on the server's Docker host and built from
+            the Mobius base image, so sessions can start with it.
     GitSourceList:
       type: object
       required: [sources]

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,10 +19,21 @@ import (
 )
 
 const (
-	ManagedLabel       = "mobius.managed"
+	ManagedLabel = "mobius.managed"
+	// LayoutLabel records the mounts and environment a container was created
+	// with. A container of another layout is replaced, not repaired: Docker
+	// fixes both when it creates a container.
+	LayoutLabel = "mobius.sandbox.layout"
+	Layout      = "2"
+
 	workspaceTarget    = "/workspace"
 	sessionStateTarget = "/var/lib/mobius-session"
-	fallbackUserID     = 10001
+	// toolsTarget is the project's tool cache: mise, rustup and Cargo keep
+	// the toolchains they install there, so every session of the project
+	// reuses them.
+	toolsTarget    = "/var/lib/mobius-tools"
+	fallbackUserID = 10001
+	defaultPath    = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 )
 
 var (
@@ -34,7 +46,10 @@ type ContainerSpec struct {
 	ImageID      string
 	Workspace    string
 	SessionState string
-	Labels       map[string]string
+	// Tools is the project's tool cache, mounted at /var/lib/mobius-tools.
+	// It is optional.
+	Tools  string
+	Labels map[string]string
 	// NanoCPUs and MemoryBytes cap the container's CPU and memory; 0 leaves
 	// the resource uncapped. PIDs must be positive.
 	NanoCPUs    int64
@@ -73,29 +88,32 @@ func (b *Backend) Create(ctx context.Context, spec ContainerSpec) error {
 	if err != nil {
 		return err
 	}
-	mounts := []mount.Mount{{
-		Type: mount.TypeBind, Source: workspace, Target: workspaceTarget,
-		BindOptions: &mount.BindOptions{NonRecursive: true},
-	}}
-	if spec.SessionState != "" {
-		stateDir, stateUser, err := b.workspace(spec.SessionState)
-		if err != nil {
-			return fmt.Errorf("session state: %w", err)
-		}
-		if stateUser != user {
-			return fmt.Errorf("session state owner %s differs from workspace owner %s", stateUser, user)
-		}
+	binds, err := b.binds(spec, workspace, user)
+	if err != nil {
+		return err
+	}
+	mounts := make([]mount.Mount, 0, len(binds))
+	for _, bind := range binds {
 		mounts = append(mounts, mount.Mount{
-			Type: mount.TypeBind, Source: stateDir, Target: sessionStateTarget,
+			Type: mount.TypeBind, Source: bind.source, Target: bind.target,
 			BindOptions: &mount.BindOptions{NonRecursive: true},
 		})
 	}
+	var imageEnv []string
+	if img.Config != nil {
+		imageEnv = img.Config.Env
+	}
+	labels := maps.Clone(spec.Labels)
+	if labels == nil {
+		labels = map[string]string{}
+	}
+	labels[LayoutLabel] = Layout
 
 	_, err = b.client.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Name: spec.Name,
 		Config: &container.Config{
-			Image: spec.ImageID, User: user, WorkingDir: workspaceTarget, Labels: spec.Labels,
-			Env: []string{"HOME=/workspace"},
+			Image: spec.ImageID, User: user, WorkingDir: workspaceTarget, Labels: labels,
+			Env: environment(spec, imageEnv),
 		},
 		HostConfig: &container.HostConfig{
 			NetworkMode:   "bridge",
@@ -145,16 +163,9 @@ func (b *Backend) Verify(ctx context.Context, id string, spec ContainerSpec) err
 	if err != nil {
 		return err
 	}
-	wantMounts := []struct{ source, target string }{{workspace, workspaceTarget}}
-	if spec.SessionState != "" {
-		stateDir, stateUser, err := b.workspace(spec.SessionState)
-		if err != nil {
-			return fmt.Errorf("session state: %w", err)
-		}
-		if stateUser != user {
-			return fmt.Errorf("session state owner %s differs from workspace owner %s", stateUser, user)
-		}
-		wantMounts = append(wantMounts, struct{ source, target string }{stateDir, sessionStateTarget})
+	wantMounts, err := b.binds(spec, workspace, user)
+	if err != nil {
+		return err
 	}
 	cur, err := b.inspect(ctx, id)
 	if err != nil {
@@ -197,6 +208,67 @@ func (b *Backend) Verify(ctx context.Context, id string, spec ContainerSpec) err
 		}
 	}
 	return nil
+}
+
+// bind is a host directory mounted into a session container.
+type bind struct{ source, target string }
+
+// binds resolves the directories a container mounts: the workspace, then the
+// session state and the tool cache when the spec has them. Each must belong to
+// the workspace's owner, who runs the container.
+func (b *Backend) binds(spec ContainerSpec, workspace, user string) ([]bind, error) {
+	out := []bind{{workspace, workspaceTarget}}
+	for _, extra := range []struct{ path, target, label string }{
+		{spec.SessionState, sessionStateTarget, "session state"},
+		{spec.Tools, toolsTarget, "tool cache"},
+	} {
+		if extra.path == "" {
+			continue
+		}
+		dir, owner, err := b.workspace(extra.path)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", extra.label, err)
+		}
+		if owner != user {
+			return nil, fmt.Errorf("%s owner %s differs from workspace owner %s", extra.label, owner, user)
+		}
+		out = append(out, bind{dir, extra.target})
+	}
+	return out, nil
+}
+
+// environment is what every process in the container starts with. HOME is
+// the session's persistent home, which the harnesses also use, so nothing a
+// tool keeps in its home lands in the repository clone. With a tool cache,
+// mise's shims come first on the image's own PATH, so a project image that
+// extends PATH keeps its tools, and a shim with no version pinned for the
+// directory runs the image's own copy of the tool.
+func environment(spec ContainerSpec, imageEnv []string) []string {
+	home := workspaceTarget
+	if spec.SessionState != "" {
+		home = sessionStateTarget + "/home"
+	}
+	env := []string{"HOME=" + home}
+	if spec.Tools == "" {
+		return env
+	}
+	path := defaultPath
+	for _, kv := range imageEnv {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok && v != "" {
+			path = v
+		}
+	}
+	return append(env,
+		"PATH="+toolsTarget+"/mise/shims:"+path,
+		"MISE_DATA_DIR="+toolsTarget+"/mise",
+		"MISE_CACHE_DIR="+toolsTarget+"/cache",
+		// The sandbox runs the repository's code anyway; trusting its
+		// mise.toml lets mise read it without a prompt.
+		"MISE_TRUSTED_CONFIG_PATHS="+workspaceTarget,
+		"MISE_YES=1",
+		"RUSTUP_HOME="+toolsTarget+"/rustup",
+		"CARGO_HOME="+toolsTarget+"/cargo",
+	)
 }
 
 func (b *Backend) Start(ctx context.Context, id string) error {

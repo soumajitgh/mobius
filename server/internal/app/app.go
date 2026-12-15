@@ -111,7 +111,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if err != nil {
 		return err
 	}
-	sandboxes, err := sandbox.New(db.Pool, workspace, engine, cfg.SandboxLimits)
+	sandboxes, err := sandbox.New(db.Pool, workspace, engine, cfg.SandboxLimits, cfg.SandboxImages)
 	if err != nil {
 		return err
 	}
@@ -153,6 +153,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	llmService.ClearSessionModel = sessions.ClearSessionModel
 	projectServices.Sessions = sessions
 	projectServices.Conversations = sessions
+	projectServices.Images = sandboxes
 
 	// The collector only reads host counters and Docker stats; it never runs commands.
 	collector := metrics.New(metrics.Options{

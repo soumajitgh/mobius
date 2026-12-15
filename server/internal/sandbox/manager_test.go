@@ -27,7 +27,7 @@ func managers(t *testing.T, db *sql.DB, dir string, engine *docker.Backend) (pro
 	check(t, err)
 	workspace, err := project.NewWorkspace(dir)
 	check(t, err)
-	sandboxes, err := sandbox.New(db, workspace, engine, sandbox.DefaultLimits())
+	sandboxes, err := sandbox.New(db, workspace, engine, sandbox.DefaultLimits(), nil)
 	check(t, err)
 	return projects, sandboxes, workspace
 }

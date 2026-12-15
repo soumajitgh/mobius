@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -153,6 +154,9 @@ func (m *Manager) startHost(ctx context.Context, s Session, launch protocol.Star
 	if err := m.runtime.EnsureSessionRunning(ctx, s.ProjectID, s.ID); err != nil {
 		return nil, protocol.Event{}, m.hostProblem(ctx, s, hostExit{err: err}, "start")
 	}
+	if problem := m.installToolchain(ctx, s); problem != "" {
+		return nil, protocol.Event{}, problem
+	}
 	if problem := m.runSetupScript(ctx, s); problem != "" {
 		return nil, protocol.Event{}, problem
 	}
@@ -242,6 +246,8 @@ func (m *Manager) hostProblem(ctx context.Context, s Session, exit hostExit, dur
 		return "The harness stopped: " + exit.failure
 	case errors.Is(exit.err, sandbox.ErrNoBaseImage):
 		return "The sandbox image " + sandbox.BaseImageTag + " is missing. Build it with make sandbox-base, or pull it with make sandbox-base-pull."
+	case errors.As(exit.err, new(*sandbox.ImageError)):
+		return imageProblem(exit.err)
 	case m.ctx.Err() != nil:
 		return "The server stopped while the harness was running."
 	case errors.Is(ctx.Err(), context.DeadlineExceeded) && during == "start":
@@ -344,9 +350,115 @@ func (m *Manager) prepareWorkspace(ctx context.Context, s Session) string {
 	return ""
 }
 
-// setupScript runs the repository's .mobius/setup.sh once per container. A
-// stopped container keeps what the script set up; a container replaced by a
-// newer base image runs it again.
+// imageProblem explains why the project's sandbox image cannot run.
+func imageProblem(err error) string {
+	var e *sandbox.ImageError
+	errors.As(err, &e)
+	switch {
+	case errors.Is(err, sandbox.ErrImageNotConfigured):
+		return fmt.Sprintf("The project's sandbox image %q is not configured on this server. Choose another image for the project, or add it to MOBIUS_SANDBOX_IMAGES.", e.Name)
+	case errors.Is(err, sandbox.ErrImageMissing):
+		return fmt.Sprintf("The project's sandbox image %s is missing. Build or pull it on the server's Docker host.", e.Reference)
+	default:
+		return fmt.Sprintf("The project's sandbox image %s is not built from %s. Rebuild it FROM %s.", e.Reference, sandbox.BaseImageTag, sandbox.BaseImageTag)
+	}
+}
+
+// toolchainFiles are the files in a repository's root that pin tools for
+// mise: its configuration files, and asdf's .tool-versions. mise also reads
+// every .toml file in .config/mise/conf.d.
+var toolchainFiles = []string{
+	"mise.toml", ".mise.toml", "mise.local.toml", ".mise.local.toml",
+	".config/mise.toml", ".config/mise/config.toml", "mise/config.toml", ".mise/config.toml",
+	".tool-versions",
+}
+
+// pinsToolchain reports whether the clone in wsDir pins tools for mise.
+func pinsToolchain(wsDir string) bool {
+	regular := func(path string) bool {
+		info, err := os.Lstat(path)
+		return err == nil && info.Mode().IsRegular()
+	}
+	for _, name := range toolchainFiles {
+		if regular(filepath.Join(wsDir, filepath.FromSlash(name))) {
+			return true
+		}
+	}
+	matches, _ := filepath.Glob(filepath.Join(wsDir, ".config", "mise", "conf.d", "*.toml"))
+	return slices.ContainsFunc(matches, regular)
+}
+
+// toolchainScript installs the tools the repository pins into the project's
+// tool cache. mise skips tools already installed, so it runs at every start:
+// a pin the agent changed since the last start installs then. An image
+// without mise exits 127.
+const toolchainScript = `command -v mise >/dev/null 2>&1 || exit 127
+cd /workspace && exec mise install`
+
+// installToolchain runs mise install in the session's container when the
+// repository pins tools. Sessions of one project install one at a time: they
+// share the tool cache, and concurrent installs of one tool can fail.
+func (m *Manager) installToolchain(ctx context.Context, s Session) string {
+	if m.workspace == nil {
+		return ""
+	}
+	wsDir := m.workspace.SessionWorkspace(s.ProjectID, s.ID)
+	if wsDir == "" || !pinsToolchain(wsDir) {
+		return ""
+	}
+	unlock, err := m.toolchains.lock(ctx, s.ProjectID)
+	if err != nil {
+		return fmt.Sprintf("The toolchain install (mise install) did not finish within %s. Start the session again to continue it.", startTimeout)
+	}
+	defer unlock()
+	var stderr tail
+	code, err := m.runtime.ExecSession(ctx, s.ProjectID, s.ID, []string{"bash", "-c", toolchainScript}, nil, io.Discard, &stderr)
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return fmt.Sprintf("The toolchain install (mise install) did not finish within %s. Start the session again to continue it.", startTimeout)
+	case err != nil:
+		m.logger.Warnw("run mise install", "session", s.ID, "project", s.ProjectID, "error", err)
+		return "The toolchain install (mise install) could not be run."
+	case code == 127:
+		return "The sandbox image has no mise, so it cannot install the toolchain the repository pins. Rebuild it with make sandbox-base, and rebuild any project image FROM it."
+	case code != 0 && stderr.String() != "":
+		return fmt.Sprintf("The toolchain install (mise install) exited with code %d: %s", code, stderr.String())
+	case code != 0:
+		return fmt.Sprintf("The toolchain install (mise install) exited with code %d.", code)
+	}
+	return ""
+}
+
+// projectLocks serializes work per project. Its zero value is ready to use.
+type projectLocks struct {
+	mu    sync.Mutex
+	locks map[string]chan struct{}
+}
+
+// lock waits for the project's lock, or until ctx ends.
+func (l *projectLocks) lock(ctx context.Context, projectID string) (func(), error) {
+	l.mu.Lock()
+	if l.locks == nil {
+		l.locks = map[string]chan struct{}{}
+	}
+	held, ok := l.locks[projectID]
+	if !ok {
+		held = make(chan struct{}, 1)
+		l.locks[projectID] = held
+	}
+	l.mu.Unlock()
+	select {
+	case held <- struct{}{}:
+		return func() { <-held }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// setupScript runs the repository's .mobius/setup.sh once per container, with
+// the session's home as HOME and the project's toolchain on PATH. A stopped
+// container keeps what the script set up; a container replaced by a newer
+// image runs it again.
 const setupScript = `marker=/tmp/.mobius-setup-done
 [ -e "$marker" ] && exit 0
 bash /workspace/.mobius/setup.sh && touch "$marker"`

@@ -36,7 +36,7 @@ func New(ctx context.Context, db *sql.DB, projectsDir string) (Manager, error) {
 func (m *manager) Create(ctx context.Context, req CreateRequest) (_ *Project, err error) {
 	p := &Project{
 		Name: req.Name, Description: req.Description, RepositoryURL: req.RepositoryURL,
-		DefaultBranch: req.DefaultBranch, SetupInstructions: req.SetupInstructions,
+		DefaultBranch: req.DefaultBranch, SetupInstructions: req.SetupInstructions, SandboxImage: req.SandboxImage,
 	}
 	if err := p.validate(); err != nil {
 		return nil, err
@@ -108,7 +108,7 @@ func (m *manager) Update(ctx context.Context, id string, req UpdateRequest) erro
 	}{
 		{&p.Name, req.Name}, {&p.Description, req.Description},
 		{&p.RepositoryURL, req.RepositoryURL}, {&p.DefaultBranch, req.DefaultBranch},
-		{&p.SetupInstructions, req.SetupInstructions},
+		{&p.SetupInstructions, req.SetupInstructions}, {&p.SandboxImage, req.SandboxImage},
 	} {
 		if field.src != nil {
 			*field.dst = *field.src

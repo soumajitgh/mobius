@@ -58,6 +58,24 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     && tar -xzf "/tmp/${tarball}" --strip-components=1 -C /opt/mobius/openvscode-server \
     && rm -f "/tmp/${tarball}"
 
+# Download pinned mise for the target architecture and verify its SHA-256
+# digest. Sessions install the toolchains a repository pins in mise.toml or
+# .tool-versions with it, into the project's tool cache.
+FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS mise
+ARG TARGETARCH
+ARG MISE_VERSION=2026.12.8
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && case "$TARGETARCH" in \
+        amd64) arch="x64"; sha="c2857f0ac537563ddd883127d8f7f8278d9cce7bf3705559eb4bf19ff7116b1d" ;; \
+        arm64) arch="arm64"; sha="75b611916d658173af128abce62c8b9ed1614e1e902d65b036098db0366f6b8b" ;; \
+        *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL "https://github.com/jdx/mise/releases/download/v${MISE_VERSION}/mise-v${MISE_VERSION}-linux-${arch}" -o /usr/local/bin/mise \
+    && echo "${sha}  /usr/local/bin/mise" | sha256sum -c - \
+    && chmod 0755 /usr/local/bin/mise
+
 # Cross-compile the runner natively instead of emulating Go for each platform.
 FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine3.23@sha256:f70850ef6ce341e8b6427f677049145d63c0b7ce002d4d7e3d464828b1b96dcd AS build
 ARG TARGETOS TARGETARCH
@@ -92,6 +110,7 @@ COPY --from=codex /opt/mobius/codex-acp /opt/mobius/codex-acp
 COPY --from=claude /opt/mobius/claude-acp /opt/mobius/claude-acp
 COPY --from=browser /opt/mobius/browser /opt/mobius/browser
 COPY --from=editor /opt/mobius/openvscode-server /opt/mobius/openvscode-server
+COPY --from=mise /usr/local/bin/mise /usr/local/bin/mise
 # Serve the binary's own interpreter path (/lib/ld-musl-<arch>.so.1) and point
 # musl's loader at the bundled C++ runtime instead of Ubuntu's glibc libraries.
 RUN set -- /opt/mobius/opencode/ld-musl-*.so.1 \
@@ -111,9 +130,12 @@ RUN set -- /opt/mobius/opencode/ld-musl-*.so.1 \
 COPY --from=build /src/server/internal/runner/licenses/ /usr/share/licenses/mobius/
 COPY docker/base/mobius-prompt.sh /etc/profile.d/mobius-prompt.sh
 EXPOSE 8081
+# Mobius runs a project's own sandbox image only when it carries this label,
+# which images built FROM this one inherit.
+LABEL mobius.sandbox.base="v1"
 USER mobius
 WORKDIR /workspace
-RUN opencode --version && codex-acp --version && codex --version && claude-acp --version && claude --version && /opt/mobius/browser/chromium --version && /opt/mobius/openvscode-server/bin/openvscode-server --version
+RUN opencode --version && codex-acp --version && codex --version && claude-acp --version && claude --version && /opt/mobius/browser/chromium --version && /opt/mobius/openvscode-server/bin/openvscode-server --version && mise --version
 ENTRYPOINT ["/mobius-runner"]
 
 HEALTHCHECK --interval=10s --timeout=3s CMD ["/mobius-runner","healthcheck"]

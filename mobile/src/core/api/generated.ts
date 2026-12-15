@@ -427,6 +427,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sandbox-images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List sandbox images
+         * @description Lists the sandbox images the server administrator configured in MOBIUS_SANDBOX_IMAGES, which a project can choose instead of the Mobius base image. The list is empty when none are configured.
+         */
+        get: operations["listSandboxImages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/harness/default": {
         parameters: {
             query?: never;
@@ -990,6 +1010,8 @@ export interface components {
             default_branch: string;
             /** @description Instructions the agent follows to set up the workspace. */
             setup_instructions: string;
+            /** @description Name of the sandbox image the project's sessions run, from GET /api/v1/sandbox-images; empty for the Mobius base image. */
+            sandbox_image: string;
             /** @description True when the project is pinned to the top of project lists. */
             starred: boolean;
             /** @description Number of sessions in the project. */
@@ -1431,6 +1453,8 @@ export interface components {
             repository_url?: string;
             default_branch?: string;
             setup_instructions?: string;
+            /** @description Name of a sandbox image from GET /api/v1/sandbox-images. Omit it, or send an empty string, for the Mobius base image. */
+            sandbox_image?: string;
         };
         UpdateProjectInput: {
             name?: string;
@@ -1438,6 +1462,8 @@ export interface components {
             repository_url?: string;
             default_branch?: string;
             setup_instructions?: string;
+            /** @description Name of a sandbox image from GET /api/v1/sandbox-images, or an empty string for the Mobius base image. It applies to each session the next time its sandbox starts. */
+            sandbox_image?: string;
             /** @description Stars or unstars the project. */
             starred?: boolean;
         };
@@ -1458,6 +1484,18 @@ export interface components {
             default?: boolean;
             /** @description Account the token belongs to, when connected. */
             login?: string;
+        };
+        SandboxImageList: {
+            /** @description Configured sandbox images, ordered by name. */
+            images: components["schemas"]["SandboxImage"][];
+        };
+        SandboxImage: {
+            /** @description Name a project sets as sandbox_image. */
+            name: string;
+            /** @description Docker image reference the server runs for this name. */
+            reference: string;
+            /** @description True when the image is on the server's Docker host and built from the Mobius base image, so sessions can start with it. */
+            available: boolean;
         };
         GitSourceList: {
             sources: components["schemas"]["GitSource"][];
@@ -2347,6 +2385,27 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSandboxImages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Configured sandbox images. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxImageList"];
+                };
             };
             default: components["responses"]["Problem"];
         };

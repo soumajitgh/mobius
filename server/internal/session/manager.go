@@ -137,6 +137,9 @@ type Manager struct {
 	terminalSeq map[string]int
 	termGrace   time.Duration
 
+	// toolchains serializes toolchain installs per project.
+	toolchains projectLocks
+
 	// browserMu guards browsers, the sessions whose browser runs, and
 	// browserHubs, each session's live browser view.
 	browserMu    sync.Mutex

@@ -193,3 +193,30 @@ func TestLoadDevAutolink(t *testing.T) {
 		t.Fatalf("production true = %v, %v", cfg.DevAutolink, err)
 	}
 }
+
+func TestLoadSandboxImages(t *testing.T) {
+	load := func(images string) (Config, error) {
+		values := map[string]string{
+			"MOBIUS_SECRET_TOKEN":   base64.StdEncoding.EncodeToString(make([]byte, 32)),
+			"MOBIUS_DATA_DIR":       t.TempDir(),
+			"MOBIUS_SANDBOX_IMAGES": images,
+		}
+		return Load(func(k string) (string, bool) { v, ok := values[k]; return v, ok })
+	}
+	if cfg, err := load(""); err != nil || len(cfg.SandboxImages) != 0 {
+		t.Fatalf("default = %v, %v", cfg.SandboxImages, err)
+	}
+	cfg, err := load(`{"ruby":"registry.example.com/team/mobius-ruby:3.3","jdk-21":"mobius-jdk"}`)
+	if err != nil || len(cfg.SandboxImages) != 2 || cfg.SandboxImages["ruby"] != "registry.example.com/team/mobius-ruby:3.3" {
+		t.Fatalf("images = %v, %v", cfg.SandboxImages, err)
+	}
+	for _, bad := range []string{
+		`["ruby"]`, `{"ruby":1}`, `{"ruby":"a"} {}`, `{"Ruby":"mobius-ruby"}`, `{"-ruby":"mobius-ruby"}`,
+		`{"ruby":""}`, `{"ruby":" mobius-ruby"}`, `{"ruby":"Not A Reference"}`,
+		`{"` + strings.Repeat("a", 64) + `":"mobius-ruby"}`,
+	} {
+		if _, err := load(bad); err == nil || !strings.Contains(err.Error(), "MOBIUS_SANDBOX_IMAGES") {
+			t.Errorf("load(%s) = %v", bad, err)
+		}
+	}
+}
