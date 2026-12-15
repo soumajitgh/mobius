@@ -919,3 +919,58 @@ func TestSessionHarness(t *testing.T) {
 		t.Fatalf("POST default = %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestDefaultHarnessAndProfile(t *testing.T) {
+	f := newSessionsFixture(t)
+
+	var harness api.DefaultHarness
+	rec := f.do("GET", "/api/v1/harness/default", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET harness = %d %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &harness); err != nil || harness.HarnessKind != api.Opencode {
+		t.Fatalf("default harness = %+v, %v", harness, err)
+	}
+	for _, body := range []string{`{"harness_kind":"unknown"}`, `{}`, `{"harness_kind":"codex","extra":1}`} {
+		if rec := f.do("PUT", "/api/v1/harness/default", body); rec.Code != http.StatusBadRequest {
+			t.Fatalf("PUT harness %s = %d %s, want 400", body, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := f.do("PUT", "/api/v1/harness/default", `{"harness_kind":"claude"}`); rec.Code != http.StatusNoContent {
+		t.Fatalf("PUT harness = %d %s", rec.Code, rec.Body.String())
+	}
+	_ = json.Unmarshal(f.do("GET", "/api/v1/harness/default", "").Body.Bytes(), &harness)
+	if harness.HarnessKind != api.Claude {
+		t.Fatalf("saved harness = %+v", harness)
+	}
+
+	for _, test := range []struct {
+		body string
+		code int
+	}{
+		{`{"id":"missing"}`, http.StatusNotFound},
+		{`{"id":"../bad"}`, http.StatusBadRequest},
+		{`{}`, http.StatusBadRequest},
+	} {
+		if rec := f.do("PUT", "/api/v1/llm-profiles/default", test.body); rec.Code != test.code {
+			t.Fatalf("PUT profile %s = %d %s, want %d", test.body, rec.Code, rec.Body.String(), test.code)
+		}
+	}
+	if rec := f.do("PUT", "/api/v1/llm-profiles/default", `{"id":"prof-mini"}`); rec.Code != http.StatusNoContent {
+		t.Fatalf("PUT profile = %d %s", rec.Code, rec.Body.String())
+	}
+	var profiles api.LLMProfileList
+	_ = json.Unmarshal(f.do("GET", "/api/v1/llm-profiles", "").Body.Bytes(), &profiles)
+	for _, p := range profiles.Profiles {
+		if p.IsDefault != (p.Id == "prof-mini") {
+			t.Fatalf("%s is_default = %v after setting prof-mini", p.Id, p.IsDefault)
+		}
+	}
+
+	req := httptest.NewRequest("PUT", "/api/v1/harness/default", strings.NewReader(`{"harness_kind":"codex"}`))
+	rec = httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("PUT harness without token = %d, want 401", rec.Code)
+	}
+}

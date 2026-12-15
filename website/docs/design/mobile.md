@@ -41,6 +41,8 @@ Prefer spacing and a single divider between neighbors. Repeated folder or chat g
 | Change a boolean immediately | One accessible switch. The row and switch share the same action and state. | Haptic feedback |
 | Select one of several modes | Show the value and a chevron. Open a sheet with short descriptions and one checked option. Apply on selection. | Data saver |
 | Inspect details | Show a compact summary. Make full values selectable in the detail view. | Server address |
+| Edit a short value | Show the value in use. Open a sheet with labeled fields, say what a blank field falls back to and save with one coral button. Keep the sheet open and mark the field the server rejects. | Commit author |
+| Manage from the web | List what is connected and its status. Link to the web dashboard page that adds, replaces or removes it. | Git providers |
 | Disconnect or remove | Separate the action from routine controls. Explain the consequence and offer Cancel before committing. | Unpair device |
 
 For example, **Auto** describes a saved preference. **Reduced refresh rate** describes its effect right now. Show both when the operating system can change the outcome. Keep the explanation of each mode in the sheet.

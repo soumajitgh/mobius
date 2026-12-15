@@ -1,5 +1,11 @@
 import type { ReactNode } from "react";
-import { Modal, Pressable, View } from "react-native";
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export function BottomSheet({
@@ -18,7 +24,8 @@ export function BottomSheet({
       animationType="fade"
       onRequestClose={close}
     >
-      <View
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
         className="flex-1 justify-end bg-black/60"
         style={{ paddingTop: insets.top }}
       >
@@ -34,7 +41,7 @@ export function BottomSheet({
         >
           {children}
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

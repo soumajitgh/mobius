@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -9,14 +10,19 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/httpserver/middleware"
+	"github.com/soumajitgh/mobius/server/internal/identity"
 	"github.com/soumajitgh/mobius/server/internal/llm"
 	"github.com/soumajitgh/mobius/server/internal/session"
 	"go.uber.org/zap"
 )
 
-const llmProfilesPath = "/api/v1/llm-profiles"
+const (
+	llmProfilesPath       = "/api/v1/llm-profiles"
+	llmDefaultProfilePath = llmProfilesPath + "/default"
+)
 
-// LLMProfileRoutes mounts the authenticated LLM profiles REST API.
+// LLMProfileRoutes mounts the authenticated LLM profiles REST API: the usable
+// profiles and the account's default profile.
 func LLMProfileRoutes(
 	r chi.Router,
 	service *llm.Service,
@@ -41,6 +47,27 @@ func LLMProfileRoutes(
 			return
 		}
 		writeJSON(w, LLMProfileList{Profiles: profiles})
+	})
+	r.With(auth).Put(llmDefaultProfilePath, func(w http.ResponseWriter, r *http.Request) {
+		input, err := decode[DefaultLLMProfileInput](w, r)
+		if err != nil {
+			failure(w, err)
+			return
+		}
+		err = service.SetDefaultProfile(r.Context(), middleware.Principal(r).User.ID, input.Id)
+		switch {
+		case err == nil:
+			w.WriteHeader(http.StatusNoContent)
+		case errors.Is(err, llm.ErrInvalidProfile):
+			failure(w, identity.Fields{"id": "invalid"})
+		case errors.Is(err, llm.ErrNotFound):
+			WriteProblem(w, http.StatusNotFound, "not_found")
+		default:
+			if logger != nil {
+				logger.Errorw("set default llm profile", "error", err)
+			}
+			WriteProblem(w, http.StatusInternalServerError, "internal_error")
+		}
 	})
 }
 

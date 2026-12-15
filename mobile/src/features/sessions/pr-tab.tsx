@@ -14,13 +14,12 @@ import {
   RefreshControl,
   ScrollView,
   Switch,
-  TextInput,
   View,
-  type TextInputProps,
 } from "react-native";
 
 import { IconButton } from "@/components/icon-button";
 import { ListNotice } from "@/components/list-layout";
+import { Field } from "@/components/text-field";
 import { Text } from "@/components/ui/text";
 import { themeColors } from "@/core/theme/tokens";
 import { EmptyState } from "@/features/projects/list-parts";
@@ -28,37 +27,6 @@ import { pullRequestStyle, StatusDot } from "@/features/projects/status";
 
 import { SectionHeading } from "./review-parts";
 import type { SessionPRDraft, SessionPullRequestView } from "./transcript";
-
-/** Labelled input on the raised card surface, outlined in coral while focused. */
-function Field({
-  label,
-  mono = false,
-  minHeight,
-  ...input
-}: { label: string; mono?: boolean; minHeight?: number } & TextInputProps) {
-  const [focused, setFocused] = useState(false);
-  return (
-    <View className="gap-1.5">
-      <Text className="font-sans-medium text-[13px] text-muted-foreground">
-        {label}
-      </Text>
-      <TextInput
-        {...input}
-        accessibilityLabel={label}
-        placeholderTextColor={themeColors.mutedForeground}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        style={{
-          minHeight: minHeight ?? 48,
-          borderColor: focused ? themeColors.primary : themeColors.border,
-        }}
-        className={`rounded-xl border bg-card px-3.5 py-3 text-[15px] leading-5 text-foreground ${
-          mono ? "font-mono" : "font-sans"
-        }`}
-      />
-    </View>
-  );
-}
 
 function ActionButton({
   label,

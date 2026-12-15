@@ -149,6 +149,10 @@ func SessionRoutes(
 	writes.Post(sessionsPath+"/{sessionId}/pull-request", h.submitPR)
 	writes.Post(sessionsPath+"/{sessionId}/push", h.pushBranch)
 	reads.Get(sessionsPath+"/{sessionId}/metrics", h.metrics)
+	if _, ok := deps.Sessions.(harnessPreferences); ok {
+		reads.Get(harnessDefaultPath, h.getDefaultHarness)
+		protected.Put(harnessDefaultPath, h.setDefaultHarness)
+	}
 }
 
 // SessionLongRoutes mounts session endpoints that run Git diffs, GitHub calls,

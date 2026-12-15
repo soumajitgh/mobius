@@ -13,6 +13,20 @@ import { PageTitle } from "@/components/page-title";
 import { Text } from "@/components/ui/text";
 import { useSettings, type DataSaverMode } from "@/core/settings";
 import { ConnectionSetting } from "@/features/settings/connection-setting";
+import { DangerZone } from "@/features/settings/danger-zone";
+import { GitSection } from "@/features/settings/git-section";
+import { LLMSection } from "@/features/settings/llm-section";
+import {
+  useAccount,
+  useGitSources,
+} from "@/features/settings/use-account-settings";
+import {
+  harnessOptions,
+  providerName,
+  useAgentCredentials,
+  useDefaultHarness,
+} from "@/features/settings/use-llm-settings";
+import { useLLMProfiles } from "@/features/sessions/use-session";
 import { themeColors } from "@/core/theme/tokens";
 import { useAuth } from "@/core/auth/auth-context";
 import { SearchField } from "@/components/search-field";
@@ -38,10 +52,35 @@ export default function SettingsScreen() {
   const { session, account } = useAuth();
   const [query, setQuery] = useState<string | null>(null);
   const searching = query !== null;
-  const { connection, dataSaver, haptics } = matchSettings(
+  const { data: gitSources } = useGitSources();
+  const { data: fullAccount } = useAccount();
+  const { data: credentials } = useAgentCredentials();
+  const { data: profiles } = useLLMProfiles();
+  const { data: harness } = useDefaultHarness();
+  const { connection, dataSaver, haptics, git, llm, danger } = matchSettings(
     query ?? "",
     account?.email,
     session?.serverUrl,
+    {
+      git: [
+        ...(gitSources?.sources ?? []).flatMap((s) => [
+          s.name,
+          s.host,
+          s.login,
+        ]),
+        fullAccount?.git_author_name,
+        fullAccount?.git_author_email,
+      ]
+        .filter(Boolean)
+        .join(" "),
+      llm: [
+        ...(credentials ?? []).flatMap((c) => [c.id, providerName(c.provider)]),
+        ...(profiles?.profiles ?? []).flatMap((p) => [p.name, p.model]),
+        harness && harnessOptions[harness.harness_kind]?.label,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    },
   );
   return (
     <SafeAreaView edges={["top"]} className="flex-1 bg-background">
@@ -78,7 +117,7 @@ export default function SettingsScreen() {
         keyboardDismissMode="on-drag"
         contentContainerClassName="pb-8"
       >
-        {!connection && !dataSaver && !haptics && (
+        {!connection && !dataSaver && !haptics && !git && !llm && !danger && (
           <ListNotice
             title="No matching settings"
             action={{ label: "Clear search", onPress: () => setQuery("") }}
@@ -88,6 +127,18 @@ export default function SettingsScreen() {
           <>
             <SectionHeading title="Connection" />
             <ConnectionSetting />
+          </>
+        )}
+        {git && (
+          <>
+            <SectionHeading title="Git" />
+            <GitSection />
+          </>
+        )}
+        {llm && (
+          <>
+            <SectionHeading title="LLM" />
+            <LLMSection />
           </>
         )}
         {(dataSaver || haptics) && (
@@ -157,6 +208,12 @@ export default function SettingsScreen() {
                 Loading preferences…
               </Text>
             )}
+          </>
+        )}
+        {danger && (
+          <>
+            <SectionHeading title="Danger zone" />
+            <DangerZone />
           </>
         )}
       </ScrollView>

@@ -628,6 +628,66 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
 
+  /api/v1/llm-profiles/default:
+    put:
+      operationId: setDefaultLLMProfile
+      tags: [LLM Profiles]
+      summary: Set default LLM profile
+      description: >-
+        Sets the signed-in account's default LLM profile. A new session without
+        `profile_id` uses it when its harness can run it. An `id` that is not
+        one of the account's profiles fails with `404 not_found`.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DefaultLLMProfileInput"
+      responses:
+        "204":
+          description: Default LLM profile updated.
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/harness/default:
+    get:
+      operationId: getDefaultHarness
+      tags: [Sessions]
+      summary: Get default harness
+      description: >-
+        Returns the harness that the signed-in account's new sessions run when
+        they name none. It is `opencode` until the account chooses another.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: The account's default harness.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DefaultHarness"
+        default:
+          $ref: "#/components/responses/Problem"
+    put:
+      operationId: setDefaultHarness
+      tags: [Sessions]
+      summary: Set default harness
+      description: >-
+        Sets the harness that the signed-in account's new sessions run when
+        they name none. Existing sessions keep their harness.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DefaultHarness"
+      responses:
+        "204":
+          description: Default harness updated.
+        default:
+          $ref: "#/components/responses/Problem"
+
   /api/v1/sessions:
     get:
       operationId: listSessions
@@ -1934,6 +1994,22 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/LLMProfile"
+    DefaultLLMProfileInput:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$'
+          description: ID of one of the account's LLM profiles.
+    DefaultHarness:
+      type: object
+      additionalProperties: false
+      required: [harness_kind]
+      properties:
+        harness_kind:
+          $ref: "#/components/schemas/SessionHarness"
     SessionProfileRef:
       type: object
       required: [id]

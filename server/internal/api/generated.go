@@ -573,6 +573,18 @@ type DefaultGitProviderInput struct {
 	Provider string `json:"provider"`
 }
 
+// DefaultHarness defines model for DefaultHarness.
+type DefaultHarness struct {
+	// HarnessKind Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key profiles without a temperature or output limit, and supports both auto and ask approval policies.
+	HarnessKind SessionHarness `json:"harness_kind"`
+}
+
+// DefaultLLMProfileInput defines model for DefaultLLMProfileInput.
+type DefaultLLMProfileInput struct {
+	// Id ID of one of the account's LLM profiles.
+	Id string `json:"id"`
+}
+
 // EventPage defines model for EventPage.
 type EventPage struct {
 	Events  []SystemEvent `json:"events"`

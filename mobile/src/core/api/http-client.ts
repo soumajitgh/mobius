@@ -94,10 +94,38 @@ export type MobiusApiClient = {
       params?: SessionListParams,
     ) => Promise<components["schemas"]["SessionList"]>;
   };
+  account: {
+    get: (options?: {
+      signal?: AbortSignal;
+    }) => Promise<components["schemas"]["Account"]>;
+    update: (
+      body: components["schemas"]["UpdateAccountInput"],
+    ) => Promise<void>;
+  };
+  git: {
+    sources: (options?: {
+      signal?: AbortSignal;
+    }) => Promise<components["schemas"]["GitSourceList"]>;
+    setDefault: (provider: string) => Promise<void>;
+  };
+  agentCredentials: {
+    list: (options?: {
+      signal?: AbortSignal;
+    }) => Promise<components["schemas"]["AgentCredential"][]>;
+  };
   llmProfiles: {
     list: (options?: {
       signal?: AbortSignal;
     }) => Promise<components["schemas"]["LLMProfileList"]>;
+    setDefault: (id: string) => Promise<void>;
+  };
+  harness: {
+    getDefault: (options?: {
+      signal?: AbortSignal;
+    }) => Promise<components["schemas"]["DefaultHarness"]>;
+    setDefault: (
+      kind: components["schemas"]["SessionHarness"],
+    ) => Promise<void>;
   };
   sessions: {
     list: (
@@ -503,6 +531,56 @@ export function createMobiusApiClient(
         return data;
       },
     },
+    account: {
+      async get(options) {
+        const { data, error, response } = await raw.GET("/api/v1/auth/me", {
+          signal: options?.signal,
+        });
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+      async update(body) {
+        const { error, response } = await raw.PATCH("/api/v1/auth/me", {
+          body,
+        });
+        if (!response.ok) {
+          throw apiErrorFromResponse(response, error);
+        }
+      },
+    },
+    git: {
+      async sources(options) {
+        const { data, error, response } = await raw.GET("/api/v1/git/sources", {
+          signal: options?.signal,
+        });
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+      async setDefault(provider) {
+        const { error, response } = await raw.PUT("/api/v1/git/default", {
+          body: { provider },
+        });
+        if (!response.ok) {
+          throw apiErrorFromResponse(response, error);
+        }
+      },
+    },
+    agentCredentials: {
+      async list(options) {
+        const { data, error, response } = await raw.GET(
+          "/api/v1/agent-credentials",
+          { signal: options?.signal },
+        );
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+    },
     llmProfiles: {
       async list(options) {
         const { data, error, response } = await raw.GET(
@@ -515,6 +593,35 @@ export function createMobiusApiClient(
           throw apiErrorFromResponse(response, error);
         }
         return data;
+      },
+      async setDefault(id) {
+        const { error, response } = await raw.PUT(
+          "/api/v1/llm-profiles/default",
+          { body: { id } },
+        );
+        if (!response.ok) {
+          throw apiErrorFromResponse(response, error);
+        }
+      },
+    },
+    harness: {
+      async getDefault(options) {
+        const { data, error, response } = await raw.GET(
+          "/api/v1/harness/default",
+          { signal: options?.signal },
+        );
+        if (error !== undefined || !data) {
+          throw apiErrorFromResponse(response, error);
+        }
+        return data;
+      },
+      async setDefault(kind) {
+        const { error, response } = await raw.PUT("/api/v1/harness/default", {
+          body: { harness_kind: kind },
+        });
+        if (!response.ok) {
+          throw apiErrorFromResponse(response, error);
+        }
       },
     },
     sessions: {
