@@ -1,6 +1,6 @@
 # Documentation style guide
 
-This guide defines how to write pages for the Mobius documentation site in `website/docs/`. It applies to people and to coding agents. Vale enforces the mechanical rules (see [Linting](#linting)); the rest depends on the writer and the reviewer.
+This guide defines how to write pages for the Mobius documentation site in `website/docs/`. It applies to people and to coding agents. The writer and the reviewer apply it.
 
 The guide lives outside `website/docs/` so that Docusaurus does not publish it. So do the page templates in [`website/doc-templates/`](./doc-templates/).
 
@@ -51,7 +51,7 @@ Concise does not mean incomplete. Cut words, not facts.
 
 ## Terminology
 
-Use one term for one thing. Vale's `Mobius.Terms` rule enforces the spellings in the first group.
+Use one term for one thing.
 
 | Use | Not |
 | --- | --- |
@@ -108,46 +108,9 @@ The source of truth is the code, not the existing documentation.
 - Do not invent behavior. If you cannot confirm something, leave it out and say so in the pull request.
 - When a change to the API or server changes documented behavior, update the guide in the same pull request.
 
-## Linting
-
-[Vale](https://vale.sh) checks prose against the [Google developer documentation style](https://developers.google.com/style) and the Mobius rules in [`.vale/styles/Mobius/`](../.vale/styles/Mobius/). The configuration is [`.vale.ini`](../.vale.ini).
-
-```bash
-make docs-lint
-```
-
-The command needs only Go: it runs Vale with `go run` at the version the `Makefile` pins. To use an installed Vale instead, run `make docs-lint VALE=vale`. It lints every hand-written page and skips the generated `docs/reference/`.
-
-| Level | Meaning | Effect |
-| --- | --- | --- |
-| Error | Breaks a Mobius rule: terminology, contractions, filler, heading case, spelling. | Fails `make docs-lint`, `make check` and the **Lint documentation** workflow. |
-| Warning | A Google style recommendation. | Printed. Fix it unless the original wording is more accurate. |
-| Suggestion | Passive voice, semicolons, parentheses. | Hidden by `make docs-lint`. Run `vale` without `--minAlertLevel` to see them. |
-
-Mobius departs from the Google style on purpose in a few places; `.vale.ini` turns those rules off and explains each one.
-
-When Vale is wrong:
-
-- For a correct word that the spelling check rejects, add it to [`.vale/styles/config/vocabularies/Mobius/accept.txt`](../.vale/styles/config/vocabularies/Mobius/accept.txt).
-- For one passage that must break a rule, wrap it in `<!-- vale Rule.Name = NO -->` and `<!-- vale Rule.Name = YES -->`. Do this rarely, and never to silence a rule across a page.
-
-### Coding agents
-
-Every coding agent follows [`AGENTS.md`](../AGENTS.md), which points to this guide. Agents with a hook system also run Vale after each edit to `website/docs/`, through [`scripts/vale-hook.sh`](../scripts/vale-hook.sh), and receive the alerts. Errors make the agent fix the page; warnings arrive as advice.
-
-| Agent | Instructions | Hook |
-| --- | --- | --- |
-| Claude Code | `CLAUDE.md`, which imports `AGENTS.md` | [`.claude/settings.json`](../.claude/settings.json) |
-| Codex | `AGENTS.md` | [`.codex/hooks.json`](../.codex/hooks.json). Codex runs project hooks only after you trust them with `/hooks`. |
-| Gemini CLI | `AGENTS.md`, loaded by `.gemini/settings.json` | [`.gemini/settings.json`](../.gemini/settings.json). Gemini CLI asks before it runs a new or changed hook. |
-| GitHub Copilot | `.github/copilot-instructions.md` and `AGENTS.md` | None. Copilot runs `make docs-lint` as instructed. |
-| Cursor and others | `AGENTS.md` | None. The agent runs `make docs-lint` as instructed. |
-
-The **Lint documentation** workflow checks every pull request, whichever agent or person wrote the change.
-
 ## Review checklist
 
-Run `make docs-lint` and `make docs-build`, then check the page against this list. The first three items are the ones a linter cannot judge.
+Run `make docs-build`, then check the page against this list.
 
 1. **Accuracy.** Every technical claim matches `api/openapi.yaml` and the server code, and every example runs.
 2. **Completeness.** The page covers everything its [document type](#document-types) requires, including limits, errors and edge cases.

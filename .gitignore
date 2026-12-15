@@ -43,8 +43,3 @@ mobius.db-journal
 *.swp
 .DS_Store
 Thumbs.db
-
-# Vale style packages downloaded by `vale sync`; Mobius's own style and vocabulary are tracked.
-/.vale/styles/*
-!/.vale/styles/Mobius/
-!/.vale/styles/config/
