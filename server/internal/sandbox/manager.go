@@ -78,7 +78,9 @@ func (m *Lifecycle) running(ctx context.Context, projectID, sessionID string) (d
 	if err != nil {
 		return docker.Container{}, err
 	}
-	if c.ID != "" && c.ImageID != spec.ImageID {
+	// Replace a container built from an older base image or created under
+	// other resource caps: the caps are fixed when a container is created.
+	if c.ID != "" && (c.ImageID != spec.ImageID || c.NanoCPUs != spec.NanoCPUs || c.MemoryBytes != spec.MemoryBytes) {
 		if err := m.engine.Discard(ctx, c.ID); err != nil {
 			return docker.Container{}, fmt.Errorf("replace stale session container: %w", err)
 		}
