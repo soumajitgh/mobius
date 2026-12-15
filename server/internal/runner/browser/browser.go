@@ -45,16 +45,6 @@ const (
 // ErrNotRunning reports a session whose browser is not running.
 var ErrNotRunning = errors.New("the session's browser is not running")
 
-// Available reports whether the sandbox image ships the browser.
-func Available() bool {
-	for _, p := range []string{Executable, nodePath, mcpEntry} {
-		if _, err := os.Stat(p); err != nil {
-			return false
-		}
-	}
-	return true
-}
-
 // Dir is a session's browser state directory.
 type Dir string
 

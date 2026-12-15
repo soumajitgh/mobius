@@ -69,11 +69,36 @@ type Supervisor struct {
 	running bool
 }
 
+// The fixed path in shared /tmp may already exist when a host restarts.
+// Only reuse a private directory owned by this session's user.
+func prepareDir(dir Dir) error {
+	path := string(dir)
+	if err := os.Mkdir(path, 0o700); !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode().Perm() != 0o700 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+		return fmt.Errorf("expected private browser directory owned by the session user at %s", path)
+	}
+	return nil
+}
+
 // Start prepares the browser state directory and listens for the browser
 // tools on its control socket. onChange receives each start and stop; it
 // must not block.
 func Start(dir Dir, onChange func(running bool)) (*Supervisor, error) {
-	for _, d := range []string{string(dir), dir.profile(), dir.output()} {
+	for _, p := range []string{Executable, nodePath, mcpEntry} {
+		if _, err := os.Stat(p); err != nil {
+			return nil, fmt.Errorf("check browser dependency: %w", err)
+		}
+	}
+	if err := prepareDir(dir); err != nil {
+		return nil, err
+	}
+	for _, d := range []string{dir.profile(), dir.output()} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return nil, fmt.Errorf("prepare browser state: %w", err)
 		}
