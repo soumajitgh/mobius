@@ -18,6 +18,7 @@ import { themeColors } from "@/core/theme/tokens";
 
 import {
   activeTab,
+  browserViewerStatus,
   pageHost,
   type BrowserAction,
   type BrowserPicture,
@@ -52,6 +53,7 @@ function LivePicture({
       ) : null}
       {next && next !== shown ? (
         <Image
+          key={next}
           source={{ uri: next }}
           resizeMode="contain"
           fadeDuration={0}
@@ -178,14 +180,7 @@ export function BrowserViewer({
     picture && picture.width > 0 && picture.height > 0
       ? picture.width / picture.height
       : 16 / 9;
-  let status: string;
-  if (view.ended || (!view.running && streamState !== "connecting")) {
-    status = "The browser stopped.";
-  } else if (streamState === "reconnecting") {
-    status = "Reconnecting…";
-  } else {
-    status = "";
-  }
+  const status = browserViewerStatus(view, streamState);
   return (
     <Modal
       visible={open}

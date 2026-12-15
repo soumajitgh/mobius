@@ -118,16 +118,18 @@ export function createBrowserStream(
       return;
     }
 
+    const initialMode = mode;
     let ws: WebSocket;
     try {
       ws = new WebSocket(
-        browserStreamURL(config.baseUrl, config.sessionId, mode),
+        browserStreamURL(config.baseUrl, config.sessionId, initialMode),
       );
     } catch {
       scheduleReconnect(false);
       return;
     }
     socket = ws;
+    let connected = false;
 
     connectTimer = setTimeout(() => {
       if (!active || socket !== ws) return;
@@ -142,6 +144,9 @@ export function createBrowserStream(
       // First-frame authentication keeps the token out of the URL.
       try {
         ws.send(JSON.stringify({ type: "auth", token }));
+        if (mode !== initialMode) {
+          ws.send(JSON.stringify({ type: "mode", mode }));
+        }
       } catch {
         disconnect();
         scheduleReconnect(false);
@@ -157,7 +162,8 @@ export function createBrowserStream(
         finish("ended");
         return;
       }
-      if (attempts > 0 || frame.frame === "state") {
+      if (!connected) {
+        connected = true;
         attempts = 0;
         callbacks.onState("connected");
       }

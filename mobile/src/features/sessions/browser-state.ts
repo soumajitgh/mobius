@@ -1,3 +1,4 @@
+import type { BrowserStreamState } from "../../core/api/browser-stream";
 import type { components } from "../../core/api/generated";
 
 type BrowserStreamFrame = components["schemas"]["BrowserStreamFrame"];
@@ -68,6 +69,19 @@ export function applyBrowserFrame(
 
 export function activeTab(state: BrowserViewState): BrowserTab | undefined {
   return state.tabs.find((t) => t.id === state.active);
+}
+
+/** Status message shown below the full-screen browser viewer, if any. */
+export function browserViewerStatus(
+  view: BrowserViewState,
+  streamState: BrowserStreamState,
+): string {
+  if (view.ended) return "The browser stopped.";
+  if (streamState === "reconnecting") return "Reconnecting…";
+  if (!view.running && streamState === "connected") {
+    return "The browser stopped.";
+  }
+  return "";
 }
 
 /** The short place name a tab shows: its host, or what kind of page it is. */

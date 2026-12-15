@@ -230,7 +230,11 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
     };
   }, []);
   const browserDocked =
-    browserRunning && !browserDismissed && screen === "chat" && !searchOpen;
+    browserRunning &&
+    !browserDismissed &&
+    screen === "chat" &&
+    !searchOpen &&
+    !keyboardOpen;
   const browser = useBrowserView(sessionId, {
     enabled: browserRunning && (browserDocked || browserOpen),
     mode: browserOpen ? "full" : "thumbnail",
@@ -916,7 +920,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
         totals?.file_count ? (
           <ReviewLink changes={totals} onPress={() => navigate("changes")} />
         ) : null}
-        {browserDocked && !keyboardOpen ? (
+        {browserDocked ? (
           <BrowserDock
             view={browser.view}
             streamState={browser.streamState}
