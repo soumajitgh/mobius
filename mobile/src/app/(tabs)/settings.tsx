@@ -170,13 +170,11 @@ export default function SettingsScreen() {
                       },
                       on: {
                         label: "On",
-                        detail:
-                          "Refresh less often and use fewer chart points.",
+                        detail: "Slower refresh, fewer chart points.",
                       },
                       off: {
                         label: "Off",
-                        detail:
-                          "Keep the standard refresh rate and chart detail.",
+                        detail: "Standard refresh and chart detail.",
                       },
                     }}
                     onChange={(mode) => {

@@ -67,7 +67,7 @@ function ProvidersSetting({ sources }: { sources: GitSource[] }) {
         description={
           connected.length
             ? connected.map((s) => s.name).join(", ")
-            : "Connect GitHub, GitLab or Gitea from the web dashboard"
+            : "Connect a Git provider on the web"
         }
         value={`${connected.length} connected`}
         onPress={() => setOpen(true)}
@@ -106,7 +106,7 @@ function ProvidersSetting({ sources }: { sources: GitSource[] }) {
             </View>
           ))}
           <Text className="pt-3 text-[13px] leading-5 text-muted-foreground">
-            Connect, replace or disconnect access tokens in the web dashboard.
+            Manage access tokens in the web dashboard.
           </Text>
           <WebSettingsLink
             path="/web/settings/git"
@@ -133,7 +133,7 @@ function DefaultProviderSetting({ sources }: { sources: GitSource[] }) {
   return (
     <ChoiceSetting<string>
       title="Default provider"
-      description="Used for new projects and sessions without a remote"
+      description="For new projects and sessions without a remote"
       value={current}
       options={options}
       busy={setDefault.isPending}
@@ -203,7 +203,7 @@ function CommitAuthorSetting() {
       {form && (
         <SettingSheet title="Commit author" close={close}>
           <Text className="pb-4 text-[13px] leading-5 text-muted-foreground">
-            Commits made in session sandboxes use this name and email.
+            Session commits use this name and email.
           </Text>
           <View className="gap-4">
             <Field
@@ -235,7 +235,7 @@ function CommitAuthorSetting() {
               returnKeyType="done"
               onSubmitEditing={save}
               editable={!update.isPending}
-              hint="Leave blank to use your account email, or enter a provider noreply address."
+              hint="Use a noreply address or leave blank for your account email."
               error={emailError}
             />
           </View>

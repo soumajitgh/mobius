@@ -33,17 +33,17 @@ export const harnessOptions: Record<
   opencode: {
     label: "OpenCode",
     detail:
-      "Runs API key profiles from every supported provider, and can ask before shell commands and edits.",
+      "All supported API key providers. Can ask before commands and edits.",
   },
   codex: {
     label: "Codex",
     detail:
-      "Runs OpenAI API key profiles that use the model's default temperature and output limit. Runs commands and edits without asking.",
+      "OpenAI API key, default temperature and output limit. Runs commands and edits without asking.",
   },
   claude: {
     label: "Claude Code",
     detail:
-      "Runs Anthropic API key profiles that use the model's default temperature and output limit, and can ask before shell commands and edits.",
+      "Anthropic API key, default temperature and output limit. Can ask before commands and edits.",
   },
 };
 
