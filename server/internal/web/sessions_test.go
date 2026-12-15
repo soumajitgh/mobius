@@ -110,10 +110,9 @@ func TestAdminSessions(t *testing.T) {
 	expect(t, page, 200, "No messages yet")
 	// The page is read-only: no composer, and a QR code that continues the
 	// session in the mobile app.
-	expect(t, page, 200, `<h2 id="mobile-handoff-title" class="text-sm font-semibold">Continue on mobile</h2>`)
 	expect(t, page, 200, `<span class="font-medium text-foreground">This chat is read-only on the web.</span>`)
 	expect(t, page, 200, `href="mobius://sessions/`+id+`"`)
-	expect(t, page, 200, `<div class="mobile-handoff-qr" title="mobius://sessions/`+id+`"><svg`)
+	expect(t, page, 200, `<div class="chat-readonly-qr" title="mobius://sessions/`+id+`"><svg`)
 	for _, gone := range []string{`id="chat-input"`, `class="chat-composer"`, `aria-label="Send"`, `data-git-panel`} {
 		if strings.Contains(page.Body.String(), gone) {
 			t.Errorf("session page still renders %q", gone)
