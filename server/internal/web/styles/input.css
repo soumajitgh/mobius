@@ -114,7 +114,7 @@
 
   .admin-navigation {
     @apply fixed inset-x-0 bottom-0 z-20 flex min-h-12 items-center border-t px-2 py-1.5;
-    @apply md:static md:min-h-0 md:flex-1 md:flex-col md:items-stretch md:overflow-y-auto md:border-t-0 md:p-2;
+    @apply md:static md:min-h-0 md:flex-1 md:flex-col md:items-stretch md:border-t-0 md:p-2;
     background: var(--sidebar);
     border-color: var(--sidebar-border);
     padding-bottom: calc(0.375rem + env(safe-area-inset-bottom));
@@ -477,7 +477,14 @@
      shows a dot for its sandbox's lifecycle, its title, and its project with
      when it was last active. Row actions appear on hover or focus. */
   .admin-nav-group {
-    @apply mt-4 hidden min-w-0 gap-1 md:grid;
+    @apply hidden min-w-0 gap-1 md:grid;
+  }
+
+  /* The links and settings stay in place; the sessions below them scroll.
+     The negative margin lets row outlines and hover fills reach the edges. */
+  .admin-nav-scroll {
+    @apply hidden md:-mx-2 md:mt-3 md:flex md:min-h-0 md:flex-1 md:flex-col md:gap-4 md:overflow-y-auto md:overscroll-contain md:border-t md:px-2 md:pt-2;
+    border-color: var(--sidebar-border);
   }
 
   .admin-nav-group[hidden] {
