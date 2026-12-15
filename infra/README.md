@@ -22,6 +22,14 @@ The image also bundles a pinned [mise](https://mise.jdx.dev) (`/usr/local/bin/mi
 
 A project can run its sessions in its own image instead of the base image. Build each image `FROM mobius/base:v1` on the Docker host, since Mobius never pulls one, and offer it by name in `MOBIUS_SANDBOX_IMAGES`, a JSON object such as `{"postgres":"mobius-postgres:1"}`. Names are 1 to 63 lowercase letters, digits, `.`, `_` or `-`, starting with a letter or digit; the server refuses to start with an invalid value. Mobius runs an image only when it carries the `mobius.sandbox.base` label that the base image sets, and refuses images that declare volumes. A rebuilt image, or another image chosen for the project, replaces each session's container at its next start. [Give a project its own sandbox image](../website/docs/guides/sandbox-image.md)
 
+## Task scheduling
+
+The native server checks the SQLite queue every two seconds. It starts at most one follow-up per fresh Monitoring sample and skips busy sessions. The mobile queue setting applies to the signed-in account. A lower setting limits new starts and leaves active turns alone.
+
+Auto uses the smaller of the CPU and memory budgets, up to eight concurrent turns. It divides 80% of the Go CPU budget by the sandbox CPU limit and reserves the larger of 512 MiB or 15% of host RAM before dividing the remainder by the sandbox memory limit. These limits come from `MOBIUS_SANDBOX_LIMITS`. An uncapped resource or a budget smaller than one sandbox limits dispatch to one task. Manual turns and session starts also count toward host capacity.
+
+Dispatch waits at 80% CPU, one-minute load above the CPU budget, 95% disk usage, low free memory, Docker errors, or missing host readings or readings older than 25 seconds. The scheduler accounts for unused memory allowances of active sandboxes. On a single-slot host it can start with half the estimated memory allowance available. This is admission control. Keep sandbox limits enabled because usage can spike between samples.
+
 ## Database storage and migrations
 
 Compose mounts the `mobius_data` volume at `/var/lib/mobius`. SQLite stores `db/mobius.db` and its write-ahead log sidecars there. `docker compose down` retains the volume. For a custom mount, choose an absolute `MOBIUS_DATA_DIR` on local persistent storage that the server account can write to. The container runs as UID/GID `65532:65532`.

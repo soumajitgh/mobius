@@ -55,6 +55,8 @@ function ChoicesList<T extends string>({
 
 export function ListToolbar<F extends string, S extends string>({
   title,
+  leading,
+  trailing,
   placeholder,
   search,
   onSearch,
@@ -63,6 +65,8 @@ export function ListToolbar<F extends string, S extends string>({
   sort,
 }: {
   title?: string;
+  leading?: React.ReactNode;
+  trailing?: React.ReactNode;
   placeholder: string;
   search: string;
   onSearch: (value: string) => void;
@@ -85,6 +89,7 @@ export function ListToolbar<F extends string, S extends string>({
   return (
     <View className="border-b border-border px-4 py-2">
       <View className="min-h-11 flex-row items-center gap-1">
+        {!typing && leading}
         {typing || !title ? (
           <SearchField
             autoFocus={typing}
@@ -96,6 +101,7 @@ export function ListToolbar<F extends string, S extends string>({
         ) : (
           <PageTitle className="flex-1">{title}</PageTitle>
         )}
+        {!typing && trailing}
         {title ? (
           <Pressable
             accessibilityRole="button"

@@ -50,6 +50,36 @@ func (e AgentCredentialAuthType) Valid() bool {
 	}
 }
 
+// Defines values for AgentTaskStatus.
+const (
+	AgentTaskStatusApproval  AgentTaskStatus = "approval"
+	AgentTaskStatusCancelled AgentTaskStatus = "cancelled"
+	AgentTaskStatusDone      AgentTaskStatus = "done"
+	AgentTaskStatusFailed    AgentTaskStatus = "failed"
+	AgentTaskStatusQueued    AgentTaskStatus = "queued"
+	AgentTaskStatusRunning   AgentTaskStatus = "running"
+)
+
+// Valid indicates whether the value is a known member of the AgentTaskStatus enum.
+func (e AgentTaskStatus) Valid() bool {
+	switch e {
+	case AgentTaskStatusApproval:
+		return true
+	case AgentTaskStatusCancelled:
+		return true
+	case AgentTaskStatusDone:
+		return true
+	case AgentTaskStatusFailed:
+		return true
+	case AgentTaskStatusQueued:
+		return true
+	case AgentTaskStatusRunning:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BrowserStreamFrameFrame.
 const (
 	Ended BrowserStreamFrameFrame = "ended"
@@ -211,16 +241,16 @@ func (e SaveAgentCredentialInputProvider) Valid() bool {
 
 // Defines values for SessionApproval.
 const (
-	Ask  SessionApproval = "ask"
-	Auto SessionApproval = "auto"
+	SessionApprovalAsk  SessionApproval = "ask"
+	SessionApprovalAuto SessionApproval = "auto"
 )
 
 // Valid indicates whether the value is a known member of the SessionApproval enum.
 func (e SessionApproval) Valid() bool {
 	switch e {
-	case Ask:
+	case SessionApprovalAsk:
 		return true
-	case Auto:
+	case SessionApprovalAuto:
 		return true
 	default:
 		return false
@@ -455,6 +485,33 @@ func (e SystemStatusStatus) Valid() bool {
 	}
 }
 
+// Defines values for TaskMode.
+const (
+	TaskModeAuto   TaskMode = "auto"
+	TaskModeFour   TaskMode = "four"
+	TaskModeOne    TaskMode = "one"
+	TaskModePaused TaskMode = "paused"
+	TaskModeTwo    TaskMode = "two"
+)
+
+// Valid indicates whether the value is a known member of the TaskMode enum.
+func (e TaskMode) Valid() bool {
+	switch e {
+	case TaskModeAuto:
+		return true
+	case TaskModeFour:
+		return true
+	case TaskModeOne:
+		return true
+	case TaskModePaused:
+		return true
+	case TaskModeTwo:
+		return true
+	default:
+		return false
+	}
+}
+
 // Account defines model for Account.
 type Account struct {
 	Email openapi_types.Email `json:"email"`
@@ -482,6 +539,23 @@ type AgentCredential struct {
 
 // AgentCredentialAuthType defines model for AgentCredential.AuthType.
 type AgentCredentialAuthType string
+
+// AgentTask defines model for AgentTask.
+type AgentTask struct {
+	CreatedAt    time.Time       `json:"created_at"`
+	Detail       string          `json:"detail"`
+	Harness      string          `json:"harness"`
+	Id           string          `json:"id"`
+	ProjectName  string          `json:"project_name"`
+	Prompt       string          `json:"prompt"`
+	SessionId    string          `json:"session_id"`
+	SessionTitle string          `json:"session_title"`
+	Status       AgentTaskStatus `json:"status"`
+	UpdatedAt    time.Time       `json:"updated_at"`
+}
+
+// AgentTaskStatus defines model for AgentTask.Status.
+type AgentTaskStatus string
 
 // BrowserImage One JPEG picture of the followed tab.
 type BrowserImage struct {
@@ -1347,6 +1421,32 @@ type SystemStatus struct {
 
 // SystemStatusStatus ok when ready, unavailable during initialization or shutdown.
 type SystemStatusStatus string
+
+// TaskBoard defines model for TaskBoard.
+type TaskBoard struct {
+	// Capacity Parallelism ceiling for this account based on host size, sandbox limits and queue setting.
+	Capacity int `json:"capacity"`
+
+	// Hold Why dispatch is waiting, or empty when capacity is available.
+	Hold  string      `json:"hold"`
+	Mode  TaskMode    `json:"mode"`
+	Tasks []AgentTask `json:"tasks"`
+}
+
+// TaskInput defines model for TaskInput.
+type TaskInput struct {
+	Prompt    string `json:"prompt"`
+	RequestId string `json:"request_id"`
+	SessionId string `json:"session_id"`
+}
+
+// TaskMode defines model for TaskMode.
+type TaskMode string
+
+// TaskSettings defines model for TaskSettings.
+type TaskSettings struct {
+	Mode TaskMode `json:"mode"`
+}
 
 // TokenPair defines model for TokenPair.
 type TokenPair struct {

@@ -116,6 +116,7 @@ Validation errors name the fields that failed:
 | Code | Status | Meaning |
 | --- | --- | --- |
 | `profile_required` | 409 | Choose a compatible model before starting a session or sending another message. |
+| `task_queue_full` | 409 | The account already has 100 queued follow-ups. Cancel one or wait for a task to start. |
 | `session_busy` | 409 | Another turn, start or profile switch is already running in this session. |
 | `session_not_ready` | 503 | The session sandbox or harness is not ready yet. |
 | `message_too_large` | 413 | The message text exceeds 16 KiB. |

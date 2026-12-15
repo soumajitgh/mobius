@@ -65,7 +65,8 @@ type GitCredentials interface {
 }
 
 type Options struct {
-	Runtime Runtime
+	TaskHost *TaskHost
+	Runtime  Runtime
 	// Workspace and Projects clone each session's repository; without them
 	// sessions start with no workspace.
 	Workspace Workspace
@@ -102,19 +103,21 @@ type Options struct {
 }
 
 type Manager struct {
-	db          *sql.DB
-	runtime     Runtime
-	workspace   Workspace
-	projects    Projects
-	git         GitCredentials
-	gitIdentity func(ctx context.Context, owner uuid.UUID) (name, email string)
-	secrets     *secretstore.Registry
-	profiles    llm.ProfileResolver
-	harnesses   map[string]Harness
-	notifier    Notifier
-	namer       TitleGenerator
-	prDrafter   PRDraftGenerator
-	logger      *zap.SugaredLogger
+	taskHost      *TaskHost
+	lastTaskStart time.Time
+	db            *sql.DB
+	runtime       Runtime
+	workspace     Workspace
+	projects      Projects
+	git           GitCredentials
+	gitIdentity   func(ctx context.Context, owner uuid.UUID) (name, email string)
+	secrets       *secretstore.Registry
+	profiles      llm.ProfileResolver
+	harnesses     map[string]Harness
+	notifier      Notifier
+	namer         TitleGenerator
+	prDrafter     PRDraftGenerator
+	logger        *zap.SugaredLogger
 
 	ctx  context.Context
 	stop context.CancelFunc
@@ -178,7 +181,8 @@ func New(ctx context.Context, db *sql.DB, opts Options) (*Manager, error) {
 	}
 	base, stop := context.WithCancel(context.WithoutCancel(ctx))
 	m := &Manager{
-		db: db, runtime: opts.Runtime, workspace: opts.Workspace, projects: opts.Projects, git: opts.Git, gitIdentity: opts.GitIdentity, secrets: opts.Secrets, profiles: opts.Profiles, harnesses: opts.Harnesses, notifier: opts.Notifier, namer: opts.TitleGenerator, prDrafter: opts.PRDraftGenerator, logger: opts.Logger,
+		taskHost: opts.TaskHost,
+		db:       db, runtime: opts.Runtime, workspace: opts.Workspace, projects: opts.Projects, git: opts.Git, gitIdentity: opts.GitIdentity, secrets: opts.Secrets, profiles: opts.Profiles, harnesses: opts.Harnesses, notifier: opts.Notifier, namer: opts.TitleGenerator, prDrafter: opts.PRDraftGenerator, logger: opts.Logger,
 		ctx: base, stop: stop, starts: map[string]chan struct{}{}, turns: map[string]*turn{},
 		hosts: map[string]*host{}, switching: map[string]bool{}, termGrace: opts.TerminalGrace,
 		browsers: map[string]bool{}, browserHubs: map[string]*browserHub{}, browserGrace: opts.BrowserViewGrace,
@@ -187,6 +191,16 @@ func New(ctx context.Context, db *sql.DB, opts Options) (*Manager, error) {
 	if err := m.recoverTurns(ctx); err != nil {
 		stop()
 		return nil, fmt.Errorf("recover session turns: %w", err)
+	}
+	// An interruption between claiming work and recording turn_started leaves
+	// no event for recoverTurns to settle. Never replay an uncertain prompt.
+	if _, err := db.ExecContext(ctx, "UPDATE agent_tasks SET status='failed',detail='Server interrupted task dispatch',updated_at=? WHERE status='running'", formatTime(time.Now())); err != nil {
+		stop()
+		return nil, err
+	}
+	if m.taskHost != nil {
+		m.wg.Add(1)
+		go m.runTasks()
 	}
 	return m, nil
 }

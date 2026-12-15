@@ -11,11 +11,18 @@ Design for someone checking a running session on a phone. They should be able to
 
 | Surface | First read | Interaction |
 | --- | --- | --- |
-| Sessions | Title, project, local time and any status requiring attention | Keep day groups and server order. Tap a row to resume. Use vertical three dots for secondary actions. |
+| Tasks | Running tasks, queued follow-ups and recent history | Tap a count to filter, tap it again to show the board. Use the menu on each task for its full prompt and actions. |
+| Sessions | Title, project, local time and any status requiring attention | Keep day groups and server order. Tap a row to resume. Use the folder button to browse Projects. Use vertical three dots for secondary actions. |
 | Projects | Project name and recent activity | Reuse the Sessions list rhythm. Keep search, filtering and sorting in the header. |
 | Monitoring | Metric, value, unit and time range | Keep units visible while scrubbing. Distinguish missing samples from zero. |
 | Session | Session title, project and working state | Keep chat primary and the composer reachable above the keyboard. Open changes and review on demand. |
 | Settings | Setting name, current value and effect | Group by purpose. Search across groups and let people act directly in results. |
+
+Tasks is the first tab, followed by Sessions, Monitoring and Settings. Use **New task** to select an existing session, or **Queue a follow-up** in the session menu. Each task runs one prompt using the session’s workspace, model and approval settings. Open a running task to answer a permission request. History includes the latest 50 finished tasks. **Queue again** opens the instructions for review before submission.
+
+The server stores the queue and continues after the phone disconnects. It starts the oldest eligible follow-up, one at a time in each session. Independent sessions can run in parallel. The queue menu sets an account limit of one, two or four concurrent tasks, restores **Auto**, or pauses new starts. Pausing leaves active turns running. Cancelling a running task does not undo changes.
+
+Queued work survives server restarts. Interrupted work appears in history without automatic replay. Check the session before resubmitting. Deleting a session removes its tasks.
 
 Use the four main tabs for switching destinations. On detail screens, preserve a clear route back to the previous list and its scroll position. Keep persistent controls clear of system insets.
 

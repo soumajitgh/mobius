@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"runtime"
 	"time"
 
 	"github.com/google/uuid"
@@ -137,8 +138,14 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 		defer expo.Close()
 		notifier = expo
 	}
+	// The collector only reads host counters and Docker stats; it never runs commands.
+	collector := metrics.New(metrics.Options{
+		DataDir: cfg.DataDir.ProjectsPath(), Containers: sandboxes.Metrics(), CPULimit: cfg.SandboxLimits.CPUs,
+		Store: metrics.NewStore(db.Pool), Logger: logger,
+	})
 	sessions, err := session.New(ctx, db.Pool, session.Options{
-		Runtime: sandboxes, Workspace: workspace, Projects: projects, Git: gitService,
+		TaskHost: &session.TaskHost{Latest: collector.Latest, Cores: runtime.GOMAXPROCS(0), SandboxCPUs: cfg.SandboxLimits.CPUs, SandboxBytes: cfg.SandboxLimits.MemoryBytes},
+		Runtime:  sandboxes, Workspace: workspace, Projects: projects, Git: gitService,
 		GitIdentity: identityStore.GitIdentity,
 		Secrets:     secretRegistry, Profiles: llmService,
 		TitleGenerator:   session.NewEinoTitleGenerator(llmService, llmService.WorkflowDefaults()),
@@ -155,11 +162,6 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	projectServices.Conversations = sessions
 	projectServices.Images = sandboxes
 
-	// The collector only reads host counters and Docker stats; it never runs commands.
-	collector := metrics.New(metrics.Options{
-		DataDir: cfg.DataDir.ProjectsPath(), Containers: sandboxes.Metrics(), CPULimit: cfg.SandboxLimits.CPUs,
-		Store: metrics.NewStore(db.Pool), Logger: logger,
-	})
 	restore, cancel := context.WithTimeout(ctx, 5*time.Second)
 	err = collector.Restore(restore)
 	cancel()

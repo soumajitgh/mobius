@@ -1,7 +1,7 @@
 import { Tabs } from "expo-router";
 import {
   Activity,
-  Folder,
+  ListTodo,
   MessagesSquare,
   Settings,
 } from "lucide-react-native";
@@ -39,18 +39,18 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: "Sessions",
+          title: "Tasks",
           tabBarIcon: ({ color, size }) => (
-            <MessagesSquare color={color} size={size - 4} strokeWidth={1.75} />
+            <ListTodo color={color} size={size - 4} strokeWidth={1.75} />
           ),
         }}
       />
       <Tabs.Screen
-        name="projects"
+        name="sessions"
         options={{
-          title: "Projects",
+          title: "Sessions",
           tabBarIcon: ({ color, size }) => (
-            <Folder color={color} size={size - 4} strokeWidth={1.75} />
+            <MessagesSquare color={color} size={size - 4} strokeWidth={1.75} />
           ),
         }}
       />

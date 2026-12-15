@@ -28,6 +28,7 @@ import {
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 
+import { TaskComposer } from "../tasks/task-composer";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { ErrorSnackbar } from "@/components/error-snackbar";
 import { OptionSheet, type Option } from "@/components/option-sheet";
@@ -95,6 +96,7 @@ import {
 } from "./use-session";
 
 type SessionMenuAction =
+  | "queue"
   | "changes"
   | "watch"
   | "activity"
@@ -134,6 +136,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
   const searchOpen = search !== null;
   const [lastRead, setLastRead] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [queueOpen, setQueueOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameDraft, setRenameDraft] = useState("");
@@ -542,6 +545,9 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
     (action: SessionMenuAction) => {
       if (!session) return;
       switch (action) {
+        case "queue":
+          setQueueOpen(true);
+          break;
         case "changes":
           navigate("changes");
           break;
@@ -617,6 +623,9 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
   const menuOptions = useMemo<readonly Option<SessionMenuAction>[]>(() => {
     if (!session) return [];
     return [
+      ...(session.status === "ready" && session.profile_id
+        ? [{ id: "queue" as const, label: "Queue a follow-up" }]
+        : []),
       ...(screen === "chat"
         ? [{ id: "changes" as const, label: "Review changes" }]
         : []),
@@ -1162,6 +1171,16 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
         </BottomSheet>
       ) : null}
 
+      {queueOpen && session && (
+        <TaskComposer
+          initial={session}
+          close={() => setQueueOpen(false)}
+          queued={() => {
+            setQueueOpen(false);
+            Alert.alert("Added to queue", "Track this follow-up in Tasks.");
+          }}
+        />
+      )}
       <ErrorSnackbar
         message={snackbarMessage}
         onRetry={loadError ? () => void reload() : undefined}

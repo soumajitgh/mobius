@@ -1,1 +1,1 @@
-export { HomeScreen as default } from "@/features/home/home-screen";
+export { TasksScreen as default } from "@/features/tasks/tasks-screen";
