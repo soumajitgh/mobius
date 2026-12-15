@@ -48,7 +48,7 @@ export function ConnectionSetting() {
           {account?.email && <Detail label="Account" value={account.email} />}
           <Detail label="Server" value={session.serverUrl} mono />
           <Text className="py-3 text-[13px] leading-5 text-muted-foreground">
-            To disconnect this phone, use Unpair device in the Danger zone.
+            To disconnect, go to Danger zone → Unpair device.
           </Text>
         </SettingSheet>
       )}

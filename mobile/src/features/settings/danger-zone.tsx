@@ -12,7 +12,7 @@ export function DangerZone() {
   const confirmUnpair = () => {
     Alert.alert(
       "Unpair device?",
-      "You will need to scan the QR code or sign in again to reconnect to this server.",
+      "To reconnect, scan the QR code or sign in again.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -50,7 +50,7 @@ export function DangerZone() {
         className="text-[13px] leading-5 text-muted-foreground"
         numberOfLines={2}
       >
-        Disconnect this phone from {session.serverUrl}.
+        Disconnect from {session.serverUrl}
       </Text>
     </Pressable>
   );

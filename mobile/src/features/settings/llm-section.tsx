@@ -51,9 +51,7 @@ function ProvidersSetting({ credentials }: { credentials: AgentCredential[] }) {
       <SettingRow
         title="Providers"
         description={
-          names.length
-            ? names.join(", ")
-            : "Add an API key from the web dashboard"
+          names.length ? names.join(", ") : "Add an API key on the web"
         }
         value={`${credentials.length} connected`}
         onPress={() => setOpen(true)}
@@ -151,13 +149,13 @@ function DefaultHarnessSetting({ kind }: { kind: SessionHarness }) {
   return (
     <ChoiceSetting<SessionHarness>
       title="Default harness"
-      description="New sessions run it unless you choose another"
+      description="Agent for new sessions"
       value={kind}
       options={harnessOptions}
       busy={setDefault.isPending}
       footer={
         <Text className="pt-3 text-[13px] leading-5 text-muted-foreground">
-          Existing sessions keep their harness.
+          Existing sessions keep their current agent.
         </Text>
       }
       onChange={(next) =>
