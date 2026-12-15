@@ -167,29 +167,32 @@ templ SidebarPairingCard(pairing SidebarPairing) {
 // without grouping them by project. Pinned sessions sit above the rest. The
 // recent list loads its next page as its end scrolls into view; without
 // JavaScript, its end links to the projects page, which lists every session.
-// Narrow screens link to the projects page instead.
+// Narrow screens link to the projects page instead. The lists scroll in their
+// own area, so the links above them stay in place.
 templ sidebarSessions(section string, nav Navigation) {
-	<section class="admin-nav-group" aria-labelledby="admin-nav-pinned-title" data-nav-pinned hidden?={ len(nav.Pinned) == 0 }>
-		<div class="admin-nav-heading">
-			<h2 id="admin-nav-pinned-title">Pinned</h2>
-		</div>
-		<ul id="nav-pinned" class="admin-nav-sessions" aria-labelledby="admin-nav-pinned-title">
-			for _, session := range nav.Pinned {
-				@navSessionRow(section, session)
+	<div class="admin-nav-scroll">
+		<section class="admin-nav-group" aria-labelledby="admin-nav-pinned-title" data-nav-pinned hidden?={ len(nav.Pinned) == 0 }>
+			<div class="admin-nav-heading">
+				<h2 id="admin-nav-pinned-title">Pinned</h2>
+			</div>
+			<ul id="nav-pinned" class="admin-nav-sessions" aria-labelledby="admin-nav-pinned-title">
+				for _, session := range nav.Pinned {
+					@navSessionRow(section, session)
+				}
+			</ul>
+		</section>
+		<section class="admin-nav-group" aria-labelledby="admin-nav-recent-title">
+			<div class="admin-nav-heading">
+				<h2 id="admin-nav-recent-title">Recent</h2>
+			</div>
+			if len(nav.Pinned) == 0 && len(nav.Recent) == 0 {
+				<p class="admin-nav-empty">No sessions yet. Start one in the Mobius app.</p>
 			}
-		</ul>
-	</section>
-	<section class="admin-nav-group" aria-labelledby="admin-nav-recent-title">
-		<div class="admin-nav-heading">
-			<h2 id="admin-nav-recent-title">Recent</h2>
-		</div>
-		if len(nav.Pinned) == 0 && len(nav.Recent) == 0 {
-			<p class="admin-nav-empty">No sessions yet. Start one in the Mobius app.</p>
-		}
-		<ul id="nav-recent" class="admin-nav-sessions" aria-labelledby="admin-nav-recent-title">
-			@SidebarSessionPage(section, nav.Recent, nav.More)
-		</ul>
-	</section>
+			<ul id="nav-recent" class="admin-nav-sessions" aria-labelledby="admin-nav-recent-title">
+				@SidebarSessionPage(section, nav.Recent, nav.More)
+			</ul>
+		</section>
+	</div>
 }
 
 // SidebarSessionPage is a page of recent sessions and, when more follow, a
