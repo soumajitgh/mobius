@@ -364,6 +364,8 @@ func (m *Manager) reconfigure(ctx context.Context, id string, launch protocol.St
 	if _, err := m.record(ctx, id, e); err != nil {
 		return err
 	}
+	// Refresh any running web editor so it picks up the updated profile/model.
+	m.closeEditor(id)
 	if h == nil {
 		return nil
 	}

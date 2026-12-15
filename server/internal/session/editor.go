@@ -224,7 +224,11 @@ func (m *Manager) startEditor(ctx context.Context, s Session, basePath string) (
 		_ = stdoutR.Close()
 	}
 
-	reqLine, err := json.Marshal(protocol.EditorRequest{BasePath: basePath, Token: token})
+	reqLine, err := json.Marshal(protocol.EditorRequest{
+		BasePath: basePath,
+		Token:    token,
+		Env:      m.editorHarnessEnv(ctx, s),
+	})
 	if err != nil {
 		cleanup()
 		return nil, err
@@ -367,6 +371,54 @@ func (m *Manager) closeEditor(sessionID string) {
 	if cur != nil {
 		cur.close()
 	}
+}
+
+// editorHarnessEnv resolves the session's LLM profile, harness configs, runtime
+// secrets, and Git auth so OpenCode, Codex, Claude Code, and Git are ready to
+// use inside the web editor without extra login prompts.
+func (m *Manager) editorHarnessEnv(ctx context.Context, s Session) *protocol.EditorHarnessEnv {
+	env := &protocol.EditorHarnessEnv{Harness: s.Harness}
+	if m.profiles != nil && s.ProfileID != "" {
+		profile, err := m.profiles.ResolveProfile(ctx, s.OwnerID, s.ProfileID)
+		if err != nil {
+			m.logger.Warnw("resolve editor llm profile", "session", s.ID, "profile", s.ProfileID, "error", err)
+		} else {
+			env.Provider = profile.Connection.Metadata.Provider
+			env.Model = profile.Profile.Model
+			env.Key = profile.Connection.APIKey
+
+			if OpenCode.Supports(OpenCode{}, profile.Connection.Metadata, profile.Profile) == nil {
+				a := agent
+				if s.Approval == ApprovalAsk {
+					a.Ask = []string{"shell", "edit"}
+				}
+				if cfg, _, err := AgentConfig(profile, a); err == nil {
+					env.OpenCodeConfig = cfg
+				}
+			}
+			if profile.Connection.Metadata.Provider == "openai" && profile.Connection.APIKey != "" {
+				if cfg, err := CodexConfig(profile.Profile); err == nil {
+					env.CodexConfig = cfg
+				}
+			}
+			if profile.Connection.Metadata.Provider == "anthropic" && profile.Connection.APIKey != "" {
+				if cfg, err := ClaudeConfig(profile.Profile, claudeMode(s.Approval)); err == nil {
+					env.ClaudeConfig = cfg
+				}
+			}
+		}
+	}
+
+	var secretReq protocol.StartRequest
+	m.attachSecrets(ctx, s, &secretReq)
+	env.Secrets = secretReq.Secrets
+	env.GitUser = secretReq.GitUser
+	env.GitAuth = secretReq.GitAuth
+
+	if env.Key == "" && len(env.OpenCodeConfig) == 0 && len(env.Secrets) == 0 && env.GitUser == nil && env.GitAuth == nil {
+		return nil
+	}
+	return env
 }
 
 func newEditorToken() (string, error) {
