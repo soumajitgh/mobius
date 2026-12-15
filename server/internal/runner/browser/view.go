@@ -180,7 +180,10 @@ func (v *view) watch(ctx context.Context, socketURL string) error {
 		}
 		navigated := ok && t.URL != info.URL
 		t.BrowserTab = protocol.BrowserTab{ID: info.TargetID, URL: info.URL, Title: info.Title}
-		if created || navigated {
+		// Target.setDiscoverTargets replays targetCreated for targets
+		// Target.getTargets already returned; only genuinely new tabs or
+		// navigations count as activity.
+		if (!ok && created) || navigated {
 			activity++
 			t.activity = activity
 		}
@@ -232,6 +235,10 @@ func (v *view) watch(ctx context.Context, socketURL string) error {
 		}
 		session = attached.SessionID
 		if err := startScreencast(); err != nil {
+			// Detach and clear session so a later target event retries instead
+			// of treating this tab as already streaming.
+			_ = conn.notify(ctx, "", "Target.detachFromTarget", map[string]string{"sessionId": session})
+			session = ""
 			return nil
 		}
 		return v.firstFrame(ctx, conn, session, id)
@@ -353,9 +360,21 @@ func (v *view) firstFrame(ctx context.Context, conn *cdpConn, session, tabID str
 	var shot struct {
 		Data string `json:"data"`
 	}
+	var metrics struct {
+		CSSLayoutViewport struct {
+			ClientWidth  float64 `json:"clientWidth"`
+			ClientHeight float64 `json:"clientHeight"`
+		} `json:"cssLayoutViewport"`
+	}
+	viewW, viewH := float64(WindowWidth), float64(WindowHeight)
+	if err := conn.call(cctx, session, "Page.getLayoutMetrics", map[string]any{}, &metrics); err == nil &&
+		metrics.CSSLayoutViewport.ClientWidth > 0 && metrics.CSSLayoutViewport.ClientHeight > 0 {
+		viewW = metrics.CSSLayoutViewport.ClientWidth
+		viewH = metrics.CSSLayoutViewport.ClientHeight
+	}
 	params := map[string]any{"format": "jpeg", "quality": v.cfg.Quality, "optimizeForSpeed": true}
-	if scale := min(float64(v.cfg.MaxWidth)/WindowWidth, float64(v.cfg.MaxHeight)/WindowHeight); scale < 1 {
-		params["clip"] = map[string]any{"x": 0, "y": 0, "width": WindowWidth, "height": WindowHeight, "scale": scale}
+	if scale := min(float64(v.cfg.MaxWidth)/viewW, float64(v.cfg.MaxHeight)/viewH); scale < 1 {
+		params["clip"] = map[string]any{"x": 0, "y": 0, "width": viewW, "height": viewH, "scale": scale}
 	}
 	if err := conn.call(cctx, session, "Page.captureScreenshot", params, &shot); err != nil {
 		return nil
