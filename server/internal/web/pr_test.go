@@ -18,12 +18,10 @@ func TestSessionPRUIAndWorkflow(t *testing.T) {
 	}
 	location := newSession(t, f, p.ID)
 
-	// The Chat tab's right sidebar holds only the hand-off to the mobile app,
-	// not Git.
+	// The Chat tab has no right sidebar and no Git panel.
 	page := f.request(http.MethodGet, location, f.first, nil, false)
 	expect(t, page, http.StatusOK, `class="chat-workspace"`)
-	expect(t, page, http.StatusOK, `<aside class="session-side-panel" aria-label="Session sidebar">`)
-	for _, gone := range []string{`id="session-git-panel"`, `data-git-panel-toggle`, `hx-get="` + location + `/pr"`} {
+	for _, gone := range []string{`class="session-side-panel"`, `id="session-git-panel"`, `data-git-panel-toggle`, `hx-get="` + location + `/pr"`} {
 		if strings.Contains(page.Body.String(), gone) {
 			t.Fatalf("the session page still renders %q", gone)
 		}
