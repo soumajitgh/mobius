@@ -184,12 +184,20 @@ func startOpenVSCode(ctx context.Context, req protocol.EditorRequest, opts Optio
 		dir = protocol.WorkspaceRoot
 	}
 
+	serverDataDir := filepath.Join(dataDir, "server")
 	userDataDir := filepath.Join(dataDir, "data")
 	extDir := filepath.Join(dataDir, "extensions")
-	for _, d := range []string{dataDir, userDataDir, extDir} {
+	for _, d := range []string{dataDir, serverDataDir, userDataDir, extDir} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return "", nil, nil, fmt.Errorf("create editor dir %s: %w", d, err)
 		}
+	}
+	if err := seedDefaultSettings(
+		filepath.Join(serverDataDir, "data", "Machine"),
+		filepath.Join(userDataDir, "Machine"),
+		filepath.Join(userDataDir, "User"),
+	); err != nil {
+		return "", nil, nil, err
 	}
 	tokenFile := filepath.Join(dataDir, "connection-token")
 	if err := os.WriteFile(tokenFile, []byte(req.Token), 0o600); err != nil {
@@ -208,6 +216,7 @@ func startOpenVSCode(ctx context.Context, req protocol.EditorRequest, opts Optio
 		"--server-base-path", req.BasePath,
 		"--connection-token-file", tokenFile,
 		"--telemetry-level", "off",
+		"--server-data-dir", serverDataDir,
 		"--user-data-dir", userDataDir,
 		"--extensions-dir", extDir,
 		"--accept-server-license-terms",
@@ -246,6 +255,32 @@ func startOpenVSCode(ctx context.Context, req protocol.EditorRequest, opts Optio
 		return "", nil, nil, err
 	}
 	return addr, exited, stop, nil
+}
+
+// defaultEditorSettings configures OpenVSCode Server to open in dark mode by
+// default to match the Mobius dashboard.
+const defaultEditorSettings = "{\n  \"workbench.colorTheme\": \"Default Dark Modern\"\n}\n"
+
+func seedDefaultSettings(dirs ...string) error {
+	for _, dir := range dirs {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return fmt.Errorf("create editor settings dir %s: %w", dir, err)
+		}
+		path := filepath.Join(dir, "settings.json")
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("create editor settings %s: %w", path, err)
+		}
+		_, writeErr := f.WriteString(defaultEditorSettings)
+		closeErr := f.Close()
+		if err := errors.Join(writeErr, closeErr); err != nil {
+			return fmt.Errorf("write editor settings %s: %w", path, err)
+		}
+	}
+	return nil
 }
 
 func waitReady(ctx context.Context, addr string, exited <-chan error) error {
