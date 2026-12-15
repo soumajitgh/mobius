@@ -51,6 +51,13 @@ func resolveGitAuth(req protocol.StartRequest) (user, tokenEnv string, ok bool) 
 	return "", "", false
 }
 
+// SecretEnv builds environment entries for resolved secrets, an ephemeral
+// GIT_ASKPASS helper when a Git provider token is present, and optional Git
+// author identity.
+func SecretEnv(req protocol.StartRequest, scratch string) ([]string, error) {
+	return secretEnv(req, scratch)
+}
+
 // secretEnv builds environment entries for resolved secrets, an ephemeral
 // GIT_ASKPASS helper when a Git provider token is present, and optional Git
 // author identity. Invalid or reserved secret names are skipped as defense-in-depth.

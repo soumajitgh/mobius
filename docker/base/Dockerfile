@@ -100,14 +100,19 @@ RUN set -- /opt/mobius/opencode/ld-musl-*.so.1 \
     && ln -s /opt/mobius/opencode/opencode /usr/local/bin/opencode \
     && printf '%s\n' '#!/bin/sh' 'exec /opt/mobius/node/bin/node /opt/mobius/codex-acp/node_modules/@agentclientprotocol/codex-acp/dist/index.js "$@"' > /usr/local/bin/codex-acp \
     && chmod 0755 /usr/local/bin/codex-acp \
+    && printf '%s\n' '#!/bin/sh' 'exec /opt/mobius/node/bin/node /opt/mobius/codex-acp/node_modules/@openai/codex/bin/codex.js "$@"' > /usr/local/bin/codex \
+    && chmod 0755 /usr/local/bin/codex \
     && printf '%s\n' '#!/bin/sh' 'exec /opt/mobius/node/bin/node /opt/mobius/claude-acp/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js "$@"' > /usr/local/bin/claude-acp \
-    && chmod 0755 /usr/local/bin/claude-acp
+    && chmod 0755 /usr/local/bin/claude-acp \
+    && set -- /opt/mobius/claude-acp/node_modules/@anthropic-ai/claude-agent-sdk-linux-*/claude \
+    && if [ -x "$1" ]; then ln -s "$1" /usr/local/bin/claude; \
+       else printf '%s\n' '#!/bin/sh' 'exec /opt/mobius/node/bin/node /opt/mobius/claude-acp/node_modules/@anthropic-ai/claude-agent-sdk/cli.js "$@"' > /usr/local/bin/claude && chmod 0755 /usr/local/bin/claude; fi
 COPY --from=build /src/server/internal/runner/licenses/ /usr/share/licenses/mobius/
 COPY docker/base/mobius-prompt.sh /etc/profile.d/mobius-prompt.sh
 EXPOSE 8081
 USER mobius
 WORKDIR /workspace
-RUN opencode --version && codex-acp --version && claude-acp --version && /opt/mobius/browser/chromium --version && /opt/mobius/openvscode-server/bin/openvscode-server --version
+RUN opencode --version && codex-acp --version && codex --version && claude-acp --version && claude --version && /opt/mobius/browser/chromium --version && /opt/mobius/openvscode-server/bin/openvscode-server --version
 ENTRYPOINT ["/mobius-runner"]
 
 HEALTHCHECK --interval=10s --timeout=3s CMD ["/mobius-runner","healthcheck"]

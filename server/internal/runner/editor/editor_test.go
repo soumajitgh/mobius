@@ -132,6 +132,11 @@ func TestSeedDefaultSettings(t *testing.T) {
 		if !strings.Contains(string(data), `"workbench.colorTheme": "Default Dark Modern"`) {
 			t.Fatalf("unexpected settings in %s: %q", d, data)
 		}
+		for _, want := range []string{`"security.workspace.trust.enabled": false`, `"OpenCode"`, `"Claude Code"`, `"Codex"`} {
+			if !strings.Contains(string(data), want) {
+				t.Fatalf("settings in %s missing %q", d, want)
+			}
+		}
 	}
 
 	// Existing user customization must not be overwritten.
@@ -149,4 +154,86 @@ func TestSeedDefaultSettings(t *testing.T) {
 	if string(data) != custom {
 		t.Fatalf("user settings overwritten: got %q, want %q", data, custom)
 	}
+}
+
+func TestPrepareHarnessEnvAllHarnesses(t *testing.T) {
+	t.Run("anthropic injects claude, opencode, and git", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "harness")
+		env, err := prepareHarnessEnv(&protocol.EditorHarnessEnv{
+			Harness:        protocol.HarnessClaude,
+			Provider:       "anthropic",
+			Model:          "claude-sonnet-4-6",
+			Key:            "sk-ant-test",
+			OpenCodeConfig: json.RawMessage(`{"providers":{"anthropic":{}}}`),
+			ClaudeConfig:   json.RawMessage(`{"settings":{"permissions":{}},"instructions":"be concise"}`),
+			Secrets:        map[string]string{"GITHUB_TOKEN": "ghp_test"},
+			GitUser:        &protocol.GitIdentity{Name: "Mobius Dev", Email: "dev@mobius.test"},
+			GitAuth:        &protocol.GitAuth{Username: "x-access-token", TokenEnv: "GITHUB_TOKEN"},
+		}, dir)
+		if err != nil {
+			t.Fatalf("prepareHarnessEnv: %v", err)
+		}
+		got := envMap(env)
+		for k, want := range map[string]string{
+			"MOBIUS_MODEL_KEY":    "sk-ant-test",
+			"ANTHROPIC_API_KEY":   "sk-ant-test",
+			"ANTHROPIC_MODEL":     "claude-sonnet-4-6",
+			"GIT_AUTHOR_NAME":     "Mobius Dev",
+			"GIT_AUTHOR_EMAIL":    "dev@mobius.test",
+			"GIT_TERMINAL_PROMPT": "0",
+			"GITHUB_TOKEN":        "ghp_test",
+		} {
+			if got[k] != want {
+				t.Errorf("env[%s] = %q, want %q", k, got[k], want)
+			}
+		}
+		if _, err := os.Stat(got["OPENCODE_CONFIG"]); err != nil {
+			t.Errorf("missing opencode config %q: %v", got["OPENCODE_CONFIG"], err)
+		}
+		if _, err := os.Stat(filepath.Join(got["CLAUDE_CONFIG_DIR"], ".claude.json")); err != nil {
+			t.Errorf("missing claude onboarding state: %v", err)
+		}
+		if _, err := os.Stat(got["GIT_ASKPASS"]); err != nil {
+			t.Errorf("missing git askpass helper %q: %v", got["GIT_ASKPASS"], err)
+		}
+	})
+
+	t.Run("openai injects codex and opencode", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "harness")
+		env, err := prepareHarnessEnv(&protocol.EditorHarnessEnv{
+			Harness:        protocol.HarnessCodex,
+			Provider:       "openai",
+			Model:          "gpt-5.4",
+			Key:            "sk-openai-test",
+			OpenCodeConfig: json.RawMessage(`{"providers":{"openai":{}}}`),
+			CodexConfig:    json.RawMessage(`{"model":"gpt-5.4"}`),
+		}, dir)
+		if err != nil {
+			t.Fatalf("prepareHarnessEnv: %v", err)
+		}
+		got := envMap(env)
+		for k, want := range map[string]string{
+			"MOBIUS_MODEL_KEY": "sk-openai-test",
+			"CODEX_API_KEY":    "sk-openai-test",
+			"OPENAI_API_KEY":   "sk-openai-test",
+			"CODEX_CONFIG":     `{"model":"gpt-5.4"}`,
+		} {
+			if got[k] != want {
+				t.Errorf("env[%s] = %q, want %q", k, got[k], want)
+			}
+		}
+		if got["CODEX_HOME"] == "" {
+			t.Error("expected CODEX_HOME to be set")
+		}
+	})
+}
+
+func envMap(entries []string) map[string]string {
+	out := make(map[string]string, len(entries))
+	for _, entry := range entries {
+		if k, v, ok := strings.Cut(entry, "="); ok {
+			out[k] = v
+		}
+	}
+	return out
 }

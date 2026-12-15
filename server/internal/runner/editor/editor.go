@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/yamux"
+	"github.com/soumajitgh/mobius/server/internal/runner/harness"
 	"github.com/soumajitgh/mobius/server/internal/runner/proc"
 	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
 )
@@ -204,8 +205,15 @@ func startOpenVSCode(ctx context.Context, req protocol.EditorRequest, opts Optio
 		return "", nil, nil, fmt.Errorf("write connection token: %w", err)
 	}
 
+	harnessDir := filepath.Join(dataDir, "harness")
+	extraEnv, err := prepareHarnessEnv(req.Env, harnessDir)
+	if err != nil {
+		return "", nil, nil, err
+	}
+
 	port, err := pickLoopbackPort()
 	if err != nil {
+		_ = os.RemoveAll(harnessDir)
 		return "", nil, nil, fmt.Errorf("pick editor port: %w", err)
 	}
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
@@ -222,12 +230,14 @@ func startOpenVSCode(ctx context.Context, req protocol.EditorRequest, opts Optio
 		"--accept-server-license-terms",
 	)
 	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), extraEnv...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	// Discard child stdout/stderr so it never corrupts the yamux stdout stream.
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard
 
 	if err := cmd.Start(); err != nil {
+		_ = os.RemoveAll(harnessDir)
 		return "", nil, nil, fmt.Errorf("start openvscode-server: %w", err)
 	}
 
@@ -248,6 +258,7 @@ func startOpenVSCode(ctx context.Context, req protocol.EditorRequest, opts Optio
 			}
 		}
 		_ = os.Remove(tokenFile)
+		_ = os.RemoveAll(harnessDir)
 	}
 
 	if err := waitReady(ctx, addr, exited); err != nil {
@@ -257,9 +268,143 @@ func startOpenVSCode(ctx context.Context, req protocol.EditorRequest, opts Optio
 	return addr, exited, stop, nil
 }
 
-// defaultEditorSettings configures OpenVSCode Server to open in dark mode by
-// default to match the Mobius dashboard.
-const defaultEditorSettings = "{\n  \"workbench.colorTheme\": \"Default Dark Modern\"\n}\n"
+// defaultEditorSettings configures OpenVSCode Server with dark mode, no
+// workspace trust / welcome popups, and one-click terminal profiles for every
+// Mobius harness (OpenCode, Claude Code, and Codex).
+const defaultEditorSettings = `{
+  "workbench.colorTheme": "Default Dark Modern",
+  "security.workspace.trust.enabled": false,
+  "workbench.startupEditor": "none",
+  "terminal.integrated.defaultProfile.linux": "Bash",
+  "terminal.integrated.profiles.linux": {
+    "Bash": {
+      "path": "/bin/bash",
+      "args": ["-l"]
+    },
+    "OpenCode": {
+      "path": "/usr/local/bin/opencode",
+      "icon": "sparkle"
+    },
+    "Claude Code": {
+      "path": "/usr/local/bin/claude",
+      "icon": "sparkle"
+    },
+    "Codex": {
+      "path": "/usr/local/bin/codex",
+      "icon": "sparkle"
+    }
+  }
+}
+`
+
+// prepareHarnessEnv writes ephemeral harness configs into harnessDir (outside
+// /workspace and /var/lib/mobius-session) and returns the environment variables
+// to inject into OpenVSCode Server so OpenCode, Claude Code, Codex, and Git
+// are pre-authenticated in integrated terminals and extensions.
+func prepareHarnessEnv(h *protocol.EditorHarnessEnv, harnessDir string) ([]string, error) {
+	if h == nil {
+		return nil, nil
+	}
+	if err := os.MkdirAll(harnessDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create editor harness dir: %w", err)
+	}
+
+	var env []string
+
+	// OpenCode: works across all Mobius providers via opencode.json + MOBIUS_MODEL_KEY.
+	if len(h.OpenCodeConfig) > 0 {
+		cfgPath := filepath.Join(harnessDir, "opencode.json")
+		if err := os.WriteFile(cfgPath, h.OpenCodeConfig, 0o600); err != nil {
+			return nil, fmt.Errorf("write editor opencode config: %w", err)
+		}
+		env = append(env,
+			"OPENCODE_CONFIG="+cfgPath,
+			"BUN_RUNTIME_TRANSPILER_CACHE_PATH=0",
+		)
+	}
+	if h.Key != "" {
+		env = append(env, "MOBIUS_MODEL_KEY="+h.Key)
+	}
+
+	// Claude Code: isolated CLAUDE_CONFIG_DIR + ANTHROPIC_API_KEY + onboarding skipped.
+	if h.Provider == "anthropic" && h.Key != "" {
+		claudeDir := filepath.Join(harnessDir, "claude")
+		if err := os.MkdirAll(claudeDir, 0o700); err != nil {
+			return nil, fmt.Errorf("create editor claude dir: %w", err)
+		}
+		settings := []byte("{}\n")
+		if len(h.ClaudeConfig) > 0 {
+			var parsed struct {
+				Settings     json.RawMessage `json:"settings"`
+				Instructions string          `json:"instructions,omitempty"`
+			}
+			if json.Unmarshal(h.ClaudeConfig, &parsed) == nil {
+				if len(parsed.Settings) > 0 {
+					settings = parsed.Settings
+				}
+				if parsed.Instructions != "" {
+					_ = os.WriteFile(filepath.Join(claudeDir, "CLAUDE.md"), []byte(parsed.Instructions), 0o600)
+				}
+			}
+		}
+		if err := os.WriteFile(filepath.Join(claudeDir, "settings.json"), settings, 0o600); err != nil {
+			return nil, fmt.Errorf("write editor claude settings: %w", err)
+		}
+		if err := os.WriteFile(filepath.Join(claudeDir, ".claude.json"), []byte("{\"hasCompletedOnboarding\":true}\n"), 0o600); err != nil {
+			return nil, fmt.Errorf("write editor claude onboarding state: %w", err)
+		}
+		env = append(env,
+			"CLAUDE_CONFIG_DIR="+claudeDir,
+			"ANTHROPIC_API_KEY="+h.Key,
+			"NO_BROWSER=1",
+			"DISABLE_AUTOUPDATER=1",
+			"DISABLE_TELEMETRY=1",
+			"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
+		)
+		if h.Model != "" {
+			env = append(env, "ANTHROPIC_MODEL="+h.Model)
+		}
+	}
+
+	// Codex: isolated CODEX_HOME + CODEX_API_KEY / OPENAI_API_KEY.
+	if h.Provider == "openai" && h.Key != "" {
+		codexDir := filepath.Join(harnessDir, "codex")
+		if err := os.MkdirAll(codexDir, 0o700); err != nil {
+			return nil, fmt.Errorf("create editor codex dir: %w", err)
+		}
+		env = append(env,
+			"CODEX_HOME="+codexDir,
+			"CODEX_API_KEY="+h.Key,
+			"OPENAI_API_KEY="+h.Key,
+			"NO_BROWSER=1",
+		)
+		if len(h.CodexConfig) > 0 {
+			env = append(env, "CODEX_CONFIG="+string(h.CodexConfig))
+		}
+	}
+
+	// Additional provider keys for CLI tools in the integrated terminal.
+	if h.Key != "" {
+		switch h.Provider {
+		case "openrouter":
+			env = append(env, "OPENROUTER_API_KEY="+h.Key)
+		case "gemini":
+			env = append(env, "GEMINI_API_KEY="+h.Key)
+		}
+	}
+
+	// Git identity, ephemeral GIT_ASKPASS, and session secrets.
+	secretEnv, err := harness.SecretEnv(protocol.StartRequest{
+		Secrets: h.Secrets,
+		GitUser: h.GitUser,
+		GitAuth: h.GitAuth,
+	}, harnessDir)
+	if err != nil {
+		return nil, err
+	}
+	env = append(env, secretEnv...)
+	return env, nil
+}
 
 func seedDefaultSettings(dirs ...string) error {
 	for _, dir := range dirs {
