@@ -33,7 +33,7 @@ jobs:
   prepare:
     name: Prepare ${{ inputs.component }} beta
     if: github.ref == 'refs/heads/main'
-    runs-on: ${{ vars.RUNNER_X64_SMALL || 'sengi-basic-2-ubuntu-2404' }}
+    runs-on: ${{ vars.RUNNER_X64 || 'sengi-basic-2-ubuntu-2404' }}
     permissions:
       contents: read
       pull-requests: read
@@ -70,7 +70,7 @@ jobs:
           - platform: linux/arm64
             runner: ubuntu-24.04-arm
     # Sengi has no arm64 runners, so arm64 builds on GitHub.
-    runs-on: ${{ matrix.runner == 'x64' && (vars.RUNNER_X64 || 'sengi-basic-4-ubuntu-2404') || matrix.runner }}
+    runs-on: ${{ matrix.runner == 'x64' && (vars.RUNNER_X64 || 'sengi-basic-2-ubuntu-2404') || matrix.runner }}
     permissions:
       contents: read
       packages: write
@@ -116,7 +116,7 @@ jobs:
   server-publish:
     name: Publish server beta
     needs: [prepare, server-build]
-    runs-on: ${{ vars.RUNNER_X64_SMALL || 'sengi-basic-2-ubuntu-2404' }}
+    runs-on: ${{ vars.RUNNER_X64 || 'sengi-basic-2-ubuntu-2404' }}
     environment:
       name: beta
       url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.prepare.outputs.tag }}
@@ -197,7 +197,7 @@ jobs:
     name: Release Android beta
     needs: prepare
     if: inputs.component == 'mobile'
-    runs-on: ${{ vars.RUNNER_X64 || 'sengi-basic-4-ubuntu-2404' }}
+    runs-on: ${{ vars.RUNNER_X64 || 'sengi-basic-2-ubuntu-2404' }}
     environment:
       name: beta
       url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.prepare.outputs.tag }}
