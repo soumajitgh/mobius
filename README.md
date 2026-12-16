@@ -35,7 +35,7 @@ The public system endpoints expose process status and events. Administrator page
 | `GET /api/v1/system/events` | Cursor-based replay |
 | `GET /api/v1/system/stream` | WebSocket upgrade and system event delivery |
 
-Use `make help` for targets, `make check` for full verification, `make build-backend` for `server/bin/mobius`, and `make backend-image` for the local container build. The binary serves its embedded assets and applies SQLite migrations before listening.
+Use `make help` for targets, `make check` for full verification, `make build-backend` for `server/bin/mobius`, and `make backend-image` for the local container build. Release builds stamp their version, such as `0.1.0+beta.1`, which `GET /api/v1/system/status` reports. Other builds report the module version Go records, or `dev`. The binary serves its embedded assets and applies SQLite migrations before listening.
 
 [REST contract](contract/openapi.yaml) · [API reference](https://soumajitgh.github.io/mobius/docs/reference/mobius-api)
 

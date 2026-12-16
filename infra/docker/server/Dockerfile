@@ -18,11 +18,14 @@ COPY server/cmd ./cmd
 COPY server/internal ./internal
 COPY server/migrations ./migrations
 COPY --from=web-assets /src/assets/ ./internal/transport/web/assets/
+# Release workflows stamp the version, such as 0.1.0+beta.1. Local builds report "dev".
+ARG MOBIUS_VERSION=
 RUN go tool validate ../contract/openapi.yaml \
     && go tool oapi-codegen -config oapi-codegen.yaml ../contract/openapi.yaml \
     && go tool templ generate -path internal/transport/web/templates \
     && CGO_ENABLED=1 go build -mod=readonly -trimpath \
-       -ldflags='-linkmode external -extldflags -static' -o /mobius ./cmd/mobius
+       -ldflags="-X github.com/soumajitgh/mobius/server/internal/platform/buildinfo.version=${MOBIUS_VERSION} -linkmode external -extldflags -static" \
+       -o /mobius ./cmd/mobius
 RUN install -d -m 0700 -o 65532 -g 65532 /mobius-runtime/mobius
 
 FROM build AS development

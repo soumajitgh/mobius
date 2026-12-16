@@ -1,0 +1,14 @@
+{
+  "cli": {
+    "version": ">= 28.4.1",
+    "appVersionSource": "local"
+  },
+  "build": {
+    "release": {
+      "distribution": "store",
+      "android": {
+        "buildType": "app-bundle"
+      }
+    }
+  }
+}
