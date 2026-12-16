@@ -2,7 +2,7 @@
 # Check commit subjects against Conventional Commits. Release Please builds
 # versions and changelogs from them, so a subject it cannot parse is lost.
 #
-#   check-commits.sh --message-file FILE   one message (Lefthook commit-msg hook)
+#   check-commits.sh --message-file FILE   one message (Lefthook commit-msg hook); merges pass
 #   check-commits.sh BASE HEAD             every non-merge commit in BASE..HEAD (CI)
 set -euo pipefail
 
@@ -22,6 +22,10 @@ if [[ ${1-} == --message-file ]]; then
   subject=$(grep -v '^#' "$2" | head -n 1)
   # Let local fixup and squash commits through; CI rejects them before merge.
   if [[ $subject =~ ^(fixup|squash|amend)!\  ]]; then
+    exit 0
+  fi
+  # Merge commits keep Git's message; CI skips them too.
+  if git rev-parse --quiet --verify MERGE_HEAD >/dev/null 2>&1; then
     exit 0
   fi
   check "$subject" 'commit message'
