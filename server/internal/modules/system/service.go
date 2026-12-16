@@ -1,10 +1,10 @@
 package system
 
 import (
-	"runtime/debug"
 	"sync"
 	"time"
 
+	"github.com/soumajitgh/mobius/server/internal/platform/buildinfo"
 	"github.com/soumajitgh/mobius/server/internal/platform/event"
 )
 
@@ -23,11 +23,7 @@ type Service struct {
 }
 
 func New(journal *event.Journal, clock func() time.Time) *Service {
-	version := "dev"
-	if build, ok := debug.ReadBuildInfo(); ok && build.Main.Version != "" && build.Main.Version != "(devel)" {
-		version = build.Main.Version
-	}
-	return &Service{status: Status{Version: version, StartedAt: clock()}, clock: clock, journal: journal}
+	return &Service{status: Status{Version: buildinfo.Version(), StartedAt: clock()}, clock: clock, journal: journal}
 }
 
 func (s *Service) Start() error {
