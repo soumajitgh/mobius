@@ -35,7 +35,7 @@ The workflow stamps `mobile/app.json` only in its own checkout. In the repositor
 | --- | --- | --- |
 | `beta` | `EAS_PROJECT_ID`, `PLAY_TRACK` (default `alpha`, Play's first closed testing track), `PLAY_RELEASE_STATUS`, `DEPLOY_*` | `EXPO_TOKEN`, `PLAY_SERVICE_ACCOUNT_JSON`, `DEPLOY_SSH_KEY`, `DEPLOY_SSH_KNOWN_HOSTS` |
 | `production` | `PLAY_RELEASE_STATUS`, `DEPLOY_*` | `PLAY_SERVICE_ACCOUNT_JSON`, `DEPLOY_SSH_KEY`, `DEPLOY_SSH_KNOWN_HOSTS` |
-| Repository | `RELEASE_APP_CLIENT_ID`, `RUNNER_X64`, `RUNNER_X64_SMALL` | `RELEASE_APP_PRIVATE_KEY` |
+| Repository | `RELEASE_APP_CLIENT_ID`, `RUNNER_X64` | `RELEASE_APP_PRIVATE_KEY` |
 
 Both environments require your approval and accept only `main`. Self-review is allowed, so you can approve your own releases. `PLAY_RELEASE_STATUS` is `draft` while the app is a draft in Play Console. Set it to `completed` once Play accepts releases.
 
@@ -43,7 +43,7 @@ Both environments require your approval and accept only `main`. Self-review is a
 
 ## One-time setup outside the repository
 
-1. **Sengi**: install the Sengi GitHub App on this repository. Until then, set `RUNNER_X64` and `RUNNER_X64_SMALL` to `ubuntu-24.04`, or x64 jobs wait for a runner.
+1. **Sengi**: install the Sengi GitHub App on this repository. Until then, set `RUNNER_X64` to `ubuntu-24.04`, or x64 jobs wait for a runner.
 2. **GitHub App for Release Please**: pull requests made with `GITHUB_TOKEN` do not start workflows, so CI does not run on release pull requests and the ruleset blocks them. Create an app with read and write access to contents and pull requests, install it on this repository, and set `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY`.
 3. **Expo**: create the EAS project, set its ID as `EAS_PROJECT_ID` and a robot token as `EXPO_TOKEN`. Run `eas credentials` once so EAS keeps the Android upload key; the build downloads it.
 4. **Google Play**: create the app, turn on Play App Signing and upload the first app bundle by hand, because the Play API cannot create an app's first release. Create a service account, grant it release access to the app in Play Console, and store its JSON key as `PLAY_SERVICE_ACCOUNT_JSON`. Personal developer accounts created after November 2023 must run a closed test with at least 12 testers for 14 days before Play allows production releases.

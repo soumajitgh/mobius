@@ -376,7 +376,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
           left: 0,
           right: 0,
           height: 300,
-          backgroundImage: "linear-gradient(175deg, #1e1e24 0%, #10111400 96%)",
+          backgroundImage: `linear-gradient(175deg, ${themeColors.card} 0%, ${themeColors.background}00 96%)`,
         }}
       />
       <SessionHeader

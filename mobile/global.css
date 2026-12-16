@@ -39,32 +39,32 @@
 
   @media (prefers-color-scheme: dark) {
     :root {
-      --background: 16 17 20;
-      --foreground: 244 245 247;
-      --card: 27 28 33;
-      --card-foreground: 244 245 247;
-      --popover: 27 28 33;
-      --popover-foreground: 244 245 247;
-      --primary: 255 150 125;
-      --primary-foreground: 27 28 33;
-      --secondary: 40 42 49;
-      --secondary-foreground: 244 245 247;
-      --muted: 40 42 49;
-      --muted-foreground: 165 167 177;
-      --accent: 40 42 49;
-      --accent-foreground: 244 245 247;
-      --destructive: 255 100 103;
-      --border: 41 43 49;
-      --input: 53 55 64;
-      --ring: 121 125 141;
-      --sidebar: 18 19 23;
-      --sidebar-foreground: 244 245 247;
-      --sidebar-accent: 40 42 49;
-      --sidebar-accent-foreground: 244 245 247;
-      --sidebar-border: 40 42 49;
-      --status-ready: 58 196 114;
-      --status-building: 87 165 240;
-      --status-queued: 228 179 64;
+      --background: 19 19 24;
+      --foreground: 255 248 232;
+      --card: 30 30 38;
+      --card-foreground: 255 248 232;
+      --popover: 30 30 38;
+      --popover-foreground: 255 248 232;
+      --primary: 255 130 95;
+      --primary-foreground: 19 19 24;
+      --secondary: 44 44 54;
+      --secondary-foreground: 255 248 232;
+      --muted: 44 44 54;
+      --muted-foreground: 177 175 188;
+      --accent: 52 51 62;
+      --accent-foreground: 255 248 232;
+      --destructive: 255 115 126;
+      --border: 56 55 65;
+      --input: 84 82 95;
+      --ring: 255 130 95;
+      --sidebar: 25 25 31;
+      --sidebar-foreground: 255 248 232;
+      --sidebar-accent: 57 40 33;
+      --sidebar-accent-foreground: 255 130 95;
+      --sidebar-border: 56 55 65;
+      --status-ready: 209 249 141;
+      --status-building: 158 223 255;
+      --status-queued: 196 179 255;
     }
   }
 }

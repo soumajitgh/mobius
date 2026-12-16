@@ -5,11 +5,9 @@ import type * as Preset from '@docusaurus/preset-classic'
 import type * as OpenApiPlugin from 'docusaurus-plugin-openapi-docs'
 import { themes as prismThemes } from 'prism-react-renderer'
 
-// GitHub Pages passes the project path (for example `/mobius`) through PAGES_BASE_PATH.
-const pagesBasePath = process.env.PAGES_BASE_PATH?.replace(/\/$/, '') ?? ''
-
-const siteUrl = 'https://soumajitgh.github.io'
-const baseUrl = `${pagesBasePath}/`
+// GitHub Pages serves the site at the root of its custom domain, set in the repository's Pages settings.
+const siteUrl = 'https://mobius.soumajit.dev'
+const baseUrl = '/'
 const repoUrl = 'https://github.com/soumajitgh/mobius'
 // The REST contract lives at the repository root and is shared with the server and the mobile app.
 const specPath = '../contract/openapi.yaml'
@@ -154,6 +152,13 @@ const config: Config = {
         {
           title: 'Project',
           items: [{ label: 'GitHub', href: repoUrl }],
+        },
+        {
+          title: 'Legal',
+          items: [
+            { label: 'Privacy policy', to: '/legal/privacy' },
+            { label: 'Terms of service', to: '/legal/terms' },
+          ],
         },
       ],
       copyright: `© ${new Date().getFullYear()} Mobius`,

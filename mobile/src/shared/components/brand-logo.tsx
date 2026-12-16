@@ -8,7 +8,7 @@ type BrandLogoProps = Omit<TextProps, "children"> & {
 
 /**
  * Matches `.admin-brand` in server/internal/transport/web/styles/input.css:
- * Geist Bold, lowercase "mobius", 22px (1.375rem), leading-none, -0.065em tracking.
+ * Geist ExtraBold, lowercase "mobius", 22px (1.375rem), leading-none, -0.048em tracking.
  */
 export function BrandLogo({ size = 22, style, ...props }: BrandLogoProps) {
   return (
@@ -18,10 +18,10 @@ export function BrandLogo({ size = 22, style, ...props }: BrandLogoProps) {
       {...props}
       style={[
         {
-          fontFamily: fontFamilies.sansBold,
+          fontFamily: fontFamilies.wordmark,
           fontSize: size,
           lineHeight: size,
-          letterSpacing: size * -0.065,
+          letterSpacing: size * -0.048,
           color: themeColors.sidebarForeground,
         },
         style,

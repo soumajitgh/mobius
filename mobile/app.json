@@ -5,13 +5,18 @@
     "scheme": "mobius",
     "version": "0.0.0",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#101114",
+    "icon": "./assets/icon.png",
+    "backgroundColor": "#131318",
     "platforms": ["android", "ios"],
     "ios": {
       "bundleIdentifier": "dev.soumajit.mobius"
     },
     "android": {
-      "package": "dev.soumajit.mobius"
+      "package": "dev.soumajit.mobius",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#131318"
+      }
     },
     "plugins": [
       "expo-router",
