@@ -1,0 +1,188 @@
+name: Release Please
+
+# On every push to main, Release Please opens or updates one release pull request per
+# component (server/ and mobile/). Merging one tags <component>-v<version> and creates
+# the GitHub release. The promote job then pauses for approval on the production
+# environment and promotes the newest beta of that version without rebuilding it.
+# See docs/releasing.md.
+#
+# Pull requests and tags made with GITHUB_TOKEN do not start workflows, so CI would
+# never run on release pull requests. Set RELEASE_APP_CLIENT_ID and the
+# RELEASE_APP_PRIVATE_KEY secret to use a GitHub App token instead.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/mobius
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  release-please:
+    runs-on: ${{ vars.RUNNER_X64_SMALL || 'sengi-basic-2-ubuntu-2404' }}
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      server-released: ${{ steps.release.outputs['server--release_created'] }}
+      server-version: ${{ steps.release.outputs['server--version'] }}
+      server-tag: ${{ steps.release.outputs['server--tag_name'] }}
+      mobile-released: ${{ steps.release.outputs['mobile--release_created'] }}
+      mobile-version: ${{ steps.release.outputs['mobile--version'] }}
+      mobile-tag: ${{ steps.release.outputs['mobile--tag_name'] }}
+    steps:
+      - id: app-token
+        if: vars.RELEASE_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+      - id: release
+        uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
+        with:
+          token: ${{ steps.app-token.outputs.token || github.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  promote-server:
+    name: Promote server ${{ needs.release-please.outputs.server-version }}
+    needs: release-please
+    if: needs.release-please.outputs.server-released == 'true'
+    runs-on: ${{ vars.RUNNER_X64_SMALL || 'sengi-basic-2-ubuntu-2404' }}
+    environment:
+      name: production
+      url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.release-please.outputs.server-tag }}
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.release-please.outputs.server-version }}
+      TAG: ${{ needs.release-please.outputs.server-tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Find the tested beta
+        id: beta
+        run: |
+          last=$(git tag --list "server-v$VERSION-beta.*" | sed 's/.*-beta\.//' | sort -n | tail -n 1)
+          if [ -z "$last" ]; then
+            echo "server $VERSION has no beta. Run the Release beta workflow, test it, then rerun this job." >&2
+            exit 1
+          fi
+          beta="server-v$VERSION-beta.$last"
+          bash scripts/release/verify-promotion.sh server "$beta" "$TAG"
+          digest=$(gh release view "$beta" --json body --jq .body | sed -n 's/^digest: //p')
+          if [ -z "$digest" ]; then
+            echo "The $beta release does not record an image digest." >&2
+            exit 1
+          fi
+          echo "tag=$beta" >>"$GITHUB_OUTPUT"
+          echo "digest=$digest" >>"$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tag the beta image as stable
+        env:
+          DIGEST: ${{ steps.beta.outputs.digest }}
+        run: |
+          docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:${VERSION%.*}" -t "$IMAGE:latest" \
+            "$IMAGE@$DIGEST"
+      - name: Attach the beta binaries and record the promotion
+        env:
+          BETA_TAG: ${{ steps.beta.outputs.tag }}
+          DIGEST: ${{ steps.beta.outputs.digest }}
+        run: |
+          gh release download "$BETA_TAG" --pattern 'mobius-linux-*' --pattern SHA256SUMS --dir dist
+          gh release upload "$TAG" dist/*
+          {
+            gh release view "$TAG" --json body --jq .body
+            printf '\n---\n\nPromoted from %s without rebuilding.\n\n' "$BETA_TAG"
+            printf -- '- Image: `%s:%s` (`%s@%s`)\n' "$IMAGE" "$VERSION" "$IMAGE" "$DIGEST"
+            printf -- '- Native binaries for Linux amd64 and arm64 are attached.\n\n'
+            printf '<!-- Read by later promotions. Do not edit.\ndigest: %s\n-->\n' "$DIGEST"
+          } >"$RUNNER_TEMP/notes.md"
+          gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+      - name: Deploy to the production host
+        if: vars.DEPLOY_ENABLED == 'true'
+        env:
+          DIGEST: ${{ steps.beta.outputs.digest }}
+          DEPLOY_SSH_HOST: ${{ vars.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_USER: ${{ vars.DEPLOY_SSH_USER }}
+          DEPLOY_COMMAND: ${{ vars.DEPLOY_COMMAND }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+        run: bash scripts/release/deploy.sh "$TAG" "$IMAGE@$DIGEST"
+
+  promote-mobile:
+    name: Promote mobile ${{ needs.release-please.outputs.mobile-version }}
+    needs: release-please
+    if: needs.release-please.outputs.mobile-released == 'true'
+    runs-on: ${{ vars.RUNNER_X64_SMALL || 'sengi-basic-2-ubuntu-2404' }}
+    environment:
+      name: production
+      url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.release-please.outputs.mobile-tag }}
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.release-please.outputs.mobile-version }}
+      TAG: ${{ needs.release-please.outputs.mobile-tag }}
+      GH_TOKEN: ${{ github.token }}
+      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+      PLAY_RELEASE_STATUS: ${{ vars.PLAY_RELEASE_STATUS || 'draft' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Find the tested beta
+        id: beta
+        run: |
+          last=$(git tag --list "mobile-v$VERSION-beta.*" | sed 's/.*-beta\.//' | sort -n | tail -n 1)
+          if [ -z "$last" ]; then
+            echo "mobile $VERSION has no beta. Run the Release beta workflow, test it, then rerun this job." >&2
+            exit 1
+          fi
+          beta="mobile-v$VERSION-beta.$last"
+          bash scripts/release/verify-promotion.sh mobile "$beta" "$TAG"
+          code=$(gh release view "$beta" --json body --jq .body | sed -n 's/^android-version-code: //p')
+          if [ -z "$code" ]; then
+            echo "The $beta release does not record an Android version code." >&2
+            exit 1
+          fi
+          echo "tag=$beta" >>"$GITHUB_OUTPUT"
+          echo "code=$code" >>"$GITHUB_OUTPUT"
+      - name: Release the beta build to Google Play production
+        env:
+          CODE: ${{ steps.beta.outputs.code }}
+        run: |
+          PLAY_PACKAGE_NAME=$(jq -r .expo.android.package mobile/app.json)
+          export PLAY_PACKAGE_NAME
+          node scripts/release/play.mjs promote "$CODE" production "$PLAY_RELEASE_STATUS" "$VERSION ($CODE)"
+      - name: Record the promotion
+        env:
+          BETA_TAG: ${{ steps.beta.outputs.tag }}
+          CODE: ${{ steps.beta.outputs.code }}
+        run: |
+          {
+            gh release view "$TAG" --json body --jq .body
+            printf '\n---\n\nPromoted from %s without rebuilding.\n\n' "$BETA_TAG"
+            printf -- '- Android: version %s (%s) on the Google Play production track\n\n' "$VERSION" "$CODE"
+            printf '<!-- Read by later promotions. Do not edit.\nandroid-version-code: %s\n-->\n' "$CODE"
+          } >"$RUNNER_TEMP/notes.md"
+          gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"

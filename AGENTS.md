@@ -20,6 +20,7 @@ Mobius runs and reviews coding sessions from the web or a phone. `contract/opena
 | [`server/internal/modules/session/agent/prompts/`](server/internal/modules/session/agent/prompts/) | Session agent runtime prompts |
 | [`server/internal/integrations/llm/sessionagent/prompts/`](server/internal/integrations/llm/sessionagent/prompts/) | Title and pull request prompts |
 | [`.github/pull_request_template.md`](.github/pull_request_template.md) | Pull requests |
+| [`docs/releasing.md`](docs/releasing.md) | Versions, releases and release workflows |
 
 ## Rules
 

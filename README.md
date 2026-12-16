@@ -2,7 +2,7 @@
 
 Mobius runs coding sessions on your own infrastructure. Use the web dashboard or Expo app to manage projects, follow agent conversations, queue work and review changes. The Go server hosts the dashboard and API, stores state in SQLite and coordinates sandbox containers.
 
-[Architecture](docs/architecture.md) · [Development](docs/development.md) · [Pre-launch database conversion](server/migrations/README.md#pre-launch-databases)
+[Architecture](docs/architecture.md) · [Development](docs/development.md) · [Releasing](docs/releasing.md) · [Pre-launch database conversion](server/migrations/README.md#pre-launch-databases)
 
 Read the [Mobius documentation](https://soumajitgh.github.io/mobius/docs) and the [API reference](https://soumajitgh.github.io/mobius/docs/reference/mobius-api). The Docusaurus website lives in `website/`; it generates the API reference from `contract/openapi.yaml` on every build. To work on it locally, run `make docs-setup` and `make docs`. Use `make docs-build` to check the static site before pushing.
 
