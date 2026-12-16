@@ -1,0 +1,148 @@
+name: CI
+
+# Runs the checks of `make check` on every pull request and every push to main.
+# Branch protection requires only the final "CI passed" job, so jobs can be added,
+# renamed or skipped without editing the ruleset. Release workflows look for that
+# job's success on the commit they release.
+#
+# x64 jobs run on Sengi. Set the repository variables RUNNER_X64 and RUNNER_X64_SMALL
+# (for example to ubuntu-24.04) to run them on GitHub-hosted runners instead.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  commits:
+    name: Commit messages
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ vars.RUNNER_X64_SMALL || 'sengi-basic-2-ubuntu-2404' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/check-commits.sh "$BASE_SHA" "$HEAD_SHA"
+
+  architecture:
+    name: Boundaries
+    runs-on: ${{ vars.RUNNER_X64_SMALL || 'sengi-basic-2-ubuntu-2404' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+          cache-dependency-path: server/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci --prefix mobile --ignore-scripts
+      - run: make architecture-check
+
+  server:
+    name: Server
+    runs-on: ${{ vars.RUNNER_X64 || 'sengi-basic-4-ubuntu-2404' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+          cache-dependency-path: server/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: server/internal/transport/web/package-lock.json
+      - run: make -C server setup
+      - name: Format, module integrity, vet and build
+        run: make -C server verify
+      - run: make test
+      - run: make test-integration
+
+  generate:
+    name: Generated files
+    runs-on: ${{ vars.RUNNER_X64_SMALL || 'sengi-basic-2-ubuntu-2404' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+          cache-dependency-path: server/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            server/internal/transport/web/package-lock.json
+            mobile/package-lock.json
+      - run: make -C server setup
+      - run: npm ci --prefix mobile
+      - run: make generate-check
+
+  mobile:
+    name: Mobile
+    runs-on: ${{ vars.RUNNER_X64 || 'sengi-basic-4-ubuntu-2404' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: make -C mobile setup
+      - run: make -C mobile fmt-check lint typecheck
+      - name: Behavior tests
+        working-directory: mobile
+        run: node --test tests/*.test.mjs
+      - run: make -C mobile doctor build
+
+  docs:
+    name: Documentation
+    runs-on: ${{ vars.RUNNER_X64_SMALL || 'sengi-basic-2-ubuntu-2404' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: make docs-setup
+      - run: make docs-build
+
+  passed:
+    name: CI passed
+    if: always()
+    needs: [commits, architecture, server, generate, mobile, docs]
+    runs-on: ${{ vars.RUNNER_X64_SMALL || 'sengi-basic-2-ubuntu-2404' }}
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            case "$result" in
+              success | skipped) ;;
+              *) echo "A required job finished with: $result" >&2; exit 1 ;;
+            esac
+          done

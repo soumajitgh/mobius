@@ -20,7 +20,7 @@ concurrency:
 jobs:
   build:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_X64_SMALL || 'sengi-basic-2-ubuntu-2404' }}
     permissions:
       contents: read
       pages: read
@@ -47,7 +47,7 @@ jobs:
 
   deploy:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_X64_SMALL || 'sengi-basic-2-ubuntu-2404' }}
     permissions:
       pages: write
       id-token: write

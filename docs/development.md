@@ -22,4 +22,10 @@ Follow the [quick start](../README.md#quick-start) for prerequisites and local c
 | Repository | `make check` |
 | Docker integration | `make test-sandbox` and `make test-browser` on a development Docker host |
 
+## Commits and CI
+
+Write commit subjects as [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), such as `fix(mobile): keep the queue order after a refresh`. Release Please reads them to choose the next version and write the changelog, and merge commits keep every commit of a pull request on `main`. `make setup` installs the Lefthook commit message hook, pinned in `tools/go.mod`; run `make hooks` to install it alone. The hook runs [`scripts/check-commits.sh`](../scripts/check-commits.sh), and CI runs the same check on each pull request.
+
+[`ci.yml`](../.github/workflows/ci.yml) runs the checks of `make check` on pull requests and on `main`. Rulesets require only its final **CI passed** job. x64 jobs run on [Sengi](https://sengi.run) runners, and arm64 image builds run on GitHub's `ubuntu-24.04-arm`, because Sengi has no arm64 runners. To move x64 jobs back to GitHub-hosted runners, set the repository variables `RUNNER_X64` and `RUNNER_X64_SMALL`, for example to `ubuntu-24.04`.
+
 The Android emulator can reach a host server at `10.0.2.2`. Use a reachable private origin in `mobile/.env` and restart Expo after changing it. Keep private credentials out of Expo public variables.
