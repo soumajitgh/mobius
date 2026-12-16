@@ -60,13 +60,27 @@ templ Dashboard(v DashboardView) {
 	@components.AdminLayout("Dashboard", "dashboard") {
 		<div class="dashboard">
 			<div class="dash-layout">
-				<div class="dash-fire" aria-hidden="true">
-					<div class="dash-flames"></div>
-					<div class="dash-flames"></div>
-					<div class="dash-embers">
-						for range 18 {
-							<span></span>
-						}
+				<div class="dash-glow" aria-hidden="true"></div>
+				<div class="dash-sparks" aria-hidden="true">
+					<div class="dash-sparks-left">
+						@welcomeSpark("star")
+						@welcomeSpark("ring")
+						@welcomeSpark("dot")
+						@welcomeSpark("plus")
+						@welcomeSpark("dash")
+						@welcomeSpark("star")
+						@welcomeSpark("dot")
+						@welcomeSpark("ring")
+					</div>
+					<div class="dash-sparks-right">
+						@welcomeSpark("plus")
+						@welcomeSpark("star")
+						@welcomeSpark("dot")
+						@welcomeSpark("ring")
+						@welcomeSpark("star")
+						@welcomeSpark("dash")
+						@welcomeSpark("dot")
+						@welcomeSpark("dot")
 					</div>
 				</div>
 				<div class="dash-intro">
@@ -167,4 +181,21 @@ templ DashboardContent(v DashboardView) {
 			}
 		}
 	</div>
+}
+
+templ welcomeSpark(shape string) {
+	<svg viewBox="0 0 24 24">
+		switch shape {
+			case "star":
+				<path d="M12 0Q13 11 24 12Q13 13 12 24Q11 13 0 12Q11 11 12 0Z"></path>
+			case "ring":
+				<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="4"></circle>
+			case "plus":
+				<path d="M10 1h4v9h9v4h-9v9h-4v-9H1v-4h9Z"></path>
+			case "dash":
+				<rect x="8" y="1" width="8" height="22" rx="4"></rect>
+			case "dot":
+				<circle cx="12" cy="12" r="11"></circle>
+		}
+	</svg>
 }

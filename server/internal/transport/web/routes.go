@@ -83,9 +83,6 @@ var alpineJS []byte
 //go:embed assets/vendor/uplot.min.js
 var uplotJS []byte
 
-//go:embed assets/icons/flames.svg
-var flamesSVG []byte
-
 //go:embed assets/icons/favicon.svg
 var faviconSVG []byte
 
@@ -136,7 +133,6 @@ var assets = map[string]struct {
 	"app.css":            {"text/css; charset=utf-8", css},
 	"gsap.min.js":        {"text/javascript; charset=utf-8", gsap},
 	"htmx.min.js":        {"text/javascript; charset=utf-8", htmx},
-	"flames.svg":         {"image/svg+xml", flamesSVG},
 	"favicon.svg":        {"image/svg+xml", faviconSVG},
 	"chevron-down.svg":   {"image/svg+xml", chevronSVG},
 	"geist.woff2":        {"font/woff2", geist},
