@@ -1,7 +1,8 @@
 name: Publish sandbox base image
 
 # Edit infra/docker/sandbox/Dockerfile (or the runner code it compiles) and merge to main:
-# this workflow rebuilds and republishes ghcr.io/<owner>/mobius-base.
+# this workflow rebuilds and republishes ghcr.io/<owner>/mobius-base. Bumping only
+# SANDBOX_BASE_VERSION in the Makefile does not start it; run it by hand instead.
 # Pull requests build both platforms without pushing.
 # Each platform builds on a native runner, which is faster than emulating the other one.
 # amd64 builds on Sengi (override with the RUNNER_X64 repository variable); Sengi has
@@ -18,7 +19,6 @@ on:
       - 'server/internal/platform/**'
       - 'server/go.mod'
       - 'server/go.sum'
-      - 'Makefile'
       - '.github/workflows/sandbox-base.yml'
   pull_request:
     paths: *image-paths
