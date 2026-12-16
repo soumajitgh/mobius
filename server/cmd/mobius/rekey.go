@@ -10,10 +10,10 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/soumajitgh/mobius/server/internal/config"
-	"github.com/soumajitgh/mobius/server/internal/database"
-	"github.com/soumajitgh/mobius/server/internal/gitprovider"
-	"github.com/soumajitgh/mobius/server/internal/llm/filestore"
+	"github.com/soumajitgh/mobius/server/internal/integrations/gitprovider"
+	"github.com/soumajitgh/mobius/server/internal/integrations/llm/filestore"
+	"github.com/soumajitgh/mobius/server/internal/platform/config"
+	"github.com/soumajitgh/mobius/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/server/migrations"
 )
 

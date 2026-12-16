@@ -15,5 +15,5 @@
     "nativewind-env.d.ts",
     "react-native-css-env.d.ts"
   ],
-  "exclude": ["src/components/ui"]
+  "exclude": ["src/shared/ui"]
 }

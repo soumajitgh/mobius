@@ -10,28 +10,29 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/soumajitgh/mobius/server/internal/api"
-	"github.com/soumajitgh/mobius/server/internal/config"
-	"github.com/soumajitgh/mobius/server/internal/database"
-	"github.com/soumajitgh/mobius/server/internal/event"
-	"github.com/soumajitgh/mobius/server/internal/gitprovider"
-	"github.com/soumajitgh/mobius/server/internal/httpserver"
-	"github.com/soumajitgh/mobius/server/internal/identity"
-	identitysqlite "github.com/soumajitgh/mobius/server/internal/identity/sqlite"
-	"github.com/soumajitgh/mobius/server/internal/llm"
-	"github.com/soumajitgh/mobius/server/internal/llm/filestore"
-	"github.com/soumajitgh/mobius/server/internal/llm/providers"
-	"github.com/soumajitgh/mobius/server/internal/llm/providers/chatgpt"
-	"github.com/soumajitgh/mobius/server/internal/metrics"
-	"github.com/soumajitgh/mobius/server/internal/project"
-	"github.com/soumajitgh/mobius/server/internal/push"
-	"github.com/soumajitgh/mobius/server/internal/runner"
-	"github.com/soumajitgh/mobius/server/internal/sandbox"
-	"github.com/soumajitgh/mobius/server/internal/sandbox/docker"
-	"github.com/soumajitgh/mobius/server/internal/secretstore"
-	"github.com/soumajitgh/mobius/server/internal/session"
-	"github.com/soumajitgh/mobius/server/internal/system"
-	"github.com/soumajitgh/mobius/server/internal/web"
+	"github.com/soumajitgh/mobius/server/internal/integrations/gitprovider"
+	"github.com/soumajitgh/mobius/server/internal/integrations/llm"
+	"github.com/soumajitgh/mobius/server/internal/integrations/llm/filestore"
+	"github.com/soumajitgh/mobius/server/internal/integrations/llm/providers"
+	"github.com/soumajitgh/mobius/server/internal/integrations/llm/providers/chatgpt"
+	"github.com/soumajitgh/mobius/server/internal/integrations/llm/sessionagent"
+	"github.com/soumajitgh/mobius/server/internal/integrations/push"
+	"github.com/soumajitgh/mobius/server/internal/modules/identity"
+	identitysqlite "github.com/soumajitgh/mobius/server/internal/modules/identity/sqlite"
+	"github.com/soumajitgh/mobius/server/internal/modules/monitoring"
+	"github.com/soumajitgh/mobius/server/internal/modules/project"
+	"github.com/soumajitgh/mobius/server/internal/modules/session"
+	"github.com/soumajitgh/mobius/server/internal/modules/system"
+	"github.com/soumajitgh/mobius/server/internal/platform/config"
+	"github.com/soumajitgh/mobius/server/internal/platform/database"
+	"github.com/soumajitgh/mobius/server/internal/platform/event"
+	"github.com/soumajitgh/mobius/server/internal/platform/secretstore"
+	"github.com/soumajitgh/mobius/server/internal/runtime/runner"
+	"github.com/soumajitgh/mobius/server/internal/runtime/sandbox"
+	"github.com/soumajitgh/mobius/server/internal/runtime/sandbox/docker"
+	"github.com/soumajitgh/mobius/server/internal/transport/api"
+	"github.com/soumajitgh/mobius/server/internal/transport/httpserver"
+	"github.com/soumajitgh/mobius/server/internal/transport/web"
 	"github.com/soumajitgh/mobius/server/migrations"
 	"go.uber.org/zap"
 )
@@ -148,8 +149,8 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 		Runtime:  sandboxes, Workspace: workspace, Projects: projects, Git: gitService,
 		GitIdentity: identityStore.GitIdentity,
 		Secrets:     secretRegistry, Profiles: llmService,
-		TitleGenerator:   session.NewEinoTitleGenerator(llmService, llmService.WorkflowDefaults()),
-		PRDraftGenerator: session.NewEinoPRDraftGenerator(llmService, llmService.WorkflowDefaults()),
+		TitleGenerator:   sessionagent.NewEinoTitleGenerator(llmService, llmService.WorkflowDefaults()),
+		PRDraftGenerator: sessionagent.NewEinoPRDraftGenerator(llmService, llmService.WorkflowDefaults()),
 		Notifier:         notifier, Logger: logger,
 	})
 	if err != nil {

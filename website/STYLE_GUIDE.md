@@ -19,7 +19,7 @@ Identify the type before you write, and follow its template. Each type has a dif
 | Reference table page | A closed set of values, such as error codes or limits, with the meaning of each and what a client should do. Exhaustive. | [`api-guide.md`](./doc-templates/api-guide.md) | [`api/errors.md`](./docs/api/errors.md), [`api/rate-limits.md`](./docs/api/rate-limits.md) |
 | How-to guide | One task from start to verified result, for a reader who already knows the concepts. Prerequisites, numbered steps, a check that it worked. | [`how-to.md`](./doc-templates/how-to.md) | [`guides/toolchain.md`](./docs/guides/toolchain.md) |
 | Contributor guide | Conventions for building part of Mobius, such as the mobile app. Rules with their reasons, and where the code lives. | None | [`design/mobile.md`](./docs/design/mobile.md) |
-| API reference | Every operation and schema. **Generated** from [`api/openapi.yaml`](../api/openapi.yaml) into `docs/reference/`; never edit it by hand. Improve it by improving the `summary` and `description` fields in the OpenAPI document. | None | Any page under `/docs/reference` |
+| API reference | Every operation and schema. **Generated** from [`contract/openapi.yaml`](../contract/openapi.yaml) into `docs/reference/`; never edit it by hand. Improve it by improving the `summary` and `description` fields in the OpenAPI document. | None | Any page under `/docs/reference` |
 
 Before you write a page, read its golden example. When a page would mix types, split it, or link to the page that covers the other part.
 
@@ -107,7 +107,7 @@ When a page introduces a new Mobius term, define it on first use and add it to t
 
 The source of truth is the code, not the existing documentation.
 
-- Check every request, response, field, default, limit and error code against [`api/openapi.yaml`](../api/openapi.yaml) and the server code under `server/`.
+- Check every request, response, field, default, limit and error code against [`contract/openapi.yaml`](../contract/openapi.yaml) and the server code under `server/`.
 - Do not invent behavior. If you cannot confirm something, leave it out and say so in the pull request.
 - When a change to the API or server changes documented behavior, update the guide in the same pull request.
 
@@ -115,7 +115,7 @@ The source of truth is the code, not the existing documentation.
 
 Run `make docs-build`, then check the page against this list.
 
-1. **Accuracy.** Every technical claim matches `api/openapi.yaml` and the server code, and every example runs.
+1. **Accuracy.** Every technical claim matches `contract/openapi.yaml` and the server code, and every example runs.
 2. **Completeness.** The page covers everything its [document type](#document-types) requires, including limits, errors and edge cases.
 3. **Depth.** The page explains why where a rule is not obvious, and does not explain what the audience already knows.
 4. **Structure.** The page follows its template and matches its golden example.

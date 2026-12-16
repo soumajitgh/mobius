@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   projectDate,
   visibleProjects,
-} from "../src/features/projects/project-controls.ts";
+} from "../src/features/projects/lib/project-controls.ts";
 import { nearestSample } from "../src/features/monitoring/sample-time.ts";
 import { visibleSandboxes } from "../src/features/monitoring/sandbox-filter.ts";
 import { monitoringStatus } from "../src/features/monitoring/monitoring-status.ts";

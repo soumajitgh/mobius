@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { diffLines, toolView } from "../src/features/sessions/tool-view.ts";
+import {
+  diffLines,
+  toolView,
+} from "../src/features/sessions/conversation/tool-view.ts";
 
 test("an edit shows changed lines with context and folds the rest", () => {
   const before = Array.from({ length: 12 }, (_, i) => `line ${i}`);

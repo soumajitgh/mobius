@@ -58,13 +58,13 @@ backend-image: ## Build the local server container image
 	+$(MAKE) -C server image
 
 # Bump SANDBOX_BASE_VERSION only for changes the server cannot run against;
-# keep it equal to sandbox.BaseImageTag in server/internal/sandbox/config.go.
+# keep it equal to sandbox.BaseImageTag in server/internal/runtime/sandbox/config.go.
 SANDBOX_BASE_VERSION ?= v1
 SANDBOX_BASE_IMAGE ?= mobius/base:$(SANDBOX_BASE_VERSION)
 SANDBOX_BASE_REGISTRY ?= ghcr.io/soumajitgh/mobius-base
 
 sandbox-base: ## Build the official Mobius sandbox base image
-	docker build -f docker/base/Dockerfile -t $(SANDBOX_BASE_IMAGE) .
+	docker build -f infra/docker/sandbox/Dockerfile -t $(SANDBOX_BASE_IMAGE) .
 
 sandbox-base-pull: ## Pull the published sandbox base image and tag it for the server
 	docker pull $(SANDBOX_BASE_REGISTRY):$(SANDBOX_BASE_VERSION)
@@ -111,8 +111,14 @@ generate-check: ## Regenerate artifacts and fail on missing, untracked or stale 
 server-check: ## Check server generation, formatting, vet and build
 	+$(MAKE) -C server check
 
-check: generate-check test docs-build ## Verify generation, server, mobile and documentation
+.PHONY: architecture-check
+architecture-check: ## Check server and mobile import boundaries
+	cd server && go test ./internal/app/architecture_test.go -run '^TestImportBoundaries$$'
+	cd mobile && node --test tests/architecture.test.mjs
+
+check: architecture-check generate-check test docs-build ## Verify generation, server, mobile and documentation
 	+$(MAKE) -C server verify
+	cd mobile && node --test tests/*.test.mjs
 	+$(MAKE) -C mobile fmt-check lint typecheck doctor build
 
 migrate-up: ## Apply pending SQL migrations to the Compose database
@@ -134,15 +140,15 @@ test: ## Run Go tests with the race detector
 	cd server && CGO_ENABLED=1 go test -race ./...
 
 test-integration: ## Run the SQLite identity integration tests
-	cd server && CGO_ENABLED=1 go test -race -count=1 ./internal/database ./internal/identity/sqlite ./internal/app
+	cd server && CGO_ENABLED=1 go test -race -count=1 ./migrations ./internal/platform/database ./internal/modules/identity/sqlite ./internal/app
 
 test-sandbox: sandbox-base ## Run sandbox lifecycle tests against Docker
-	cd server && MOBIUS_TEST_DOCKER=1 go test -race -count=1 -v ./internal/sandbox
+	cd server && MOBIUS_TEST_DOCKER=1 go test -race -count=1 -v ./internal/runtime/sandbox
 
 test-browser: sandbox-base ## Run the session browser tests inside the sandbox image
 	mkdir -p server/bin/browser-test/state && chmod 0777 server/bin/browser-test/state
 	cd server && GOOS=linux GOARCH=$$(docker info --format '{{.Architecture}}' | sed 's/x86_64/amd64/;s/aarch64/arm64/') \
-		CGO_ENABLED=0 go test -c -o bin/browser-test/browser.test ./internal/runner/browser
+		CGO_ENABLED=0 go test -c -o bin/browser-test/browser.test ./internal/runtime/runner/browser
 	@set -e; for user in 10001:10001 501:20; do \
 		echo "Testing browser as $$user"; \
 		docker run --rm --user "$$user" --cap-drop ALL --security-opt no-new-privileges \

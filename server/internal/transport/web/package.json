@@ -1,0 +1,26 @@
+{
+  "name": "mobius-web-assets",
+  "private": true,
+  "scripts": {
+    "prepare:assets": "mkdir -p assets/css assets/vendor assets/fonts",
+    "build": "npm run prepare:assets && tailwindcss -i styles/input.css -o assets/css/app.css --minify && npm run vendor",
+    "watch": "npm run prepare:assets && npm run vendor && tailwindcss -i styles/input.css -o assets/css/app.css --minify --watch",
+    "vendor": "cp node_modules/htmx.org/dist/htmx.min.js assets/vendor/htmx.min.js && cp node_modules/@alpinejs/csp/dist/cdn.min.js assets/vendor/alpine.min.js && cp node_modules/htmx.org/LICENSE assets/htmx.LICENSE && cp node_modules/tailwindcss/LICENSE assets/tailwind.LICENSE && cp node_modules/basecoat-css/LICENSE.md assets/basecoat.LICENSE && cp node_modules/uplot/dist/uPlot.iife.min.js assets/vendor/uplot.min.js && cp node_modules/uplot/LICENSE assets/uplot.LICENSE && npm run vendor:fonts && npm run vendor:logos",
+    "vendor:fonts": "cp node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2 assets/fonts/geist.woff2 && cp node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2 assets/fonts/geist-mono.woff2 && cp node_modules/@fontsource-variable/geist/LICENSE assets/geist.LICENSE && cp node_modules/@fontsource-variable/geist-mono/LICENSE assets/geist-mono.LICENSE",
+    "vendor:logos": "mkdir -p assets/logos && for icon in openai anthropic claude-color gemini-color openrouter meta-color mistral-color deepseek-color qwen-color grok kimi zhipu-color cohere-color nvidia-color perplexity-color minimax-color ollama; do cp node_modules/@lobehub/icons-static-svg/icons/$icon.svg assets/logos/; done"
+  },
+  "devDependencies": {
+    "@alpinejs/csp": "3.17.6",
+    "@fontsource-variable/geist": "5.3.1",
+    "@fontsource-variable/geist-mono": "5.3.1",
+    "@lobehub/icons-static-svg": "1.107.0",
+    "@tailwindcss/cli": "4.3.5",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/addon-webgl": "0.19.0",
+    "@xterm/xterm": "6.0.0",
+    "basecoat-css": "1.4.6",
+    "htmx.org": "2.0.11",
+    "tailwindcss": "4.3.5",
+    "uplot": "1.6.32"
+  }
+}

@@ -1,6 +1,6 @@
 name: Publish sandbox base image
 
-# Edit docker/base/Dockerfile (or the runner code it compiles) and merge to main:
+# Edit infra/docker/sandbox/Dockerfile (or the runner code it compiles) and merge to main:
 # this workflow rebuilds and republishes ghcr.io/<owner>/mobius-base.
 # Pull requests build both platforms without pushing.
 # Each platform builds on a native runner, which is faster than emulating the other one.
@@ -8,10 +8,11 @@ on:
   push:
     branches: [main]
     paths: &image-paths
-      - 'docker/base/**'
+      - 'infra/docker/sandbox/**'
       - 'server/cmd/runner/**'
-      - 'server/internal/runner/**'
-      - 'server/internal/opencode/**'
+      - 'server/internal/runtime/runner/**'
+      - 'server/internal/runtime/protocol/**'
+      - 'server/internal/platform/**'
       - 'server/go.mod'
       - 'server/go.sum'
       - 'Makefile'
@@ -59,7 +60,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: docker/base/Dockerfile
+          file: infra/docker/sandbox/Dockerfile
           platforms: ${{ matrix.platform }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}

@@ -3,7 +3,7 @@ SHELL := /bin/sh
 .NOTPARALLEL:
 
 GO_SOURCES := $(shell find cmd internal migrations -name '*.go' ! -name generated.go ! -name '*_templ.go' -not -path '*/node_modules/*')
-TEMPL_ROOT := internal/web/templates
+TEMPL_ROOT := internal/transport/web/templates
 TEMPL_SOURCES := $(shell find $(TEMPL_ROOT) -name '*.templ')
 
 .PHONY: help setup dev dev-tool web-build web-watch generate generate-check build build-current \
@@ -14,7 +14,7 @@ help: ## Show server commands
 
 setup: ## Download locked Go and web dependencies
 	go mod download
-	npm --prefix internal/web ci
+	npm --prefix internal/transport/web ci
 
 dev: dev-tool ## Run the backend with Air hot reload
 	APP_ENV="$${APP_ENV-development}" exec ./bin/tools/air -c .air.toml
@@ -24,14 +24,14 @@ dev-tool:
 	go build -mod=readonly -o bin/tools/air github.com/air-verse/air
 
 web-build: ## Build embedded CSS and copy the local HTMX distribution
-	npm --prefix internal/web run build
+	npm --prefix internal/transport/web run build
 
 web-watch: ## Watch web assets in the foreground
-	npm --prefix internal/web run watch
+	npm --prefix internal/transport/web run watch
 
 generate: ## Generate API bindings, templates and embedded assets
-	go tool validate ../api/openapi.yaml
-	go tool oapi-codegen -config oapi-codegen.yaml ../api/openapi.yaml
+	go tool validate ../contract/openapi.yaml
+	go tool oapi-codegen -config oapi-codegen.yaml ../contract/openapi.yaml
 	go tool templ generate -path $(TEMPL_ROOT)
 	+$(MAKE) web-build
 
@@ -72,7 +72,7 @@ validate:
 	go mod tidy -diff
 
 image: ## Build the local backend container image
-	cd .. && docker build -f server/Dockerfile -t mobius-backend:local .
+	cd .. && docker build -f infra/docker/server/Dockerfile -t mobius-backend:local .
 
 clean: ## Remove compiled binaries, Air output and coverage
 	rm -rf bin coverage

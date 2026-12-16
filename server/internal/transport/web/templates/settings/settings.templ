@@ -1,0 +1,130 @@
+package settings
+
+import "github.com/soumajitgh/mobius/server/internal/transport/web/templates/components"
+
+// MoreSettingsView is the settings that have no page of their own.
+type MoreSettingsView struct {
+	// Name and Email are the signed-in account's profile and login identifier.
+	Name  string
+	Email string
+	// GitAuthorName and GitAuthorEmail are optional commit author overrides.
+	// Empty values fall back to Name and Email.
+	GitAuthorName  string
+	GitAuthorEmail string
+	Saved          bool
+	Error          string
+	NameError      string
+	GitNameError   string
+	GitEmailError  string
+}
+
+templ accountActions() {
+	<button class="btn" data-size="sm" type="submit" form="account-form">Save changes</button>
+}
+
+templ MoreSettings(view MoreSettingsView) {
+	@components.AdminHeaderLayout("More settings", "settings", nil, accountActions()) {
+		<div class="settings-content">
+			<section id="account" class="settings-section" aria-labelledby="account-title" tabindex="-1">
+				<header class="settings-section-header">
+					<div>
+						<h2 id="account-title" class="text-base font-semibold tracking-tight">Account and Git author identity</h2>
+						<p class="mt-1 text-sm text-muted-foreground">Commits created inside session sandboxes default to your account name and email. Set an override below if you want commits to use a different Git identity.</p>
+					</div>
+				</header>
+				<form method="post" action="/web/settings/account" id="account-form" class="grid gap-4">
+					@fieldError("account-error", view.Error)
+					if view.Saved {
+						<p class="text-sm text-muted-foreground" role="status">Account and Git author settings saved.</p>
+					}
+					<div class="grid gap-4 sm:grid-cols-2">
+						<label class="grid min-w-0 content-start gap-2">
+							<span class="text-sm font-medium">Name</span>
+							<input
+								class="input w-full min-w-0"
+								type="text"
+								name="name"
+								value={ view.Name }
+								required
+								minlength="2"
+								maxlength="100"
+								autocomplete="name"
+								if view.NameError != "" {
+									aria-invalid="true"
+									aria-describedby="account-name-error"
+								}
+							/>
+							@fieldError("account-name-error", view.NameError)
+						</label>
+						<label class="grid min-w-0 content-start gap-2">
+							<span class="text-sm font-medium">Email (user ID)</span>
+							<input
+								class="input w-full min-w-0 opacity-75"
+								type="email"
+								value={ view.Email }
+								readonly
+								disabled
+							/>
+						</label>
+						<label class="grid min-w-0 content-start gap-2">
+							<span class="text-sm font-medium">Git author name</span>
+							<input
+								class="input w-full min-w-0"
+								type="text"
+								name="git_author_name"
+								value={ view.GitAuthorName }
+								maxlength="100"
+								autocomplete="off"
+								placeholder={ view.Name }
+								if view.GitNameError != "" {
+									aria-invalid="true"
+									aria-describedby="git-author-name-error"
+								}
+							/>
+							@fieldError("git-author-name-error", view.GitNameError)
+							<span class="text-xs text-muted-foreground">Leave blank to use your account name.</span>
+						</label>
+						<label class="grid min-w-0 content-start gap-2">
+							<span class="text-sm font-medium">Git author email</span>
+							<input
+								class="input w-full min-w-0 font-mono"
+								type="email"
+								name="git_author_email"
+								value={ view.GitAuthorEmail }
+								maxlength="254"
+								autocomplete="off"
+								spellcheck="false"
+								placeholder={ view.Email }
+								if view.GitEmailError != "" {
+									aria-invalid="true"
+									aria-describedby="git-author-email-error"
+								}
+							/>
+							@fieldError("git-author-email-error", view.GitEmailError)
+							<span class="text-xs text-muted-foreground">Leave blank to use your account email (or enter a provider noreply address).</span>
+						</label>
+					</div>
+				</form>
+			</section>
+			<section class="settings-section" aria-labelledby="danger-zone-title">
+				<h2 id="danger-zone-title" class="text-base font-semibold tracking-tight">Danger zone</h2>
+				<ul class="danger-zone">
+					<li class="danger-zone-row">
+						<div class="min-w-0">
+							<h3 class="text-sm font-semibold">Sign out</h3>
+							<p class="mt-1 text-sm text-muted-foreground">
+								if view.Email != "" {
+									You are signed in as <span class="font-medium text-foreground wrap-anywhere">{ view.Email }</span>.
+								}
+								Signing out ends this browser session.
+							</p>
+						</div>
+						<form method="post" action="/web/logout">
+							<button class="btn danger-zone-button" data-variant="outline" type="submit">Sign out</button>
+						</form>
+					</li>
+				</ul>
+			</section>
+		</div>
+	}
+}

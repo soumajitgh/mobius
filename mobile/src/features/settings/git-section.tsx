@@ -2,9 +2,9 @@ import * as Linking from "expo-linking";
 import { useState } from "react";
 import { Alert, Pressable, View } from "react-native";
 
-import { ListNotice } from "@/components/list-layout";
-import { Field } from "@/components/text-field";
-import { Text } from "@/components/ui/text";
+import { ListNotice } from "@/shared/components/list-layout";
+import { Field } from "@/shared/components/text-field";
+import { Text } from "@/shared/ui/text";
 import { useAuth } from "@/core/auth/auth-context";
 
 import {

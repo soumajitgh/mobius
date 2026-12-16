@@ -2,8 +2,8 @@ import { ChevronDown } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable } from "react-native";
 
-import { OptionSheet, type Option } from "@/components/option-sheet";
-import { Text } from "@/components/ui/text";
+import { OptionSheet, type Option } from "@/shared/components/option-sheet";
+import { Text } from "@/shared/ui/text";
 import { themeColors } from "@/core/theme/tokens";
 
 import type { MonitoringRange } from "./use-monitoring";

@@ -6,7 +6,7 @@ description: Base URL, versioning, request format and conventions of the Mobius 
 
 # API overview
 
-The Mobius API is the interface the Mobius mobile app and your own tools use to talk to a Mobius server. It is a JSON REST API with a WebSocket stream for live system events. The contract is the OpenAPI 3 document [`api/openapi.yaml`](https://github.com/soumajitgh/mobius/blob/main/api/openapi.yaml); the server's handlers and the mobile app's typed client are both generated from it.
+The Mobius API is the interface the Mobius mobile app and your own tools use to talk to a Mobius server. It is a JSON REST API with a WebSocket stream for live system events. The contract is the OpenAPI 3 document [`contract/openapi.yaml`](https://github.com/soumajitgh/mobius/blob/main/contract/openapi.yaml); the server's handlers and the mobile app's typed client are both generated from it.
 
 Browse every operation in the [API reference](/docs/reference/mobius-api). These guides cover what the reference does not: how the pieces fit together.
 
@@ -80,7 +80,7 @@ Public operations need no token: `/healthz`, `/readyz`, system status, system ev
 Because the contract is OpenAPI, you can generate a client for most languages. The mobile app generates TypeScript types with [openapi-typescript](https://openapi-ts.dev/) and calls the API through `openapi-fetch`:
 
 ```bash
-npx openapi-typescript api/openapi.yaml -o src/api/generated.ts
+npx openapi-typescript contract/openapi.yaml -o src/api/generated.ts
 ```
 
 ```ts

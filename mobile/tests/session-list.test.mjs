@@ -6,7 +6,7 @@ import {
   sessionClock,
   sessionListState,
   sessionTime,
-} from "../src/features/projects/session-list.ts";
+} from "../src/features/projects/lib/session-list.ts";
 
 const now = new Date(2026, 11, 13, 0, 5).getTime();
 const today = new Date(2026, 11, 13, 0, 1).toISOString();

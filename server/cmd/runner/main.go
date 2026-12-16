@@ -9,11 +9,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/soumajitgh/mobius/server/internal/runner"
-	"github.com/soumajitgh/mobius/server/internal/runner/browser"
-	"github.com/soumajitgh/mobius/server/internal/runner/editor"
-	"github.com/soumajitgh/mobius/server/internal/runner/protocol"
-	"github.com/soumajitgh/mobius/server/internal/runner/terminal"
+	"github.com/soumajitgh/mobius/server/internal/runtime/protocol"
+	"github.com/soumajitgh/mobius/server/internal/runtime/runner"
+	"github.com/soumajitgh/mobius/server/internal/runtime/runner/browser"
+	"github.com/soumajitgh/mobius/server/internal/runtime/runner/editor"
+	"github.com/soumajitgh/mobius/server/internal/runtime/runner/terminal"
 )
 
 func main() {

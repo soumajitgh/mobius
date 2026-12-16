@@ -3,13 +3,17 @@ import React, { useMemo, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { ListNotice, PageGradient, useOnline } from "@/components/list-layout";
-import { IconButton } from "@/components/icon-button";
-import { PageTitle } from "@/components/page-title";
+import {
+  ListNotice,
+  PageGradient,
+  useOnline,
+} from "@/shared/components/list-layout";
+import { IconButton } from "@/shared/components/icon-button";
+import { PageTitle } from "@/shared/components/page-title";
 
-import { HStack } from "@/components/ui/hstack";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Text } from "@/components/ui/text";
+import { HStack } from "@/shared/ui/hstack";
+import { Skeleton } from "@/shared/ui/skeleton";
+import { Text } from "@/shared/ui/text";
 
 import { seriesColors, themeColors } from "@/core/theme/tokens";
 

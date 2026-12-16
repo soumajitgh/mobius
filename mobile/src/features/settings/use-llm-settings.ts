@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { useApiClient, type components } from "@/core/api";
-import { sessionKeys } from "@/features/sessions/use-session";
+import { useApiClient } from "@/core/providers/api-provider";
+import { type components } from "@/core/api";
+import { modelKeys } from "@/features/models";
 
 export type AgentCredential = components["schemas"]["AgentCredential"];
 export type LLMProfile = components["schemas"]["LLMProfile"];
@@ -12,7 +13,7 @@ export const llmSettingsKeys = {
   harness: ["harness", "default"] as const,
 };
 
-export { providerName } from "../sessions/model-options";
+export { providerName } from "@/features/models";
 
 /** Harness names and what each runs, as the web dashboard describes them. */
 export const harnessOptions: Record<
@@ -51,7 +52,7 @@ export function useSetDefaultProfile() {
   return useMutation({
     mutationFn: (id: string) => api.llmProfiles.setDefault(id),
     onSuccess: () =>
-      cache.invalidateQueries({ queryKey: sessionKeys.llmProfiles() }),
+      cache.invalidateQueries({ queryKey: modelKeys.llmProfiles() }),
   });
 }
 

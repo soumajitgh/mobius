@@ -1,7 +1,6 @@
 import { useLocalSearchParams } from "expo-router";
-import React from "react";
 
-import { SessionScreen } from "@/features/sessions/session-screen";
+import { SessionScreen } from "@/features/sessions";
 
 export default function SessionRoute() {
   const { sessionId } = useLocalSearchParams<{ sessionId?: string }>();

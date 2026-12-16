@@ -10,13 +10,13 @@ import (
 	"syscall"
 
 	"github.com/google/uuid"
-	"github.com/soumajitgh/mobius/server/internal/config"
-	"github.com/soumajitgh/mobius/server/internal/database"
-	"github.com/soumajitgh/mobius/server/internal/identity"
-	identitysqlite "github.com/soumajitgh/mobius/server/internal/identity/sqlite"
-	"github.com/soumajitgh/mobius/server/internal/llm"
-	"github.com/soumajitgh/mobius/server/internal/llm/filestore"
-	"github.com/soumajitgh/mobius/server/internal/llm/providers/chatgpt"
+	"github.com/soumajitgh/mobius/server/internal/integrations/llm"
+	"github.com/soumajitgh/mobius/server/internal/integrations/llm/filestore"
+	"github.com/soumajitgh/mobius/server/internal/integrations/llm/providers/chatgpt"
+	"github.com/soumajitgh/mobius/server/internal/modules/identity"
+	identitysqlite "github.com/soumajitgh/mobius/server/internal/modules/identity/sqlite"
+	"github.com/soumajitgh/mobius/server/internal/platform/config"
+	"github.com/soumajitgh/mobius/server/internal/platform/database"
 )
 
 func runChatGPT(command string, args []string) int {

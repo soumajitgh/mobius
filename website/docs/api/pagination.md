@@ -49,4 +49,4 @@ curl 'http://127.0.0.1:8080/api/v1/system/events?stream_id=f6048800-520f-4a52-9b
 - If the server restarted, the `stream_id` you hold is gone and the request answers `409 stream_reset`. Drop your cursor and state derived from the old stream, and read again without a cursor.
 - Events past `oldest_sequence` are no longer retained. Read again without a cursor if your cursor is older than that.
 
-The event envelope and each known payload are described by the JSON Schema [`api/events/event.schema.json`](https://github.com/soumajitgh/mobius/blob/main/api/events/event.schema.json). Skip event types and versions you do not know.
+The [OpenAPI document](https://github.com/soumajitgh/mobius/blob/main/contract/openapi.yaml) defines the SystemEvent envelope and SystemStartedEvent payload. Skip event types and versions you do not know.

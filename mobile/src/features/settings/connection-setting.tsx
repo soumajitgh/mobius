@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { View } from "react-native";
 
-import { useOnline } from "@/components/list-layout";
-import { Text } from "@/components/ui/text";
+import { useOnline } from "@/shared/components/list-layout";
+import { Text } from "@/shared/ui/text";
 import { useAuth } from "@/core/auth/auth-context";
 
 import { SettingRow, SettingSheet } from "./settings-layout";

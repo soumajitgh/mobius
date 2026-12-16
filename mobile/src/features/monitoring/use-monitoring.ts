@@ -3,7 +3,8 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, type AppStateStatus } from "react-native";
 
-import { useApiClient, type components } from "@/core/api";
+import { useApiClient } from "@/core/providers/api-provider";
+import { type components } from "@/core/api";
 import { useSettings } from "@/core/settings";
 
 export type MonitoringRange = components["schemas"]["MonitoringRange"];

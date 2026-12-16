@@ -3,8 +3,10 @@ set -euo pipefail
 
 scope=$1
 shift
-web=server/internal/web
-outputs=(server/internal/api/generated.go "$web"/assets/{app.css,htmx.min.js,htmx.LICENSE,alpine.min.js,tailwind.LICENSE,basecoat.LICENSE,geist.woff2,geist-mono.woff2,geist.LICENSE,geist-mono.LICENSE})
+web=server/internal/transport/web
+outputs=(server/internal/transport/api/generated.go "$web"/assets/css/app.css
+  "$web"/assets/vendor/{htmx,alpine,uplot}.min.js "$web"/assets/fonts/{geist,geist-mono}.woff2
+  "$web"/assets/{htmx,alpine,uplot,tailwind,basecoat,geist,geist-mono}.LICENSE "$web"/assets/logos/*.svg)
 while IFS= read -r -d '' file; do
   case "$file" in
     *.templ) outputs+=("${file%.templ}_templ.go") ;;

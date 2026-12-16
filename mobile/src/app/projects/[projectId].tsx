@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from "expo-router";
 
-import { ProjectScreen } from "@/features/projects/project-screen";
+import { ProjectScreen } from "@/features/projects";
 
 export default function ProjectRoute() {
   const { projectId, filter } = useLocalSearchParams<{

@@ -1,10 +1,10 @@
 import type { LucideIcon } from "lucide-react-native";
 import React from "react";
 
-import { HStack } from "@/components/ui/hstack";
-import { Progress, ProgressFilledTrack } from "@/components/ui/progress";
-import { Text } from "@/components/ui/text";
-import { VStack } from "@/components/ui/vstack";
+import { HStack } from "@/shared/ui/hstack";
+import { Progress, ProgressFilledTrack } from "@/shared/ui/progress";
+import { Text } from "@/shared/ui/text";
+import { VStack } from "@/shared/ui/vstack";
 import { themeColors } from "@/core/theme/tokens";
 
 import { clampPercent, usageColor, usageLevel } from "./format";

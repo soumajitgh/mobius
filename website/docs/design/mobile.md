@@ -54,7 +54,7 @@ Prefer spacing and a single divider between neighbors. Repeated folder or chat g
 
 For example, **Auto** describes a saved preference. **Reduced refresh rate** describes its effect right now. Show both when the operating system can change the outcome. Keep the explanation of each mode in the sheet.
 
-Use `components/search-field.tsx` in place of the title while searching. Match familiar terms such as “vibration” as well as visible labels. Hide empty groups, offer a clear action for zero results and restore the full list on close. Preserve the query when a sheet closes.
+Use `shared/components/search-field.tsx` in place of the title while searching. Match familiar terms such as “vibration” as well as visible labels. Hide empty groups, offer a clear action for zero results and restore the full list on close. Preserve the query when a sheet closes.
 
 ## Handle changing data
 
@@ -66,7 +66,7 @@ Use `components/search-field.tsx` in place of the title while searching. Match f
 
 ## Compose a message
 
-The composer spans the full width at the bottom of the session, on a raised card with rounded top corners. Leave 12 units between the message field and toolbar. The code lives in `features/sessions/session-composer.tsx`.
+The composer spans the full width at the bottom of the session, on a raised card with rounded top corners. Leave 12 units between the message field and toolbar. The code lives in `features/sessions/composer/session-composer.tsx`.
 
 - **Toolbar**: keep one add button, the model, the approval mode and send. Drop the provider prefix from the model name in the toolbar.
 - **Model picker**: show full model IDs grouped by provider. Search by model, provider or connection name. Show only models the session harness can run. Show starred models first with their provider names. Mark the current choice with a check and label the account default separately. If the model disappears, prompt for another choice and keep the draft.
@@ -75,7 +75,7 @@ The composer spans the full width at the bottom of the session, on a raised card
 
 ## Show the agent's browser
 
-While a session's browser runs, the chat shows a pop-up between the review link and the composer, or the permission card when one waits. It holds a live thumbnail on the left, a **Live** label with the page's host, and the agent's current browser action or the page title. The code lives in `features/sessions/browser-dock.tsx`.
+While a session's browser runs, the chat shows a pop-up between the review link and the composer, or the permission card when one waits. It holds a live thumbnail on the left, a **Live** label with the page's host, and the agent's current browser action or the page title. The code lives in `features/sessions/browser/browser-dock.tsx`.
 
 - **Placement**: keep the pop-up out of the way of typing. Hide it while the keyboard is open, while searching and outside the chat, so the composer keeps its place.
 - **Live picture**: load each new picture on top of the previous one and swap only after it has drawn, so the thumbnail never flashes empty. Open the stream only while the pop-up or the full view is visible and the app is in the foreground.
@@ -90,4 +90,4 @@ While a session's browser runs, the chat shows a pop-up between the review link 
 4. Try slow loading, an offline refresh and a failed action. Confirm that a retry cannot duplicate work.
 5. Respect disabled haptics and reduced motion. Every action needs visible feedback even when vibration and animation are off.
 
-Component paths above are relative to `mobile/src/`. Start with `components/list-layout.tsx`, `components/list-toolbar.tsx`, `components/bottom-sheet.tsx` and `features/settings/settings-layout.tsx` when extending these patterns.
+Component paths above are relative to `mobile/src/`. Start with `shared/components/list-layout.tsx`, `shared/components/list-toolbar.tsx`, `shared/components/bottom-sheet.tsx` and `features/settings/settings-layout.tsx` when extending these patterns.

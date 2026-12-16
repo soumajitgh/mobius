@@ -1,11 +1,10 @@
 import { useState } from "react";
 import { Alert, View } from "react-native";
 
-import { ListNotice } from "@/components/list-layout";
-import { Text } from "@/components/ui/text";
+import { ListNotice } from "@/shared/components/list-layout";
+import { Text } from "@/shared/ui/text";
 import { isApiError } from "@/core/api";
-import { ModelPicker } from "@/features/sessions/model-picker";
-import { useLLMProfiles } from "@/features/sessions/use-session";
+import { ModelPicker, useLLMProfiles } from "@/features/models";
 
 import { WebSettingsLink } from "./git-section";
 import {

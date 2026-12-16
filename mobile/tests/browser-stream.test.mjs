@@ -14,9 +14,8 @@ registerHooks({
   },
 });
 
-const { createBrowserStream } = await import(
-  "../src/core/api/browser-stream.ts"
-);
+const { createBrowserStream } =
+  await import("../src/core/api/streams/browser-stream.ts");
 
 class FakeWebSocket {
   static CONNECTING = 0;

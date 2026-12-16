@@ -8,7 +8,7 @@ import {
   browserViewerStatus,
   lastBrowserAction,
   pageHost,
-} from "../src/features/sessions/browser-state.ts";
+} from "../src/features/sessions/browser/browser-state.ts";
 
 const tab = (id, url, title = "") => ({ id, url, title });
 

@@ -1,4 +1,4 @@
-import { ProjectScreen } from "../projects/project-screen";
+import { ProjectScreen } from "@/features/projects";
 
 export function HomeScreen() {
   return <ProjectScreen />;

@@ -18,8 +18,9 @@ import { useEffect } from "react";
 import { StatusBar } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
-import { GluestackUIProvider } from "@/components/ui/gluestack-ui-provider";
-import { ApiProvider } from "@/core/api";
+import { GluestackUIProvider } from "@/shared/ui/gluestack-ui-provider";
+import { ApiProvider } from "@/core/providers/api-provider";
+
 import { AuthProvider, useAuth } from "@/core/auth/auth-context";
 import { SettingsProvider } from "@/core/settings";
 import { themeColors } from "@/core/theme/tokens";

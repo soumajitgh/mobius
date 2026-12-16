@@ -1,0 +1,53 @@
+import React from "react";
+import { View } from "react-native";
+
+import { HStack } from "@/shared/ui/hstack";
+import { Text } from "@/shared/ui/text";
+
+export function GroupHeader({
+  title,
+  count,
+  icon,
+}: {
+  title: string;
+  count?: number | string;
+  icon?: React.ReactNode;
+}) {
+  return (
+    <HStack
+      accessibilityRole="header"
+      className="items-center gap-1.5 px-4 pt-4 pb-2"
+    >
+      {icon}
+      <Text className="font-sans-medium text-xs text-muted-foreground">
+        {title}
+      </Text>
+      {count != null ? (
+        <Text className="font-mono text-xs text-muted-foreground">{count}</Text>
+      ) : null}
+    </HStack>
+  );
+}
+
+/** A virtualized, inset list with a hairline between adjacent rows. */
+export function GroupedRow({
+  index,
+  separatorInset = 0,
+  children,
+}: {
+  index: number;
+  separatorInset?: number;
+  children: React.ReactNode;
+}) {
+  return (
+    <View className="mx-4">
+      {index > 0 ? (
+        <View
+          style={{ marginLeft: separatorInset }}
+          className="h-px bg-border"
+        />
+      ) : null}
+      {children}
+    </View>
+  );
+}

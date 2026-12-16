@@ -5,9 +5,10 @@ module.exports = defineConfig([
   {
     ignores: [
       "coverage/**",
+      ".expo/**",
       "dist/**",
       "src/core/api/generated.ts",
-      "src/components/ui/**",
+      "src/shared/ui/**",
     ],
   },
   expo,

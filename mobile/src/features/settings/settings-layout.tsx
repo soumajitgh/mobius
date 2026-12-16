@@ -3,8 +3,8 @@ import { Check, ChevronRight } from "lucide-react-native";
 import { useCallback, useState, type ReactNode } from "react";
 import { Keyboard, Pressable, ScrollView, Switch, View } from "react-native";
 
-import { BottomSheet } from "@/components/bottom-sheet";
-import { Text } from "@/components/ui/text";
+import { BottomSheet } from "@/shared/components/bottom-sheet";
+import { Text } from "@/shared/ui/text";
 import { useSettings } from "@/core/settings";
 import { themeColors } from "@/core/theme/tokens";
 

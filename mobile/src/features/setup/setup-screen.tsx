@@ -17,13 +17,13 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { BrandLogo } from "@/components/brand-logo";
-import { SegmentedControl } from "@/components/segmented-control";
-import { PageTitle } from "@/components/page-title";
-import { Box } from "@/components/ui/box";
-import { HStack } from "@/components/ui/hstack";
-import { Text } from "@/components/ui/text";
-import { VStack } from "@/components/ui/vstack";
+import { BrandLogo } from "@/shared/components/brand-logo";
+import { SegmentedControl } from "@/shared/components/segmented-control";
+import { PageTitle } from "@/shared/components/page-title";
+import { Box } from "@/shared/ui/box";
+import { HStack } from "@/shared/ui/hstack";
+import { Text } from "@/shared/ui/text";
+import { VStack } from "@/shared/ui/vstack";
 import { useAuth } from "@/core/auth/auth-context";
 import { parsePairingPayload } from "@/core/auth/pairing";
 import { fontFamilies, themeColors } from "@/core/theme/tokens";

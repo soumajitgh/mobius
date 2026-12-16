@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activityRows } from "../src/features/sessions/activity.ts";
+import { activityRows } from "../src/features/sessions/conversation/activity.ts";
 import {
   EMPTY_TRANSCRIPT,
   foldTranscriptEvents,
-} from "../src/features/sessions/transcript.ts";
+} from "../src/features/sessions/conversation/transcript.ts";
 
 const calls = [
   "completed",

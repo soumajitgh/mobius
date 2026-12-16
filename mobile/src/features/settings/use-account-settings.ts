@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { isApiError, useApiClient, type components } from "@/core/api";
+import { useApiClient } from "@/core/providers/api-provider";
+import { isApiError, type components } from "@/core/api";
 import { useAuth } from "@/core/auth/auth-context";
 
 export type GitSource = components["schemas"]["GitSource"];
