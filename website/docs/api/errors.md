@@ -40,17 +40,18 @@ Validation errors name the fields that failed:
 
 | Status | Meaning |
 | --- | --- |
-| `200 OK`, `201 Created` | Success with a body, or a created resource. |
+| `200 OK`, `201 Created`, `202 Accepted` | Success with a body, a created resource or an accepted background task or turn. |
 | `204 No Content` | Success with nothing to return. |
 | `304 Not Modified` | The monitoring snapshot matches your `If-None-Match`. |
-| `400 Bad Request` | Malformed request, invalid query parameter or cursor. |
+| `400 Bad Request` | Malformed request, invalid input field, query parameter or cursor. |
 | `401 Unauthorized` | Missing, expired or revoked access token. Refresh and retry once. |
 | `403 Forbidden` | Not allowed, such as plain HTTP in production or a cross-origin request. |
 | `404 Not Found` | The resource does not exist or does not belong to you. |
+| `405 Method Not Allowed` | The endpoint exists, but does not support this HTTP method. See the `Allow` header. |
 | `409 Conflict` | The resource is in a state that does not allow the request. |
 | `413 Content Too Large` | The request body or uploaded attachment is too large. |
 | `415 Unsupported Media Type` | The uploaded attachment is not a supported image format. |
-| `422 Unprocessable Content` | Well-formed, but the values or capabilities are not acceptable. |
+| `422 Unprocessable Content` | Well-formed, but rejected by an upstream provider or unsupported by the active harness. |
 | `429 Too Many Requests` | Rate limited. See [Rate limits](./rate-limits.md). |
 | `500 Internal Server Error` | Unexpected server error. Report it with the `X-Request-ID`. |
 | `502 Bad Gateway` | An upstream LLM or Git provider failed. |
@@ -62,15 +63,17 @@ Validation errors name the fields that failed:
 
 | Code | Status | Meaning |
 | --- | --- | --- |
-| `invalid_input` | 400 | A field failed validation; see `fields`. |
-| `invalid_request` | 422 | The request body is not acceptable. |
+| `invalid_input` | 400 | A body field or query parameter failed validation; see `fields`. |
 | `invalid_credentials` | 401 | The access token, refresh token or credentials are not valid. |
 | `forbidden` | 403 | The account may not perform this operation. |
 | `https_required` | 403 | The server runs in production and the request did not arrive over HTTPS. |
-| `onboarding_required` | 409 | The installation has no account yet. Complete onboarding first. |
 | `not_found` | 404 | The resource does not exist or is not yours. |
+| `method_not_allowed` | 405 | The path does not accept this HTTP method; check the `Allow` header. |
+| `onboarding_required` | 409 | The installation has no account yet. Complete onboarding first. |
+| `already_initialized` | 409 | Onboarding has already completed for this installation. |
+| `body_too_large` | 413 | The JSON request body exceeds the 64 KiB limit. |
 | `rate_limited` | 429 | Too many requests. Wait and retry. |
-| `not_ready`, `unavailable` | 503 | The server is initializing or shutting down. |
+| `not_ready`, `unavailable` | 503 | The server is initializing, shutting down or cannot reach its storage or session service. |
 | `internal_error` | 500 | Unexpected server error. |
 
 ### System events and streams
@@ -86,8 +89,6 @@ Validation errors name the fields that failed:
 
 | Code | Status | Meaning |
 | --- | --- | --- |
-| `unsupported_provider` | 400 | The provider is not one of the supported providers. |
-| `invalid_provider_connection` | 400 | The connection ID is not valid. |
 | `provider_key_rejected` | 422 | The provider rejected the API key. |
 | `provider_unavailable` | 502 | The provider could not be reached to validate the key. |
 | `provider_connection_conflict` | 409 | The connection changed while it was being saved. Read it again and retry. |
@@ -95,13 +96,15 @@ Validation errors name the fields that failed:
 | `provider_connection_active` | 409 | Sign out of the provider before removing the connection. |
 | `provider_connection_managed` | 409 | Server environment variables manage the connection, so it cannot be changed through the API. |
 
+Invalid credential providers, connection IDs or missing API keys return `400 invalid_input` with `fields` naming `provider`, `id` or `api_key`.
+
 ### Monitoring
 
 | Code | Status | Meaning |
 | --- | --- | --- |
-| `invalid_range` | 400 | `range` is not one of the supported windows. |
-| `invalid_max_points` | 400 | `max_points` is outside 16 to 500. |
 | `metrics_unavailable` | 503 | Metrics collection is not available on this host. |
+
+Invalid `range`, `after` or `max_points` query parameters return `400 invalid_input` with `fields` naming the invalid parameter.
 
 ### Projects and Git
 
@@ -118,6 +121,7 @@ Validation errors name the fields that failed:
 | `profile_required` | 409 | Choose a compatible model before starting a session or sending another message. |
 | `task_queue_full` | 409 | The account already has 100 queued follow-ups. Cancel one or wait for a task to start. |
 | `session_busy` | 409 | Another turn, start or profile switch is already running in this session. |
+| `permission_already_resolved` | 409 | The permission request has already been answered. |
 | `session_not_ready` | 503 | The session sandbox or harness is not ready yet. |
 | `message_too_large` | 413 | The message text exceeds 16 KiB. |
 | `attachment_too_large` | 413 | The uploaded image exceeds 8 MiB. |

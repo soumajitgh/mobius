@@ -6,25 +6,28 @@ import (
 )
 
 func (s *Service) Initialized(ctx context.Context) (bool, error) { return s.repo.Initialized(ctx) }
-func (s *Service) Bootstrap(c context.Context, i BootstrapInput) error {
+func (s *Service) Bootstrap(c context.Context, i BootstrapInput) (Account, error) {
 	initialized, e := s.Initialized(c)
 	if e != nil {
-		return e
+		return Account{}, e
 	}
 	if initialized {
-		return ErrConflict
+		return Account{}, ErrConflict
 	}
 	i.Name = strings.TrimSpace(i.Name)
 	i.Email = normalizeEmail(i.Email)
 	if e := validate(s.v, i); e != nil {
-		return e
+		return Account{}, e
 	}
-	e = s.repo.Bootstrap(c, newCredentials(i.Name, i.Email, s.passwords.Hash(i.Password)))
-	if e == nil {
-		s.log.Info("onboarding completed")
-		return s.afterBootstrap(c)
+	creds := newCredentials(i.Name, i.Email, s.passwords.Hash(i.Password))
+	if e = s.repo.Bootstrap(c, creds); e != nil {
+		return Account{}, e
 	}
-	return e
+	s.log.Info("onboarding completed")
+	if e = s.afterBootstrap(c); e != nil {
+		return Account{}, e
+	}
+	return creds.Account, nil
 }
 
 // SyncRootUser ensures the configured root administrator exists, is active with admin role,

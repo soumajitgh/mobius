@@ -20,6 +20,6 @@ The mobile app and the dashboard use the same REST and WebSocket API that you ca
 - [Authentication](./api/authentication.md): sign in, pair a device and refresh tokens.
 - [API reference](/docs/reference/mobius-api): every operation and schema, generated from the OpenAPI document.
 
-Mobius has one account per installation. Create it during onboarding with your name, email, and password, and use it to sign in to the dashboard or API. Use `PATCH /api/v1/auth/me` to change its name, email, password, or Git author identity overrides. A password change revokes existing sessions.
+Mobius has one account per installation. Create it during onboarding with your name, email, and password, and use it to sign in to the dashboard or API. Use `PATCH /api/v1/account` to change its name, email, password, or Git author identity overrides. A password change revokes existing sessions.
 
 On upgrade from a multi-account installation, Mobius keeps the earliest active administrator as the owner and revokes other accounts’ sessions. Archived account data stays associated with its original account.

@@ -46,6 +46,11 @@ func newCredentials(name, email, hash string) Credentials {
 	return Credentials{Account: Account{ID: uuid.New(), Name: name, Email: email, Role: "admin", IsActive: true}, PasswordHash: hash}
 }
 
+// Owner returns the installation's sole active account.
+func (s *Service) Owner(c context.Context) (Account, error) {
+	return s.repo.Owner(c)
+}
+
 func (s *Service) Update(c context.Context, id uuid.UUID, i UpdateAccountInput) error {
 	if i.Email != nil {
 		*i.Email = normalizeEmail(*i.Email)
@@ -74,6 +79,10 @@ func (s *Service) Update(c context.Context, id uuid.UUID, i UpdateAccountInput) 
 	}
 	e := s.repo.Update(c, id, changes)
 	if e == nil {
+		if changes.PasswordHash != nil {
+			s.pairing.clear()
+			s.activity.clear()
+		}
 		s.log.Infow("account updated", "user", id, "sessions_revoked", changes.PasswordHash != nil)
 	}
 	return e

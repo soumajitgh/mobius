@@ -135,7 +135,8 @@ export function SessionComposer({
     return () => hide.remove();
   }, [inputRef]);
 
-  const ready = session.status === "ready";
+  const ready =
+    session.lifecycle !== "starting" && session.lifecycle !== "failed";
   const trimmed = text.trim();
   const uploadingAny = images.some((img) => img.uploading);
   const failedAny = images.some((img) => Boolean(img.error));
@@ -147,8 +148,7 @@ export function SessionComposer({
   const models = useLLMProfiles();
   const profiles = models.data?.profiles ?? [];
   const selectedModel = profiles.find(
-    (p) =>
-      p.id === session.profile_id && p.harnesses.includes(session.harness_kind),
+    (p) => p.id === session.profile_id && p.harnesses.includes(session.harness),
   );
   const missingModel =
     !session.profile_id || (Boolean(models.data) && !selectedModel);
@@ -181,7 +181,7 @@ export function SessionComposer({
   }, [text, commands]);
 
   const approvalOptions =
-    session.harness_kind === "codex"
+    session.harness === "codex"
       ? APPROVAL_OPTIONS.filter((o) => o.id === "auto")
       : APPROVAL_OPTIONS;
 
@@ -209,9 +209,9 @@ export function SessionComposer({
   };
 
   const placeholder =
-    session.status === "starting"
+    session.lifecycle === "starting"
       ? "Starting session sandbox…"
-      : session.status === "failed"
+      : session.lifecycle === "failed"
         ? "Session failed — restart to chat"
         : busy
           ? "Draft a follow-up…"
@@ -560,7 +560,7 @@ export function SessionComposer({
       {profileSheetOpen && (
         <ModelPicker
           profiles={profiles}
-          harness={session.harness_kind}
+          harness={session.harness}
           value={selectedModel?.id}
           loading={models.isFetching}
           failed={models.isError}

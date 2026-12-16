@@ -31,11 +31,11 @@ func TestTaskQueue(t *testing.T) {
 	if err := m.SetTaskMode(ctx, owner, "paused"); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.EnqueueTask(ctx, uuid.New(), s.ID, "private", "request-0"); !errors.Is(err, session.ErrNotFound) {
+	if _, err := m.EnqueueTask(ctx, uuid.New(), s.ID, "private", "request-0"); !errors.Is(err, session.ErrNotFound) {
 		t.Fatal(err)
 	}
 	for _, key := range []string{"request-1", "request-1", "request-2", "request-3"} {
-		if err := m.EnqueueTask(ctx, owner, s.ID, key, key); err != nil {
+		if _, err := m.EnqueueTask(ctx, owner, s.ID, key, key); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -111,7 +111,7 @@ func TestTaskRestartDoesNotReplayInterruptedWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, key := range []string{"running-1", "pending-2"} {
-		if err := m.EnqueueTask(ctx, s.OwnerID, s.ID, key, key); err != nil {
+		if _, err := m.EnqueueTask(ctx, s.OwnerID, s.ID, key, key); err != nil {
 			t.Fatal(err)
 		}
 	}

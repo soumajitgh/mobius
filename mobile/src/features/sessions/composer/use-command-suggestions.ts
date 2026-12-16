@@ -26,7 +26,7 @@ export function useCommandSuggestions(
   draft: string,
 ) {
   const [commandUsage, setCommandUsage] = useState<CommandUsageRecord[]>([]);
-  const sessionHarnessKind = session?.harness_kind;
+  const sessionHarnessKind = session?.harness;
   const sessionProjectId = session?.project_id;
   useEffect(() => {
     if (!sessionHarnessKind) return;

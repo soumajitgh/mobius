@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/integrations/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/modules/identity"
@@ -27,7 +26,6 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/runtime/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/transport/api"
 	"github.com/soumajitgh/mobius/server/internal/transport/httpserver"
-	"github.com/soumajitgh/mobius/server/internal/transport/middleware"
 	"github.com/soumajitgh/mobius/server/internal/transport/web"
 	"github.com/soumajitgh/mobius/server/migrations"
 	"go.uber.org/zap"
@@ -146,7 +144,7 @@ func newProjectFixture(t *testing.T) *projectFixture {
 	}
 	users := identity.New(identitysqlite.New(db.DB), make([]byte, 32), log)
 	const email, password = "admin@example.org", "correct horse battery staple"
-	if err := users.Bootstrap(ctx, identity.BootstrapInput{Name: "Admin User", Email: email, Password: password, Confirmation: password}); err != nil {
+	if _, err := users.Bootstrap(ctx, identity.BootstrapInput{Name: "Admin User", Email: email, Password: password, Confirmation: password}); err != nil {
 		t.Fatal(err)
 	}
 	pair, err := users.Login(ctx, identity.LoginInput{Email: email, Password: password}, "mobius-mobile", "127.0.0.1", false)
@@ -216,10 +214,12 @@ func TestProjectsRequireBearer(t *testing.T) {
 		{"PATCH", "/api/v1/projects/abcdefghijkl"},
 		{"DELETE", "/api/v1/projects/abcdefghijkl"},
 		{"GET", "/api/v1/sessions"},
-		{"POST", "/api/v1/projects/abcdefghijkl/sessions"},
-		{"GET", "/api/v1/projects/abcdefghijkl/sessions"},
-		{"PATCH", "/api/v1/projects/abcdefghijkl/sessions/abcdefghijkl"},
-		{"DELETE", "/api/v1/projects/abcdefghijkl/sessions/abcdefghijkl"},
+		{"POST", "/api/v1/sessions"},
+		{"GET", "/api/v1/sessions/abcdefghijkl"},
+		{"PATCH", "/api/v1/sessions/abcdefghijkl"},
+		{"DELETE", "/api/v1/sessions/abcdefghijkl"},
+		{"GET", "/api/v1/account"},
+		{"GET", "/api/v1/account/preferences"},
 		{"GET", "/api/v1/git/sources"},
 		{"GET", "/api/v1/git/sources/github/repositories"},
 	} {
@@ -355,8 +355,8 @@ func TestProjectSessionStatsAndDelete(t *testing.T) {
 	early := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
 	late := early.Add(3 * time.Hour)
 	f.sessions.list = []session.Session{
-		{ID: "sess11111111", ProjectID: busy.ID, UpdatedAt: late},
-		{ID: "sess22222222", ProjectID: busy.ID, UpdatedAt: early},
+		{ID: "sess11111111", ProjectID: busy.ID, OwnerID: f.owner, UpdatedAt: late},
+		{ID: "sess22222222", ProjectID: busy.ID, OwnerID: f.owner, UpdatedAt: early},
 	}
 
 	list := decodeBody[api.ProjectList](t, f.expect(f.do("GET", "/api/v1/projects", f.token, ""), 200, ""))
@@ -409,9 +409,9 @@ func TestGitRepositoryPicker(t *testing.T) {
 	if !after.Sources[0].Connected || after.Sources[0].Login == nil || *after.Sources[0].Login != "octocat" || after.Sources[0].Default == nil || !*after.Sources[0].Default || after.Sources[0].Host == nil || *after.Sources[0].Host != "github.com" {
 		t.Fatalf("sources after connecting = %+v", after)
 	}
-	f.expect(f.do("PUT", "/api/v1/git/default", f.token, `{"provider":"github"}`), 204, "")
-	f.expect(f.do("PUT", "/api/v1/git/default", f.token, `{"provider":"gitlab"}`), 404, "not_found")
-	f.expect(f.do("PUT", "/api/v1/git/default", f.token, `{"provider":"BAD!"}`), 400, `"provider":"invalid"`)
+	f.expect(f.do("PATCH", "/api/v1/account/preferences", f.token, `{"default_git_provider":"github"}`), 200, `"default_git_provider":"github"`)
+	f.expect(f.do("PATCH", "/api/v1/account/preferences", f.token, `{"default_git_provider":"gitlab"}`), 404, "not_found")
+	f.expect(f.do("PATCH", "/api/v1/account/preferences", f.token, `{"default_git_provider":"BAD!"}`), 400, `"default_git_provider":"invalid"`)
 	if strings.Contains(f.do("GET", sources, f.token, "").Body.String(), browserToken) {
 		t.Fatal("sources disclosed the token")
 	}
@@ -482,7 +482,7 @@ func TestProjectPagination(t *testing.T) {
 		}
 		// Sessions make p0 the most recently active and p4 the least.
 		f.sessions.list = append(f.sessions.list, session.Session{
-			ID: fmt.Sprintf("sess%08d", i), ProjectID: p.ID, UpdatedAt: base.Add(-time.Duration(i) * time.Minute),
+			ID: fmt.Sprintf("sess%08d", i), ProjectID: p.ID, OwnerID: f.owner, UpdatedAt: base.Add(-time.Duration(i) * time.Minute),
 		})
 		want = append(want, p.ID)
 	}
@@ -506,31 +506,7 @@ func TestProjectPagination(t *testing.T) {
 	}
 }
 
-func TestCreateProjectSession(t *testing.T) {
-	f := newProjectFixture(t)
-	p, err := f.projects.Create(t.Context(), project.CreateRequest{Name: "Example"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	router := chi.NewRouter()
-	api.ProjectRoutes(router, f.projects, f.sessions, nil, func(_ context.Context, owner uuid.UUID, harness string) (string, error) {
-		if owner != f.owner {
-			t.Fatalf("unexpected profile owner %s", owner)
-		}
-		if harness != session.HarnessOpenCode {
-			t.Fatalf("profile harness = %q, want the default", harness)
-		}
-		return "profileabcde", nil
-	}, middleware.Bearer(f.users), nil, nil, zap.NewNop().Sugar())
-	f.router = router
-	f.expect(f.do("POST", "/api/v1/projects/missingabcde/sessions", f.token, ""), 404, "not_found")
-	created := decodeBody[api.ProjectSession](t, f.expect(f.do("POST", "/api/v1/projects/"+p.ID+"/sessions", f.token, ""), 201, ""))
-	if created.ProjectId != p.ID || created.Id != "sessionabcde" || len(f.sessions.list) != 1 || f.sessions.list[0].OwnerID != f.owner || f.sessions.list[0].ProfileID != "profileabcde" {
-		t.Fatalf("unexpected session %+v", created)
-	}
-}
-
-func TestProjectSessions(t *testing.T) {
+func TestProjectSessionsQuery(t *testing.T) {
 	f := newProjectFixture(t)
 	ctx := t.Context()
 	p, err := f.projects.Create(ctx, project.CreateRequest{Name: "Busy"})
@@ -541,9 +517,9 @@ func TestProjectSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	route := "/api/v1/projects/" + p.ID + "/sessions"
+	route := "/api/v1/sessions?project_id=" + p.ID
 
-	empty := decodeBody[api.ProjectSessionList](t, f.expect(f.do("GET", route, f.token, ""), 200, `"sessions":[]`))
+	empty := decodeBody[api.SessionList](t, f.expect(f.do("GET", route, f.token, ""), 200, `"sessions":[]`))
 	if empty.NextCursor != nil {
 		t.Fatalf("empty list = %+v", empty)
 	}
@@ -552,36 +528,34 @@ func TestProjectSessions(t *testing.T) {
 	started := at.Add(-time.Hour)
 	f.sessions.running = map[string]bool{"sessaaaaaaaa": true}
 	f.sessions.list = []session.Session{
-		{ID: "sessaaaaaaaa", ProjectID: p.ID, Title: "Fix login", Status: session.Ready, Harness: "OpenCode 2.4.5",
+		{ID: "sessaaaaaaaa", ProjectID: p.ID, OwnerID: f.owner, Title: "Fix login", Status: session.Ready, Harness: "OpenCode 2.4.5",
 			StartedAt: started, StarredAt: at, UpdatedAt: at.Add(2 * time.Minute), CreatedAt: started,
 			PR: &session.PullRequest{Number: 42, URL: "https://github.com/octocat/website/pull/42", State: "open", Title: "Fix login"}},
-		{ID: "sessbbbbbbbb", ProjectID: p.ID, Status: session.Failed, LastError: "clone failed", UpdatedAt: at.Add(time.Minute), CreatedAt: at},
+		{ID: "sessbbbbbbbb", ProjectID: p.ID, OwnerID: f.owner, Status: session.Failed, LastError: "clone failed", UpdatedAt: at.Add(time.Minute), CreatedAt: at},
 		// Two sessions that changed at the same time keep a stable order.
-		{ID: "sesscccccccc", ProjectID: p.ID, Status: session.Starting, UpdatedAt: at, CreatedAt: at},
-		{ID: "sessdddddddd", ProjectID: p.ID, Status: session.Starting, UpdatedAt: at, CreatedAt: at},
-		{ID: "sessothereee", ProjectID: other.ID, UpdatedAt: at.Add(time.Hour), CreatedAt: at},
+		{ID: "sesscccccccc", ProjectID: p.ID, OwnerID: f.owner, Status: session.Starting, UpdatedAt: at, CreatedAt: at},
+		{ID: "sessdddddddd", ProjectID: p.ID, OwnerID: f.owner, Status: session.Starting, UpdatedAt: at, CreatedAt: at},
+		{ID: "sessothereee", ProjectID: other.ID, OwnerID: f.owner, UpdatedAt: at.Add(time.Hour), CreatedAt: at},
 	}
 
-	f.sessions.list[0].OwnerID = f.owner
-	f.sessions.list[4].OwnerID = f.owner
-	feed := decodeBody[api.ProjectSessionList](t, f.expect(f.do("GET", "/api/v1/sessions", f.token, ""), 200, ""))
-	if len(feed.Sessions) != 2 || feed.Sessions[0].ProjectId != other.ID || feed.Sessions[0].ProjectName == nil || *feed.Sessions[0].ProjectName != "Other" {
+	feed := decodeBody[api.SessionList](t, f.expect(f.do("GET", "/api/v1/sessions", f.token, ""), 200, ""))
+	if len(feed.Sessions) != 5 || feed.Sessions[0].ProjectId != other.ID || feed.Sessions[0].ProjectName == nil || *feed.Sessions[0].ProjectName != "Other" {
 		t.Fatalf("feed = %+v", feed)
 	}
-	f.expect(f.do("POST", route, f.token, ""), 409, "profile_required")
 
-	all := decodeBody[api.ProjectSessionList](t, f.expect(f.do("GET", route, f.token, ""), 200, ""))
+	all := decodeBody[api.SessionList](t, f.expect(f.do("GET", route, f.token, ""), 200, ""))
 	if len(all.Sessions) != 4 || all.NextCursor != nil {
 		t.Fatalf("sessions = %+v", all)
 	}
 	first := all.Sessions[0]
-	if first.Id != "sessaaaaaaaa" || !first.Busy || !first.Starred || first.Status != api.SessionStatusReady ||
-		first.Harness != "OpenCode 2.4.5" || first.StartedAt == nil || !first.StartedAt.Equal(started) ||
+	if first.Id != "sessaaaaaaaa" || !first.Starred || first.Lifecycle != api.SessionLifecycleWorking ||
+		first.Harness != api.Opencode || first.HarnessVersion != "OpenCode 2.4.5" ||
+		first.StartedAt == nil || !first.StartedAt.Equal(started) ||
 		first.PullRequest == nil || first.PullRequest.Number != 42 || first.PullRequest.State != "open" {
 		t.Fatalf("first session = %+v", first)
 	}
 	failed := all.Sessions[1]
-	if failed.Busy || failed.Starred || failed.Status != api.SessionStatusFailed || failed.LastError != "clone failed" ||
+	if failed.Starred || failed.Lifecycle != api.SessionLifecycleFailed || failed.LastError != "clone failed" ||
 		failed.StartedAt != nil || failed.PullRequest != nil {
 		t.Fatalf("failed session = %+v", failed)
 	}
@@ -589,7 +563,7 @@ func TestProjectSessions(t *testing.T) {
 		t.Fatalf("missing nulls in %s", body)
 	}
 
-	got := pages(f, route+"?limit=3", func(l api.ProjectSessionList) ([]string, *string) {
+	got := pages(f, route+"&limit=3", func(l api.SessionList) ([]string, *string) {
 		ids := make([]string, len(l.Sessions))
 		for i, s := range l.Sessions {
 			ids[i] = s.Id
@@ -601,9 +575,9 @@ func TestProjectSessions(t *testing.T) {
 		t.Fatalf("pages = %v, want %v", got, want)
 	}
 
-	f.expect(f.do("GET", "/api/v1/projects/zzzzzzzzzzzz/sessions", f.token, ""), 404, "not_found")
-	f.expect(f.do("GET", route+"?limit=101", f.token, ""), 400, `"limit":"invalid"`)
-	f.expect(f.do("GET", route+"?cursor=%%%", f.token, ""), 400, "")
+	f.expect(f.do("GET", "/api/v1/sessions?project_id=zzzzzzzzzzzz", f.token, ""), 404, "not_found")
+	f.expect(f.do("GET", route+"&limit=101", f.token, ""), 400, `"limit":"invalid"`)
+	f.expect(f.do("GET", route+"&cursor=%%%", f.token, ""), 400, "")
 }
 
 func TestProjectStar(t *testing.T) {
@@ -661,21 +635,21 @@ func TestProjectSessionSearchSortFilter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	route := "/api/v1/projects/" + p.ID + "/sessions"
+	route := "/api/v1/sessions?project_id=" + p.ID
 	at := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
 	f.sessions.running = map[string]bool{"sessworking1": true}
 	f.sessions.list = []session.Session{
 		// Created first, changed last.
-		{ID: "sessworking1", ProjectID: p.ID, Title: "Fix Login flow", Status: session.Ready, CreatedAt: at, UpdatedAt: at.Add(time.Hour)},
-		{ID: "sessstarting", ProjectID: p.ID, Title: "Add tests", Status: session.Starting, CreatedAt: at.Add(time.Minute), UpdatedAt: at.Add(time.Minute)},
-		{ID: "sessprdraft1", ProjectID: p.ID, Title: "Login copy", Status: session.Ready, CreatedAt: at.Add(2 * time.Minute), UpdatedAt: at.Add(2 * time.Minute),
+		{ID: "sessworking1", ProjectID: p.ID, OwnerID: f.owner, Title: "Fix Login flow", Status: session.Ready, CreatedAt: at, UpdatedAt: at.Add(time.Hour)},
+		{ID: "sessstarting", ProjectID: p.ID, OwnerID: f.owner, Title: "Add tests", Status: session.Starting, CreatedAt: at.Add(time.Minute), UpdatedAt: at.Add(time.Minute)},
+		{ID: "sessprdraft1", ProjectID: p.ID, OwnerID: f.owner, Title: "Login copy", Status: session.Ready, CreatedAt: at.Add(2 * time.Minute), UpdatedAt: at.Add(2 * time.Minute),
 			PR: &session.PullRequest{Number: 7, State: "draft"}},
-		{ID: "sessprmerged", ProjectID: p.ID, Title: "Old work", Status: session.Ready, CreatedAt: at.Add(3 * time.Minute), UpdatedAt: at.Add(3 * time.Minute),
+		{ID: "sessprmerged", ProjectID: p.ID, OwnerID: f.owner, Title: "Old work", Status: session.Ready, CreatedAt: at.Add(3 * time.Minute), UpdatedAt: at.Add(3 * time.Minute),
 			PR: &session.PullRequest{Number: 3, State: "merged"}},
-		{ID: "sessfailed11", ProjectID: p.ID, Title: "Broken", Status: session.Failed, CreatedAt: at.Add(4 * time.Minute), UpdatedAt: at.Add(4 * time.Minute)},
+		{ID: "sessfailed11", ProjectID: p.ID, OwnerID: f.owner, Title: "Broken", Status: session.Failed, CreatedAt: at.Add(4 * time.Minute), UpdatedAt: at.Add(4 * time.Minute)},
 	}
 	ids := func(path string) []string {
-		list := decodeBody[api.ProjectSessionList](t, f.expect(f.do("GET", path, f.token, ""), 200, ""))
+		list := decodeBody[api.SessionList](t, f.expect(f.do("GET", path, f.token, ""), 200, ""))
 		out := make([]string, len(list.Sessions))
 		for i, s := range list.Sessions {
 			out[i] = s.Id
@@ -687,23 +661,22 @@ func TestProjectSessionSearchSortFilter(t *testing.T) {
 		want  []string
 	}{
 		{"", []string{"sessworking1", "sessfailed11", "sessprmerged", "sessprdraft1", "sessstarting"}},
-		{"?sort=newest", []string{"sessfailed11", "sessprmerged", "sessprdraft1", "sessstarting", "sessworking1"}},
-		{"?sort=oldest", []string{"sessworking1", "sessstarting", "sessprdraft1", "sessprmerged", "sessfailed11"}},
-		{"?query=LOGIN", []string{"sessworking1", "sessprdraft1"}},
-		{"?query=%20login%20&sort=oldest", []string{"sessworking1", "sessprdraft1"}},
-		{"?query=nothing", []string{}},
-		{"?filter=active", []string{"sessworking1", "sessstarting"}},
-		{"?filter=pull_request", []string{"sessprdraft1"}},
-		{"?filter=stopped&limit=3", []string{"sessfailed11", "sessprmerged", "sessprdraft1"}},
-		{"?filter=active&query=tests", []string{"sessstarting"}},
+		{"&sort=newest", []string{"sessfailed11", "sessprmerged", "sessprdraft1", "sessstarting", "sessworking1"}},
+		{"&sort=oldest", []string{"sessworking1", "sessstarting", "sessprdraft1", "sessprmerged", "sessfailed11"}},
+		{"&query=LOGIN", []string{"sessworking1", "sessprdraft1"}},
+		{"&query=%20login%20&sort=oldest", []string{"sessworking1", "sessprdraft1"}},
+		{"&query=nothing", []string{}},
+		{"&filter=active", []string{"sessworking1", "sessstarting"}},
+		{"&filter=pull_request", []string{"sessprdraft1"}},
+		{"&filter=stopped&limit=3", []string{"sessfailed11", "sessprmerged", "sessprdraft1"}},
+		{"&filter=active&query=tests", []string{"sessstarting"}},
 	} {
 		if got := ids(route + c.query); !slices.Equal(got, c.want) {
 			t.Errorf("%s = %v, want %v", c.query, got, c.want)
 		}
 	}
 
-	// Oldest-first pages follow the same order.
-	got := pages(f, route+"?sort=oldest&limit=2", func(l api.ProjectSessionList) ([]string, *string) {
+	got := pages(f, route+"&sort=oldest&limit=2", func(l api.SessionList) ([]string, *string) {
 		out := make([]string, len(l.Sessions))
 		for i, s := range l.Sessions {
 			out[i] = s.Id
@@ -714,50 +687,27 @@ func TestProjectSessionSearchSortFilter(t *testing.T) {
 		t.Fatalf("oldest pages = %v", got)
 	}
 
-	// A cursor only reads under the sort that made it.
-	first := decodeBody[api.ProjectSessionList](t, f.expect(f.do("GET", route+"?limit=1", f.token, ""), 200, ""))
-	f.expect(f.do("GET", route+"?sort=oldest&cursor="+*first.NextCursor, f.token, ""), 400, "invalid_cursor")
+	first := decodeBody[api.SessionList](t, f.expect(f.do("GET", route+"&limit=1", f.token, ""), 200, ""))
+	f.expect(f.do("GET", route+"&sort=oldest&cursor="+*first.NextCursor, f.token, ""), 400, "invalid_cursor")
 
-	f.expect(f.do("GET", route+"?sort=title", f.token, ""), 400, `"sort":"invalid"`)
-	f.expect(f.do("GET", route+"?filter=idle", f.token, ""), 400, `"filter":"invalid"`)
-	f.expect(f.do("GET", route+"?filter=active&filter=stopped", f.token, ""), 400, `"filter":"invalid"`)
-	f.expect(f.do("GET", route+"?query="+strings.Repeat("q", 201), f.token, ""), 400, `"query":"max"`)
+	f.expect(f.do("GET", route+"&sort=title", f.token, ""), 400, `"sort":"invalid"`)
+	f.expect(f.do("GET", route+"&filter=idle", f.token, ""), 400, `"filter":"invalid"`)
+	f.expect(f.do("GET", route+"&filter=active&filter=stopped", f.token, ""), 400, `"filter":"invalid"`)
+	f.expect(f.do("GET", route+"&query="+strings.Repeat("q", 201), f.token, ""), 400, `"query":"max"`)
 }
 
-func TestSessionActionsAndRunningSummary(t *testing.T) {
+func TestLegacyNestedSessionRoutesRemoved(t *testing.T) {
 	f := newProjectFixture(t)
 	a, err := f.projects.Create(t.Context(), project.CreateRequest{Name: "First"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := f.projects.Create(t.Context(), project.CreateRequest{Name: "Other"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.sessions.list = []session.Session{
-		{ID: "sess00000001", ProjectID: a.ID, Status: session.Ready},
-		{ID: "sess00000002", ProjectID: b.ID, Status: session.Starting, UpdatedAt: time.Now()},
-		{ID: "sess00000003", ProjectID: b.ID, Status: session.Ready},
-	}
-	f.sessions.running = map[string]bool{"sess00000001": true}
-	list := decodeBody[api.ProjectList](t, f.expect(f.do("GET", "/api/v1/projects?limit=1", f.token, ""), 200, ""))
-	if len(list.RunningSessions) != 2 || list.RunningSessions[0].ProjectName != "Other" || !list.RunningSessions[1].Busy {
-		t.Fatal(list)
-	}
-	path := "/api/v1/projects/" + a.ID + "/sessions/"
-	own, other := path+"sess00000001", path+"sess00000002"
-	f.expect(f.do("DELETE", other, f.token, ""), 404, "not_found")
-	f.expect(f.do("PATCH", other, f.token, `{"starred":true}`), 404, "not_found")
-	f.expect(f.do("PATCH", own, f.token, `{}`), 400, "starred")
-	for _, v := range []bool{true, false} {
-		f.expect(f.do("PATCH", own, f.token, fmt.Sprintf(`{"starred":%t}`, v)), 204, "")
-		if f.sessions.list[0].Starred() != v {
-			t.Fatal("wrong star state")
-		}
-	}
-	f.expect(f.do("DELETE", own, f.token, ""), 204, "")
-	f.expect(f.do("DELETE", own, f.token, ""), 404, "not_found")
-	if !slices.Equal(f.sessions.deleted, []string{"sess00000001"}) {
-		t.Fatal(f.sessions.deleted)
+	for _, c := range []struct{ method, path string }{
+		{"GET", "/api/v1/projects/" + a.ID + "/sessions"},
+		{"POST", "/api/v1/projects/" + a.ID + "/sessions"},
+		{"PATCH", "/api/v1/projects/" + a.ID + "/sessions/sess00000001"},
+		{"DELETE", "/api/v1/projects/" + a.ID + "/sessions/sess00000001"},
+	} {
+		f.expect(f.do(c.method, c.path, f.token, ""), 404, "not_found")
 	}
 }

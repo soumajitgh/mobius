@@ -5,25 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	"github.com/go-chi/chi/v5"
 	"github.com/soumajitgh/mobius/server/internal/modules/session"
-	"github.com/soumajitgh/mobius/server/internal/platform/nanoid"
 )
 
-// browserStreamWriteTimeout bounds writing one browser frame; a phone that
-// cannot take a picture in this time is dropped and reconnects.
 const browserStreamWriteTimeout = 15 * time.Second
 
-// browserStream streams a session's browser: the latest state and picture,
-// then each change. See BrowserStreamFrame and BrowserStreamMessage.
 func (h sessionHandlers) browserStream(w http.ResponseWriter, r *http.Request) {
-	viewer, ok := h.Sessions.(sessionBrowser)
-	if !ok || viewer == nil {
+	if h.browser == nil {
 		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
@@ -31,18 +23,18 @@ func (h sessionHandlers) browserStream(w http.ResponseWriter, r *http.Request) {
 	if raw := r.URL.Query().Get("mode"); raw != "" {
 		mode = session.BrowserMode(raw)
 		if !mode.Valid() {
-			WriteProblem(w, http.StatusBadRequest, "invalid_input")
+			writeFieldErrors(w, fieldErrors{"mode": "invalid"})
 			return
 		}
 	}
-	conn, sess, ctx, cancel, ok := h.acceptSessionSocket(w, r)
+	conn, sess, ctx, cancel, ok := h.acceptSessionSocket(w, r, "WS /api/v1/sessions/browser/stream")
 	if !ok {
 		return
 	}
 	defer cancel()
 	defer conn.CloseNow()
 
-	view, err := viewer.AttachBrowser(ctx, sess.ID, mode)
+	view, err := h.browser.AttachBrowser(ctx, sess.ID, mode)
 	if errors.Is(err, session.ErrBrowserNotRunning) {
 		reason := NotRunning
 		_ = writeBrowserFrame(ctx, conn, BrowserStreamFrame{Frame: Ended, Reason: &reason})
@@ -55,7 +47,6 @@ func (h sessionHandlers) browserStream(w http.ResponseWriter, r *http.Request) {
 	}
 	defer view.Close()
 
-	// The client may switch modes; anything else ends the stream.
 	readDone := make(chan error, 1)
 	go func() {
 		for {
@@ -148,83 +139,4 @@ func browserStateView(st session.BrowserState) *BrowserState {
 		out.Active = &active
 	}
 	return out
-}
-
-// acceptSessionSocket authorizes a WebSocket for one of the owner's sessions
-// and accepts it. The client authenticates with a Bearer header or, without
-// one, with an auth message first. On failure it has answered the request or
-// closed the socket and returns false.
-func (h sessionHandlers) acceptSessionSocket(w http.ResponseWriter, r *http.Request) (*websocket.Conn, *session.Session, context.Context, context.CancelFunc, bool) {
-	fail := func() (*websocket.Conn, *session.Session, context.Context, context.CancelFunc, bool) {
-		return nil, nil, nil, nil, false
-	}
-	if !sameOriginRequest(r) {
-		WriteProblem(w, http.StatusForbidden, "origin_forbidden")
-		return fail()
-	}
-	if h.Identity == nil {
-		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
-		return fail()
-	}
-	sessionID := chi.URLParam(r, "sessionId")
-	if !nanoid.Valid(sessionID) {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return fail()
-	}
-	var sess *session.Session
-	if token, present := extractBearerToken(r); present {
-		p, ok := h.authenticateToken(r.Context(), token)
-		if !ok {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="mobius", error="invalid_token"`)
-			WriteProblem(w, http.StatusUnauthorized, "invalid_credentials")
-			return fail()
-		}
-		s, err := h.Sessions.Get(r.Context(), sessionID)
-		if err != nil {
-			h.fail(w, "get session for socket", err)
-			return fail()
-		}
-		if s == nil || s.OwnerID != p.User.ID {
-			WriteProblem(w, http.StatusNotFound, "not_found")
-			return fail()
-		}
-		sess = s
-	}
-
-	conn, err := websocket.Accept(w, r, nil)
-	if err != nil {
-		return fail()
-	}
-	conn.SetReadLimit(4096)
-	ctx, cancel := context.WithCancel(r.Context())
-	if h.Stopping != nil {
-		stop := context.AfterFunc(h.Stopping, cancel)
-		inner := cancel
-		cancel = func() { stop(); inner() }
-	}
-	if sess == nil {
-		authCtx, authCancel := context.WithTimeout(ctx, sessionStreamAuthTimeout)
-		var msg streamAuthMessage
-		err := wsjson.Read(authCtx, conn, &msg)
-		authCancel()
-		if err != nil || msg.Type != "auth" {
-			_ = conn.Close(wsCloseUnauthorized, "authentication required")
-			cancel()
-			return fail()
-		}
-		p, ok := h.authenticateToken(ctx, strings.TrimSpace(msg.Token))
-		if !ok {
-			_ = conn.Close(wsCloseUnauthorized, "invalid credentials")
-			cancel()
-			return fail()
-		}
-		s, err := h.Sessions.Get(ctx, sessionID)
-		if err != nil || s == nil || s.OwnerID != p.User.ID {
-			_ = conn.Close(wsCloseNotFound, "session not found")
-			cancel()
-			return fail()
-		}
-		sess = s
-	}
-	return conn, sess, ctx, cancel, true
 }

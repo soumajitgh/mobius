@@ -87,7 +87,10 @@ func TestIdentityLifecycle(t *testing.T) {
 	}
 	results := make(chan error, 2)
 	for range 2 {
-		go func() { results <- s.Bootstrap(c, i) }()
+		go func() {
+			_, err := s.Bootstrap(c, i)
+			results <- err
+		}()
 	}
 	a, b := <-results, <-results
 	if !(a == nil && errors.Is(b, identity.ErrConflict) || b == nil && errors.Is(a, identity.ErrConflict)) {
@@ -138,8 +141,8 @@ func TestIdentityLifecycle(t *testing.T) {
 	}
 	signIn := request("POST", "/api/v1/auth/signin", string(loginBody), "", nil)
 	var tokens api.TokenPair
-	if signIn.Code != http.StatusOK || json.Unmarshal(signIn.Body.Bytes(), &tokens) != nil || tokens.AccessToken == "" || tokens.RefreshToken == "" {
-		t.Fatalf("API sign-in returned status %d or an invalid token pair", signIn.Code)
+	if signIn.Code != http.StatusOK || json.Unmarshal(signIn.Body.Bytes(), &tokens) != nil || tokens.AccessToken == "" || tokens.RefreshToken == "" || tokens.ExpiresIn != 900 {
+		t.Fatalf("API sign-in returned status %d or an invalid token pair: %s", signIn.Code, signIn.Body.String())
 	}
 	pair := identity.Pair{Access: tokens.AccessToken, Refresh: tokens.RefreshToken}
 	p, e := s.Authenticate(c, pair.Access)
@@ -173,22 +176,22 @@ func TestIdentityLifecycle(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 
-	if w := request("GET", "/api/v1/auth/me", "", pair.Access, nil); w.Code != 200 || strings.Contains(w.Body.String(), "password") || !strings.Contains(w.Body.String(), `"name":"Ada Lovelace"`) {
+	if w := request("GET", "/api/v1/account", "", pair.Access, nil); w.Code != 200 || strings.Contains(w.Body.String(), "password") || !strings.Contains(w.Body.String(), `"name":"Ada Lovelace"`) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	if name, email := repo.GitIdentity(c, p.User.ID); name != "Ada Lovelace" || email != "ada@example.com" {
 		t.Fatalf("default repo.GitIdentity = (%q, %q)", name, email)
 	}
-	if w := request("PATCH", "/api/v1/auth/me", `{"git_author_name":"Ada Bot","git_author_email":"ada@users.noreply.github.com"}`, pair.Access, nil); w.Code != 204 {
+	if w := request("PATCH", "/api/v1/account", `{"git_author_name":"Ada Bot","git_author_email":"ada@users.noreply.github.com"}`, pair.Access, nil); w.Code != 200 || !strings.Contains(w.Body.String(), `"git_author_name":"Ada Bot"`) {
 		t.Fatalf("update git author identity got %d: %s", w.Code, w.Body.String())
 	}
 	if name, email := repo.GitIdentity(c, p.User.ID); name != "Ada Bot" || email != "ada@users.noreply.github.com" {
 		t.Fatalf("override repo.GitIdentity = (%q, %q)", name, email)
 	}
-	if w := request("GET", "/api/v1/auth/me", "", pair.Access, nil); w.Code != 200 || !strings.Contains(w.Body.String(), `"git_author_name":"Ada Bot"`) || !strings.Contains(w.Body.String(), `"git_author_email":"ada@users.noreply.github.com"`) {
-		t.Fatalf("GET /me missing git author overrides: %d %s", w.Code, w.Body.String())
+	if w := request("GET", "/api/v1/account", "", pair.Access, nil); w.Code != 200 || !strings.Contains(w.Body.String(), `"git_author_name":"Ada Bot"`) || !strings.Contains(w.Body.String(), `"git_author_email":"ada@users.noreply.github.com"`) {
+		t.Fatalf("GET /account missing git author overrides: %d %s", w.Code, w.Body.String())
 	}
-	if w := request("PATCH", "/api/v1/auth/me", `{"git_author_name":"","git_author_email":""}`, pair.Access, nil); w.Code != 204 {
+	if w := request("PATCH", "/api/v1/account", `{"git_author_name":"","git_author_email":""}`, pair.Access, nil); w.Code != 200 {
 		t.Fatalf("clear git author identity got %d: %s", w.Code, w.Body.String())
 	}
 	if name, email := repo.GitIdentity(c, p.User.ID); name != "Ada Lovelace" || email != "ada@example.com" {
@@ -231,14 +234,14 @@ func TestIdentityLifecycle(t *testing.T) {
 	if _, e = s.Refresh(c, expiring.Refresh); !errors.Is(e, identity.ErrDenied) {
 		t.Fatalf("expired session refresh: %v", e)
 	}
-	if w := request("PATCH", "/api/v1/auth/me", `{"password":"new instance password"}`, pair.Access, nil); w.Code != 401 {
+	if w := request("PATCH", "/api/v1/account", `{"password":"new instance password"}`, pair.Access, nil); w.Code != 401 {
 		t.Fatal(w.Code)
 	}
 	updated, err := s.Login(c, login, "", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w := request("PATCH", "/api/v1/auth/me", `{"password":"new instance password"}`, updated.Access, nil); w.Code != 204 {
+	if w := request("PATCH", "/api/v1/account", `{"password":"new instance password"}`, updated.Access, nil); w.Code != 200 {
 		t.Fatal(w.Code)
 	}
 	if _, err = s.Authenticate(c, updated.Access); !errors.Is(err, identity.ErrDenied) {

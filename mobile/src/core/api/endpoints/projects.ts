@@ -1,5 +1,6 @@
 import type { MobiusApiClient } from "../http-client";
 import { apiErrorFromResponse } from "../errors";
+
 export function projectsEndpoints(
   raw: MobiusApiClient["raw"],
 ): MobiusApiClient["projects"] {
@@ -38,22 +39,19 @@ export function projectsEndpoints(
       return data;
     },
     async listSessions(projectId, params) {
-      const { data, error, response } = await raw.GET(
-        "/api/v1/projects/{projectId}/sessions",
-        {
-          params: {
-            path: { projectId },
-            query: {
-              cursor: params?.cursor,
-              limit: params?.limit,
-              query: params?.query || undefined,
-              sort: params?.sort,
-              filter: params?.filter,
-            },
+      const { data, error, response } = await raw.GET("/api/v1/sessions", {
+        params: {
+          query: {
+            project_id: projectId,
+            cursor: params?.cursor,
+            limit: params?.limit,
+            query: params?.query || undefined,
+            sort: params?.sort,
+            filter: params?.filter,
           },
-          signal: params?.signal,
         },
-      );
+        signal: params?.signal,
+      });
       if (error !== undefined || !data) {
         throw apiErrorFromResponse(response, error);
       }

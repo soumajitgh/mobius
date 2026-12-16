@@ -12,61 +12,61 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/transport/middleware"
 )
 
-// harnessDefaults reports the harness kind an owner's new sessions run when
-// the request names none. The session manager implements it.
-type harnessDefaults interface {
-	DefaultHarness(ctx context.Context, owner uuid.UUID) (string, error)
-}
-
-// newSessionHarness returns the requested harness kind, else the owner's
-// default.
-func newSessionHarness(ctx context.Context, sessions any, owner uuid.UUID, requested *SessionHarness) (string, error) {
+func (h sessionHandlers) resolveHarness(ctx context.Context, owner uuid.UUID, requested *SessionHarness) (string, error) {
 	if requested != nil {
 		return string(*requested), nil
 	}
-	if d, ok := sessions.(harnessDefaults); ok && d != nil {
-		return d.DefaultHarness(ctx, owner)
+	if h.harness != nil {
+		return h.harness.DefaultHarness(ctx, owner)
 	}
 	return session.DefaultHarness, nil
 }
 
-// sessionViewFor builds the first-class Session API representation.
-func sessionViewFor(s session.Session, sessions any, projectName string) Session {
-	var busy, live bool
-	if act, ok := sessions.(sessionActivity); ok && act != nil {
-		busy = act.Running(s.ID)
-		live = act.Live(s.ID)
-	} else if turns, ok := sessions.(turnTracker); ok && turns != nil {
-		busy = turns.Running(s.ID)
+func (h sessionHandlers) isBusy(id string) bool {
+	if h.activity != nil {
+		return h.activity.Running(id)
 	}
-	var browserRunning bool
-	if b, ok := sessions.(sessionBrowser); ok && b != nil {
-		browserRunning = b.BrowserRunning(s.ID)
+	if h.turns != nil {
+		return h.turns.Running(id)
 	}
+	return false
+}
+
+func (h sessionHandlers) isLive(id string) bool {
+	return h.activity != nil && h.activity.Live(id)
+}
+
+func (h sessionHandlers) lifecycleOf(s session.Session) SessionLifecycle {
+	return computeSessionLifecycle(s, h.isBusy(s.ID), h.isLive(s.ID), h.activity != nil || h.turns != nil)
+}
+
+func (h sessionHandlers) sessionView(s session.Session, projectName string) Session {
+	busy := h.isBusy(s.ID)
+	live := h.isLive(s.ID)
+	browserRunning := h.browser != nil && h.browser.BrowserRunning(s.ID)
+
 	approval := SessionApproval(s.Approval)
 	if approval == "" {
 		approval = SessionApprovalAuto
 	}
 	view := Session{
-		HarnessKind:    SessionHarness(sessionHarnessKind(s)),
 		Id:             s.ID,
 		ProjectId:      s.ProjectID,
 		Title:          s.Title,
-		Status:         SessionStatus(s.Status),
-		Busy:           busy,
-		Live:           live,
+		Lifecycle:      computeSessionLifecycle(s, busy, live, h.activity != nil || h.turns != nil),
 		BrowserRunning: browserRunning,
-		Lifecycle:      computeSessionLifecycle(s, busy, live, sessions != nil),
 		Starred:        s.Starred(),
 		Branch:         protocol.Branch(s.ID),
-		Harness:        s.Harness,
+		Harness:        SessionHarness(sessionHarnessKind(s)),
+		HarnessVersion: s.Harness,
 		Approval:       approval,
 		LastError:      s.LastError,
 		CreatedAt:      s.CreatedAt.UTC(),
 		UpdatedAt:      s.UpdatedAt.UTC(),
 	}
 	if s.ProfileID != "" {
-		view.ProfileId = &s.ProfileID
+		pid := s.ProfileID
+		view.ProfileId = &pid
 	}
 	if projectName != "" {
 		name := projectName
@@ -134,7 +134,6 @@ func (h sessionHandlers) projectName(ctx context.Context, projectID string) stri
 	return p.Name
 }
 
-// loadOwnedSession fetches a session by path sessionId and verifies ownership.
 func (h sessionHandlers) loadOwnedSession(w http.ResponseWriter, r *http.Request) (*session.Session, bool) {
 	id := chi.URLParam(r, "sessionId")
 	if !nanoid.Valid(id) {

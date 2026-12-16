@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/soumajitgh/mobius/server/internal/modules/identity"
 	"github.com/soumajitgh/mobius/server/internal/platform/nanoid"
 )
 
@@ -32,8 +31,6 @@ type pageOrder struct {
 	ascending bool
 }
 
-// compare orders a before b: pinned first, then by time and ID in the
-// order's direction.
 func (o pageOrder) compare(a, b pageKey) int {
 	if a.pinned != b.pinned {
 		if a.pinned {
@@ -51,7 +48,6 @@ func (o pageOrder) compare(a, b pageKey) int {
 	return -c
 }
 
-// encode writes the key as an opaque, URL-safe cursor.
 func (o pageOrder) encode(k pageKey) string {
 	pinned := "0"
 	if k.pinned {
@@ -79,7 +75,6 @@ func (o pageOrder) decode(raw string) (pageKey, bool) {
 	return pageKey{pinned: parts[1] == "1", at: time.Unix(0, n), id: parts[3]}, true
 }
 
-// pageRequest is a page's order, position and size.
 type pageRequest struct {
 	order pageOrder
 	after *pageKey
@@ -87,15 +82,13 @@ type pageRequest struct {
 }
 
 // readPage reads the cursor and limit query parameters for a list in the
-// given order. It writes the problem and reports false when either is
-// invalid: an unreadable cursor is invalid_cursor, a limit outside 1 to
-// maxLimit is invalid_input.
+// given order.
 func readPage(w http.ResponseWriter, values url.Values, order pageOrder, defaultLimit, maxLimit int) (pageRequest, bool) {
 	page := pageRequest{order: order, limit: defaultLimit}
 	if values.Has("limit") {
 		n, err := strconv.Atoi(values.Get("limit"))
 		if err != nil || len(values["limit"]) > 1 || n < 1 || n > maxLimit {
-			failure(w, identity.Fields{"limit": "invalid"})
+			writeFieldErrors(w, fieldErrors{"limit": "invalid"})
 			return pageRequest{}, false
 		}
 		page.limit = n
@@ -111,21 +104,8 @@ func readPage(w http.ResponseWriter, values url.Values, order pageOrder, default
 	return page, true
 }
 
-// queryValues parses the request's query string, writing invalid_input when it
-// cannot be read.
-func queryValues(w http.ResponseWriter, r *http.Request) (url.Values, bool) {
-	values, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		failure(w, identity.Fields{"query": "invalid"})
-		return nil, false
-	}
-	return values, true
-}
-
 // paginate sorts items in the request's order and returns the page after its
-// cursor, with the cursor of the next page or nil on the last one. The cursor
-// names a position, not an offset, so items added before it do not shift the
-// pages that follow.
+// cursor, with the cursor of the next page or nil on the last one.
 func paginate[T any](items []T, key func(T) pageKey, page pageRequest) ([]T, *string) {
 	sorted := slices.Clone(items)
 	slices.SortFunc(sorted, func(a, b T) int { return page.order.compare(key(a), key(b)) })

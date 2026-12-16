@@ -64,9 +64,12 @@ type tokenClaims struct {
 }
 type tokens struct{ key []byte }
 
+// AccessTokenTTL is the lifetime of a signed access JWT.
+const AccessTokenTTL = 15 * time.Minute
+
 func (t tokens) Sign(user, session uuid.UUID, role string) (string, error) {
 	now := time.Now()
-	return jwt.NewWithClaims(jwt.SigningMethodHS256, tokenClaims{jwt.RegisteredClaims{Issuer: "mobius", Audience: jwt.ClaimStrings{"mobius-api"}, Subject: user.String(), IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(15 * time.Minute)), ID: uuid.NewString()}, session, role}).SignedString(t.key)
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, tokenClaims{jwt.RegisteredClaims{Issuer: "mobius", Audience: jwt.ClaimStrings{"mobius-api"}, Subject: user.String(), IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(AccessTokenTTL)), ID: uuid.NewString()}, session, role}).SignedString(t.key)
 }
 func (t tokens) Parse(raw string) (tokenClaims, error) {
 	var c tokenClaims

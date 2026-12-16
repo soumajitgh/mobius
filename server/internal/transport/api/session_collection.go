@@ -1,12 +1,10 @@
 package api
 
 import (
-	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
 
-	"github.com/soumajitgh/mobius/server/internal/modules/identity"
 	"github.com/soumajitgh/mobius/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/server/internal/platform/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/transport/middleware"
@@ -24,7 +22,7 @@ func (h sessionHandlers) list(w http.ResponseWriter, r *http.Request) {
 	projectID := ""
 	if values.Has("project_id") {
 		if len(values["project_id"]) > 1 || !nanoid.Valid(values.Get("project_id")) {
-			failure(w, identity.Fields{"project_id": "invalid"})
+			writeFieldErrors(w, fieldErrors{"project_id": "invalid"})
 			return
 		}
 		projectID = values.Get("project_id")
@@ -58,8 +56,6 @@ func (h sessionHandlers) list(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "list sessions", err)
 		return
 	}
-	turns, _ := h.Sessions.(turnTracker)
-	busy := func(s session.Session) bool { return turns != nil && turns.Running(s.ID) }
 	owner := middleware.Principal(r).User.ID
 	list = slices.DeleteFunc(list, func(s session.Session) bool {
 		if s.OwnerID != owner {
@@ -70,7 +66,7 @@ func (h sessionHandlers) list(w http.ResponseWriter, r *http.Request) {
 				return true
 			}
 		}
-		return !params.keep(s, busy(s))
+		return !params.keep(s, h.isBusy(s.ID))
 	})
 	items, next := paginate(list, func(s session.Session) pageKey {
 		if params.order.name == sessionOrders["recent"].name {
@@ -80,18 +76,17 @@ func (h sessionHandlers) list(w http.ResponseWriter, r *http.Request) {
 	}, page)
 	out := SessionList{Sessions: make([]Session, 0, len(items)), NextCursor: next}
 	for _, s := range items {
-		out.Sessions = append(out.Sessions, sessionViewFor(s, h.Sessions, names[s.ProjectID]))
+		out.Sessions = append(out.Sessions, h.sessionView(s, names[s.ProjectID]))
 	}
 	writeJSON(w, out)
 }
 
 func (h sessionHandlers) create(w http.ResponseWriter, r *http.Request) {
-	input, err := decode[CreateSessionInput](w, r)
-	if err != nil {
-		failure(w, err)
+	input, ok := decodeJSON[CreateSessionInput](w, r)
+	if !ok {
 		return
 	}
-	fields := identity.Fields{}
+	fields := fieldErrors{}
 	projectID := strings.TrimSpace(input.ProjectId)
 	if !nanoid.Valid(projectID) {
 		fields["project_id"] = "invalid"
@@ -104,12 +99,12 @@ func (h sessionHandlers) create(w http.ResponseWriter, r *http.Request) {
 			approval = session.Approval(*input.Approval)
 		}
 	}
-	if input.HarnessKind != nil && !input.HarnessKind.Valid() {
-		fields["harness_kind"] = "invalid"
+	if input.Harness != nil && !input.Harness.Valid() {
+		fields["harness"] = "invalid"
 	}
 	requestedProfile := trimmed(input.ProfileId)
 	if len(fields) > 0 {
-		failure(w, fields)
+		writeFieldErrors(w, fields)
 		return
 	}
 	ctx := r.Context()
@@ -123,50 +118,32 @@ func (h sessionHandlers) create(w http.ResponseWriter, r *http.Request) {
 		projectName = p.Name
 	}
 	owner := middleware.Principal(r).User.ID
-	harness, err := newSessionHarness(ctx, h.Sessions, owner, input.HarnessKind)
+	harness, err := h.resolveHarness(ctx, owner, input.Harness)
 	if err != nil {
 		h.fail(w, "resolve session harness", err)
 		return
 	}
 	if approval != "" {
 		if hn, ok := session.Harnesses()[harness]; ok && hn.Approves(approval) != nil {
-			failure(w, identity.Fields{"approval": "invalid"})
+			writeFieldErrors(w, fieldErrors{"approval": "invalid"})
 			return
 		}
 	}
-	var profileID string
-	if h.LLM != nil {
-		resolved, ok, err := resolveSessionProfile(ctx, h.LLM, owner, requestedProfile, harness)
-		if err != nil {
-			h.fail(w, "resolve session profile", err)
-			return
-		}
-		if !ok {
-			if requestedProfile != "" {
-				failure(w, identity.Fields{"profile_id": "invalid"})
-				return
-			}
-			WriteProblem(w, http.StatusConflict, "profile_required")
-			return
-		}
-		profileID = resolved
-	} else if h.Profile != nil {
-		if requestedProfile != "" {
-			profileID = requestedProfile
-		} else {
-			resolved, err := h.Profile(ctx, owner, harness)
-			if err != nil {
-				h.fail(w, "resolve session profile", err)
-				return
-			}
-			if resolved == "" {
-				WriteProblem(w, http.StatusConflict, "profile_required")
-				return
-			}
-			profileID = resolved
-		}
-	} else {
+	if h.LLM == nil {
 		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
+		return
+	}
+	profileID, usable, err := session.ResolveProfile(ctx, h.LLM, owner, requestedProfile, harness)
+	if err != nil {
+		h.fail(w, "resolve session profile", err)
+		return
+	}
+	if !usable {
+		if requestedProfile != "" {
+			writeFieldErrors(w, fieldErrors{"profile_id": "invalid"})
+			return
+		}
+		WriteProblem(w, http.StatusConflict, "profile_required")
 		return
 	}
 	item, err := h.Sessions.Create(ctx, session.CreateRequest{
@@ -181,8 +158,5 @@ func (h sessionHandlers) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Location", sessionsPath+"/"+item.ID)
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(sessionViewFor(*item, h.Sessions, projectName))
+	writeJSONStatus(w, http.StatusCreated, h.sessionView(*item, projectName))
 }

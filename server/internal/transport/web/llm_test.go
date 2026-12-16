@@ -132,7 +132,7 @@ func newFixtureWithOptions(t *testing.T, oauth llm.ChatGPTAuthenticator, project
 	}
 	ids := identity.New(identitysqlite.New(db.DB), secret, log)
 	const first, password = "first@example.test", "example test password"
-	if err := ids.Bootstrap(ctx, identity.BootstrapInput{Name: "First Admin", Email: first, Password: password, Confirmation: password}); err != nil {
+	if _, err := ids.Bootstrap(ctx, identity.BootstrapInput{Name: "First Admin", Email: first, Password: password, Confirmation: password}); err != nil {
 		t.Fatal(err)
 	}
 	login := func(email string) adminSession {

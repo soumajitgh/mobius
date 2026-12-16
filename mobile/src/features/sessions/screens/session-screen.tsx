@@ -121,16 +121,21 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
 
   const session = sessionQuery.data;
   const insets = useSafeAreaInsets();
-  const busy = Boolean(session?.busy || transcript.running);
-  const notReady = session ? session.status !== "ready" : false;
+  const busy = Boolean(session?.lifecycle === "working" || transcript.running);
+  const isReady = Boolean(
+    session &&
+    session.lifecycle !== "starting" &&
+    session.lifecycle !== "failed",
+  );
+  const notReady = session ? !isReady : false;
 
   const changesQuery = useSessionChanges(
     sessionId,
-    screen === "changes" && session?.status === "ready",
+    screen === "changes" && isReady,
   );
   const summary = useSessionChanges(
     sessionId,
-    screen === "chat" && session?.status === "ready",
+    screen === "chat" && isReady,
     false,
     busy,
   );
@@ -142,18 +147,9 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
   const timeline = useTimeline(transcript.items, search, compact);
   const { setLastRead, jumpToLatest, searchOpen } = timeline;
   const started = busy ? transcript.turnStartedAt : undefined;
-  const prQuery = useSessionPullRequest(
-    sessionId,
-    screen === "pr" && session?.status === "ready",
-  );
-  const commandsQuery = useSessionCommands(
-    sessionId,
-    session?.status === "ready",
-  );
-  const filesQuery = useSessionFiles(
-    sessionId,
-    filePickerOpen && session?.status === "ready",
-  );
+  const prQuery = useSessionPullRequest(sessionId, screen === "pr" && isReady);
+  const commandsQuery = useSessionCommands(sessionId, isReady);
+  const filesQuery = useSessionFiles(sessionId, filePickerOpen && isReady);
 
   const sendMessage = useSendMessage(sessionId);
 
@@ -712,7 +708,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
             isPending={commandsQuery.isPending}
             error={commandsQuery.error}
             canRunImmediately={
-              session.status === "ready" &&
+              isReady &&
               !busy &&
               !sendMessage.isPending &&
               draft.trim().length === 0

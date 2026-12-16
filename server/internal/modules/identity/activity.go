@@ -90,6 +90,12 @@ func (t *activityTracker) forget(session uuid.UUID) {
 	delete(t.sessions, session)
 }
 
+func (t *activityTracker) clear() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	clear(t.sessions)
+}
+
 // RecordActivity notes an authenticated request for session in memory and
 // persists last_used_at / ip_address to storage at most once per minute.
 func (s *Service) RecordActivity(ctx context.Context, session uuid.UUID, ip, action string) {

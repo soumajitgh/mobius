@@ -1,5 +1,6 @@
 import type { MobiusApiClient } from "../http-client";
 import { apiErrorFromResponse } from "../errors";
+
 export function agentCredentialsEndpoints(
   raw: MobiusApiClient["raw"],
 ): MobiusApiClient["agentCredentials"] {
@@ -12,7 +13,7 @@ export function agentCredentialsEndpoints(
       if (error !== undefined || !data) {
         throw apiErrorFromResponse(response, error);
       }
-      return data;
+      return data.credentials;
     },
   };
 }

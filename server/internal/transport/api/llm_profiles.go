@@ -1,186 +1,137 @@
 package api
 
 import (
-	"context"
 	"errors"
 	"net/http"
-	"slices"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/integrations/llm"
-	"github.com/soumajitgh/mobius/server/internal/modules/identity"
 	"github.com/soumajitgh/mobius/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/server/internal/transport/middleware"
 	"go.uber.org/zap"
 )
 
-const (
-	llmProfilesPath       = "/api/v1/llm-profiles"
-	llmDefaultProfilePath = llmProfilesPath + "/default"
-)
+const llmProfilesPath = "/api/v1/llm-profiles"
 
-// LLMProfileRoutes mounts the authenticated LLM profiles REST API: the usable
-// profiles and the account's default profile.
-func LLMProfileRoutes(
-	r chi.Router,
-	service *llm.Service,
-	auth, readLimit func(http.Handler) http.Handler,
-	logger *zap.SugaredLogger,
-) {
+// LLMProfileRoutes mounts the authenticated LLM profiles REST API onto the
+// caller's pre-authenticated slow-read and write router groups.
+func LLMProfileRoutes(slowReads, writes chi.Router, service *llm.Service, logger *zap.SugaredLogger) {
 	if service == nil {
 		return
 	}
-	protected := r.With(auth)
-	if readLimit != nil {
-		protected = protected.With(readLimit)
-	}
-	protected.Get(llmProfilesPath, func(w http.ResponseWriter, r *http.Request) {
-		owner := middleware.Principal(r).User.ID
-		profiles, err := usableLLMProfiles(r.Context(), service, owner)
-		if err != nil {
-			if logger != nil {
-				logger.Errorw("list llm profiles", "error", err)
-			}
-			WriteProblem(w, http.StatusInternalServerError, "internal_error")
-			return
-		}
-		writeJSON(w, LLMProfileList{Profiles: profiles})
-	})
-	r.With(auth).Put(llmProfilesPath+"/star", func(w http.ResponseWriter, r *http.Request) {
-		// Distinguish an omitted star from an explicit request to unstar.
-		input, err := decode[struct {
-			Id      string `json:"id"`
-			Starred *bool  `json:"starred"`
-		}](w, r)
-		if err != nil {
-			failure(w, err)
-			return
-		}
-		if input.Starred == nil {
-			failure(w, identity.Fields{"starred": "required"})
-			return
-		}
-		err = service.SetModelStar(r.Context(), middleware.Principal(r).User.ID, input.Id, *input.Starred)
-		switch {
-		case err == nil:
-			w.WriteHeader(http.StatusNoContent)
-		case errors.Is(err, llm.ErrInvalidProfile):
-			failure(w, identity.Fields{"id": "invalid"})
-		case errors.Is(err, llm.ErrNotFound):
-			WriteProblem(w, http.StatusNotFound, "not_found")
-		default:
-			WriteProblem(w, http.StatusInternalServerError, "internal_error")
-		}
-	})
-	r.With(auth).Put(llmDefaultProfilePath, func(w http.ResponseWriter, r *http.Request) {
-		input, err := decode[DefaultLLMProfileInput](w, r)
-		if err != nil {
-			failure(w, err)
-			return
-		}
-		err = service.SetDefaultProfile(r.Context(), middleware.Principal(r).User.ID, input.Id)
-		switch {
-		case err == nil:
-			w.WriteHeader(http.StatusNoContent)
-		case errors.Is(err, llm.ErrInvalidProfile):
-			failure(w, identity.Fields{"id": "invalid"})
-		case errors.Is(err, llm.ErrNotFound):
-			WriteProblem(w, http.StatusNotFound, "not_found")
-		default:
-			if logger != nil {
-				logger.Errorw("set default llm profile", "error", err)
-			}
-			WriteProblem(w, http.StatusInternalServerError, "internal_error")
-		}
-	})
+	h := llmProfileHandlers{llm: service, logger: logger}
+	slowReads.Get(llmProfilesPath, h.list)
+	writes.Patch(llmProfilesPath+"/{profileId}", h.update)
 }
 
-// usableLLMProfiles returns the signed-in account's LLM profiles backed by an
-// active API-key provider connection, matching the web dashboard's selection.
-func usableLLMProfiles(ctx context.Context, service *llm.Service, owner uuid.UUID) ([]LLMProfile, error) {
-	if service == nil {
-		return []LLMProfile{}, nil
-	}
-	connections, err := service.ListConnections(ctx, owner)
+type llmProfileHandlers struct {
+	llm    *llm.Service
+	logger *zap.SugaredLogger
+}
+
+func (h llmProfileHandlers) list(w http.ResponseWriter, r *http.Request) {
+	owner := middleware.Principal(r).User.ID
+	profiles, err := session.UsableProfiles(r.Context(), h.llm, owner)
 	if err != nil {
-		return nil, err
+		if h.logger != nil {
+			h.logger.Errorw("list llm profiles", "error", err)
+		}
+		WriteProblem(w, http.StatusInternalServerError, "internal_error")
+		return
 	}
-	profiles, err := service.SessionProfiles(ctx, owner, connections)
-	if err != nil {
-		return nil, err
-	}
-	defaultID, _ := service.DefaultProfile(ctx, owner)
 	out := make([]LLMProfile, 0, len(profiles))
 	for _, p := range profiles {
-		i := slices.IndexFunc(connections, func(c llm.ConnectionMetadata) bool { return c.ID == p.ConnectionID })
-		if i < 0 {
-			continue
-		}
-		c := connections[i]
-		if c.AuthType != llm.AuthAPIKey || c.Disabled || c.NeedsSignIn {
-			continue
-		}
-		kinds := session.ProfileHarnesses(c, p)
-		if len(kinds) == 0 {
-			continue
-		}
-		harnesses := make([]SessionHarness, len(kinds))
-		for i, kind := range kinds {
-			harnesses[i] = SessionHarness(kind)
-		}
-		item := LLMProfile{
-			Harnesses:    harnesses,
-			Id:           p.ID,
-			Name:         p.Name,
-			Model:        p.Model,
-			Provider:     c.Provider,
-			ConnectionId: p.ConnectionID,
-			IsDefault:    p.ID == defaultID,
-			Starred:      p.Starred,
-		}
-		if c.Name != "" {
-			item.ConnectionName = &c.Name
-		}
-		if p.Thinking != "" {
-			thinking := p.Thinking
-			item.Thinking = &thinking
-		}
-		out = append(out, item)
+		out = append(out, llmProfileView(p))
 	}
-	slices.SortStableFunc(out, func(x, y LLMProfile) int {
-		lx := x.Name + " · " + x.Model
-		ly := y.Name + " · " + y.Model
-		return strings.Compare(lx, ly)
-	})
-	return out, nil
+	writeJSON(w, LLMProfileList{Profiles: out})
 }
 
-// resolveSessionProfile picks the requested profile if the harness can run
-// it, else the account's default profile when the harness can run it, else
-// the first profile the harness can run.
-func resolveSessionProfile(ctx context.Context, service *llm.Service, owner uuid.UUID, requested, harness string) (string, bool, error) {
-	profiles, err := usableLLMProfiles(ctx, service, owner)
+func (h llmProfileHandlers) update(w http.ResponseWriter, r *http.Request) {
+	profileID := chi.URLParam(r, "profileId")
+	if !llm.ValidID(profileID) {
+		WriteProblem(w, http.StatusNotFound, "not_found")
+		return
+	}
+	input, ok := decodeJSON[struct {
+		Starred *bool `json:"starred"`
+	}](w, r)
+	if !ok {
+		return
+	}
+	if input.Starred == nil {
+		writeFieldErrors(w, fieldErrors{"starred": "required"})
+		return
+	}
+	ctx := r.Context()
+	owner := middleware.Principal(r).User.ID
+	err := h.llm.SetModelStar(ctx, owner, profileID, *input.Starred)
+	switch {
+	case err == nil:
+	case errors.Is(err, llm.ErrInvalidProfile):
+		writeFieldErrors(w, fieldErrors{"profileId": "invalid"})
+		return
+	case errors.Is(err, llm.ErrNotFound):
+		WriteProblem(w, http.StatusNotFound, "not_found")
+		return
+	default:
+		if h.logger != nil {
+			h.logger.Errorw("update llm profile star", "error", err)
+		}
+		WriteProblem(w, http.StatusInternalServerError, "internal_error")
+		return
+	}
+
+	resolved, err := h.llm.ResolveProfile(ctx, owner, profileID)
 	if err != nil {
-		return "", false, err
-	}
-	profiles = slices.DeleteFunc(profiles, func(p LLMProfile) bool {
-		return !slices.Contains(p.Harnesses, SessionHarness(harness))
-	})
-	if requested != "" {
-		if slices.ContainsFunc(profiles, func(p LLMProfile) bool { return p.Id == requested }) {
-			return requested, true, nil
+		if errors.Is(err, llm.ErrNotFound) {
+			WriteProblem(w, http.StatusNotFound, "not_found")
+			return
 		}
-		return "", false, nil
-	}
-	for _, p := range profiles {
-		if p.IsDefault {
-			return p.Id, true, nil
+		if h.logger != nil {
+			h.logger.Errorw("reload llm profile", "error", err)
 		}
+		WriteProblem(w, http.StatusInternalServerError, "internal_error")
+		return
 	}
-	if len(profiles) > 0 {
-		return profiles[0].Id, true, nil
+	defaultID, _ := h.llm.DefaultProfile(ctx, owner)
+	c := resolved.Connection.Metadata
+	p := resolved.Profile
+	writeJSON(w, llmProfileView(session.UsableProfile{
+		ID:             p.ID,
+		Name:           p.Name,
+		Model:          p.Model,
+		Provider:       c.Provider,
+		ConnectionID:   p.ConnectionID,
+		ConnectionName: c.Name,
+		Thinking:       p.Thinking,
+		Starred:        p.Starred,
+		IsDefault:      p.ID == defaultID,
+		Harnesses:      session.ProfileHarnesses(c, p),
+	}))
+}
+
+func llmProfileView(p session.UsableProfile) LLMProfile {
+	harnesses := make([]SessionHarness, len(p.Harnesses))
+	for i, kind := range p.Harnesses {
+		harnesses[i] = SessionHarness(kind)
 	}
-	return "", false, nil
+	item := LLMProfile{
+		Harnesses:    harnesses,
+		Id:           p.ID,
+		Name:         p.Name,
+		Model:        p.Model,
+		Provider:     p.Provider,
+		ConnectionId: p.ConnectionID,
+		IsDefault:    p.IsDefault,
+		Starred:      p.Starred,
+	}
+	if p.ConnectionName != "" {
+		name := p.ConnectionName
+		item.ConnectionName = &name
+	}
+	if p.Thinking != "" {
+		thinking := p.Thinking
+		item.Thinking = &thinking
+	}
+	return item
 }

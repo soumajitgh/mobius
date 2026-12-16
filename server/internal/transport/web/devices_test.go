@@ -40,7 +40,7 @@ func setupDevicesTest(t *testing.T) (http.Handler, *identity.Service, []*http.Co
 
 	log := zap.NewNop().Sugar()
 	ids := identity.New(identitysqlite.New(db.DB), make([]byte, 32), log)
-	if err := ids.Bootstrap(ctx, identity.BootstrapInput{
+	if _, err := ids.Bootstrap(ctx, identity.BootstrapInput{
 		Name:         "Ada Lovelace",
 		Email:        "ada@example.com",
 		Password:     "a sufficiently long passphrase",

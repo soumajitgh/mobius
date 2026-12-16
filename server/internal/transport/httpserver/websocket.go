@@ -5,13 +5,13 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/soumajitgh/mobius/server/internal/platform/event"
+	"github.com/soumajitgh/mobius/server/internal/transport/middleware"
 )
 
 const ioTimeout = 3 * time.Second
@@ -68,27 +68,8 @@ func (s *Stream) release() {
 	}
 }
 
-func sameOrigin(r *http.Request) bool {
-	origins := r.Header.Values("Origin")
-	if len(origins) == 0 {
-		return true
-	}
-	if len(origins) != 1 {
-		return false
-	}
-	origin, err := url.Parse(origins[0])
-	if err != nil || origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.ForceQuery || origin.Fragment != "" {
-		return false
-	}
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-	return origin.Scheme == scheme && strings.EqualFold(origin.Host, r.Host)
-}
-
 func (s *Stream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !sameOrigin(r) {
+	if !middleware.SameOrigin(r) {
 		s.problem(w, http.StatusForbidden, "origin_forbidden")
 		return
 	}

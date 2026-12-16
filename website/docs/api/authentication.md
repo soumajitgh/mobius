@@ -9,7 +9,7 @@ Mobius uses short-lived bearer access tokens and rotating refresh tokens. A clie
 
 ## The installation account
 
-A Mobius installation has one account. Until it exists, [`GET /api/v1/onboarding/status`](/docs/reference/onboarding-status) returns `{"initialized": false}` and authenticated operations answer `409 onboarding_required`. Create the account once with [`POST /api/v1/onboarding`](/docs/reference/complete-onboarding) (supplying your name, email, and password), or in the dashboard at `/web/onboarding`. Restrict network access to the server until you do. Your account name and email also serve as the default Git commit author identity for session sandboxes, and you can override them with [`PATCH /api/v1/auth/me`](/docs/reference/update-account).
+A Mobius installation has one account. Until it exists, [`GET /api/v1/onboarding/status`](/docs/reference/onboarding-status) returns `{"initialized": false}` and authenticated operations answer `409 onboarding_required`. Create the account once with [`POST /api/v1/onboarding`](/docs/reference/complete-onboarding) (supplying your name, email and password; answers `201 Created` with the account, or `409 already_initialized` if the account already exists), or in the dashboard at `/web/onboarding`. Restrict network access to the server until you do. Your account name and email also serve as the default Git commit author identity for session sandboxes, and you can override them with [`PATCH /api/v1/account`](/docs/reference/update-account), which returns the updated account.
 
 ## Get a token pair
 
@@ -24,7 +24,8 @@ curl -X POST http://127.0.0.1:8080/api/v1/auth/signin \
 ```json
 {
   "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "refresh_token": "3q2-7wE..."
+  "refresh_token": "3q2-7wE...",
+  "expires_in": 900
 }
 ```
 
@@ -48,18 +49,18 @@ curl -X POST http://192.168.1.10:8080/api/v1/auth/pair \
 
 Pairing codes are single-use and expire after five minutes. Select **Refresh code** on either page to replace the current code. The response has the same shape as sign-in. See [`POST /api/v1/auth/pair`](/docs/reference/pair-device).
 
-After either flow, call [`GET /api/v1/auth/me`](/docs/reference/get-me) to confirm the tokens work and to read the account.
+After either flow, call [`GET /api/v1/account`](/docs/reference/get-account) to confirm the tokens work and to read the account.
 
 ## Send the access token
 
 Send the access token in the `Authorization` header:
 
 ```bash
-curl http://127.0.0.1:8080/api/v1/auth/me \
+curl http://127.0.0.1:8080/api/v1/account \
   -H "Authorization: Bearer $ACCESS_TOKEN"
 ```
 
-Access tokens are JWTs that expire 15 minutes after they are issued. Treat them as opaque: do not parse them or depend on their claims. A missing, expired or revoked token answers `401 invalid_credentials` with a `WWW-Authenticate: Bearer realm="mobius"` header.
+Access tokens are JWTs that expire `expires_in` seconds (15 minutes) after they are issued. Treat them as opaque: do not parse them or depend on their claims. A missing, expired or revoked token answers `401 invalid_credentials` with a `WWW-Authenticate: Bearer realm="mobius"` header.
 
 ## Refresh tokens
 
@@ -104,4 +105,4 @@ Keep both tokens in the platform's secure storage, such as the iOS Keychain or A
 
 [`POST /api/v1/auth/logout`](/docs/reference/logout) revokes the session of the access token, including its refresh token. Discard both tokens afterwards.
 
-Changing the account's password with [`PATCH /api/v1/auth/me`](/docs/reference/update-account) revokes every existing session.
+Changing the account's password with [`PATCH /api/v1/account`](/docs/reference/update-account) revokes every existing session.

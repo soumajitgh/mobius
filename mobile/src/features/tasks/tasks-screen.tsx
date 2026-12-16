@@ -183,7 +183,9 @@ export function TasksScreen() {
     mutationFn: async (action: { mode: TaskMode } | { cancel: string }) => {
       const { response, error } =
         "mode" in action
-          ? await api.raw.PUT("/api/v1/tasks/mode", { body: action })
+          ? await api.raw.PATCH("/api/v1/account/preferences", {
+              body: { task_mode: action.mode },
+            })
           : await api.raw.POST("/api/v1/tasks/{taskId}/cancel", {
               params: { path: { taskId: action.cancel } },
             });
@@ -455,8 +457,7 @@ export function TasksScreen() {
                         id: current.session_id,
                         title: current.session_title,
                         project_name: current.project_name,
-                        harness_kind:
-                          current.harness as TaskTarget["harness_kind"],
+                        harness: current.harness as TaskTarget["harness"],
                       },
                       initialText: current.prompt,
                     });

@@ -1,5 +1,6 @@
 import type { MobiusApiClient } from "../http-client";
 import { apiErrorFromResponse } from "../errors";
+
 export function gitEndpoints(
   raw: MobiusApiClient["raw"],
 ): MobiusApiClient["git"] {
@@ -14,9 +15,10 @@ export function gitEndpoints(
       return data;
     },
     async setDefault(provider) {
-      const { error, response } = await raw.PUT("/api/v1/git/default", {
-        body: { provider },
-      });
+      const { error, response } = await raw.PATCH(
+        "/api/v1/account/preferences",
+        { body: { default_git_provider: provider } },
+      );
       if (!response.ok) {
         throw apiErrorFromResponse(response, error);
       }

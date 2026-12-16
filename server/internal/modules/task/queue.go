@@ -88,18 +88,20 @@ type TaskBoard struct {
 	Mode, Hold string
 }
 
-func (m *Service) EnqueueTask(ctx context.Context, owner uuid.UUID, id, prompt, key string) error {
+func (m *Service) EnqueueTask(ctx context.Context, owner uuid.UUID, id, prompt, key string) (Task, error) {
 	prompt = strings.TrimSpace(prompt)
 	if !nanoid.Valid(id) || prompt == "" || utf8.RuneCountInString(prompt) > 4000 || len(key) < 8 || len(key) > 80 {
-		return sessionerr.ErrInvalid
+		return Task{}, sessionerr.ErrInvalid
 	}
-	return m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	var taskID string
+	err := m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var existing agentTaskRecord
-		err := tx.Select("session_id, prompt").
+		err := tx.Select("id, session_id, prompt").
 			Where("owner_id = ? AND request_id = ?", owner.String(), key).
 			Take(&existing).Error
 		if err == nil {
 			if existing.SessionID == id && existing.Prompt == prompt {
+				taskID = existing.ID
 				return nil
 			}
 			return sessionerr.ErrInvalid
@@ -130,8 +132,65 @@ func (m *Service) EnqueueTask(ctx context.Context, owner uuid.UUID, id, prompt, 
 			CreatedAt: now,
 			UpdatedAt: now,
 		}
-		return tx.Create(&rec).Error
+		if err := tx.Create(&rec).Error; err != nil {
+			return err
+		}
+		taskID = rec.ID
+		return nil
 	})
+	if err != nil {
+		return Task{}, err
+	}
+	return m.getTask(ctx, owner, taskID)
+}
+
+func (m *Service) getTask(ctx context.Context, owner uuid.UUID, id string) (Task, error) {
+	var r taskBoardRow
+	err := m.db.WithContext(ctx).
+		Table("agent_tasks t").
+		Select("t.id, t.session_id, p.name AS project_name, s.title AS session_title, s.harness_kind, t.prompt, t.status, t.detail, t.created_at, t.updated_at").
+		Joins("JOIN project_sessions s ON t.session_id = s.id").
+		Joins("JOIN projects p ON p.id = s.project_id").
+		Where("t.id = ? AND t.owner_id = ? AND s.owner_id = t.owner_id AND p.deleted_at IS NULL", id, owner.String()).
+		Take(&r).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Task{}, sessionerr.ErrNotFound
+	}
+	if err != nil {
+		return Task{}, err
+	}
+	t := Task{
+		ID:           r.ID,
+		SessionID:    r.SessionID,
+		ProjectName:  r.ProjectName,
+		SessionTitle: r.SessionTitle,
+		Harness:      r.HarnessKind,
+		Prompt:       r.Prompt,
+		Status:       r.Status,
+		Detail:       r.Detail,
+	}
+	if t.CreatedAt, err = time.Parse(time.RFC3339Nano, r.CreatedAt); err != nil {
+		return Task{}, err
+	}
+	if t.UpdatedAt, err = time.Parse(time.RFC3339Nano, r.UpdatedAt); err != nil {
+		return Task{}, err
+	}
+	return t, nil
+}
+
+func (m *Service) TaskMode(ctx context.Context, owner uuid.UUID) (string, error) {
+	var settings taskSettingsRecord
+	err := m.db.WithContext(ctx).
+		Select("mode").
+		Where("owner_id = ?", owner.String()).
+		Take(&settings).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "auto", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return settings.Mode, nil
 }
 
 var ErrQueueFull = errors.New("task queue full")

@@ -1,14 +1,12 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/soumajitgh/mobius/server/internal/modules/identity"
 	"github.com/soumajitgh/mobius/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/server/internal/platform/nanoid"
 )
@@ -21,9 +19,9 @@ func (h sessionHandlers) listCommands(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var cmds []session.AvailableCommand
-	if reader, ok := h.Conversations.(sessionCommandsReader); ok {
+	if h.cmdsRead != nil {
 		var err error
-		cmds, err = reader.Commands(r.Context(), s.ID)
+		cmds, err = h.cmdsRead.Commands(r.Context(), s.ID)
 		if err != nil {
 			h.fail(w, "list session commands", err)
 			return
@@ -35,16 +33,15 @@ func (h sessionHandlers) listCommands(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h sessionHandlers) listFiles(w http.ResponseWriter, r *http.Request) {
-	reader, ok := h.Sessions.(sessionFilesReader)
-	if !ok {
-		WriteProblem(w, http.StatusNotFound, "not_found")
+	if h.filesRead == nil {
+		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
 	s, ok := h.loadOwnedSession(w, r)
 	if !ok {
 		return
 	}
-	res, err := reader.Files(r.Context(), s.ID)
+	res, err := h.filesRead.Files(r.Context(), s.ID)
 	if err != nil {
 		h.fail(w, "list session files", err)
 		return
@@ -77,9 +74,8 @@ func (h sessionHandlers) listFiles(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h sessionHandlers) uploadAttachment(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.Sessions.(sessionAttachmentStore)
-	if !ok {
-		WriteProblem(w, http.StatusNotFound, "not_found")
+	if h.attachments == nil {
+		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
 	s, ok := h.loadOwnedSession(w, r)
@@ -93,7 +89,7 @@ func (h sessionHandlers) uploadAttachment(w http.ResponseWriter, r *http.Request
 	r.Body = http.MaxBytesReader(w, r.Body, maxAttachmentUploadBody)
 	mr, err := r.MultipartReader()
 	if err != nil {
-		failure(w, identity.Fields{"file": "required"})
+		writeFieldErrors(w, fieldErrors{"file": "required"})
 		return
 	}
 	var (
@@ -112,7 +108,7 @@ func (h sessionHandlers) uploadAttachment(w http.ResponseWriter, r *http.Request
 				WriteProblem(w, http.StatusRequestEntityTooLarge, "attachment_too_large")
 				return
 			}
-			failure(w, identity.Fields{"file": "invalid"})
+			writeFieldErrors(w, fieldErrors{"file": "invalid"})
 			return
 		}
 		if part.FormName() != "file" {
@@ -130,7 +126,7 @@ func (h sessionHandlers) uploadAttachment(w http.ResponseWriter, r *http.Request
 				WriteProblem(w, http.StatusRequestEntityTooLarge, "attachment_too_large")
 				return
 			}
-			failure(w, identity.Fields{"file": "invalid"})
+			writeFieldErrors(w, fieldErrors{"file": "invalid"})
 			return
 		}
 		if len(data) > session.MaxAttachmentBytes {
@@ -140,11 +136,11 @@ func (h sessionHandlers) uploadAttachment(w http.ResponseWriter, r *http.Request
 		break
 	}
 	if !found || len(data) == 0 {
-		failure(w, identity.Fields{"file": "required"})
+		writeFieldErrors(w, fieldErrors{"file": "required"})
 		return
 	}
 
-	att, err := store.SaveImageAttachment(r.Context(), s.ID, filename, data)
+	att, err := h.attachments.SaveImageAttachment(r.Context(), s.ID, filename, data)
 	switch {
 	case errors.Is(err, session.ErrAttachmentTooLarge):
 		WriteProblem(w, http.StatusRequestEntityTooLarge, "attachment_too_large")
@@ -153,21 +149,17 @@ func (h sessionHandlers) uploadAttachment(w http.ResponseWriter, r *http.Request
 	case errors.Is(err, session.ErrNotReady):
 		WriteProblem(w, http.StatusServiceUnavailable, "session_not_ready")
 	case errors.Is(err, session.ErrInvalid):
-		failure(w, identity.Fields{"file": "invalid"})
+		writeFieldErrors(w, fieldErrors{"file": "invalid"})
 	case err != nil:
 		h.fail(w, "save session attachment", err)
 	default:
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(http.StatusCreated)
-		_ = json.NewEncoder(w).Encode(sessionAttachmentView(s.ID, *att))
+		writeJSONStatus(w, http.StatusCreated, sessionAttachmentView(s.ID, *att))
 	}
 }
 
 func (h sessionHandlers) getAttachment(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.Sessions.(sessionAttachmentStore)
-	if !ok {
-		WriteProblem(w, http.StatusNotFound, "not_found")
+	if h.attachments == nil {
+		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
 	s, ok := h.loadOwnedSession(w, r)
@@ -179,7 +171,7 @@ func (h sessionHandlers) getAttachment(w http.ResponseWriter, r *http.Request) {
 		WriteProblem(w, http.StatusNotFound, "not_found")
 		return
 	}
-	att, fullPath, err := store.OpenImageAttachment(r.Context(), s.ID, attachmentID)
+	att, fullPath, err := h.attachments.OpenImageAttachment(r.Context(), s.ID, attachmentID)
 	if err != nil {
 		h.fail(w, "open session attachment", err)
 		return

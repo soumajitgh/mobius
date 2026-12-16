@@ -471,7 +471,7 @@ func newSessionsFixture(t *testing.T) *sessionsFixture {
 	secret := []byte("0123456789abcdef0123456789abcdef")
 	idStore := identitysqlite.New(db.DB)
 	idSvc := identity.New(idStore, secret, zap.NewNop().Sugar())
-	if err := idSvc.Bootstrap(ctx, identity.BootstrapInput{
+	if _, err := idSvc.Bootstrap(ctx, identity.BootstrapInput{
 		Name: "Dev User", Email: "dev@example.com", Password: "password123", Confirmation: "password123",
 	}); err != nil {
 		t.Fatal(err)
@@ -585,7 +585,7 @@ func TestLLMProfilesAndSessionLifecycle(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
 	}
-	if created.ProfileId == nil || *created.ProfileId != "prof-gpt4" || created.Approval != api.SessionApprovalAsk || created.Status != api.SessionStatusStarting || created.Lifecycle != api.SessionLifecycleStarting {
+	if created.ProfileId == nil || *created.ProfileId != "prof-gpt4" || created.Approval != api.SessionApprovalAsk || created.Lifecycle != api.SessionLifecycleStarting {
 		t.Fatalf("unexpected created session: %+v", created)
 	}
 	if created.Branch == "" || created.ProjectName == nil || *created.ProjectName != "Mobius" {
@@ -722,7 +722,18 @@ func TestSessionChatChangesPRAndMetrics(t *testing.T) {
 		t.Fatalf("expected go.sum to have hidden_reason")
 	}
 
-	// PR view, draft, submit, push, sync, metrics.
+	// Changes filtered by path returns matching totals.
+	rec = f.do("GET", "/api/v1/sessions/"+s.ID+"/changes?path=src/main.go", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /changes?path status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var filtered api.SessionChanges
+	_ = json.Unmarshal(rec.Body.Bytes(), &filtered)
+	if filtered.FileCount != 1 || filtered.Additions != 10 || filtered.Deletions != 0 || len(filtered.Files) != 1 {
+		t.Fatalf("unexpected filtered changes: %+v", filtered)
+	}
+
+	// PR view, draft, submit, push (including empty body), sync, metrics.
 	if rec = f.do("GET", "/api/v1/sessions/"+s.ID+"/pull-request", ""); rec.Code != http.StatusOK {
 		t.Fatalf("GET /pull-request status=%d", rec.Code)
 	}
@@ -737,6 +748,15 @@ func TestSessionChatChangesPRAndMetrics(t *testing.T) {
 	}
 	if rec = f.do("POST", "/api/v1/sessions/"+s.ID+"/push", `{"commit_message":"wip"}`); rec.Code != http.StatusAccepted {
 		t.Fatalf("POST /push status=%d", rec.Code)
+	}
+	// Chunked empty body (ContentLength == -1) must succeed on POST /push.
+	chunkedPush := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/"+s.ID+"/push", strings.NewReader(""))
+	chunkedPush.ContentLength = -1
+	chunkedPush.Header.Set("Authorization", "Bearer "+f.token)
+	pushRec := httptest.NewRecorder()
+	f.handler.ServeHTTP(pushRec, chunkedPush)
+	if pushRec.Code != http.StatusAccepted {
+		t.Fatalf("chunked empty POST /push status=%d body=%s", pushRec.Code, pushRec.Body.String())
 	}
 	rec = f.do("GET", "/api/v1/sessions/"+s.ID+"/metrics", "")
 	if rec.Code != http.StatusOK {
@@ -876,10 +896,10 @@ func TestSessionHarness(t *testing.T) {
 
 	project := `"project_id":"` + f.project.ID + `"`
 	for _, test := range []struct{ body, field string }{
-		{`{` + project + `,"harness_kind":"unknown"}`, "harness_kind"},
-		{`{` + project + `,"harness_kind":"codex","approval":"ask"}`, "approval"},
-		{`{` + project + `,"harness_kind":"codex","profile_id":"prof-warm"}`, "profile_id"},
-		{`{` + project + `,"harness_kind":"claude","profile_id":"prof-gpt4"}`, "profile_id"},
+		{`{` + project + `,"harness":"unknown"}`, "harness"},
+		{`{` + project + `,"harness":"codex","approval":"ask"}`, "approval"},
+		{`{` + project + `,"harness":"codex","profile_id":"prof-warm"}`, "profile_id"},
+		{`{` + project + `,"harness":"claude","profile_id":"prof-gpt4"}`, "profile_id"},
 	} {
 		rec := f.do("POST", "/api/v1/sessions", test.body)
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"`+test.field+`"`) {
@@ -887,30 +907,30 @@ func TestSessionHarness(t *testing.T) {
 		}
 	}
 
-	rec := f.do("POST", "/api/v1/sessions", `{`+project+`,"harness_kind":"codex"}`)
+	rec := f.do("POST", "/api/v1/sessions", `{`+project+`,"harness":"codex"}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST codex = %d %s", rec.Code, rec.Body.String())
 	}
 	var created api.Session
 	_ = json.Unmarshal(rec.Body.Bytes(), &created)
-	if created.HarnessKind != api.Codex || created.ProfileId == nil || *created.ProfileId != "prof-gpt4" {
+	if created.Harness != api.Codex || created.ProfileId == nil || *created.ProfileId != "prof-gpt4" {
 		t.Fatalf("created = %+v", created)
 	}
 
 	// The harness cannot change, and a Codex session refuses what Codex cannot run.
-	for _, body := range []string{`{"harness_kind":"opencode"}`, `{"approval":"ask"}`, `{"profile_id":"prof-warm"}`} {
+	for _, body := range []string{`{"harness":"opencode"}`, `{"approval":"ask"}`, `{"profile_id":"prof-warm"}`} {
 		if rec := f.do("PATCH", "/api/v1/sessions/"+created.Id, body); rec.Code != http.StatusBadRequest {
 			t.Fatalf("PATCH %s = %d %s, want 400", body, rec.Code, rec.Body.String())
 		}
 	}
 
 	// Claude Code runs Anthropic profiles and accepts ask approval.
-	rec = f.do("POST", "/api/v1/sessions", `{`+project+`,"harness_kind":"claude","approval":"ask"}`)
+	rec = f.do("POST", "/api/v1/sessions", `{`+project+`,"harness":"claude","approval":"ask"}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST claude = %d %s", rec.Code, rec.Body.String())
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &created)
-	if created.HarnessKind != api.Claude || created.ProfileId == nil || *created.ProfileId != "prof-claude" || created.Approval != api.SessionApprovalAsk {
+	if created.Harness != api.Claude || created.ProfileId == nil || *created.ProfileId != "prof-claude" || created.Approval != api.SessionApprovalAsk {
 		t.Fatalf("claude created = %+v", created)
 	}
 
@@ -918,49 +938,37 @@ func TestSessionHarness(t *testing.T) {
 	f.hub.harness = session.HarnessCodex
 	rec = f.do("POST", "/api/v1/sessions", `{`+project+`}`)
 	_ = json.Unmarshal(rec.Body.Bytes(), &created)
-	if rec.Code != http.StatusCreated || created.HarnessKind != api.Codex {
+	if rec.Code != http.StatusCreated || created.Harness != api.Codex {
 		t.Fatalf("POST default = %d %s", rec.Code, rec.Body.String())
 	}
 }
 
-func TestDefaultHarnessAndProfile(t *testing.T) {
+func TestAccountPreferences(t *testing.T) {
 	f := newSessionsFixture(t)
 
-	var harness api.DefaultHarness
-	rec := f.do("GET", "/api/v1/harness/default", "")
+	var prefs api.AccountPreferences
+	rec := f.do("GET", "/api/v1/account/preferences", "")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("GET harness = %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("GET preferences = %d %s", rec.Code, rec.Body.String())
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &harness); err != nil || harness.HarnessKind != api.Opencode {
-		t.Fatalf("default harness = %+v, %v", harness, err)
+	if err := json.Unmarshal(rec.Body.Bytes(), &prefs); err != nil || prefs.DefaultHarness != api.Opencode || prefs.DefaultProfileId == nil || *prefs.DefaultProfileId != "prof-gpt4" {
+		t.Fatalf("default preferences = %+v, %v", prefs, err)
 	}
-	for _, body := range []string{`{"harness_kind":"unknown"}`, `{}`, `{"harness_kind":"codex","extra":1}`} {
-		if rec := f.do("PUT", "/api/v1/harness/default", body); rec.Code != http.StatusBadRequest {
-			t.Fatalf("PUT harness %s = %d %s, want 400", body, rec.Code, rec.Body.String())
+	for _, body := range []string{`{"default_harness":"unknown"}`, `{"default_harness":"codex","extra":1}`, `{"default_profile_id":"../bad"}`} {
+		if rec := f.do("PATCH", "/api/v1/account/preferences", body); rec.Code != http.StatusBadRequest {
+			t.Fatalf("PATCH preferences %s = %d %s, want 400", body, rec.Code, rec.Body.String())
 		}
 	}
-	if rec := f.do("PUT", "/api/v1/harness/default", `{"harness_kind":"claude"}`); rec.Code != http.StatusNoContent {
-		t.Fatalf("PUT harness = %d %s", rec.Code, rec.Body.String())
+	if rec := f.do("PATCH", "/api/v1/account/preferences", `{"default_profile_id":"missing"}`); rec.Code != http.StatusNotFound {
+		t.Fatalf("PATCH missing profile = %d %s, want 404", rec.Code, rec.Body.String())
 	}
-	_ = json.Unmarshal(f.do("GET", "/api/v1/harness/default", "").Body.Bytes(), &harness)
-	if harness.HarnessKind != api.Claude {
-		t.Fatalf("saved harness = %+v", harness)
+	rec = f.do("PATCH", "/api/v1/account/preferences", `{"default_harness":"claude","default_profile_id":"prof-mini"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH preferences = %d %s", rec.Code, rec.Body.String())
 	}
-
-	for _, test := range []struct {
-		body string
-		code int
-	}{
-		{`{"id":"missing"}`, http.StatusNotFound},
-		{`{"id":"../bad"}`, http.StatusBadRequest},
-		{`{}`, http.StatusBadRequest},
-	} {
-		if rec := f.do("PUT", "/api/v1/llm-profiles/default", test.body); rec.Code != test.code {
-			t.Fatalf("PUT profile %s = %d %s, want %d", test.body, rec.Code, rec.Body.String(), test.code)
-		}
-	}
-	if rec := f.do("PUT", "/api/v1/llm-profiles/default", `{"id":"prof-mini"}`); rec.Code != http.StatusNoContent {
-		t.Fatalf("PUT profile = %d %s", rec.Code, rec.Body.String())
+	_ = json.Unmarshal(rec.Body.Bytes(), &prefs)
+	if prefs.DefaultHarness != api.Claude || prefs.DefaultProfileId == nil || *prefs.DefaultProfileId != "prof-mini" {
+		t.Fatalf("saved preferences = %+v", prefs)
 	}
 	var profiles api.LLMProfileList
 	_ = json.Unmarshal(f.do("GET", "/api/v1/llm-profiles", "").Body.Bytes(), &profiles)
@@ -970,29 +978,37 @@ func TestDefaultHarnessAndProfile(t *testing.T) {
 		}
 	}
 
-	req := httptest.NewRequest("PUT", "/api/v1/harness/default", strings.NewReader(`{"harness_kind":"codex"}`))
+	req := httptest.NewRequest("PATCH", "/api/v1/account/preferences", strings.NewReader(`{"default_harness":"codex"}`))
 	rec = httptest.NewRecorder()
 	f.handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("PUT harness without token = %d, want 401", rec.Code)
+		t.Fatalf("PATCH preferences without token = %d, want 401", rec.Code)
 	}
 }
 
 func TestModelStarAndMissingSelection(t *testing.T) {
 	f := newSessionsFixture(t)
-	if rec := f.do("PUT", "/api/v1/llm-profiles/star", `{"id":"prof-mini"}`); rec.Code != http.StatusBadRequest {
+	if rec := f.do("PATCH", "/api/v1/llm-profiles/prof-mini", `{}`); rec.Code != http.StatusBadRequest {
 		t.Fatal(rec.Code)
 	}
-	for _, body := range []string{`{"id":"prof-mini","starred":true}`, `{"id":"prof-mini","starred":false}`} {
-		rec := f.do("PUT", "/api/v1/llm-profiles/star", body)
-		if rec.Code != http.StatusNoContent {
+	for _, starred := range []bool{true, false} {
+		body := `{"starred":false}`
+		if starred {
+			body = `{"starred":true}`
+		}
+		rec := f.do("PATCH", "/api/v1/llm-profiles/prof-mini", body)
+		if rec.Code != http.StatusOK {
 			t.Fatal(rec.Code, rec.Body.String())
+		}
+		var updated api.LLMProfile
+		if err := json.Unmarshal(rec.Body.Bytes(), &updated); err != nil || updated.Id != "prof-mini" || updated.Starred != starred {
+			t.Fatalf("updated profile = %+v, err = %v", updated, err)
 		}
 		var list api.LLMProfileList
 		if err := json.Unmarshal(f.do("GET", "/api/v1/llm-profiles", "").Body.Bytes(), &list); err != nil {
 			t.Fatal(err)
 		}
-		if !slices.ContainsFunc(list.Profiles, func(p api.LLMProfile) bool { return p.Id == "prof-mini" && p.Starred == strings.Contains(body, "true") }) {
+		if !slices.ContainsFunc(list.Profiles, func(p api.LLMProfile) bool { return p.Id == "prof-mini" && p.Starred == starred }) {
 			t.Fatal(list)
 		}
 	}

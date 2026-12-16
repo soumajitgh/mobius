@@ -18,17 +18,17 @@ A project is ordered by `last_activity_at`, or by its own `updated_at` when that
 
 [`GET /api/v1/projects/{projectId}`](/docs/reference/get-project) returns one project with the same fields.
 
-Each project list page also includes `running_sessions`, the three most recently updated sessions across all projects that are starting or running a turn. Each entry includes the session ID, title, project ID and name, busy flag and update time.
+To show currently running sessions across all projects, call [`GET /api/v1/sessions`](/docs/reference/list-sessions) with `?filter=active&limit=3`.
 
 ## Managing sessions
 
-Send `PATCH /api/v1/projects/{projectId}/sessions/{sessionId}` with `{"starred":true}` to star a session or `{"starred":false}` to unstar it. Send `DELETE` to the same path to stop the running turn and remove the session, sandbox and workspace. Both operations return 204 on success and 404 if the session does not belong to the project. Each session is updated independently.
+Sessions live at `/api/v1/sessions`. Send [`PATCH /api/v1/sessions/{sessionId}`](/docs/reference/update-session) with `{"starred":true}` to star a session, `{"starred":false}` to unstar it, or with `title`, `profile_id` or `approval` to update those settings; it returns the updated session. Send [`DELETE /api/v1/sessions/{sessionId}`](/docs/reference/delete-session) to stop the running turn and remove the session, sandbox and workspace; it answers `204 No Content`.
 
 ## Choosing a harness
 
 A session runs one harness, the coding agent inside its sandbox, for its whole life: `opencode`, `codex` or `claude`. Each harness keeps its own conversation memory, which the other cannot load, so the harness cannot change after the session starts.
 
-Pass `harness_kind` to [`POST /api/v1/sessions`](/docs/reference/create-session) to choose the harness. Without it, and for [`POST /api/v1/projects/{projectId}/sessions`](/docs/reference/create-project-session), the session runs the account's default harness. Choose the default under **Default harness** on the **LLM configuration** settings page of the web dashboard, or with [`PUT /api/v1/harness/default`](/docs/reference/set-default-harness). It starts as `opencode`, and [`GET /api/v1/harness/default`](/docs/reference/get-default-harness) returns it. Changing it does not affect existing sessions. [`PATCH /api/v1/sessions/{sessionId}`](/docs/reference/update-session) does not accept `harness_kind`.
+Pass `harness` to [`POST /api/v1/sessions`](/docs/reference/create-session) to choose the harness. Without it, the session runs the account's default harness. Choose the default under **Default harness** on the **LLM configuration** settings page of the web dashboard, or with [`PATCH /api/v1/account/preferences`](/docs/reference/update-account-preferences) (`{"default_harness": "codex"}`). It starts as `opencode`, and [`GET /api/v1/account/preferences`](/docs/reference/get-account-preferences) returns it alongside the account's default model profile, default Git provider and task execution mode. Changing it does not affect existing sessions. [`PATCH /api/v1/sessions/{sessionId}`](/docs/reference/update-session) does not accept `harness`.
 
 | Harness | LLM profiles it runs | Approval policies |
 | --- | --- | --- |
@@ -44,37 +44,37 @@ Connect a provider with an API key under **LLM configuration** in the web dashbo
 
 [`GET /api/v1/llm-profiles`](/docs/reference/list-llm-profiles) returns discovered models and saved presets. Each entry lists the harnesses that can run it in `harnesses`. Group entries by `provider`. Use `connection_name` or `connection_id` to distinguish accounts on the same provider. Pass the entry's `id` as `profile_id` when you create or update a session. Mobius saves the selection so the session can use it after a restart. If a provider fails to list models, Mobius can still show cached results and saved presets.
 
- To star a model, send `{"id":"<model choice ID>","starred":true}` to [`PUT /api/v1/llm-profiles/star`](/docs/reference/set-model-star). Send `false` to remove the star. Stars belong to the account and leave the default unchanged.
+To star a model, send `{"starred":true}` to [`PATCH /api/v1/llm-profiles/{profileId}`](/docs/reference/update-llm-profile). Send `false` to remove the star. The operation returns the updated profile. Stars belong to the account and leave the default unchanged.
 
 When you delete a saved profile or a complete catalog refresh confirms that the provider removed a model, affected sessions return `profile_id: null`. Choose another model with `PATCH /api/v1/sessions/{sessionId}` before sending a message. The server caches successful catalogs for one minute.
 
 Session titles and pull request drafts use the default connection. Mobius prefers a lightweight model from the provider's curated list, such as OpenAI's `gpt-5-nano`, Anthropic's `claude-haiku-4-5` or Google's `gemini-2.5-flash`. If none of the curated models are available, it uses the account default when available.
 
-A new session without `profile_id` uses the account's default profile when its harness can run it, else the first profile it can run. Set the default profile with [`PUT /api/v1/llm-profiles/default`](/docs/reference/set-default-llm-profile); an `id` that is not one of the account's profiles fails with `404 not_found`. Choosing a profile or an approval policy that the harness cannot run fails with `400 invalid_input`, naming `profile_id` or `approval` in `fields`. A session's `harness_kind` reports its harness, and `harness` names the harness build that last started, such as `Codex 2.14.1`.
+A new session without `profile_id` uses the account's default profile when its harness can run it, else the first profile it can run. Set the default profile with [`PATCH /api/v1/account/preferences`](/docs/reference/update-account-preferences) (`{"default_profile_id": "<id>"}`); an `id` that is not one of the account's profiles fails with `404 not_found`. Choosing a profile or an approval policy that the harness cannot run fails with `400 invalid_input`, naming `profile_id` or `approval` in `fields`. A session's `harness` reports its harness (`opencode`, `codex` or `claude`), and `harness_version` names the harness build that last started, such as `Codex 2.14.1`.
 
 ## Listing a project's sessions
 
-[`GET /api/v1/projects/{projectId}/sessions`](/docs/reference/list-project-sessions) returns a project's sessions, most recently changed first. Each session reports what a list row needs:
+[`GET /api/v1/sessions`](/docs/reference/list-sessions) returns sessions across all projects, or for one project when you pass `project_id`, most recently changed first. Each session reports what a list row needs:
 
-- `status` is `starting`, `ready` or `failed`. A failed session explains why in `last_error`.
-- `busy` is `true` while the agent is running a turn.
+- `lifecycle` is `starting`, `working`, `live`, `idle` or `failed`. A failed session explains why in `last_error`.
 - `starred` is `true` for sessions pinned under the project.
 - `pull_request` is the pull request opened from the session's branch, or `null`.
 
-Three parameters narrow and order the list:
+Four parameters narrow and order the list:
 
+- `project_id` keeps sessions belonging to one project.
 - `query` keeps sessions whose title contains the text, ignoring case.
 - `sort` is `recent` (by last change, the default), `newest` or `oldest` (by creation).
 - `filter` is `active` (starting or running a turn), `pull_request` (with an open or draft pull request) or `stopped` (neither starting nor running a turn, including failed sessions).
 
-For a project overview, request each filter with a small `limit`, such as `?filter=active&limit=3`.
+For a project overview, request each filter with a small `limit`, such as `?project_id=$PROJECT_ID&filter=active&limit=3`.
 
 ## Pagination
 
 Both lists come in pages. Pass `limit` to set the page size, up to 100; projects default to 50 per page and sessions to 30. When more results remain, the response's `next_cursor` is a string: pass it back as `cursor` to read the next page. On the last page `next_cursor` is `null`.
 
 ```bash
-curl "http://127.0.0.1:8080/api/v1/projects/$PROJECT_ID/sessions?limit=20&cursor=$NEXT_CURSOR" \
+curl "http://127.0.0.1:8080/api/v1/sessions?project_id=$PROJECT_ID&limit=20&cursor=$NEXT_CURSOR" \
   -H "Authorization: Bearer $ACCESS_TOKEN"
 ```
 
@@ -102,7 +102,7 @@ The response is `201 Created` with the project and a `Location` header. Invalid 
 
 To offer a repository picker instead of a URL field:
 
-1. [`GET /api/v1/git/sources`](/docs/reference/list-git-sources) lists the Git providers the server can browse (`github`, `gitlab` and `gitea`). `connected` says whether the account has a usable token for each one, `host` names its Git host (including any self-hosted GitLab or Gitea hostname), and `default` marks the account's default provider. Connect providers from the dashboard's settings, and switch the default with [`PUT /api/v1/git/default`](/docs/reference/set-default-git-provider).
+1. [`GET /api/v1/git/sources`](/docs/reference/list-git-sources) lists the Git providers the server can browse (`github`, `gitlab` and `gitea`). `connected` says whether the account has a usable token for each one, `host` names its Git host (including any self-hosted GitLab or Gitea hostname), and `default` marks the account's default provider. Connect providers from the dashboard's settings, and switch the default with [`PATCH /api/v1/account/preferences`](/docs/reference/update-account-preferences) (`{"default_git_provider": "gitlab"}`).
 2. [`GET /api/v1/git/sources/{provider}/repositories`](/docs/reference/list-git-repositories) searches a connected provider's repositories, best match first. Without `query` it lists recently updated repositories. Debounce search as the user types: the server calls the provider on every request.
 3. Create the project with the chosen repository's `clone_url` as `repository_url`, and its `default_branch`.
 

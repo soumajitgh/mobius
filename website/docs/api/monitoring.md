@@ -17,12 +17,12 @@ The monitoring operations report how busy the Mobius host and its sandboxes are.
 
 ### Conditional requests
 
-The summary sends an `ETag`. Send it back in `If-None-Match`, and the server answers `304 Not Modified` with no body when nothing changed:
+The summary sends `Cache-Control: private, no-cache` and a weak `ETag` (`W/"..."`). Send it back in `If-None-Match`, and the server answers `304 Not Modified` with no body when nothing changed:
 
 ```bash
 curl -i http://127.0.0.1:8080/api/v1/monitoring/summary \
   -H "Authorization: Bearer $ACCESS_TOKEN" \
-  -H 'If-None-Match: "a1b2c3"'
+  -H 'If-None-Match: W/"a1b2c3"'
 ```
 
 Keep the last body with its ETag and reuse it on `304`.
@@ -51,4 +51,4 @@ The response says how to keep it fresh:
 
 Because `after` is inclusive, the first point of an incremental response can repeat your last one. Drop points whose timestamp you already hold.
 
-Monitoring reads have their own [rate limit](./rate-limits.md). Stop polling when the screen is not visible.
+Monitoring reads share the authenticated read [rate limit](./rate-limits.md). Stop polling when the screen is not visible.
