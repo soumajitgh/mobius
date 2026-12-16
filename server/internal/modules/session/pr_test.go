@@ -2,7 +2,6 @@ package session
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"io"
 	"strings"
@@ -18,6 +17,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/platform/gitdiff"
 	"github.com/soumajitgh/mobius/server/internal/runtime/protocol"
 	"github.com/soumajitgh/mobius/server/migrations"
+	"gorm.io/gorm"
 )
 
 func TestFallbackPRDraft(t *testing.T) {
@@ -68,7 +68,7 @@ type stubProjects struct{ p *project.Project }
 
 func (s stubProjects) Get(context.Context, string) (*project.Project, error) { return s.p, nil }
 
-func openTestPRDB(t *testing.T) (*sql.DB, uuid.UUID, string) {
+func openTestPRDB(t *testing.T) (*gorm.DB, uuid.UUID, string) {
 	t.Helper()
 	data, err := config.NewDataDir(t.TempDir())
 	if err != nil {
@@ -90,13 +90,16 @@ func openTestPRDB(t *testing.T) (*sql.DB, uuid.UUID, string) {
 		t.Fatal(err)
 	}
 	owner := uuid.New()
-	if _, err := db.Pool.ExecContext(t.Context(),
-		"INSERT INTO users(id,name,email,password_hash,role) VALUES(?,'Owner','owner@example.org','unused','admin')",
-		owner.String(),
-	); err != nil {
+	if err := db.DB.WithContext(t.Context()).Table("users").Create(map[string]any{
+		"id":            owner.String(),
+		"name":          "Owner",
+		"email":         "owner@example.org",
+		"password_hash": "unused",
+		"role":          "admin",
+	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	projMgr, err := project.New(t.Context(), db.Pool, t.TempDir())
+	projMgr, err := project.New(t.Context(), db.DB, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +110,7 @@ func openTestPRDB(t *testing.T) (*sql.DB, uuid.UUID, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return db.Pool, owner, p.ID
+	return db.DB, owner, p.ID
 }
 
 func TestSyncPRPersistsMetadata(t *testing.T) {

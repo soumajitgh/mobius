@@ -37,7 +37,7 @@ func TestExpoSendsToOwnerDevicesAndForgetsStaleTokens(t *testing.T) {
 	if _, err := provider.Up(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	devices := push.NewDevices(db.Pool)
+	devices := push.NewDevices(db.DB)
 	owner, other := uuid.New(), uuid.New()
 	for _, d := range []struct {
 		owner uuid.UUID

@@ -8,7 +8,6 @@ package sandbox
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +21,7 @@ import (
 	"github.com/containerd/errdefs"
 	"github.com/soumajitgh/mobius/server/internal/modules/project"
 	"github.com/soumajitgh/mobius/server/internal/runtime/sandbox/docker"
+	"gorm.io/gorm"
 )
 
 const (
@@ -33,17 +33,17 @@ const (
 
 // Lifecycle starts, stops and removes session containers.
 type Lifecycle struct {
-	db        *sql.DB
+	db        *gorm.DB
 	workspace project.Workspace
 	engine    *docker.Backend
 	limits    Limits
 	images    Images
 }
 
-// New uses the migrated pool from database.OpenSQLite. Its immediate
+// New uses the migrated database from database.OpenSQLite. Its immediate
 // transactions serialize lifecycle mutations across server processes. images
 // are the sandbox images projects may choose; it may be nil.
-func New(db *sql.DB, workspace project.Workspace, engine *docker.Backend, limits Limits, images Images) (*Lifecycle, error) {
+func New(db *gorm.DB, workspace project.Workspace, engine *docker.Backend, limits Limits, images Images) (*Lifecycle, error) {
 	if err := limits.Validate(); err != nil {
 		return nil, err
 	}
@@ -65,73 +65,73 @@ func (m *Lifecycle) EnsureSessionRunning(ctx context.Context, projectID, session
 func (m *Lifecycle) running(ctx context.Context, projectID, sessionID string) (docker.Container, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	tx, err := m.db.BeginTx(ctx, nil)
-	if err != nil {
-		return docker.Container{}, err
-	}
-	defer tx.Rollback()
-	image, err := activeProject(ctx, tx, projectID)
-	if err != nil {
-		return docker.Container{}, err
-	}
-	spec, err := m.sessionSpec(ctx, projectID, sessionID, image)
-	if err != nil {
-		return docker.Container{}, err
-	}
-	if err := checkDir(spec.Workspace, "session workspace"); err != nil {
-		return docker.Container{}, err
-	}
-	if err := checkDir(spec.SessionState, "session state"); err != nil {
-		return docker.Container{}, err
-	}
-	// A container also starts outside a session start, for a terminal or the
-	// editor, so the cache may not exist yet, or was removed to free space.
-	if err := m.workspace.PrepareToolCache(projectID); err != nil {
-		return docker.Container{}, err
-	}
-	c, err := m.find(ctx, spec.Labels)
-	if err != nil {
-		return docker.Container{}, err
-	}
-	// Replace a container built from another image, or created under other
-	// resource caps or another layout of mounts and environment: Docker fixes
-	// them when it creates a container.
-	if c.ID != "" && (c.ImageID != spec.ImageID || c.NanoCPUs != spec.NanoCPUs || c.MemoryBytes != spec.MemoryBytes ||
-		c.Labels[docker.LayoutLabel] != docker.Layout) {
-		if err := m.engine.Discard(ctx, c.ID); err != nil {
-			return docker.Container{}, fmt.Errorf("replace stale session container: %w", err)
+	var container docker.Container
+	err := m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		image, err := activeProject(ctx, tx, projectID)
+		if err != nil {
+			return err
 		}
-		c = docker.Container{}
-	}
-	if c.ID == "" {
-		if err := m.engine.Create(ctx, spec); err != nil && !errdefs.IsConflict(err) {
-			return docker.Container{}, fmt.Errorf("create session container: %w", err)
+		spec, err := m.sessionSpec(ctx, projectID, sessionID, image)
+		if err != nil {
+			return err
 		}
-		if c, err = m.find(ctx, spec.Labels); err != nil {
-			return docker.Container{}, err
+		if err := checkDir(spec.Workspace, "session workspace"); err != nil {
+			return err
+		}
+		if err := checkDir(spec.SessionState, "session state"); err != nil {
+			return err
+		}
+		// A container also starts outside a session start, for a terminal or the
+		// editor, so the cache may not exist yet, or was removed to free space.
+		if err := m.workspace.PrepareToolCache(projectID); err != nil {
+			return err
+		}
+		c, err := m.find(ctx, spec.Labels)
+		if err != nil {
+			return err
+		}
+		// Replace a container built from another image, or created under other
+		// resource caps or another layout of mounts and environment: Docker fixes
+		// them when it creates a container.
+		if c.ID != "" && (c.ImageID != spec.ImageID || c.NanoCPUs != spec.NanoCPUs || c.MemoryBytes != spec.MemoryBytes ||
+			c.Labels[docker.LayoutLabel] != docker.Layout) {
+			if err := m.engine.Discard(ctx, c.ID); err != nil {
+				return fmt.Errorf("replace stale session container: %w", err)
+			}
+			c = docker.Container{}
 		}
 		if c.ID == "" {
-			return docker.Container{}, errors.New("session container name is occupied or disappeared")
+			if err := m.engine.Create(ctx, spec); err != nil && !errdefs.IsConflict(err) {
+				return fmt.Errorf("create session container: %w", err)
+			}
+			if c, err = m.find(ctx, spec.Labels); err != nil {
+				return err
+			}
+			if c.ID == "" {
+				return errors.New("session container name is occupied or disappeared")
+			}
 		}
-	}
-	if err := m.engine.Verify(ctx, c.ID, spec); err != nil {
-		return docker.Container{}, err
-	}
-	if !c.Running {
-		if err := m.engine.Start(ctx, c.ID); err != nil {
-			return docker.Container{}, fmt.Errorf("start session container: %w", err)
-		}
-		if c, err = m.find(ctx, spec.Labels); err != nil {
-			return docker.Container{}, err
+		if err := m.engine.Verify(ctx, c.ID, spec); err != nil {
+			return err
 		}
 		if !c.Running {
-			return docker.Container{}, ErrNotRunning
+			if err := m.engine.Start(ctx, c.ID); err != nil {
+				return fmt.Errorf("start session container: %w", err)
+			}
+			if c, err = m.find(ctx, spec.Labels); err != nil {
+				return err
+			}
+			if !c.Running {
+				return ErrNotRunning
+			}
 		}
-	}
-	if _, err := tx.ExecContext(ctx, "UPDATE project_sessions SET container_id=? WHERE id=?", c.ID, sessionID); err != nil {
-		return docker.Container{}, err
-	}
-	return c, tx.Commit()
+		if err := tx.Table("project_sessions").Where("id = ?", sessionID).Update("container_id", c.ID).Error; err != nil {
+			return err
+		}
+		container = c
+		return nil
+	})
+	return container, err
 }
 
 // ExecSession starts the session's container if needed and runs argv in it as
@@ -166,7 +166,7 @@ func (m *Lifecycle) RemoveSession(ctx context.Context, projectID, sessionID stri
 	if err := m.discard(ctx, c); err != nil {
 		return err
 	}
-	_, _ = m.db.ExecContext(ctx, "UPDATE project_sessions SET container_id='' WHERE id=?", sessionID)
+	_ = m.db.WithContext(ctx).Table("project_sessions").Where("id = ?", sessionID).Update("container_id", "").Error
 	return nil
 }
 
@@ -244,8 +244,13 @@ func (m *Lifecycle) Recover(ctx context.Context) error {
 	for _, c := range owned {
 		exists := false
 		if c.Labels[resourceLabel] == "session" {
-			err = m.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM project_sessions s JOIN projects p ON p.id = s.project_id
-				WHERE s.id=? AND p.id=? AND p.deleted_at IS NULL)`, c.Labels[sessionLabel], c.Labels[projectLabel]).Scan(&exists)
+			var count int64
+			err = m.db.WithContext(ctx).
+				Table("project_sessions s").
+				Joins("JOIN projects p ON p.id = s.project_id").
+				Where("s.id = ? AND p.id = ? AND p.deleted_at IS NULL", c.Labels[sessionLabel], c.Labels[projectLabel]).
+				Count(&count).Error
+			exists = count > 0
 		}
 		if err == nil && !exists {
 			err = m.discard(ctx, c)
@@ -327,11 +332,17 @@ func checkDir(path, label string) error {
 
 // activeProject returns the sandbox image an active project chose, empty for
 // the base image.
-func activeProject(ctx context.Context, tx *sql.Tx, projectID string) (string, error) {
-	var image string
-	err := tx.QueryRowContext(ctx, "SELECT sandbox_image FROM projects WHERE id=? AND deleted_at IS NULL", projectID).Scan(&image)
-	if errors.Is(err, sql.ErrNoRows) {
+func activeProject(ctx context.Context, tx *gorm.DB, projectID string) (string, error) {
+	var row struct {
+		SandboxImage string `gorm:"column:sandbox_image"`
+	}
+	err := tx.WithContext(ctx).
+		Table("projects").
+		Select("sandbox_image").
+		Where("id = ? AND deleted_at IS NULL", projectID).
+		Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return "", project.ErrNotFound
 	}
-	return image, err
+	return row.SandboxImage, err
 }

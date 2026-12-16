@@ -7,7 +7,6 @@ package push
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +18,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/modules/session"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ExpoURL is Expo's push API.
@@ -37,11 +38,21 @@ var ErrInvalid = errors.New("invalid push device")
 
 // Devices stores push tokens by account.
 type Devices struct {
-	db  *sql.DB
+	db  *gorm.DB
 	now func() time.Time
 }
 
-func NewDevices(db *sql.DB) *Devices { return &Devices{db: db, now: time.Now} }
+func NewDevices(db *gorm.DB) *Devices { return &Devices{db: db, now: time.Now} }
+
+type pushDeviceRecord struct {
+	Token     string `gorm:"column:token;primaryKey"`
+	OwnerID   string `gorm:"column:owner_id"`
+	Platform  string `gorm:"column:platform"`
+	CreatedAt string `gorm:"column:created_at"`
+	UpdatedAt string `gorm:"column:updated_at"`
+}
+
+func (pushDeviceRecord) TableName() string { return "push_devices" }
 
 // Register adds or refreshes the device's token for the owner. A token
 // registered by another account moves to this one: the device signed in
@@ -51,50 +62,51 @@ func (d *Devices) Register(ctx context.Context, owner uuid.UUID, token, platform
 		return ErrInvalid
 	}
 	now := d.now().UTC().Format(time.RFC3339Nano)
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO push_devices (token, owner_id, platform, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT(token) DO UPDATE SET owner_id=excluded.owner_id, platform=excluded.platform, updated_at=excluded.updated_at`,
-		token, owner.String(), platform, now, now); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM push_devices WHERE owner_id=? AND token NOT IN
-		(SELECT token FROM push_devices WHERE owner_id=? ORDER BY updated_at DESC LIMIT ?)`,
-		owner.String(), owner.String(), maxDevices); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return d.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		rec := pushDeviceRecord{
+			Token:     token,
+			OwnerID:   owner.String(),
+			Platform:  platform,
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+		if err := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "token"}},
+			DoUpdates: clause.AssignmentColumns([]string{"owner_id", "platform", "updated_at"}),
+		}).Create(&rec).Error; err != nil {
+			return err
+		}
+		keep := tx.Model(&pushDeviceRecord{}).
+			Select("token").
+			Where("owner_id = ?", owner.String()).
+			Order("updated_at DESC").
+			Limit(maxDevices)
+		return tx.Where("owner_id = ? AND token NOT IN (?)", owner.String(), keep).
+			Delete(&pushDeviceRecord{}).Error
+	})
 }
 
 // Unregister removes the owner's token; an unknown token is ignored.
 func (d *Devices) Unregister(ctx context.Context, owner uuid.UUID, token string) error {
-	_, err := d.db.ExecContext(ctx, "DELETE FROM push_devices WHERE owner_id=? AND token=?", owner.String(), token)
-	return err
+	return d.db.WithContext(ctx).
+		Where("owner_id = ? AND token = ?", owner.String(), token).
+		Delete(&pushDeviceRecord{}).Error
 }
 
 func (d *Devices) tokens(ctx context.Context, owner uuid.UUID) ([]string, error) {
-	rows, err := d.db.QueryContext(ctx, "SELECT token FROM push_devices WHERE owner_id=? ORDER BY token", owner.String())
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []string
-	for rows.Next() {
-		var token string
-		if err := rows.Scan(&token); err != nil {
-			return nil, err
-		}
-		out = append(out, token)
-	}
-	return out, rows.Err()
+	err := d.db.WithContext(ctx).
+		Model(&pushDeviceRecord{}).
+		Where("owner_id = ?", owner.String()).
+		Order("token").
+		Pluck("token", &out).Error
+	return out, err
 }
 
 func (d *Devices) forget(ctx context.Context, token string) error {
-	_, err := d.db.ExecContext(ctx, "DELETE FROM push_devices WHERE token=?", token)
-	return err
+	return d.db.WithContext(ctx).
+		Where("token = ?", token).
+		Delete(&pushDeviceRecord{}).Error
 }
 
 // validToken accepts Expo push tokens, which are short and printable.

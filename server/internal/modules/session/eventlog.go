@@ -6,27 +6,19 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 // recoverTurns ends turns a previous server process left running.
 func (m *Manager) recoverTurns(ctx context.Context) error {
-	rows, err := m.db.QueryContext(ctx, `SELECT session_id FROM session_events GROUP BY session_id
-		HAVING MAX(CASE WHEN type=? THEN seq END) > COALESCE(MAX(CASE WHEN type=? THEN seq END), 0)`,
-		EventTurnStarted, EventTurnEnded)
-	if err != nil {
-		return err
-	}
 	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return err
-		}
-		ids = append(ids, id)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	if err := m.db.WithContext(ctx).
+		Model(&sessionEventRecord{}).
+		Select("session_id").
+		Group("session_id").
+		Having("MAX(CASE WHEN type = ? THEN seq END) > COALESCE(MAX(CASE WHEN type = ? THEN seq END), 0)", EventTurnStarted, EventTurnEnded).
+		Pluck("session_id", &ids).Error; err != nil {
 		return err
 	}
 	for _, id := range ids {
@@ -159,9 +151,25 @@ func (m *Manager) record(ctx context.Context, id string, e Event) (Event, error)
 	m.log.mu.Lock()
 	defer m.log.mu.Unlock()
 	e.Time = time.Now().UTC()
-	err = m.db.QueryRowContext(ctx, `INSERT INTO session_events (session_id, seq, type, item_id, data, created_at)
-		SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ? FROM session_events WHERE session_id=? RETURNING seq`,
-		id, e.Type, e.ItemID, string(data), formatTime(e.Time), id).Scan(&e.Seq)
+	err = m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var maxSeq int64
+		if err := tx.Model(&sessionEventRecord{}).
+			Select("COALESCE(MAX(seq), 0)").
+			Where("session_id = ?", id).
+			Scan(&maxSeq).Error; err != nil {
+			return err
+		}
+		e.Seq = maxSeq + 1
+		rec := sessionEventRecord{
+			SessionID: id,
+			Seq:       e.Seq,
+			Type:      string(e.Type),
+			ItemID:    e.ItemID,
+			Data:      string(data),
+			CreatedAt: formatTime(e.Time),
+		}
+		return tx.Create(&rec).Error
+	})
 	if err != nil {
 		return e, fmt.Errorf("record session event: %w", err)
 	}
@@ -194,30 +202,40 @@ type eventData struct {
 	Permission *Permission       `json:"permission,omitempty"`
 }
 
-func loadEvents(ctx context.Context, q queryer, id string, after int64) ([]Event, error) {
-	rows, err := q.QueryContext(ctx, "SELECT seq, type, item_id, data, created_at FROM session_events WHERE session_id=? AND seq>? ORDER BY seq", id, after)
-	if err != nil {
+func loadEvents(ctx context.Context, db *gorm.DB, id string, after int64) ([]Event, error) {
+	var recs []sessionEventRecord
+	if err := db.WithContext(ctx).
+		Where("session_id = ? AND seq > ?", id, after).
+		Order("seq").
+		Find(&recs).Error; err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []Event
-	for rows.Next() {
-		var e Event
-		var data, created string
-		if err := rows.Scan(&e.Seq, &e.Type, &e.ItemID, &data, &created); err != nil {
-			return nil, err
-		}
+	for _, rec := range recs {
 		var d eventData
-		if err := json.Unmarshal([]byte(data), &d); err != nil {
-			return nil, fmt.Errorf("session %s event %d: %w", id, e.Seq, err)
+		if err := json.Unmarshal([]byte(rec.Data), &d); err != nil {
+			return nil, fmt.Errorf("session %s event %d: %w", id, rec.Seq, err)
 		}
-		e.Text, e.Tool, e.Plan, e.References, e.Images, e.StopReason, e.Profile, e.Permission = d.Text, d.Tool, d.Plan, d.References, d.Images, d.StopReason, d.Profile, d.Permission
-		if e.Time, err = time.Parse(time.RFC3339Nano, created); err != nil {
+		at, err := time.Parse(time.RFC3339Nano, rec.CreatedAt)
+		if err != nil {
 			return nil, err
 		}
-		out = append(out, e)
+		out = append(out, Event{
+			Seq:        rec.Seq,
+			Type:       EventType(rec.Type),
+			ItemID:     rec.ItemID,
+			Time:       at,
+			Text:       d.Text,
+			Tool:       d.Tool,
+			Plan:       d.Plan,
+			References: d.References,
+			Images:     d.Images,
+			StopReason: d.StopReason,
+			Profile:    d.Profile,
+			Permission: d.Permission,
+		})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // eventLog fans events out to a session's subscribers in the order they are

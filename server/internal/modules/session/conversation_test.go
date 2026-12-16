@@ -548,8 +548,14 @@ func TestNewEndsInterruptedTurns(t *testing.T) {
 		if typ == session.EventPermissionRequested {
 			data = `{"permission":{"options":[{"id":"allow","name":"Allow","kind":"allow_once"}]}}`
 		}
-		if _, err := db.ExecContext(t.Context(), "INSERT INTO session_events (session_id, seq, type, item_id, data, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-			s.ID, seq+1, typ, "p1", data, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		if err := db.WithContext(t.Context()).Table("session_events").Create(map[string]any{
+			"session_id": s.ID,
+			"seq":        seq + 1,
+			"type":       string(typ),
+			"item_id":    "p1",
+			"data":       data,
+			"created_at": time.Now().UTC().Format(time.RFC3339Nano),
+		}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -2,7 +2,6 @@ package secretstore_test
 
 import (
 	"bytes"
-	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -13,9 +12,10 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/server/internal/platform/secretstore"
 	"github.com/soumajitgh/mobius/server/migrations"
+	"gorm.io/gorm"
 )
 
-func openDB(t *testing.T) (*sql.DB, uuid.UUID) {
+func openDB(t *testing.T) (*gorm.DB, uuid.UUID) {
 	t.Helper()
 	data, err := config.NewDataDir(t.TempDir())
 	if err != nil {
@@ -36,17 +36,20 @@ func openDB(t *testing.T) (*sql.DB, uuid.UUID) {
 	if _, err := provider.Up(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	owner := insertUser(t, db.Pool, "owner@example.org")
-	return db.Pool, owner
+	owner := insertUser(t, db.DB, "owner@example.org")
+	return db.DB, owner
 }
 
-func insertUser(t *testing.T, db *sql.DB, email string) uuid.UUID {
+func insertUser(t *testing.T, db *gorm.DB, email string) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
-	if _, err := db.ExecContext(t.Context(),
-		"INSERT INTO users(id,name,email,password_hash,role) VALUES(?,'User',?,'unused','admin')",
-		id.String(), email,
-	); err != nil {
+	if err := db.WithContext(t.Context()).Table("users").Create(map[string]any{
+		"id":            id.String(),
+		"name":          "User",
+		"email":         email,
+		"password_hash": "unused",
+		"role":          "admin",
+	}).Error; err != nil {
 		t.Fatal(err)
 	}
 	return id
@@ -141,11 +144,13 @@ func TestStoreCRUDAndEncryptionAtRest(t *testing.T) {
 	}
 
 	// Verify ciphertext in SQLite does not contain the plaintext.
-	var sealed []byte
-	if err := db.QueryRowContext(t.Context(), "SELECT sealed_value FROM secrets WHERE name='NPM_TOKEN'").Scan(&sealed); err != nil {
+	var sealedRow struct {
+		SealedValue []byte `gorm:"column:sealed_value"`
+	}
+	if err := db.WithContext(t.Context()).Table("secrets").Select("sealed_value").Where("name = ?", "NPM_TOKEN").Take(&sealedRow).Error; err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(sealed, []byte(plain)) {
+	if bytes.Contains(sealedRow.SealedValue, []byte(plain)) {
 		t.Fatal("sealed_value contains plaintext secret")
 	}
 
@@ -231,9 +236,13 @@ func TestRowBoundAADPreventsTransplantation(t *testing.T) {
 	}
 
 	// Copy SECRET_A's sealed_value into SECRET_B's row.
-	if _, err := db.ExecContext(t.Context(),
-		"UPDATE secrets SET sealed_value = (SELECT sealed_value FROM secrets WHERE name='SECRET_A') WHERE name='SECRET_B'",
-	); err != nil {
+	var sealedRow struct {
+		SealedValue []byte `gorm:"column:sealed_value"`
+	}
+	if err := db.WithContext(t.Context()).Table("secrets").Select("sealed_value").Where("name = ?", "SECRET_A").Take(&sealedRow).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.WithContext(t.Context()).Table("secrets").Where("name = ?", "SECRET_B").Update("sealed_value", sealedRow.SealedValue).Error; err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Get(t.Context(), secretstore.UserScope(owner), "SECRET_B"); err == nil {

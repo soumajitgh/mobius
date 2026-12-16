@@ -3,7 +3,6 @@ package sandbox_test
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"errors"
 	"io"
 	"os"
@@ -20,6 +19,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/runtime/protocol"
 	"github.com/soumajitgh/mobius/server/internal/runtime/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/runtime/sandbox/docker"
+	"gorm.io/gorm"
 )
 
 func TestDockerLifecycle(t *testing.T) {
@@ -356,9 +356,9 @@ func extraContainer(t *testing.T, engine *docker.Backend, image, workspace, reso
 	return labels
 }
 
-func execSQL(t *testing.T, db *sql.DB, query string, args ...any) {
+func execSQL(t *testing.T, db *gorm.DB, query string, args ...any) {
 	t.Helper()
-	_, err := db.ExecContext(t.Context(), query, args...)
+	err := db.WithContext(t.Context()).Exec(query, args...).Error
 	check(t, err)
 }
 

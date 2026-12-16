@@ -6,13 +6,14 @@ import (
 	"crypto/cipher"
 	"crypto/hkdf"
 	"crypto/sha256"
-	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const keyPurpose = "mobius/git/provider-tokens/v1"
@@ -45,13 +46,39 @@ type Connection struct {
 
 // Service stores provider tokens sealed with a key derived from the server secret.
 type Service struct {
-	db       *sql.DB
+	db       *gorm.DB
 	aead     cipher.AEAD
 	registry *Registry
 	now      func() time.Time
 }
 
-func New(db *sql.DB, secret []byte, registry *Registry) (*Service, error) {
+type gitProviderTokenRecord struct {
+	OwnerID      string  `gorm:"column:owner_id;primaryKey"`
+	Provider     string  `gorm:"column:provider;primaryKey"`
+	Host         string  `gorm:"column:host"`
+	AccountLogin string  `gorm:"column:account_login"`
+	Scopes       string  `gorm:"column:scopes"`
+	TokenHint    string  `gorm:"column:token_hint"`
+	SealedToken  []byte  `gorm:"column:sealed_token"`
+	ExpiresAt    *string `gorm:"column:expires_at"`
+	Managed      bool    `gorm:"column:managed"`
+	Status       string  `gorm:"column:status"`
+	StatusReason string  `gorm:"column:status_reason"`
+	CreatedAt    string  `gorm:"column:created_at"`
+	UpdatedAt    string  `gorm:"column:updated_at"`
+}
+
+func (gitProviderTokenRecord) TableName() string { return "git_provider_tokens" }
+
+type userSettingsRecord struct {
+	OwnerID            string `gorm:"column:owner_id;primaryKey"`
+	DefaultGitProvider string `gorm:"column:default_git_provider"`
+	UpdatedAt          string `gorm:"column:updated_at"`
+}
+
+func (userSettingsRecord) TableName() string { return "user_settings" }
+
+func New(db *gorm.DB, secret []byte, registry *Registry) (*Service, error) {
 	aead, err := tokenCipher(secret)
 	if err != nil {
 		return nil, err
@@ -106,12 +133,15 @@ func (s *Service) ConnectWithHost(ctx context.Context, owner uuid.UUID, kind Kin
 	if !ValidToken(token) {
 		return Connection{}, ErrInvalidToken
 	}
-	var managed bool
-	err = s.db.QueryRowContext(ctx, "SELECT managed FROM git_provider_tokens WHERE owner_id=? AND provider=?", owner.String(), string(kind)).Scan(&managed)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	var existing gitProviderTokenRecord
+	err = s.db.WithContext(ctx).
+		Select("managed").
+		Where("owner_id = ? AND provider = ?", owner.String(), string(kind)).
+		Take(&existing).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return Connection{}, err
 	}
-	if managed {
+	if existing.Managed {
 		return Connection{}, ErrManaged
 	}
 	account, err := scoped.Verify(ctx, token)
@@ -154,21 +184,36 @@ func (s *Service) save(ctx context.Context, owner uuid.UUID, provider Provider, 
 		Managed: managed, Status: status(problem), Problem: problem,
 	}
 	sealed := s.aead.Seal(nil, nil, []byte(token), tokenAAD(owner.String(), string(kind)))
-	var expires any
+	var expires *string
 	if c.ExpiresAt != nil {
-		expires = c.ExpiresAt.Format(time.RFC3339Nano)
+		formatted := c.ExpiresAt.Format(time.RFC3339Nano)
+		expires = &formatted
 	}
-	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO git_provider_tokens (owner_id, provider, host, account_login, scopes, token_hint, sealed_token, expires_at, managed, status, status_reason, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (owner_id, provider) DO UPDATE SET
-			host=excluded.host, account_login=excluded.account_login, scopes=excluded.scopes,
-			token_hint=excluded.token_hint, sealed_token=excluded.sealed_token,
-			expires_at=excluded.expires_at, managed=excluded.managed, status=excluded.status,
-			status_reason=excluded.status_reason, updated_at=excluded.updated_at`,
-		owner.String(), string(kind), storedHost, c.Login, strings.Join(c.Scopes, ","), c.TokenHint, sealed, expires,
-		managed, c.Status, reason(problem), now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
-	if err != nil {
+	nowStr := now.Format(time.RFC3339Nano)
+	rec := gitProviderTokenRecord{
+		OwnerID:      owner.String(),
+		Provider:     string(kind),
+		Host:         storedHost,
+		AccountLogin: c.Login,
+		Scopes:       strings.Join(c.Scopes, ","),
+		TokenHint:    c.TokenHint,
+		SealedToken:  sealed,
+		ExpiresAt:    expires,
+		Managed:      managed,
+		Status:       c.Status,
+		StatusReason: reason(problem),
+		CreatedAt:    nowStr,
+		UpdatedAt:    nowStr,
+	}
+	if err := s.db.WithContext(ctx).
+		Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "owner_id"}, {Name: "provider"}},
+			DoUpdates: clause.AssignmentColumns([]string{
+				"host", "account_login", "scopes", "token_hint", "sealed_token",
+				"expires_at", "managed", "status", "status_reason", "updated_at",
+			}),
+		}).
+		Create(&rec).Error; err != nil {
 		return Connection{}, fmt.Errorf("save Git provider token: %w", err)
 	}
 	return c, nil
@@ -244,7 +289,11 @@ func (s *Service) SyncEnvironmentWithHosts(ctx context.Context, owner uuid.UUID,
 		kind := provider.Kind()
 		token := tokens[kind]
 		// Remove managed tokens the environment no longer sets, and any held by another account.
-		if _, err := s.db.ExecContext(ctx, "DELETE FROM git_provider_tokens WHERE provider=? AND managed=1 AND (?='' OR owner_id<>?)", string(kind), token, owner.String()); err != nil {
+		q := s.db.WithContext(ctx).Where("provider = ? AND managed = 1", string(kind))
+		if token != "" {
+			q = q.Where("owner_id <> ?", owner.String())
+		}
+		if err := q.Delete(&gitProviderTokenRecord{}).Error; err != nil {
 			return nil, err
 		}
 		if token == "" || owner == uuid.Nil {

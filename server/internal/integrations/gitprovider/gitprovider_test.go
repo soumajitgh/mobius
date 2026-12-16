@@ -2,7 +2,6 @@ package gitprovider_test
 
 import (
 	"bytes"
-	"database/sql"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -18,6 +17,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/platform/config"
 	"github.com/soumajitgh/mobius/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/server/migrations"
+	"gorm.io/gorm"
 )
 
 const (
@@ -67,7 +67,7 @@ func fakeGitHub(t *testing.T) *gitprovider.GitHubProvider {
 	return gh
 }
 
-func openDB(t *testing.T) (*sql.DB, uuid.UUID) {
+func openDB(t *testing.T) (*gorm.DB, uuid.UUID) {
 	t.Helper()
 	data, err := config.NewDataDir(t.TempDir())
 	if err != nil {
@@ -89,10 +89,16 @@ func openDB(t *testing.T) (*sql.DB, uuid.UUID) {
 		t.Fatal(err)
 	}
 	owner := uuid.New()
-	if _, err := db.Pool.ExecContext(t.Context(), "INSERT INTO users(id,name,email,password_hash,role) VALUES(?,'Owner','owner@example.org','unused','admin')", owner.String()); err != nil {
+	if err := db.DB.WithContext(t.Context()).Table("users").Create(map[string]any{
+		"id":            owner.String(),
+		"name":          "Owner",
+		"email":         "owner@example.org",
+		"password_hash": "unused",
+		"role":          "admin",
+	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	return db.Pool, owner
+	return db.DB, owner
 }
 
 func secret(b byte) []byte { return bytes.Repeat([]byte{b}, 32) }
@@ -178,11 +184,13 @@ func TestServiceStoresSealedTokenAndResolvesByHost(t *testing.T) {
 	if c.Login != "octocat" || c.Host != "github.com" || c.TokenHint != "7890" {
 		t.Fatalf("connection = %+v", c)
 	}
-	var sealed []byte
-	if err := db.QueryRowContext(t.Context(), "SELECT sealed_token FROM git_provider_tokens").Scan(&sealed); err != nil {
+	var sealedRow struct {
+		SealedToken []byte `gorm:"column:sealed_token"`
+	}
+	if err := db.WithContext(t.Context()).Table("git_provider_tokens").Select("sealed_token").Take(&sealedRow).Error; err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(sealed, []byte(token)) {
+	if bytes.Contains(sealedRow.SealedToken, []byte(token)) {
 		t.Fatal("token stored in plaintext")
 	}
 	list, err := svc.Connections(t.Context(), owner)
@@ -212,14 +220,9 @@ func TestServiceStoresSealedTokenAndResolvesByHost(t *testing.T) {
 		t.Fatalf("other owner resolved a token: %+v, %v", auth, err)
 	}
 
-	tx, err := db.BeginTx(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := gitprovider.Rekey(t.Context(), tx, secret(1), secret(2)); err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Commit(); err != nil {
+	if err := db.WithContext(t.Context()).Transaction(func(tx *gorm.DB) error {
+		return gitprovider.Rekey(t.Context(), tx, secret(1), secret(2))
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.RepositoryAuth(t.Context(), owner, "https://github.com/octocat/private.git"); err == nil {

@@ -2,12 +2,12 @@ package project
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/soumajitgh/mobius/server/internal/platform/nanoid"
+	"gorm.io/gorm"
 )
 
 type manager struct {
@@ -16,9 +16,9 @@ type manager struct {
 }
 
 // New initializes the project manager and recovers empty directories left by an
-// interrupted creation. Use the migrated pool from database.OpenSQLite, whose
+// interrupted creation. Use the migrated database from database.OpenSQLite, whose
 // immediate transactions serialize workspace mutations across server instances.
-func New(ctx context.Context, db *sql.DB, projectsDir string) (Manager, error) {
+func New(ctx context.Context, db *gorm.DB, projectsDir string) (Manager, error) {
 	workspace, err := NewWorkspace(projectsDir)
 	if err != nil {
 		return nil, err
@@ -41,38 +41,36 @@ func (m *manager) Create(ctx context.Context, req CreateRequest) (_ *Project, er
 	if err := p.validate(); err != nil {
 		return nil, err
 	}
-	tx, err := m.store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
 	p.ID = nanoid.New()
 	p.CreatedAt = time.Now().UTC()
 	p.UpdatedAt = p.CreatedAt
 
-	root, err := m.workspace.open()
-	if err != nil {
-		return nil, fmt.Errorf("open projects directory: %w", err)
-	}
-	defer root.Close()
-	if err := root.Mkdir(p.ID, 0o700); err != nil {
-		return nil, fmt.Errorf("create project directory: %w", err)
-	}
-	defer func() {
+	err = m.store.db.WithContext(ctx).Transaction(func(tx *gorm.DB) (txErr error) {
+		root, err := m.workspace.open()
 		if err != nil {
-			if cleanupErr := pruneEmpty(root, p.ID); cleanupErr != nil {
-				err = errors.Join(err, fmt.Errorf("clean up project workspace %s: %w", p.ID, cleanupErr))
-			}
+			return fmt.Errorf("open projects directory: %w", err)
 		}
-	}()
-	if err := m.workspace.RuntimeOwnership(p.ID, m.workspace.ProjectRoot(p.ID)); err != nil {
+		defer root.Close()
+		if err := root.Mkdir(p.ID, 0o700); err != nil {
+			return fmt.Errorf("create project directory: %w", err)
+		}
+		defer func() {
+			if txErr != nil {
+				if cleanupErr := pruneEmpty(root, p.ID); cleanupErr != nil {
+					txErr = errors.Join(txErr, fmt.Errorf("clean up project workspace %s: %w", p.ID, cleanupErr))
+				}
+			}
+		}()
+		if err := m.workspace.RuntimeOwnership(p.ID, m.workspace.ProjectRoot(p.ID)); err != nil {
+			return err
+		}
+		if err := insertProject(ctx, tx, p); err != nil {
+			return fmt.Errorf("insert project: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
 		return nil, err
-	}
-	if err := insertProject(ctx, tx, p); err != nil {
-		return nil, fmt.Errorf("insert project: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit project: %w", err)
 	}
 	return p, nil
 }
@@ -92,39 +90,36 @@ func (m *manager) Update(ctx context.Context, id string, req UpdateRequest) erro
 	if err := checkID(id); err != nil {
 		return err
 	}
-	tx, err := m.store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	p, err := getProject(ctx, tx, id)
-	if err != nil {
-		return err
-	}
-	original := *p
-	for _, field := range [...]struct {
-		dst *string
-		src *string
-	}{
-		{&p.Name, req.Name}, {&p.Description, req.Description},
-		{&p.RepositoryURL, req.RepositoryURL}, {&p.DefaultBranch, req.DefaultBranch},
-		{&p.SetupInstructions, req.SetupInstructions}, {&p.SandboxImage, req.SandboxImage},
-	} {
-		if field.src != nil {
-			*field.dst = *field.src
+	return m.store.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		p, err := getProject(ctx, tx, id)
+		if err != nil {
+			return err
 		}
-	}
-	if err := p.validate(); err != nil {
-		return err
-	}
-	if *p == original {
+		original := *p
+		for _, field := range [...]struct {
+			dst *string
+			src *string
+		}{
+			{&p.Name, req.Name}, {&p.Description, req.Description},
+			{&p.RepositoryURL, req.RepositoryURL}, {&p.DefaultBranch, req.DefaultBranch},
+			{&p.SetupInstructions, req.SetupInstructions}, {&p.SandboxImage, req.SandboxImage},
+		} {
+			if field.src != nil {
+				*field.dst = *field.src
+			}
+		}
+		if err := p.validate(); err != nil {
+			return err
+		}
+		if *p == original {
+			return nil
+		}
+		p.UpdatedAt = time.Now().UTC()
+		if err := updateProject(ctx, tx, p); err != nil {
+			return fmt.Errorf("update project: %w", err)
+		}
 		return nil
-	}
-	p.UpdatedAt = time.Now().UTC()
-	if err := updateProject(ctx, tx, p); err != nil {
-		return fmt.Errorf("update project: %w", err)
-	}
-	return tx.Commit()
+	})
 }
 
 func (m *manager) SetStarred(ctx context.Context, id string, starred bool) error {
@@ -142,34 +137,31 @@ func (m *manager) Delete(ctx context.Context, id string) error {
 }
 
 func (m *manager) recover(ctx context.Context) error {
-	tx, err := m.store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	root, err := m.workspace.open()
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	entries, err := readDirectory(root)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		id := entry.Name()
-		if !entry.IsDir() || !validID(id) {
-			continue
-		}
-		var registered bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM projects WHERE id=?)", id).Scan(&registered); err != nil {
+	return m.store.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		root, err := m.workspace.open()
+		if err != nil {
 			return err
 		}
-		if !registered {
-			if err := pruneEmpty(root, id); err != nil {
-				return fmt.Errorf("prune interrupted workspace %s: %w", id, err)
+		defer root.Close()
+		entries, err := readDirectory(root)
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			id := entry.Name()
+			if !entry.IsDir() || !validID(id) {
+				continue
+			}
+			var count int64
+			if err := tx.Model(&projectRecord{}).Where("id = ?", id).Count(&count).Error; err != nil {
+				return err
+			}
+			if count == 0 {
+				if err := pruneEmpty(root, id); err != nil {
+					return fmt.Errorf("prune interrupted workspace %s: %w", id, err)
+				}
 			}
 		}
-	}
-	return tx.Commit()
+		return nil
+	})
 }

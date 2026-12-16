@@ -2,91 +2,130 @@ package session
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
-type queryer interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
+type sessionRecord struct {
+	ID                     string `gorm:"column:id;primaryKey"`
+	ProjectID              string `gorm:"column:project_id"`
+	OwnerID                string `gorm:"column:owner_id"`
+	ProfileID              string `gorm:"column:profile_id"`
+	Title                  string `gorm:"column:title"`
+	Status                 string `gorm:"column:status"`
+	LastError              string `gorm:"column:last_error"`
+	Harness                string `gorm:"column:harness"`
+	HarnessSessionID       string `gorm:"column:harness_session_id"`
+	ContainerID            string `gorm:"column:container_id"`
+	Approval               string `gorm:"column:approval"`
+	StartedAt              string `gorm:"column:started_at"`
+	StarredAt              string `gorm:"column:starred_at"`
+	PRNumber               int    `gorm:"column:pr_number"`
+	PRURL                  string `gorm:"column:pr_url"`
+	PRState                string `gorm:"column:pr_state"`
+	PRTitle                string `gorm:"column:pr_title"`
+	PRBase                 string `gorm:"column:pr_base"`
+	PRSyncedAt             string `gorm:"column:pr_synced_at"`
+	CreatedAt              string `gorm:"column:created_at"`
+	UpdatedAt              string `gorm:"column:updated_at"`
+	HarnessKind            string `gorm:"column:harness_kind"`
+	CommandsJSON           string `gorm:"column:commands_json"`
+	PromptCapabilitiesJSON string `gorm:"column:prompt_capabilities_json"`
 }
 
-var columns = []string{
-	"id", "project_id", "owner_id", "profile_id", "title", "status", "last_error",
-	"harness", "harness_session_id", "container_id", "approval", "started_at", "starred_at",
-	"pr_number", "pr_url", "pr_state", "pr_title", "pr_base", "pr_synced_at",
-	"created_at", "updated_at", "harness_kind",
-	"commands_json", "prompt_capabilities_json",
+func (sessionRecord) TableName() string { return "project_sessions" }
+
+type sessionEventRecord struct {
+	SessionID string `gorm:"column:session_id;primaryKey"`
+	Seq       int64  `gorm:"column:seq;primaryKey"`
+	Type      string `gorm:"column:type"`
+	ItemID    string `gorm:"column:item_id"`
+	Data      string `gorm:"column:data"`
+	CreatedAt string `gorm:"column:created_at"`
 }
 
-func selectColumns(prefix string) string {
-	return prefix + strings.Join(columns, ", "+prefix)
+func (sessionEventRecord) TableName() string { return "session_events" }
+
+type sessionAttachmentRecord struct {
+	ID        string `gorm:"column:id;primaryKey"`
+	SessionID string `gorm:"column:session_id"`
+	MimeType  string `gorm:"column:mime_type"`
+	Filename  string `gorm:"column:filename"`
+	Name      string `gorm:"column:name"`
+	Size      int64  `gorm:"column:size"`
+	Width     int    `gorm:"column:width"`
+	Height    int    `gorm:"column:height"`
+	CreatedAt string `gorm:"column:created_at"`
 }
 
-type scanner interface{ Scan(...any) error }
+func (sessionAttachmentRecord) TableName() string { return "session_attachments" }
 
-func scanSession(row scanner) (*Session, error) {
-	var s Session
-	var owner, started, starred, created, updated string
-	var prNumber int
-	var prURL, prState, prTitle, prBase, prSynced string
-	var commandsJSON, capsJSON string
-	err := row.Scan(&s.ID, &s.ProjectID, &owner, &s.ProfileID, &s.Title, &s.Status, &s.LastError,
-		&s.Harness, &s.HarnessSessionID, &s.ContainerID, &s.Approval, &started, &starred,
-		&prNumber, &prURL, &prState, &prTitle, &prBase, &prSynced,
-		&created, &updated, &s.HarnessKind,
-		&commandsJSON, &capsJSON)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
+type userSettingsRecord struct {
+	OwnerID        string `gorm:"column:owner_id;primaryKey"`
+	DefaultHarness string `gorm:"column:default_harness"`
+	UpdatedAt      string `gorm:"column:updated_at"`
+}
+
+func (userSettingsRecord) TableName() string { return "user_settings" }
+
+func (r sessionRecord) toSession() (*Session, error) {
+	s := Session{
+		ID:               r.ID,
+		ProjectID:        r.ProjectID,
+		ProfileID:        r.ProfileID,
+		Title:            r.Title,
+		Status:           Status(r.Status),
+		LastError:        r.LastError,
+		Harness:          r.Harness,
+		HarnessSessionID: r.HarnessSessionID,
+		ContainerID:      r.ContainerID,
+		Approval:         Approval(r.Approval),
+		HarnessKind:      r.HarnessKind,
 	}
-	if err != nil {
-		return nil, err
-	}
-	if s.OwnerID, err = uuid.Parse(owner); err != nil {
+	var err error
+	if s.OwnerID, err = uuid.Parse(r.OwnerID); err != nil {
 		return nil, fmt.Errorf("session %s owner: %w", s.ID, err)
 	}
-	if started != "" {
-		if s.StartedAt, err = time.Parse(time.RFC3339Nano, started); err != nil {
+	if r.StartedAt != "" {
+		if s.StartedAt, err = time.Parse(time.RFC3339Nano, r.StartedAt); err != nil {
 			return nil, err
 		}
 	}
-	if starred != "" {
-		if s.StarredAt, err = time.Parse(time.RFC3339Nano, starred); err != nil {
+	if r.StarredAt != "" {
+		if s.StarredAt, err = time.Parse(time.RFC3339Nano, r.StarredAt); err != nil {
 			return nil, err
 		}
 	}
-	if prNumber > 0 {
+	if r.PRNumber > 0 {
 		pr := &PullRequest{
-			Number: prNumber,
-			URL:    prURL,
-			State:  prState,
-			Title:  prTitle,
-			Base:   prBase,
+			Number: r.PRNumber,
+			URL:    r.PRURL,
+			State:  r.PRState,
+			Title:  r.PRTitle,
+			Base:   r.PRBase,
 		}
-		if prSynced != "" {
-			if pr.SyncedAt, err = time.Parse(time.RFC3339Nano, prSynced); err != nil {
+		if r.PRSyncedAt != "" {
+			if pr.SyncedAt, err = time.Parse(time.RFC3339Nano, r.PRSyncedAt); err != nil {
 				return nil, err
 			}
 		}
 		s.PR = pr
 	}
-	if commandsJSON != "" {
-		_ = json.Unmarshal([]byte(commandsJSON), &s.Commands)
+	if r.CommandsJSON != "" {
+		_ = json.Unmarshal([]byte(r.CommandsJSON), &s.Commands)
 	}
-	if capsJSON != "" {
-		_ = json.Unmarshal([]byte(capsJSON), &s.PromptCapabilities)
+	if r.PromptCapabilitiesJSON != "" {
+		_ = json.Unmarshal([]byte(r.PromptCapabilitiesJSON), &s.PromptCapabilities)
 	}
-	if s.CreatedAt, err = time.Parse(time.RFC3339Nano, created); err != nil {
+	if s.CreatedAt, err = time.Parse(time.RFC3339Nano, r.CreatedAt); err != nil {
 		return nil, err
 	}
-	if s.UpdatedAt, err = time.Parse(time.RFC3339Nano, updated); err != nil {
+	if s.UpdatedAt, err = time.Parse(time.RFC3339Nano, r.UpdatedAt); err != nil {
 		return nil, err
 	}
 	return &s, nil
@@ -99,34 +138,42 @@ func formatTime(t time.Time) string {
 	return t.UTC().Format(time.RFC3339Nano)
 }
 
-func getSession(ctx context.Context, q queryer, id string) (*Session, error) {
-	return scanSession(q.QueryRowContext(ctx, "SELECT "+selectColumns("")+" FROM project_sessions WHERE id=?", id))
+func getSession(ctx context.Context, db *gorm.DB, id string) (*Session, error) {
+	var rec sessionRecord
+	if err := db.WithContext(ctx).Where("id = ?", id).Take(&rec).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return rec.toSession()
 }
 
 // listSessions returns a project's sessions, or the sessions of every active
 // project when projectID is empty. Starred sessions come first (most recently
 // starred first), followed by unstarred sessions oldest first.
-func listSessions(ctx context.Context, q queryer, projectID string) ([]Session, error) {
-	query := "SELECT " + selectColumns("s.") + " FROM project_sessions s JOIN projects p ON p.id = s.project_id WHERE p.deleted_at IS NULL"
-	var args []any
+func listSessions(ctx context.Context, db *gorm.DB, projectID string) ([]Session, error) {
+	q := db.WithContext(ctx).
+		Table("project_sessions s").
+		Select("s.*").
+		Joins("JOIN projects p ON p.id = s.project_id").
+		Where("p.deleted_at IS NULL")
 	if projectID != "" {
-		query += " AND s.project_id=?"
-		args = append(args, projectID)
+		q = q.Where("s.project_id = ?", projectID)
 	}
-	rows, err := q.QueryContext(ctx, query+" ORDER BY (s.starred_at != '') DESC, s.starred_at DESC, s.created_at, s.id", args...)
-	if err != nil {
+	var recs []sessionRecord
+	if err := q.Order("(s.starred_at != '') DESC, s.starred_at DESC, s.created_at, s.id").Find(&recs).Error; err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []Session
-	for rows.Next() {
-		s, err := scanSession(rows)
+	for _, rec := range recs {
+		s, err := rec.toSession()
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, *s)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // LastActivity returns when each session's conversation last changed: the
@@ -134,53 +181,66 @@ func listSessions(ctx context.Context, q queryer, projectID string) ([]Session, 
 // events are left out.
 func (m *Manager) LastActivity(ctx context.Context) (map[string]time.Time, error) {
 	// The primary key (session_id, seq) finds each session's latest event.
-	rows, err := m.db.QueryContext(ctx, `SELECT s.id,
-		(SELECT e.created_at FROM session_events e WHERE e.session_id = s.id ORDER BY e.seq DESC LIMIT 1)
-		FROM project_sessions s`)
-	if err != nil {
+	var rows []struct {
+		ID string  `gorm:"column:id"`
+		At *string `gorm:"column:at"`
+	}
+	if err := m.db.WithContext(ctx).
+		Table("project_sessions s").
+		Select("s.id, (SELECT e.created_at FROM session_events e WHERE e.session_id = s.id ORDER BY e.seq DESC LIMIT 1) AS at").
+		Scan(&rows).Error; err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := map[string]time.Time{}
-	for rows.Next() {
-		var id string
-		var at sql.NullString
-		if err := rows.Scan(&id, &at); err != nil {
-			return nil, err
-		}
-		if !at.Valid || at.String == "" {
+	for _, r := range rows {
+		if r.At == nil || *r.At == "" {
 			continue
 		}
-		t, err := time.Parse(time.RFC3339Nano, at.String)
+		t, err := time.Parse(time.RFC3339Nano, *r.At)
 		if err != nil {
-			return nil, fmt.Errorf("session %s activity: %w", id, err)
+			return nil, fmt.Errorf("session %s activity: %w", r.ID, err)
 		}
-		out[id] = t
+		out[r.ID] = t
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
-func insertSession(ctx context.Context, q queryer, s *Session) error {
+func insertSession(ctx context.Context, db *gorm.DB, s *Session) error {
 	if s.Approval == "" {
 		s.Approval = ApprovalAuto
 	}
 	if s.HarnessKind == "" {
 		s.HarnessKind = DefaultHarness
 	}
-	var prNumber int
-	var prURL, prState, prTitle, prBase, prSynced string
-	if s.PR != nil {
-		prNumber, prURL, prState, prTitle, prBase, prSynced = s.PR.Number, s.PR.URL, s.PR.State, s.PR.Title, s.PR.Base, formatTime(s.PR.SyncedAt)
+	rec := sessionRecord{
+		ID:                     s.ID,
+		ProjectID:              s.ProjectID,
+		OwnerID:                s.OwnerID.String(),
+		ProfileID:              s.ProfileID,
+		Title:                  s.Title,
+		Status:                 string(s.Status),
+		LastError:              s.LastError,
+		Harness:                s.Harness,
+		HarnessSessionID:       s.HarnessSessionID,
+		ContainerID:            s.ContainerID,
+		Approval:               string(s.Approval),
+		StartedAt:              formatTime(s.StartedAt),
+		StarredAt:              formatTime(s.StarredAt),
+		CreatedAt:              formatTime(s.CreatedAt),
+		UpdatedAt:              formatTime(s.UpdatedAt),
+		HarnessKind:            s.HarnessKind,
+		CommandsJSON:           marshalJSONOr(s.Commands, "[]"),
+		PromptCapabilitiesJSON: marshalJSONOr(s.PromptCapabilities, "{}"),
 	}
-	commandsJSON := marshalJSONOr(s.Commands, "[]")
-	capsJSON := marshalJSONOr(s.PromptCapabilities, "{}")
-	_, err := q.ExecContext(ctx, "INSERT INTO project_sessions ("+selectColumns("")+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		s.ID, s.ProjectID, s.OwnerID.String(), s.ProfileID, s.Title, s.Status, s.LastError,
-		s.Harness, s.HarnessSessionID, s.ContainerID, s.Approval, formatTime(s.StartedAt), formatTime(s.StarredAt),
-		prNumber, prURL, prState, prTitle, prBase, prSynced,
-		formatTime(s.CreatedAt), formatTime(s.UpdatedAt), s.HarnessKind,
-		commandsJSON, capsJSON)
-	return err
+	if s.PR != nil {
+		rec.PRNumber = s.PR.Number
+		rec.PRURL = s.PR.URL
+		rec.PRState = s.PR.State
+		rec.PRTitle = s.PR.Title
+		rec.PRBase = s.PR.Base
+		rec.PRSyncedAt = formatTime(s.PR.SyncedAt)
+	}
+	return db.WithContext(ctx).Create(&rec).Error
 }
 
 func marshalJSONOr(v any, fallback string) string {
@@ -191,43 +251,71 @@ func marshalJSONOr(v any, fallback string) string {
 	return string(b)
 }
 
-func updateSessionPR(ctx context.Context, q queryer, id string, pr *PullRequest, now time.Time) error {
+func updateSessionPR(ctx context.Context, db *gorm.DB, id string, pr *PullRequest, now time.Time) error {
 	var prNumber int
 	var prURL, prState, prTitle, prBase, prSynced string
 	if pr != nil {
 		prNumber, prURL, prState, prTitle, prBase, prSynced = pr.Number, pr.URL, pr.State, pr.Title, pr.Base, formatTime(pr.SyncedAt)
 	}
-	_, err := q.ExecContext(ctx,
-		"UPDATE project_sessions SET pr_number=?, pr_url=?, pr_state=?, pr_title=?, pr_base=?, pr_synced_at=?, updated_at=? WHERE id=?",
-		prNumber, prURL, prState, prTitle, prBase, prSynced, formatTime(now), id,
-	)
-	return err
+	return db.WithContext(ctx).
+		Model(&sessionRecord{}).
+		Where("id = ?", id).
+		Updates(map[string]any{
+			"pr_number":    prNumber,
+			"pr_url":       prURL,
+			"pr_state":     prState,
+			"pr_title":     prTitle,
+			"pr_base":      prBase,
+			"pr_synced_at": prSynced,
+			"updated_at":   formatTime(now),
+		}).Error
 }
 
-func updateSession(ctx context.Context, q queryer, s *Session) error {
-	_, err := q.ExecContext(ctx, "UPDATE project_sessions SET title=?, status=?, last_error=?, harness=?, harness_session_id=?, started_at=?, commands_json=?, prompt_capabilities_json=?, updated_at=? WHERE id=?",
-		s.Title, s.Status, s.LastError, s.Harness, s.HarnessSessionID, formatTime(s.StartedAt),
-		marshalJSONOr(s.Commands, "[]"), marshalJSONOr(s.PromptCapabilities, "{}"),
-		formatTime(s.UpdatedAt), s.ID)
-	return err
+func updateSession(ctx context.Context, db *gorm.DB, s *Session) error {
+	return db.WithContext(ctx).
+		Model(&sessionRecord{}).
+		Where("id = ?", s.ID).
+		Updates(map[string]any{
+			"title":                    s.Title,
+			"status":                   string(s.Status),
+			"last_error":               s.LastError,
+			"harness":                  s.Harness,
+			"harness_session_id":       s.HarnessSessionID,
+			"started_at":               formatTime(s.StartedAt),
+			"commands_json":            marshalJSONOr(s.Commands, "[]"),
+			"prompt_capabilities_json": marshalJSONOr(s.PromptCapabilities, "{}"),
+			"updated_at":               formatTime(s.UpdatedAt),
+		}).Error
 }
 
-func updateSessionCommands(ctx context.Context, q queryer, id string, cmds []AvailableCommand, now time.Time) error {
-	_, err := q.ExecContext(ctx, "UPDATE project_sessions SET commands_json=?, updated_at=? WHERE id=?",
-		marshalJSONOr(cmds, "[]"), formatTime(now), id)
-	return err
+func updateSessionCommands(ctx context.Context, db *gorm.DB, id string, cmds []AvailableCommand, now time.Time) error {
+	return db.WithContext(ctx).
+		Model(&sessionRecord{}).
+		Where("id = ?", id).
+		Updates(map[string]any{
+			"commands_json": marshalJSONOr(cmds, "[]"),
+			"updated_at":    formatTime(now),
+		}).Error
 }
 
-func hasUserMessages(ctx context.Context, q queryer, sessionID string) (bool, error) {
-	var ok bool
-	err := q.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM session_events WHERE session_id=? AND type=?)", sessionID, EventUserMessage).Scan(&ok)
-	return ok, err
+func hasUserMessages(ctx context.Context, db *gorm.DB, sessionID string) (bool, error) {
+	var count int64
+	err := db.WithContext(ctx).
+		Model(&sessionEventRecord{}).
+		Where("session_id = ? AND type = ?", sessionID, EventUserMessage).
+		Limit(1).
+		Count(&count).Error
+	return count > 0, err
 }
 
-func activeProject(ctx context.Context, q queryer, id string) error {
-	var ok bool
-	err := q.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM projects WHERE id=? AND deleted_at IS NULL)", id).Scan(&ok)
-	if err == nil && !ok {
+func activeProject(ctx context.Context, db *gorm.DB, id string) error {
+	var count int64
+	err := db.WithContext(ctx).
+		Table("projects").
+		Where("id = ? AND deleted_at IS NULL", id).
+		Limit(1).
+		Count(&count).Error
+	if err == nil && count == 0 {
 		return fmt.Errorf("%w: project not found", ErrInvalid)
 	}
 	return err

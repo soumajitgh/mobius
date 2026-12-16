@@ -3,7 +3,6 @@ package session_test
 import (
 	"bufio"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -25,6 +24,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/runtime/protocol"
 	"github.com/soumajitgh/mobius/server/internal/runtime/sandbox"
 	"github.com/soumajitgh/mobius/server/migrations"
+	"gorm.io/gorm"
 )
 
 // fakeRuntime plays the runner: it reads the start request and answers with
@@ -92,12 +92,12 @@ func (profiles) ResolveProfile(_ context.Context, _ uuid.UUID, id string) (llm.R
 	}, nil
 }
 
-func setup(t *testing.T, runtime *fakeRuntime) (*session.Manager, *sql.DB, string) {
+func setup(t *testing.T, runtime *fakeRuntime) (*session.Manager, *gorm.DB, string) {
 	t.Helper()
 	return setupWith(t, runtime)
 }
 
-func setupWith(t *testing.T, runtime session.Runtime, opts ...func(*session.Options)) (*session.Manager, *sql.DB, string) {
+func setupWith(t *testing.T, runtime session.Runtime, opts ...func(*session.Options)) (*session.Manager, *gorm.DB, string) {
 	t.Helper()
 	m, db, p, _ := setupProject(t, runtime, opts...)
 	return m, db, p.ID
@@ -105,7 +105,7 @@ func setupWith(t *testing.T, runtime session.Runtime, opts ...func(*session.Opti
 
 // setupProject creates a project and a session manager; the returned
 // workspace lets options clone sessions from the project.
-func setupProject(t *testing.T, runtime session.Runtime, opts ...func(*session.Options)) (*session.Manager, *sql.DB, *project.Project, project.Workspace) {
+func setupProject(t *testing.T, runtime session.Runtime, opts ...func(*session.Options)) (*session.Manager, *gorm.DB, *project.Project, project.Workspace) {
 	t.Helper()
 	data, err := config.NewDataDir(t.TempDir())
 	if err != nil {
@@ -126,7 +126,7 @@ func setupProject(t *testing.T, runtime session.Runtime, opts ...func(*session.O
 	if _, err := provider.Up(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	projects, err := project.New(t.Context(), db.Pool, data.ProjectsPath())
+	projects, err := project.New(t.Context(), db.DB, data.ProjectsPath())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,12 +142,12 @@ func setupProject(t *testing.T, runtime session.Runtime, opts ...func(*session.O
 	for _, opt := range opts {
 		opt(&options)
 	}
-	m, err := session.New(t.Context(), db.Pool, options)
+	m, err := session.New(t.Context(), db.DB, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Close)
-	return m, db.Pool, p, workspace
+	return m, db.DB, p, workspace
 }
 
 func create(t *testing.T, m *session.Manager, projectID string) *session.Session {
@@ -281,7 +281,7 @@ func TestNewRecoversInterruptedStarts(t *testing.T) {
 	runtime := &fakeRuntime{script: ready}
 	m, db, projectID := setup(t, runtime)
 	s := settled(t, m, create(t, m, projectID).ID)
-	if _, err := db.Exec("UPDATE project_sessions SET status='starting' WHERE id=?", s.ID); err != nil {
+	if err := db.WithContext(t.Context()).Table("project_sessions").Where("id = ?", s.ID).Update("status", "starting").Error; err != nil {
 		t.Fatal(err)
 	}
 	if _, err := session.New(t.Context(), db, session.Options{Runtime: runtime, Profiles: profiles{}}); err != nil {

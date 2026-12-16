@@ -3,7 +3,6 @@ package session
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -17,6 +16,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/modules/session/workspace"
 	"github.com/soumajitgh/mobius/server/internal/platform/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/runtime/protocol"
+	"gorm.io/gorm"
 )
 
 const (
@@ -109,12 +109,18 @@ func (m *Manager) SaveImageAttachment(ctx context.Context, sessionID, name strin
 		Height:    height,
 		CreatedAt: now,
 	}
-	_, err = m.db.ExecContext(ctx,
-		`INSERT INTO session_attachments (id, session_id, mime_type, filename, name, size, width, height, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		att.ID, s.ID, att.MimeType, att.Filename, att.Name, att.Size, att.Width, att.Height, formatTime(att.CreatedAt),
-	)
-	if err != nil {
+	rec := sessionAttachmentRecord{
+		ID:        att.ID,
+		SessionID: s.ID,
+		MimeType:  att.MimeType,
+		Filename:  att.Filename,
+		Name:      att.Name,
+		Size:      att.Size,
+		Width:     att.Width,
+		Height:    att.Height,
+		CreatedAt: formatTime(att.CreatedAt),
+	}
+	if err := m.db.WithContext(ctx).Create(&rec).Error; err != nil {
 		_ = os.Remove(fullPath)
 		return nil, fmt.Errorf("record attachment: %w", err)
 	}
@@ -153,21 +159,27 @@ func (m *Manager) OpenImageAttachment(ctx context.Context, sessionID, attachment
 }
 
 func (m *Manager) getAttachment(ctx context.Context, sessionID, attachmentID string) (*ImageAttachment, error) {
-	var att ImageAttachment
-	var created string
-	err := m.db.QueryRowContext(ctx,
-		`SELECT id, mime_type, filename, name, size, width, height, created_at
-		 FROM session_attachments WHERE id=? AND session_id=?`,
-		attachmentID, sessionID,
-	).Scan(&att.ID, &att.MimeType, &att.Filename, &att.Name, &att.Size, &att.Width, &att.Height, &created)
-	if errors.Is(err, sql.ErrNoRows) {
+	var rec sessionAttachmentRecord
+	err := m.db.WithContext(ctx).
+		Where("id = ? AND session_id = ?", attachmentID, sessionID).
+		Take(&rec).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	if created != "" {
-		if att.CreatedAt, err = time.Parse(time.RFC3339Nano, created); err != nil {
+	att := ImageAttachment{
+		ID:       rec.ID,
+		MimeType: rec.MimeType,
+		Filename: rec.Filename,
+		Name:     rec.Name,
+		Size:     rec.Size,
+		Width:    rec.Width,
+		Height:   rec.Height,
+	}
+	if rec.CreatedAt != "" {
+		if att.CreatedAt, err = time.Parse(time.RFC3339Nano, rec.CreatedAt); err != nil {
 			return nil, err
 		}
 	}

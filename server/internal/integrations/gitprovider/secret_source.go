@@ -98,41 +98,36 @@ func (s *Service) GitIdentity(ctx context.Context, owner uuid.UUID, remote strin
 	if err != nil || u.Scheme != "https" || u.Host == "" {
 		return "", ""
 	}
-	rows, err := s.db.QueryContext(ctx,
-		"SELECT provider, host, account_login FROM git_provider_tokens WHERE owner_id=? AND status!=?",
-		owner.String(), StatusInvalid,
-	)
-	if err != nil {
+	var recs []gitProviderTokenRecord
+	if err := s.db.WithContext(ctx).
+		Select("provider, host, account_login").
+		Where("owner_id = ? AND status <> ?", owner.String(), StatusInvalid).
+		Find(&recs).Error; err != nil {
 		return "", ""
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var kind, storedHost, login string
-		if err := rows.Scan(&kind, &storedHost, &login); err != nil {
-			return "", ""
-		}
-		if login == "" {
+	for _, rec := range recs {
+		if rec.AccountLogin == "" {
 			continue
 		}
-		p, err := s.registry.Get(Kind(kind))
+		p, err := s.registry.Get(Kind(rec.Provider))
 		if err != nil {
 			continue
 		}
 		effectiveHost := p.Host()
-		if storedHost != "" {
-			effectiveHost = storedHost
+		if rec.Host != "" {
+			effectiveHost = rec.Host
 		}
 		if !strings.EqualFold(effectiveHost, u.Host) {
 			continue
 		}
-		scoped, _, err := scopeProvider(p, storedHost)
+		scoped, _, err := scopeProvider(p, rec.Host)
 		if err != nil {
 			continue
 		}
 		if formatter, ok := scoped.(IdentityFormatter); ok {
-			return formatter.GitIdentity(login)
+			return formatter.GitIdentity(rec.AccountLogin)
 		}
-		return login, ""
+		return rec.AccountLogin, ""
 	}
 	return "", ""
 }

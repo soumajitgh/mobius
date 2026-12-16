@@ -2,12 +2,13 @@ package session
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // harnessFor returns the harness the session runs. Sessions created before
@@ -30,15 +31,18 @@ func (m *Manager) DefaultHarness(ctx context.Context, owner uuid.UUID) (string, 
 	if owner == uuid.Nil {
 		return "", fmt.Errorf("%w: owner is required", ErrInvalid)
 	}
-	var kind string
-	err := m.db.QueryRowContext(ctx, "SELECT default_harness FROM user_settings WHERE owner_id=?", owner.String()).Scan(&kind)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && !ValidHarness(kind) {
+	var rec userSettingsRecord
+	err := m.db.WithContext(ctx).
+		Select("default_harness").
+		Where("owner_id = ?", owner.String()).
+		Take(&rec).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && !ValidHarness(rec.DefaultHarness)) {
 		return DefaultHarness, nil
 	}
 	if err != nil {
 		return "", fmt.Errorf("read default harness: %w", err)
 	}
-	return kind, nil
+	return rec.DefaultHarness, nil
 }
 
 // SetDefaultHarness sets the harness kind the owner's new sessions run when
@@ -50,10 +54,17 @@ func (m *Manager) SetDefaultHarness(ctx context.Context, owner uuid.UUID, kind s
 	if !ValidHarness(kind) {
 		return fmt.Errorf("%w: unknown harness", ErrInvalid)
 	}
-	_, err := m.db.ExecContext(ctx, `INSERT INTO user_settings (owner_id, default_harness, updated_at) VALUES (?, ?, ?)
-		ON CONFLICT(owner_id) DO UPDATE SET default_harness=excluded.default_harness, updated_at=excluded.updated_at`,
-		owner.String(), kind, formatTime(time.Now().UTC()))
-	if err != nil {
+	rec := userSettingsRecord{
+		OwnerID:        owner.String(),
+		DefaultHarness: kind,
+		UpdatedAt:      formatTime(time.Now().UTC()),
+	}
+	if err := m.db.WithContext(ctx).
+		Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "owner_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"default_harness", "updated_at"}),
+		}).
+		Create(&rec).Error; err != nil {
 		return fmt.Errorf("save default harness: %w", err)
 	}
 	return nil

@@ -2,10 +2,10 @@ package session
 
 import (
 	"context"
-	"database/sql"
 
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/modules/task"
+	"gorm.io/gorm"
 )
 
 type TaskHost = task.TaskHost
@@ -16,7 +16,7 @@ var ErrQueueFull = task.ErrQueueFull
 
 type taskRuntime struct{ m *Manager }
 
-func (r taskRuntime) Validate(ctx context.Context, tx *sql.Tx, owner uuid.UUID, id string) error {
+func (r taskRuntime) Validate(ctx context.Context, tx *gorm.DB, owner uuid.UUID, id string) error {
 	s, err := getSession(ctx, tx, id)
 	if err != nil {
 		return err

@@ -2,7 +2,6 @@ package web_test
 
 import (
 	"context"
-	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,6 +14,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/modules/project"
 	"github.com/soumajitgh/mobius/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/server/internal/transport/web"
+	"gorm.io/gorm"
 )
 
 // The Git stub lists a fixed set of repositories.
@@ -39,11 +39,11 @@ type projectServices struct {
 	chat     *fakeConversation
 }
 
-func newProjectServices(t *testing.T, db *sql.DB, dir string) *projectServices {
+func newProjectServices(t *testing.T, db *gorm.DB, dir string) *projectServices {
 	return newProjectServicesWithRuntime(t, db, dir, scriptedRunner{})
 }
 
-func newProjectServicesWithRuntime(t *testing.T, db *sql.DB, dir string, runtime session.Runtime) *projectServices {
+func newProjectServicesWithRuntime(t *testing.T, db *gorm.DB, dir string, runtime session.Runtime) *projectServices {
 	t.Helper()
 	manager, err := project.New(t.Context(), db, dir)
 	if err != nil {

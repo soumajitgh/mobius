@@ -157,11 +157,11 @@ func newProjectFixture(t *testing.T) *projectFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	projects, err := project.New(ctx, db.Pool, filepath.Join(t.TempDir(), "projects"))
+	projects, err := project.New(ctx, db.DB, filepath.Join(t.TempDir(), "projects"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	git, err := gitprovider.New(db.Pool, make([]byte, 32), gitprovider.NewRegistry(browserStub{}))
+	git, err := gitprovider.New(db.DB, make([]byte, 32), gitprovider.NewRegistry(browserStub{}))
 	if err != nil {
 		t.Fatal(err)
 	}

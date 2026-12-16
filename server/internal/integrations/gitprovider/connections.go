@@ -2,59 +2,60 @@ package gitprovider
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Connections lists the owner's saved provider tokens for supported providers.
 func (s *Service) Connections(ctx context.Context, owner uuid.UUID) ([]Connection, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT provider, host, account_login, scopes, token_hint, expires_at, managed, status, status_reason, updated_at
-		FROM git_provider_tokens WHERE owner_id=? ORDER BY provider`, owner.String())
-	if err != nil {
+	var recs []gitProviderTokenRecord
+	if err := s.db.WithContext(ctx).
+		Select("provider, host, account_login, scopes, token_hint, expires_at, managed, status, status_reason, updated_at").
+		Where("owner_id = ?", owner.String()).
+		Order("provider").
+		Find(&recs).Error; err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []Connection
-	for rows.Next() {
-		var c Connection
-		var kind, storedHost, scopes, code, updated string
-		var expires sql.NullString
-		if err := rows.Scan(&kind, &storedHost, &c.Login, &scopes, &c.TokenHint, &expires, &c.Managed, &c.Status, &code, &updated); err != nil {
-			return nil, err
-		}
-		c.Problem = problemFrom(code)
-		provider, err := s.registry.Get(Kind(kind))
+	for _, rec := range recs {
+		provider, err := s.registry.Get(Kind(rec.Provider))
 		if err != nil {
 			continue
 		}
 		effectiveHost := provider.Host()
-		if storedHost != "" {
-			effectiveHost = storedHost
+		if rec.Host != "" {
+			effectiveHost = rec.Host
 		}
-		c.Provider, c.ProviderName, c.Host = provider.Kind(), provider.Name(), effectiveHost
-		if scopes != "" {
-			c.Scopes = strings.Split(scopes, ",")
+		c := Connection{
+			Provider:     provider.Kind(),
+			ProviderName: provider.Name(),
+			Host:         effectiveHost,
+			Login:        rec.AccountLogin,
+			TokenHint:    rec.TokenHint,
+			Managed:      rec.Managed,
+			Status:       rec.Status,
+			Problem:      problemFrom(rec.StatusReason),
 		}
-		if expires.Valid {
-			at, err := time.Parse(time.RFC3339Nano, expires.String)
+		if rec.Scopes != "" {
+			c.Scopes = strings.Split(rec.Scopes, ",")
+		}
+		if rec.ExpiresAt != nil {
+			at, err := time.Parse(time.RFC3339Nano, *rec.ExpiresAt)
 			if err != nil {
 				return nil, err
 			}
 			c.ExpiresAt = &at
 		}
-		if c.UpdatedAt, err = time.Parse(time.RFC3339Nano, updated); err != nil {
+		if c.UpdatedAt, err = time.Parse(time.RFC3339Nano, rec.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
 	}
 	def, err := s.resolveDefaultProvider(ctx, owner, out)
 	if err != nil {
@@ -98,13 +99,16 @@ func (s *Service) resolveDefaultProvider(ctx context.Context, owner uuid.UUID, c
 	if len(usable) == 0 {
 		return "", nil
 	}
-	var stored string
-	err := s.db.QueryRowContext(ctx, "SELECT default_git_provider FROM user_settings WHERE owner_id=?", owner.String()).Scan(&stored)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	var rec userSettingsRecord
+	err := s.db.WithContext(ctx).
+		Select("default_git_provider").
+		Where("owner_id = ?", owner.String()).
+		Take(&rec).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return "", err
 	}
-	if stored != "" && usable[Kind(stored)] {
-		return Kind(stored), nil
+	if rec.DefaultGitProvider != "" && usable[Kind(rec.DefaultGitProvider)] {
+		return Kind(rec.DefaultGitProvider), nil
 	}
 	for _, p := range s.registry.Providers() {
 		if usable[p.Kind()] {
@@ -125,14 +129,17 @@ func (s *Service) SetDefaultProvider(ctx context.Context, owner uuid.UUID, kind 
 		return err
 	}
 	now := s.now().UTC().Format(time.RFC3339Nano)
-	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO user_settings (owner_id, default_git_provider, updated_at)
-		VALUES (?, ?, ?)
-		ON CONFLICT(owner_id) DO UPDATE SET
-			default_git_provider=excluded.default_git_provider,
-			updated_at=excluded.updated_at`,
-		owner.String(), string(kind), now)
-	return err
+	rec := userSettingsRecord{
+		OwnerID:            owner.String(),
+		DefaultGitProvider: string(kind),
+		UpdatedAt:          now,
+	}
+	return s.db.WithContext(ctx).
+		Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "owner_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"default_git_provider", "updated_at"}),
+		}).
+		Create(&rec).Error
 }
 
 // ProviderForRemote returns the registered provider whose default host matches

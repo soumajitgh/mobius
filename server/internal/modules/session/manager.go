@@ -2,7 +2,6 @@ package session
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +20,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/platform/secretstore"
 	"github.com/soumajitgh/mobius/server/internal/runtime/protocol"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
 
 const (
@@ -94,7 +94,7 @@ type Options struct {
 
 type Manager struct {
 	tasks       *task.Service
-	db          *sql.DB
+	db          *gorm.DB
 	runtime     Runtime
 	workspace   Workspace
 	projects    Projects
@@ -149,8 +149,8 @@ type Manager struct {
 
 // New marks starts a previous server process left unfinished as failed, and
 // ends its unfinished turns.
-// Use the migrated pool from database.OpenSQLite.
-func New(ctx context.Context, db *sql.DB, opts Options) (*Manager, error) {
+// Use the migrated database from database.OpenSQLite.
+func New(ctx context.Context, db *gorm.DB, opts Options) (*Manager, error) {
 	if opts.Runtime == nil || opts.Profiles == nil {
 		return nil, errors.New("sessions need a runtime and a profile resolver")
 	}
@@ -163,9 +163,14 @@ func New(ctx context.Context, db *sql.DB, opts Options) (*Manager, error) {
 	if opts.Harnesses == nil {
 		opts.Harnesses = Harnesses()
 	}
-	_, err := db.ExecContext(ctx, "UPDATE project_sessions SET status=?, last_error=?, updated_at=? WHERE status=?",
-		Failed, "The server stopped while the session was starting.", formatTime(time.Now()), Starting)
-	if err != nil {
+	if err := db.WithContext(ctx).
+		Model(&sessionRecord{}).
+		Where("status = ?", string(Starting)).
+		Updates(map[string]any{
+			"status":     string(Failed),
+			"last_error": "The server stopped while the session was starting.",
+			"updated_at": formatTime(time.Now()),
+		}).Error; err != nil {
 		return nil, fmt.Errorf("recover sessions: %w", err)
 	}
 	base, stop := context.WithCancel(context.WithoutCancel(ctx))
@@ -237,23 +242,21 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Session, erro
 	if m.ctx.Err() != nil {
 		return nil, errors.New("sessions are shutting down")
 	}
-	tx, err := m.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	if err := activeProject(ctx, tx, req.ProjectID); err != nil {
-		return nil, err
-	}
-	now := time.Now().UTC()
-	s := &Session{
-		ID: nanoid.New(), ProjectID: req.ProjectID, OwnerID: req.OwnerID, ProfileID: req.ProfileID,
-		HarnessKind: req.Harness, Approval: req.Approval, Title: DefaultTitle, Status: Starting, CreatedAt: now, UpdatedAt: now,
-	}
-	if err := insertSession(ctx, tx, s); err != nil {
-		return nil, fmt.Errorf("insert session: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
+	var s *Session
+	if err := m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := activeProject(ctx, tx, req.ProjectID); err != nil {
+			return err
+		}
+		now := time.Now().UTC()
+		s = &Session{
+			ID: nanoid.New(), ProjectID: req.ProjectID, OwnerID: req.OwnerID, ProfileID: req.ProfileID,
+			HarnessKind: req.Harness, Approval: req.Approval, Title: DefaultTitle, Status: Starting, CreatedAt: now, UpdatedAt: now,
+		}
+		if err := insertSession(ctx, tx, s); err != nil {
+			return fmt.Errorf("insert session: %w", err)
+		}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	m.launch(*s)
@@ -355,8 +358,7 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 			m.logger.Warnw("remove session workspace", "session", s.ID, "project", s.ProjectID, "error", err)
 		}
 	}
-	_, err = m.db.ExecContext(ctx, "DELETE FROM project_sessions WHERE id=?", s.ID)
-	return err
+	return m.db.WithContext(ctx).Where("id = ?", s.ID).Delete(&sessionRecord{}).Error
 }
 
 // run starts the session's harness and records the outcome.
@@ -453,13 +455,14 @@ func (m *Manager) Rename(ctx context.Context, id, title string) error {
 	// from writing back the old title.
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	res, err := m.db.ExecContext(ctx, "UPDATE project_sessions SET title=?, updated_at=? WHERE id=?", title, formatTime(time.Now().UTC()), id)
-	if err != nil {
-		return err
+	res := m.db.WithContext(ctx).
+		Model(&sessionRecord{}).
+		Where("id = ?", id).
+		Updates(map[string]any{"title": title, "updated_at": formatTime(time.Now().UTC())})
+	if res.Error != nil {
+		return res.Error
 	}
-	if n, err := res.RowsAffected(); err != nil {
-		return err
-	} else if n == 0 {
+	if res.RowsAffected == 0 {
 		return ErrNotFound
 	}
 	m.publish(id, Event{Type: EventTitleChanged, Text: title, Transient: true, Time: time.Now().UTC()})
@@ -476,25 +479,20 @@ func (m *Manager) SetStarred(ctx context.Context, id string, starred bool) error
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := formatTime(time.Now().UTC())
-	var (
-		res sql.Result
-		err error
-	)
+	var starredVal any
 	if starred {
-		res, err = m.db.ExecContext(ctx,
-			"UPDATE project_sessions SET starred_at=CASE WHEN starred_at='' THEN ? ELSE starred_at END, updated_at=? WHERE id=?",
-			now, now, id)
+		starredVal = gorm.Expr("CASE WHEN starred_at='' THEN ? ELSE starred_at END", now)
 	} else {
-		res, err = m.db.ExecContext(ctx,
-			"UPDATE project_sessions SET starred_at='', updated_at=? WHERE id=?",
-			now, id)
+		starredVal = ""
 	}
-	if err != nil {
-		return err
+	res := m.db.WithContext(ctx).
+		Model(&sessionRecord{}).
+		Where("id = ?", id).
+		Updates(map[string]any{"starred_at": starredVal, "updated_at": now})
+	if res.Error != nil {
+		return res.Error
 	}
-	if n, err := res.RowsAffected(); err != nil {
-		return err
-	} else if n == 0 {
+	if res.RowsAffected == 0 {
 		return ErrNotFound
 	}
 	return nil
@@ -524,13 +522,15 @@ func (m *Manager) launchNaming(s Session, message string) {
 		defer saveCancel()
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		res, err := m.db.ExecContext(saveCtx, "UPDATE project_sessions SET title=?, updated_at=? WHERE id=? AND title=?",
-			title, formatTime(time.Now().UTC()), s.ID, DefaultTitle)
-		if err != nil {
-			m.logger.Warnw("save generated session title", "session", s.ID, "error", err)
+		res := m.db.WithContext(saveCtx).
+			Model(&sessionRecord{}).
+			Where("id = ? AND title = ?", s.ID, DefaultTitle).
+			Updates(map[string]any{"title": title, "updated_at": formatTime(time.Now().UTC())})
+		if res.Error != nil {
+			m.logger.Warnw("save generated session title", "session", s.ID, "error", res.Error)
 			return
 		}
-		if n, err := res.RowsAffected(); err == nil && n > 0 {
+		if res.RowsAffected > 0 {
 			m.publish(s.ID, Event{Type: EventTitleChanged, Text: title, Transient: true, Time: time.Now().UTC()})
 		}
 	}()
@@ -539,6 +539,8 @@ func (m *Manager) launchNaming(s Session, message string) {
 // ClearSessionModel leaves the session unconfigured until its owner chooses a
 // replacement. The empty storage value is exposed as null on the wire.
 func (m *Manager) ClearSessionModel(ctx context.Context, owner uuid.UUID, id string) error {
-	_, err := m.db.ExecContext(ctx, "UPDATE project_sessions SET profile_id='' WHERE owner_id=? AND profile_id=?", owner.String(), id)
-	return err
+	return m.db.WithContext(ctx).
+		Model(&sessionRecord{}).
+		Where("owner_id = ? AND profile_id = ?", owner.String(), id).
+		Update("profile_id", "").Error
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/platform/config"
 	"github.com/soumajitgh/mobius/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/server/migrations"
+	"gorm.io/gorm"
 )
 
 func runRekey(args []string) int {
@@ -82,16 +83,10 @@ func rekey(ctx context.Context, input io.Reader, lookup func(string) (string, bo
 	if _, err = migration.Up(ctx); err != nil {
 		return err
 	}
-	tx, err := db.Pool.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := gitprovider.Rekey(ctx, tx, old, next); err != nil {
-		return err
-	}
-	if err := store.Rekey(ctx, next); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := gitprovider.Rekey(ctx, tx, old, next); err != nil {
+			return err
+		}
+		return store.Rekey(ctx, next)
+	})
 }

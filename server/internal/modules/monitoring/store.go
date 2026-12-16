@@ -2,65 +2,83 @@ package metrics
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Store keeps one-minute rollups in SQLite so long ranges survive restarts.
-// Use the migrated pool from database.OpenSQLite.
+// Use the migrated database from database.OpenSQLite.
 type Store struct {
-	db *sql.DB
+	db *gorm.DB
 }
 
-func NewStore(db *sql.DB) *Store { return &Store{db: db} }
+func NewStore(db *gorm.DB) *Store { return &Store{db: db} }
 
 type rollup struct {
 	key string
 	Point
 }
 
+type metricRollupRecord struct {
+	Series  string  `gorm:"column:series;primaryKey"`
+	Bucket  int64   `gorm:"column:bucket;primaryKey"`
+	Avg     float64 `gorm:"column:avg"`
+	Max     float64 `gorm:"column:max"`
+	Samples int     `gorm:"column:samples"`
+}
+
+func (metricRollupRecord) TableName() string { return "metric_rollups" }
+
 func (s *Store) save(ctx context.Context, rows []rollup) error {
 	if len(rows) == 0 {
 		return nil
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	stmt, err := tx.PrepareContext(ctx, "INSERT OR REPLACE INTO metric_rollups (series, bucket, avg, max, samples) VALUES (?, ?, ?, ?, ?)")
-	if err != nil {
-		return err
-	}
-	defer stmt.Close()
-	for _, r := range rows {
-		if _, err := stmt.ExecContext(ctx, r.key, r.T, r.Avg, r.Max, r.N); err != nil {
-			return fmt.Errorf("save metric rollup: %w", err)
+	records := make([]metricRollupRecord, len(rows))
+	for i, r := range rows {
+		records[i] = metricRollupRecord{
+			Series:  r.key,
+			Bucket:  r.T,
+			Avg:     r.Avg,
+			Max:     r.Max,
+			Samples: r.N,
 		}
 	}
-	return tx.Commit()
+	if err := s.db.WithContext(ctx).
+		Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "series"}, {Name: "bucket"}},
+			UpdateAll: true,
+		}).
+		Create(&records).Error; err != nil {
+		return fmt.Errorf("save metric rollup: %w", err)
+	}
+	return nil
 }
 
 // load returns rollups at or after since, oldest first, keyed by series.
 func (s *Store) load(ctx context.Context, since int64) (map[string][]Point, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT series, bucket, avg, max, samples FROM metric_rollups WHERE bucket >= ? ORDER BY bucket", since)
-	if err != nil {
+	var records []metricRollupRecord
+	if err := s.db.WithContext(ctx).
+		Where("bucket >= ?", since).
+		Order("bucket").
+		Find(&records).Error; err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := map[string][]Point{}
-	for rows.Next() {
-		var key string
-		var p Point
-		if err := rows.Scan(&key, &p.T, &p.Avg, &p.Max, &p.N); err != nil {
-			return nil, err
-		}
-		out[key] = append(out[key], p)
+	out := make(map[string][]Point, len(records))
+	for _, r := range records {
+		out[r.Series] = append(out[r.Series], Point{
+			T:   r.Bucket,
+			Avg: r.Avg,
+			Max: r.Max,
+			N:   r.Samples,
+		})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *Store) prune(ctx context.Context, before int64) error {
-	_, err := s.db.ExecContext(ctx, "DELETE FROM metric_rollups WHERE bucket < ?", before)
-	return err
+	return s.db.WithContext(ctx).
+		Where("bucket < ?", before).
+		Delete(&metricRollupRecord{}).Error
 }

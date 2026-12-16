@@ -1,7 +1,6 @@
 package sandbox_test
 
 import (
-	"database/sql"
 	"math"
 	"testing"
 
@@ -10,18 +9,19 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/runtime/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/runtime/sandbox/docker"
 	"github.com/soumajitgh/mobius/server/migrations"
+	"gorm.io/gorm"
 )
 
-func openDB(t *testing.T, path string) *sql.DB {
+func openDB(t *testing.T, path string) *gorm.DB {
 	t.Helper()
 	check(t, database.PrepareSQLite(path))
 	db, err := database.OpenSQLite(t.Context(), path)
 	check(t, err)
 	t.Cleanup(func() { _ = db.Pool.Close() })
-	return db.Pool
+	return db.DB
 }
 
-func managers(t *testing.T, db *sql.DB, dir string, engine *docker.Backend) (project.Manager, *sandbox.Lifecycle, project.Workspace) {
+func managers(t *testing.T, db *gorm.DB, dir string, engine *docker.Backend) (project.Manager, *sandbox.Lifecycle, project.Workspace) {
 	t.Helper()
 	projects, err := project.New(t.Context(), db, dir)
 	check(t, err)
@@ -39,9 +39,11 @@ func check(t *testing.T, err error) {
 	}
 }
 
-func migrate(t *testing.T, db *sql.DB) {
+func migrate(t *testing.T, db *gorm.DB) {
 	t.Helper()
-	migrations, err := migrations.Provider(db, nil)
+	pool, err := db.DB()
+	check(t, err)
+	migrations, err := migrations.Provider(pool, nil)
 	check(t, err)
 	_, err = migrations.Up(t.Context())
 	check(t, err)
