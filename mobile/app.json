@@ -38,6 +38,12 @@
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "owner": "soumajitgh",
+    "extra": {
+      "eas": {
+        "projectId": "48d5c74b-2695-4a1f-9bfc-33eeaeccd4d8"
+      }
     }
   }
 }

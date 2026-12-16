@@ -241,10 +241,9 @@ jobs:
         working-directory: mobile
         env:
           CODE: ${{ steps.code.outputs.code }}
-          EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
         run: |
-          jq --arg version "$VERSION" --argjson code "$CODE" --arg project "$EAS_PROJECT_ID" \
-            '.expo.version = $version | .expo.android.versionCode = $code | .expo.extra.eas.projectId = $project' \
+          jq --arg version "$VERSION" --argjson code "$CODE" \
+            '.expo.version = $version | .expo.android.versionCode = $code' \
             app.json >"$RUNNER_TEMP/app.json"
           mv "$RUNNER_TEMP/app.json" app.json
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \

@@ -49,7 +49,6 @@ EOF
 done
 
 secret beta EXPO_TOKEN "$placeholder"
-var beta EAS_PROJECT_ID 00000000-0000-0000-0000-000000000000
 var beta PLAY_TRACK alpha
 
 # Release Please opens pull requests with GITHUB_TOKEN until a GitHub App is configured.
