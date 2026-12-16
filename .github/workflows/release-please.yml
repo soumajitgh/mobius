@@ -12,6 +12,13 @@ name: Release Please
 on:
   push:
     branches: [main]
+    # Release Please only reads commits under the component paths, so other pushes
+    # cannot change a release pull request.
+    paths:
+      - 'server/**'
+      - 'mobile/**'
+      - 'release-please-config.json'
+      - '.release-please-manifest.json'
 
 permissions: {}
 
