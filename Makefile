@@ -3,7 +3,7 @@ SHELL := /bin/sh
 
 .NOTPARALLEL:
 
-.PHONY: help doctor setup clean \
+.PHONY: help doctor setup hooks clean \
 	dev-backend dev-compose dev-mobile dev-android dev-ios web-watch \
 	build build-backend build-mobile backend-image sandbox-base sandbox-base-pull sandbox-base-version \
 	docs-setup docs docs-build docs-preview \
@@ -25,6 +25,11 @@ setup: doctor ## Install locked dependencies and create missing local env files
 			(set -C; cat "$$path.example" > "$$path") || exit $$?; \
 		fi; \
 	done
+	+$(MAKE) hooks
+
+hooks: ## Install the Lefthook commit message hook pinned in tools/go.mod
+	cd tools && go build -mod=readonly -o bin/lefthook github.com/evilmartians/lefthook/v2
+	tools/bin/lefthook install
 
 dev-backend: export MOBIUS_DATA_DIR ?= $(CURDIR)/.mobius
 

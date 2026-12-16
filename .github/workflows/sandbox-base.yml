@@ -1,9 +1,13 @@
 name: Publish sandbox base image
 
 # Edit infra/docker/sandbox/Dockerfile (or the runner code it compiles) and merge to main:
-# this workflow rebuilds and republishes ghcr.io/<owner>/mobius-base.
+# this workflow rebuilds and republishes ghcr.io/<owner>/mobius-base. Bumping only
+# SANDBOX_BASE_VERSION in the Makefile does not start it; run it by hand instead.
 # Pull requests build both platforms without pushing.
 # Each platform builds on a native runner, which is faster than emulating the other one.
+# amd64 builds on Sengi (override with the RUNNER_X64 repository variable); Sengi has
+# no arm64 runners, so arm64 stays on GitHub. Only main writes the layer cache, so pull
+# requests cannot fill the cache with their own layers.
 on:
   push:
     branches: [main]
@@ -15,7 +19,6 @@ on:
       - 'server/internal/platform/**'
       - 'server/go.mod'
       - 'server/go.sum'
-      - 'Makefile'
       - '.github/workflows/sandbox-base.yml'
   pull_request:
     paths: *image-paths
@@ -38,10 +41,10 @@ jobs:
       matrix:
         include:
           - platform: linux/amd64
-            runner: ubuntu-24.04
+            runner: x64
           - platform: linux/arm64
             runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner == 'x64' && (vars.RUNNER_X64 || 'sengi-basic-4-ubuntu-2404') || matrix.runner }}
     permissions:
       contents: read
       packages: write
@@ -67,7 +70,7 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=${{ env.PUBLISH }}
           cache-from: type=gha,scope=${{ matrix.platform }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.platform }}
+          cache-to: ${{ env.PUBLISH == 'true' && format('type=gha,mode=max,scope={0}', matrix.platform) || '' }}
       - if: env.PUBLISH == 'true'
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
@@ -85,7 +88,7 @@ jobs:
   publish:
     needs: build
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.RUNNER_X64_SMALL || 'sengi-basic-2-ubuntu-2404' }}
     permissions:
       contents: read
       packages: write
