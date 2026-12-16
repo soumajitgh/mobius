@@ -1,6 +1,7 @@
 {
   "name": "mobius-website",
   "private": true,
+  "license": "Apache-2.0",
   "scripts": {
     "gen-api": "docusaurus clean-api-docs all && docusaurus gen-api-docs all",
     "dev": "npm run gen-api && docusaurus start",

@@ -4,7 +4,7 @@ Mobius runs coding sessions on your own infrastructure. Use the web dashboard or
 
 [Architecture](docs/architecture.md) · [Development](docs/development.md) · [Releasing](docs/releasing.md) · [Pre-launch database conversion](server/migrations/README.md#pre-launch-databases)
 
-Read the [Mobius documentation](https://soumajitgh.github.io/mobius/docs) and the [API reference](https://soumajitgh.github.io/mobius/docs/reference/mobius-api). The Docusaurus website lives in `website/`; it generates the API reference from `contract/openapi.yaml` on every build. To work on it locally, run `make docs-setup` and `make docs`. Use `make docs-build` to check the static site before pushing.
+Read the [Mobius documentation](https://mobius.soumajit.dev/docs) and the [API reference](https://mobius.soumajit.dev/docs/reference/mobius-api). The Docusaurus website lives in `website/`; it generates the API reference from `contract/openapi.yaml` on every build. To work on it locally, run `make docs-setup` and `make docs`. Use `make docs-build` to check the static site before pushing.
 
 ## Quick start
 
@@ -37,7 +37,7 @@ The public system endpoints expose process status and events. Administrator page
 
 Use `make help` for targets, `make check` for full verification, `make build-backend` for `server/bin/mobius`, and `make backend-image` for the local container build. Release builds stamp their version, such as `0.1.0+beta.1`, which `GET /api/v1/system/status` reports. Other builds report the module version Go records, or `dev`. The binary serves its embedded assets and applies SQLite migrations before listening.
 
-[REST contract](contract/openapi.yaml) · [API reference](https://soumajitgh.github.io/mobius/docs/reference/mobius-api)
+[REST contract](contract/openapi.yaml) · [API reference](https://mobius.soumajit.dev/docs/reference/mobius-api)
 
 ## Instance administration
 
@@ -48,3 +48,7 @@ For host development, set `MOBIUS_SECRET_TOKEN` in `server/.env` or the root `.e
 Production requires HTTPS. Terminate TLS at a reverse proxy, restrict direct access to the listener, configure `MOBIUS_TRUSTED_PROXY` with the proxy's IP prefix, preserve Host, and overwrite X-Forwarded-Proto. HTTP is enabled only with `APP_ENV=development`. Rate limits use the direct peer address, so clients behind one proxy share a bucket.
 
 Run `make test`, `make test-integration`, and `make vuln` to verify identity changes.
+
+## License
+
+Mobius is licensed under the [Apache License 2.0](LICENSE).
