@@ -2,122 +2,150 @@ package project
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"time"
+
+	"gorm.io/gorm"
 )
 
-type store struct{ db *sql.DB }
+type store struct{ db *gorm.DB }
 
-const projectColumns = "id, name, description, repository_url, default_branch, setup_instructions, sandbox_image, created_at, updated_at"
+type projectRecord struct {
+	ID                string  `gorm:"column:id;primaryKey"`
+	Name              string  `gorm:"column:name"`
+	Description       string  `gorm:"column:description"`
+	RepositoryURL     string  `gorm:"column:repository_url"`
+	DefaultBranch     string  `gorm:"column:default_branch"`
+	SetupInstructions string  `gorm:"column:setup_instructions"`
+	SandboxImage      string  `gorm:"column:sandbox_image"`
+	CreatedAt         string  `gorm:"column:created_at"`
+	UpdatedAt         string  `gorm:"column:updated_at"`
+	DeletedAt         *string `gorm:"column:deleted_at"`
+	StarredAt         string  `gorm:"column:starred_at"`
+}
 
-// selectColumns are the columns read back: projectColumns, then starred_at.
-const selectColumns = projectColumns + ", starred_at"
+func (projectRecord) TableName() string { return "projects" }
 
-type scanner interface{ Scan(...any) error }
-
-func scanProject(row scanner) (*Project, error) {
-	var p Project
-	var created, updated, starred string
-	if err := row.Scan(&p.ID, &p.Name, &p.Description, &p.RepositoryURL, &p.DefaultBranch, &p.SetupInstructions, &p.SandboxImage, &created, &updated, &starred); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNotFound
-		}
-		return nil, err
+func (r projectRecord) toProject() (*Project, error) {
+	p := Project{
+		ID:                r.ID,
+		Name:              r.Name,
+		Description:       r.Description,
+		RepositoryURL:     r.RepositoryURL,
+		DefaultBranch:     r.DefaultBranch,
+		SetupInstructions: r.SetupInstructions,
+		SandboxImage:      r.SandboxImage,
 	}
 	var err error
-	if p.CreatedAt, err = time.Parse(time.RFC3339Nano, created); err != nil {
+	if p.CreatedAt, err = time.Parse(time.RFC3339Nano, r.CreatedAt); err != nil {
 		return nil, err
 	}
-	if p.UpdatedAt, err = time.Parse(time.RFC3339Nano, updated); err != nil {
+	if p.UpdatedAt, err = time.Parse(time.RFC3339Nano, r.UpdatedAt); err != nil {
 		return nil, err
 	}
-	if starred != "" {
-		if p.StarredAt, err = time.Parse(time.RFC3339Nano, starred); err != nil {
+	if r.StarredAt != "" {
+		if p.StarredAt, err = time.Parse(time.RFC3339Nano, r.StarredAt); err != nil {
 			return nil, err
 		}
 	}
 	return &p, nil
 }
 
-type queryer interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}
-
-func getProject(ctx context.Context, db queryer, id string) (*Project, error) {
-	return scanProject(db.QueryRowContext(ctx, "SELECT "+selectColumns+" FROM projects WHERE id=? AND deleted_at IS NULL", id))
+func getProject(ctx context.Context, db *gorm.DB, id string) (*Project, error) {
+	var rec projectRecord
+	if err := db.WithContext(ctx).
+		Where("id = ? AND deleted_at IS NULL", id).
+		Take(&rec).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return rec.toProject()
 }
 
 func (s store) list(ctx context.Context) ([]Project, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+selectColumns+" FROM projects WHERE deleted_at IS NULL ORDER BY rowid")
-	if err != nil {
+	var recs []projectRecord
+	if err := s.db.WithContext(ctx).
+		Where("deleted_at IS NULL").
+		Order("rowid").
+		Find(&recs).Error; err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	projects := []Project{}
-	for rows.Next() {
-		p, err := scanProject(rows)
+	projects := make([]Project, 0, len(recs))
+	for _, rec := range recs {
+		p, err := rec.toProject()
 		if err != nil {
 			return nil, err
 		}
 		projects = append(projects, *p)
 	}
-	return projects, rows.Err()
+	return projects, nil
 }
 
-func insertProject(ctx context.Context, tx *sql.Tx, p *Project) error {
-	_, err := tx.ExecContext(ctx, `
-		INSERT INTO projects (`+projectColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		p.ID, p.Name, p.Description, p.RepositoryURL, p.DefaultBranch, p.SetupInstructions, p.SandboxImage,
-		p.CreatedAt.Format(time.RFC3339Nano), p.UpdatedAt.Format(time.RFC3339Nano))
-	return err
+func insertProject(ctx context.Context, tx *gorm.DB, p *Project) error {
+	rec := projectRecord{
+		ID:                p.ID,
+		Name:              p.Name,
+		Description:       p.Description,
+		RepositoryURL:     p.RepositoryURL,
+		DefaultBranch:     p.DefaultBranch,
+		SetupInstructions: p.SetupInstructions,
+		SandboxImage:      p.SandboxImage,
+		CreatedAt:         p.CreatedAt.Format(time.RFC3339Nano),
+		UpdatedAt:         p.UpdatedAt.Format(time.RFC3339Nano),
+	}
+	return tx.WithContext(ctx).Create(&rec).Error
 }
 
-func updateProject(ctx context.Context, tx *sql.Tx, p *Project) error {
-	_, err := tx.ExecContext(ctx, `
-		UPDATE projects
-		SET name=?, description=?, repository_url=?, default_branch=?, setup_instructions=?, sandbox_image=?, updated_at=?
-		WHERE id=? AND deleted_at IS NULL`,
-		p.Name, p.Description, p.RepositoryURL, p.DefaultBranch, p.SetupInstructions, p.SandboxImage,
-		p.UpdatedAt.Format(time.RFC3339Nano), p.ID)
-	return err
+func updateProject(ctx context.Context, tx *gorm.DB, p *Project) error {
+	return tx.WithContext(ctx).
+		Model(&projectRecord{}).
+		Where("id = ? AND deleted_at IS NULL", p.ID).
+		Updates(map[string]any{
+			"name":               p.Name,
+			"description":        p.Description,
+			"repository_url":     p.RepositoryURL,
+			"default_branch":     p.DefaultBranch,
+			"setup_instructions": p.SetupInstructions,
+			"sandbox_image":      p.SandboxImage,
+			"updated_at":         p.UpdatedAt.Format(time.RFC3339Nano),
+		}).Error
 }
 
 func (s store) delete(ctx context.Context, id string) error {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	res, err := s.db.ExecContext(ctx,
-		"UPDATE projects SET deleted_at=?, updated_at=? WHERE id=? AND deleted_at IS NULL", now, now, id)
-	if err != nil {
-		return err
+	res := s.db.WithContext(ctx).
+		Model(&projectRecord{}).
+		Where("id = ? AND deleted_at IS NULL", id).
+		Updates(map[string]any{"deleted_at": now, "updated_at": now})
+	if res.Error != nil {
+		return res.Error
 	}
-	n, err := res.RowsAffected()
-	if err == nil && n == 0 {
+	if res.RowsAffected == 0 {
 		return ErrNotFound
 	}
-	return err
+	return nil
 }
 
 // setStarred stars or unstars a project. Starring keeps the original time
 // when the project is already starred. It leaves updated_at alone: a star is
 // not an edit.
 func (s store) setStarred(ctx context.Context, id string, starred bool) error {
-	var (
-		res sql.Result
-		err error
-	)
+	var val any
 	if starred {
-		res, err = s.db.ExecContext(ctx,
-			"UPDATE projects SET starred_at=CASE WHEN starred_at='' THEN ? ELSE starred_at END WHERE id=? AND deleted_at IS NULL",
-			time.Now().UTC().Format(time.RFC3339Nano), id)
+		val = gorm.Expr("CASE WHEN starred_at='' THEN ? ELSE starred_at END", time.Now().UTC().Format(time.RFC3339Nano))
 	} else {
-		res, err = s.db.ExecContext(ctx, "UPDATE projects SET starred_at='' WHERE id=? AND deleted_at IS NULL", id)
+		val = ""
 	}
-	if err != nil {
-		return err
+	res := s.db.WithContext(ctx).
+		Model(&projectRecord{}).
+		Where("id = ? AND deleted_at IS NULL", id).
+		Update("starred_at", val)
+	if res.Error != nil {
+		return res.Error
 	}
-	if n, err := res.RowsAffected(); err != nil {
-		return err
-	} else if n == 0 {
+	if res.RowsAffected == 0 {
 		return ErrNotFound
 	}
 	return nil

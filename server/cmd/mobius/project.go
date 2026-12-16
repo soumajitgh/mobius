@@ -64,7 +64,7 @@ func createProject(ctx context.Context, create project.CreateRequest) error {
 	if _, err = migration.Up(ctx); err != nil {
 		return err
 	}
-	projects, err := project.New(ctx, db.Pool, cfg.DataDir.ProjectsPath())
+	projects, err := project.New(ctx, db.DB, cfg.DataDir.ProjectsPath())
 	if err != nil {
 		return err
 	}

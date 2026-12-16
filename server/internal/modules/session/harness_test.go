@@ -2,7 +2,6 @@ package session_test
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -13,6 +12,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/integrations/llm"
 	"github.com/soumajitgh/mobius/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/server/internal/runtime/protocol"
+	"gorm.io/gorm"
 )
 
 func openAIProfile() llm.ResolvedProfile {
@@ -236,10 +236,15 @@ func TestDefaultHarness(t *testing.T) {
 	}
 }
 
-func addUser(t *testing.T, db *sql.DB) uuid.UUID {
+func addUser(t *testing.T, db *gorm.DB) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
-	if _, err := db.ExecContext(context.Background(), "INSERT INTO users (id, name, email, password_hash) VALUES (?, 'Test', ?, 'x')", id.String(), id.String()+"@example.com"); err != nil {
+	if err := db.WithContext(context.Background()).Table("users").Create(map[string]any{
+		"id":            id.String(),
+		"name":          "Test",
+		"email":         id.String() + "@example.com",
+		"password_hash": "x",
+	}).Error; err != nil {
 		t.Fatal(err)
 	}
 	return id

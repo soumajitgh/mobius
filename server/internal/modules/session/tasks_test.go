@@ -19,7 +19,13 @@ func TestTaskQueue(t *testing.T) {
 	m, db, pid := setupWith(t, rt, func(o *session.Options) { o.TaskHost = host })
 	s := settled(t, m, create(t, m, pid).ID)
 	owner := s.OwnerID
-	if _, err := db.ExecContext(ctx, `INSERT INTO users(id,name,email,password_hash,role) VALUES(?,'Test','task@example.com','unused','user')`, owner.String()); err != nil {
+	if err := db.WithContext(ctx).Table("users").Create(map[string]any{
+		"id":            owner.String(),
+		"name":          "Test",
+		"email":         "task@example.com",
+		"password_hash": "unused",
+		"role":          "user",
+	}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := m.SetTaskMode(ctx, owner, "paused"); err != nil {
@@ -95,7 +101,13 @@ func TestTaskRestartDoesNotReplayInterruptedWork(t *testing.T) {
 	rt := &hostRuntime{turn: endTurn}
 	m, db, pid := setupWith(t, rt)
 	s := settled(t, m, create(t, m, pid).ID)
-	if _, err := db.ExecContext(ctx, `INSERT INTO users(id,name,email,password_hash,role) VALUES(?,'Test','task@example.com','unused','user')`, s.OwnerID.String()); err != nil {
+	if err := db.WithContext(ctx).Table("users").Create(map[string]any{
+		"id":            s.OwnerID.String(),
+		"name":          "Test",
+		"email":         "task@example.com",
+		"password_hash": "unused",
+		"role":          "user",
+	}).Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, key := range []string{"running-1", "pending-2"} {
@@ -104,10 +116,15 @@ func TestTaskRestartDoesNotReplayInterruptedWork(t *testing.T) {
 		}
 	}
 	m.Close()
-	if _, err := db.ExecContext(ctx, "UPDATE agent_tasks SET status='running' WHERE request_id='running-1'"); err != nil {
+	if err := db.WithContext(ctx).Table("agent_tasks").Where("request_id = ?", "running-1").Update("status", "running").Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx, `INSERT INTO session_events(session_id,seq,type,created_at) VALUES(?,1,'turn_started',?)`, s.ID, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+	if err := db.WithContext(ctx).Table("session_events").Create(map[string]any{
+		"session_id": s.ID,
+		"seq":        1,
+		"type":       "turn_started",
+		"created_at": time.Now().UTC().Format(time.RFC3339Nano),
+	}).Error; err != nil {
 		t.Fatal(err)
 	}
 	next, err := session.New(ctx, db, session.Options{Runtime: rt, Profiles: profiles{}})

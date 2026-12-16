@@ -509,7 +509,7 @@ func newSessionsFixture(t *testing.T) *sessionsFixture {
 		t.Fatal(err)
 	}
 
-	projMgr, err := project.New(ctx, db.Pool, filepath.Join(dir, "projects"))
+	projMgr, err := project.New(ctx, db.DB, filepath.Join(dir, "projects"))
 	if err != nil {
 		t.Fatal(err)
 	}

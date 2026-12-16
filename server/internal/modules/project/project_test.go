@@ -1,7 +1,6 @@
 package project_test
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -16,9 +15,10 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/server/internal/platform/nanoid"
 	"github.com/soumajitgh/mobius/server/migrations"
+	"gorm.io/gorm"
 )
 
-func openRegistry(t *testing.T, data config.DataDir) *sql.DB {
+func openRegistry(t *testing.T, data config.DataDir) *gorm.DB {
 	t.Helper()
 	if err := database.PrepareSQLite(data.DatabasePath()); err != nil {
 		t.Fatal(err)
@@ -35,10 +35,10 @@ func openRegistry(t *testing.T, data config.DataDir) *sql.DB {
 	if _, err := provider.Up(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	return db.Pool
+	return db.DB
 }
 
-func manager(t *testing.T, db *sql.DB, data config.DataDir) project.Manager {
+func manager(t *testing.T, db *gorm.DB, data config.DataDir) project.Manager {
 	t.Helper()
 	m, err := project.New(t.Context(), db, data.ProjectsPath())
 	if err != nil {
@@ -47,7 +47,7 @@ func manager(t *testing.T, db *sql.DB, data config.DataDir) project.Manager {
 	return m
 }
 
-func setup(t *testing.T) (config.DataDir, *sql.DB, project.Manager, project.Workspace) {
+func setup(t *testing.T) (config.DataDir, *gorm.DB, project.Manager, project.Workspace) {
 	t.Helper()
 	data, err := config.NewDataDir(t.TempDir())
 	if err != nil {
@@ -61,9 +61,9 @@ func setup(t *testing.T) (config.DataDir, *sql.DB, project.Manager, project.Work
 	return data, db, manager(t, db, data), workspace
 }
 
-func exec(t *testing.T, db *sql.DB, query string, args ...any) {
+func exec(t *testing.T, db *gorm.DB, query string, args ...any) {
 	t.Helper()
-	if _, err := db.ExecContext(t.Context(), query, args...); err != nil {
+	if err := db.WithContext(t.Context()).Exec(query, args...).Error; err != nil {
 		t.Fatal(err)
 	}
 }
@@ -100,7 +100,11 @@ func TestProjectsPersistWithSetupInstructions(t *testing.T) {
 		t.Fatalf("second project = %+v, %v", second, err)
 	}
 
-	if err := db.Close(); err != nil {
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sqlDB.Close(); err != nil {
 		t.Fatal(err)
 	}
 	db = openRegistry(t, data)

@@ -2,13 +2,13 @@ package gitprovider
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // Disconnect deletes the owner's token for a provider. A token managed by the
@@ -17,22 +17,31 @@ func (s *Service) Disconnect(ctx context.Context, owner uuid.UUID, kind Kind) er
 	if _, err := s.registry.Get(kind); err != nil {
 		return err
 	}
-	var managed bool
-	err := s.db.QueryRowContext(ctx, "SELECT managed FROM git_provider_tokens WHERE owner_id=? AND provider=?", owner.String(), string(kind)).Scan(&managed)
+	var rec gitProviderTokenRecord
+	err := s.db.WithContext(ctx).
+		Select("managed").
+		Where("owner_id = ? AND provider = ?", owner.String(), string(kind)).
+		Take(&rec).Error
 	switch {
-	case errors.Is(err, sql.ErrNoRows):
+	case errors.Is(err, gorm.ErrRecordNotFound):
 		return ErrNotConnected
 	case err != nil:
 		return err
-	case managed:
+	case rec.Managed:
 		return ErrManaged
 	}
-	if _, err = s.db.ExecContext(ctx, "DELETE FROM git_provider_tokens WHERE owner_id=? AND provider=? AND managed=0", owner.String(), string(kind)); err != nil {
+	if err := s.db.WithContext(ctx).
+		Where("owner_id = ? AND provider = ? AND managed = 0", owner.String(), string(kind)).
+		Delete(&gitProviderTokenRecord{}).Error; err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, "UPDATE user_settings SET default_git_provider='', updated_at=? WHERE owner_id=? AND default_git_provider=?",
-		s.now().UTC().Format(time.RFC3339Nano), owner.String(), string(kind))
-	return err
+	return s.db.WithContext(ctx).
+		Model(&userSettingsRecord{}).
+		Where("owner_id = ? AND default_git_provider = ?", owner.String(), string(kind)).
+		Updates(map[string]any{
+			"default_git_provider": "",
+			"updated_at":           s.now().UTC().Format(time.RFC3339Nano),
+		}).Error
 }
 
 // token returns the host-scoped provider for a Git host and the owner's usable
@@ -44,66 +53,59 @@ func (s *Service) token(ctx context.Context, owner uuid.UUID, host string) (Prov
 	if host == "" {
 		return nil, "", false, ErrNotConnected
 	}
-	rows, err := s.db.QueryContext(ctx,
-		"SELECT provider, host, sealed_token, managed FROM git_provider_tokens WHERE owner_id=? AND status<>? ORDER BY provider",
-		owner.String(), StatusInvalid)
-	if err != nil {
+	var recs []gitProviderTokenRecord
+	if err := s.db.WithContext(ctx).
+		Select("provider, host, sealed_token, managed").
+		Where("owner_id = ? AND status <> ?", owner.String(), StatusInvalid).
+		Order("provider").
+		Find(&recs).Error; err != nil {
 		return nil, "", false, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var kind, storedHost string
-		var sealed []byte
-		var managed bool
-		if err := rows.Scan(&kind, &storedHost, &sealed, &managed); err != nil {
-			return nil, "", false, err
-		}
-		p, err := s.registry.Get(Kind(kind))
+	for _, rec := range recs {
+		p, err := s.registry.Get(Kind(rec.Provider))
 		if err != nil {
 			continue
 		}
 		effectiveHost := p.Host()
-		if storedHost != "" {
-			effectiveHost = storedHost
+		if rec.Host != "" {
+			effectiveHost = rec.Host
 		}
 		if !strings.EqualFold(effectiveHost, host) {
 			continue
 		}
-		scoped, _, err := scopeProvider(p, storedHost)
+		scoped, _, err := scopeProvider(p, rec.Host)
 		if err != nil {
 			return nil, "", false, err
 		}
-		plain, err := s.aead.Open(nil, nil, sealed, tokenAAD(owner.String(), kind))
+		plain, err := s.aead.Open(nil, nil, rec.SealedToken, tokenAAD(owner.String(), rec.Provider))
 		if err != nil {
 			return nil, "", false, fmt.Errorf("decrypt %s token: check MOBIUS_SECRET_TOKEN", scoped.Name())
 		}
-		return scoped, string(plain), managed, nil
-	}
-	if err := rows.Err(); err != nil {
-		return nil, "", false, err
+		return scoped, string(plain), rec.Managed, nil
 	}
 	return nil, "", false, ErrNotConnected
 }
 
 // tokenFor returns the host-scoped provider and the owner's usable token for it.
 func (s *Service) tokenFor(ctx context.Context, owner uuid.UUID, provider Provider) (Provider, string, bool, error) {
-	var storedHost string
-	var sealed []byte
-	var managed bool
-	err := s.db.QueryRowContext(ctx, "SELECT host, sealed_token, managed FROM git_provider_tokens WHERE owner_id=? AND provider=? AND status<>?", owner.String(), string(provider.Kind()), StatusInvalid).Scan(&storedHost, &sealed, &managed)
-	if errors.Is(err, sql.ErrNoRows) {
+	var rec gitProviderTokenRecord
+	err := s.db.WithContext(ctx).
+		Select("host, sealed_token, managed").
+		Where("owner_id = ? AND provider = ? AND status <> ?", owner.String(), string(provider.Kind()), StatusInvalid).
+		Take(&rec).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, "", false, ErrNotConnected
 	}
 	if err != nil {
 		return nil, "", false, err
 	}
-	scoped, _, err := scopeProvider(provider, storedHost)
+	scoped, _, err := scopeProvider(provider, rec.Host)
 	if err != nil {
 		return nil, "", false, err
 	}
-	plain, err := s.aead.Open(nil, nil, sealed, tokenAAD(owner.String(), string(provider.Kind())))
+	plain, err := s.aead.Open(nil, nil, rec.SealedToken, tokenAAD(owner.String(), string(provider.Kind())))
 	if err != nil {
 		return nil, "", false, fmt.Errorf("decrypt %s token: check MOBIUS_SECRET_TOKEN", scoped.Name())
 	}
-	return scoped, string(plain), managed, nil
+	return scoped, string(plain), rec.Managed, nil
 }

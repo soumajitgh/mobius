@@ -256,7 +256,7 @@ func TestStoreRestoresRollups(t *testing.T) {
 
 	now := time.Now().Truncate(time.Minute)
 	clock := func() time.Time { return now }
-	store := NewStore(db.Pool)
+	store := NewStore(db.DB)
 	first := New(Options{Store: store, Clock: clock})
 	first.record(Snapshot{At: now, Sandboxes: []Sandbox{{ProjectID: "p", SessionID: "s", MemUsed: 10}}})
 	first.record(Snapshot{At: now.Add(30 * time.Second), Sandboxes: []Sandbox{{ProjectID: "p", SessionID: "s", MemUsed: 30}}})

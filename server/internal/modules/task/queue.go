@@ -2,7 +2,6 @@ package task
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"strings"
 	"sync"
@@ -13,12 +12,14 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/modules/session/sessionerr"
 	"github.com/soumajitgh/mobius/server/internal/platform/nanoid"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Runtime serializes queue decisions with manual session starts. Active,
 // Busy, Cancel and Pending run under the session lock. Start acquires it.
 type Runtime interface {
-	Validate(context.Context, *sql.Tx, uuid.UUID, string) error
+	Validate(context.Context, *gorm.DB, uuid.UUID, string) error
 	Active() []string
 	Busy(string) bool
 	Cancel(string, string) bool
@@ -27,7 +28,7 @@ type Runtime interface {
 }
 
 type Service struct {
-	db            *sql.DB
+	db            *gorm.DB
 	mu            sync.Locker
 	runtime       Runtime
 	taskHost      *TaskHost
@@ -35,11 +36,40 @@ type Service struct {
 	lastTaskStart time.Time
 }
 
-func New(ctx context.Context, db *sql.DB, lock sync.Locker, runtime Runtime, host *TaskHost, logger *zap.SugaredLogger) (*Service, error) {
+type agentTaskRecord struct {
+	Position  int64  `gorm:"column:position;primaryKey;autoIncrement"`
+	ID        string `gorm:"column:id"`
+	OwnerID   string `gorm:"column:owner_id"`
+	RequestID string `gorm:"column:request_id"`
+	SessionID string `gorm:"column:session_id"`
+	Prompt    string `gorm:"column:prompt"`
+	Status    string `gorm:"column:status"`
+	Detail    string `gorm:"column:detail"`
+	CreatedAt string `gorm:"column:created_at"`
+	UpdatedAt string `gorm:"column:updated_at"`
+}
+
+func (agentTaskRecord) TableName() string { return "agent_tasks" }
+
+type taskSettingsRecord struct {
+	OwnerID string `gorm:"column:owner_id;primaryKey"`
+	Mode    string `gorm:"column:mode"`
+}
+
+func (taskSettingsRecord) TableName() string { return "task_settings" }
+
+func New(ctx context.Context, db *gorm.DB, lock sync.Locker, runtime Runtime, host *TaskHost, logger *zap.SugaredLogger) (*Service, error) {
 	svc := &Service{db: db, mu: lock, runtime: runtime, taskHost: host, logger: logger}
 	// An interruption between claiming work and recording turn_started leaves
 	// no event for recoverTurns to settle. Never replay an uncertain prompt.
-	if _, err := db.ExecContext(ctx, "UPDATE agent_tasks SET status='failed',detail='Server interrupted task dispatch',updated_at=? WHERE status='running'", formatTime(time.Now())); err != nil {
+	if err := db.WithContext(ctx).
+		Model(&agentTaskRecord{}).
+		Where("status = ?", "running").
+		Updates(map[string]any{
+			"status":     "failed",
+			"detail":     "Server interrupted task dispatch",
+			"updated_at": formatTime(time.Now()),
+		}).Error; err != nil {
 		return nil, err
 	}
 	return svc, nil
@@ -63,36 +93,45 @@ func (m *Service) EnqueueTask(ctx context.Context, owner uuid.UUID, id, prompt, 
 	if !nanoid.Valid(id) || prompt == "" || utf8.RuneCountInString(prompt) > 4000 || len(key) < 8 || len(key) > 80 {
 		return sessionerr.ErrInvalid
 	}
-	tx, err := m.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	var oldID, oldPrompt string
-	err = tx.QueryRowContext(ctx, "SELECT session_id,prompt FROM agent_tasks WHERE owner_id=? AND request_id=?", owner.String(), key).Scan(&oldID, &oldPrompt)
-	if err == nil {
-		if oldID == id && oldPrompt == prompt {
-			return nil
+	return m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var existing agentTaskRecord
+		err := tx.Select("session_id, prompt").
+			Where("owner_id = ? AND request_id = ?", owner.String(), key).
+			Take(&existing).Error
+		if err == nil {
+			if existing.SessionID == id && existing.Prompt == prompt {
+				return nil
+			}
+			return sessionerr.ErrInvalid
 		}
-		return sessionerr.ErrInvalid
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	if err := m.runtime.Validate(ctx, tx, owner, id); err != nil {
-		return err
-	}
-	now := formatTime(time.Now())
-	res, err := tx.ExecContext(ctx, `INSERT INTO agent_tasks(id,owner_id,session_id,request_id,prompt,status,created_at,updated_at)
- SELECT ?,?,?,?,?,'queued',?,? WHERE (SELECT count(*) FROM agent_tasks WHERE owner_id=? AND status='queued')<100`,
-		nanoid.New(), owner.String(), id, key, prompt, now, now, owner.String())
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrQueueFull
-	}
-	return tx.Commit()
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if err := m.runtime.Validate(ctx, tx, owner, id); err != nil {
+			return err
+		}
+		var queued int64
+		if err := tx.Model(&agentTaskRecord{}).
+			Where("owner_id = ? AND status = ?", owner.String(), "queued").
+			Count(&queued).Error; err != nil {
+			return err
+		}
+		if queued >= 100 {
+			return ErrQueueFull
+		}
+		now := formatTime(time.Now())
+		rec := agentTaskRecord{
+			ID:        nanoid.New(),
+			OwnerID:   owner.String(),
+			SessionID: id,
+			RequestID: key,
+			Prompt:    prompt,
+			Status:    "queued",
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+		return tx.Create(&rec).Error
+	})
 }
 
 var ErrQueueFull = errors.New("task queue full")
@@ -101,54 +140,96 @@ func (m *Service) SetTaskMode(ctx context.Context, owner uuid.UUID, mode string)
 	if _, ok := taskModes[mode]; !ok {
 		return sessionerr.ErrInvalid
 	}
-	_, err := m.db.ExecContext(ctx, "INSERT INTO task_settings(owner_id,mode) VALUES(?,?) ON CONFLICT(owner_id) DO UPDATE SET mode=excluded.mode", owner.String(), mode)
-	return err
+	rec := taskSettingsRecord{OwnerID: owner.String(), Mode: mode}
+	return m.db.WithContext(ctx).
+		Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "owner_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"mode"}),
+		}).
+		Create(&rec).Error
 }
 
 func (m *Service) CancelTask(ctx context.Context, owner uuid.UUID, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var sid string
-	err := m.db.QueryRowContext(ctx, "SELECT session_id FROM agent_tasks WHERE id=? AND owner_id=?", id, owner.String()).Scan(&sid)
-	if errors.Is(err, sql.ErrNoRows) {
+	var rec agentTaskRecord
+	err := m.db.WithContext(ctx).
+		Select("session_id").
+		Where("id = ? AND owner_id = ?", id, owner.String()).
+		Take(&rec).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return sessionerr.ErrNotFound
 	}
 	if err != nil {
 		return err
 	}
-	if m.runtime.Cancel(sid, id) {
+	if m.runtime.Cancel(rec.SessionID, id) {
 		return nil
 	}
-	_, err = m.db.ExecContext(ctx, "UPDATE agent_tasks SET status='cancelled',updated_at=? WHERE id=? AND status='queued'", formatTime(time.Now()), id)
-	return err
+	return m.db.WithContext(ctx).
+		Model(&agentTaskRecord{}).
+		Where("id = ? AND status = ?", id, "queued").
+		Updates(map[string]any{"status": "cancelled", "updated_at": formatTime(time.Now())}).Error
+}
+
+type taskBoardRow struct {
+	ID           string `gorm:"column:id"`
+	SessionID    string `gorm:"column:session_id"`
+	ProjectName  string `gorm:"column:project_name"`
+	SessionTitle string `gorm:"column:session_title"`
+	HarnessKind  string `gorm:"column:harness_kind"`
+	Prompt       string `gorm:"column:prompt"`
+	Status       string `gorm:"column:status"`
+	Detail       string `gorm:"column:detail"`
+	CreatedAt    string `gorm:"column:created_at"`
+	UpdatedAt    string `gorm:"column:updated_at"`
 }
 
 func (m *Service) TaskBoard(ctx context.Context, owner uuid.UUID) (TaskBoard, error) {
 	var b TaskBoard
-	err := m.db.QueryRowContext(ctx, "SELECT COALESCE((SELECT mode FROM task_settings WHERE owner_id=?),'auto')", owner.String()).Scan(&b.Mode)
-	if err != nil {
+	var settings taskSettingsRecord
+	err := m.db.WithContext(ctx).
+		Select("mode").
+		Where("owner_id = ?", owner.String()).
+		Take(&settings).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		b.Mode = "auto"
+	case err != nil:
+		return b, err
+	default:
+		b.Mode = settings.Mode
+	}
+
+	var rows []taskBoardRow
+	if err := m.db.WithContext(ctx).
+		Table("agent_tasks t").
+		Select("t.id, t.session_id, p.name AS project_name, s.title AS session_title, s.harness_kind, t.prompt, t.status, t.detail, t.created_at, t.updated_at").
+		Joins("JOIN project_sessions s ON t.session_id = s.id").
+		Joins("JOIN projects p ON p.id = s.project_id").
+		Where("t.owner_id = ? AND s.owner_id = t.owner_id AND p.deleted_at IS NULL", owner.String()).
+		Order("CASE t.status WHEN 'running' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END, CASE WHEN t.status = 'queued' THEN t.position END, t.updated_at DESC, t.position DESC").
+		Limit(158).
+		Scan(&rows).Error; err != nil {
 		return b, err
 	}
-	rows, err := m.db.QueryContext(ctx, `SELECT t.id,t.session_id,p.name,s.title,s.harness_kind,t.prompt,t.status,t.detail,t.created_at,t.updated_at
- FROM agent_tasks t JOIN project_sessions s ON t.session_id=s.id JOIN projects p ON p.id=s.project_id
- WHERE t.owner_id=? AND s.owner_id=t.owner_id AND p.deleted_at IS NULL
- ORDER BY CASE t.status WHEN 'running' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,
- CASE WHEN t.status='queued' THEN t.position END,t.updated_at DESC,t.position DESC LIMIT 158`, owner.String())
-	if err != nil {
-		return b, err
-	}
-	defer rows.Close()
+
 	running, history := 0, 0
-	for rows.Next() {
-		var t Task
-		var created, updated string
-		if err := rows.Scan(&t.ID, &t.SessionID, &t.ProjectName, &t.SessionTitle, &t.Harness, &t.Prompt, &t.Status, &t.Detail, &created, &updated); err != nil {
+	for _, r := range rows {
+		t := Task{
+			ID:           r.ID,
+			SessionID:    r.SessionID,
+			ProjectName:  r.ProjectName,
+			SessionTitle: r.SessionTitle,
+			Harness:      r.HarnessKind,
+			Prompt:       r.Prompt,
+			Status:       r.Status,
+			Detail:       r.Detail,
+		}
+		if t.CreatedAt, err = time.Parse(time.RFC3339Nano, r.CreatedAt); err != nil {
 			return b, err
 		}
-		if t.CreatedAt, err = time.Parse(time.RFC3339Nano, created); err != nil {
-			return b, err
-		}
-		if t.UpdatedAt, err = time.Parse(time.RFC3339Nano, updated); err != nil {
+		if t.UpdatedAt, err = time.Parse(time.RFC3339Nano, r.UpdatedAt); err != nil {
 			return b, err
 		}
 		switch t.Status {
@@ -162,9 +243,6 @@ func (m *Service) TaskBoard(ctx context.Context, owner uuid.UUID) (TaskBoard, er
 			}
 		}
 		b.Tasks = append(b.Tasks, t)
-	}
-	if err := rows.Err(); err != nil {
-		return b, err
 	}
 	l := m.taskHost.load(time.Now())
 	b.Capacity = min(l.capacity, taskModes[b.Mode])

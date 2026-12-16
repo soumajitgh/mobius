@@ -100,9 +100,13 @@ func (m *Manager) reconfigure(ctx context.Context, id string, launch protocol.St
 	}()
 
 	// column is one of this package's constant names, never input.
-	_, err := m.db.ExecContext(ctx, "UPDATE project_sessions SET "+column+"=?, updated_at=? WHERE id=?",
-		value, formatTime(time.Now()), id)
-	if err != nil {
+	if err := m.db.WithContext(ctx).
+		Model(&sessionRecord{}).
+		Where("id = ?", id).
+		Updates(map[string]any{
+			column:       value,
+			"updated_at": formatTime(time.Now()),
+		}).Error; err != nil {
 		return err
 	}
 	if _, err := m.record(ctx, id, e); err != nil {

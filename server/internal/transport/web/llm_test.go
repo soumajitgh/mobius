@@ -153,14 +153,14 @@ func newFixtureWithOptions(t *testing.T, oauth llm.ChatGPTAuthenticator, project
 	}
 	sdk := llm.NewService(store, validator{}, oauth)
 	journal := event.New(50)
-	git, err := gitprovider.New(db.Pool, secret, gitprovider.NewRegistry(providers...))
+	git, err := gitprovider.New(db.DB, secret, gitprovider.NewRegistry(providers...))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var services web.Projects
 	var builds *projectServices
 	if projects != noProjects {
-		builds = newProjectServicesWithRuntime(t, db.Pool, filepath.Join(dir, "projects"), runtime)
+		builds = newProjectServicesWithRuntime(t, db.DB, filepath.Join(dir, "projects"), runtime)
 		services = builds.admin()
 	}
 	router := httpserver.Router(ctx, system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), ids, sdk, git, services, monitor, config.Config{}, log)

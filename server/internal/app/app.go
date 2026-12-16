@@ -82,16 +82,16 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if len(applied) > 0 {
 		logger.Infow("applied database migrations", "count", len(applied))
 	}
-	projects, err := project.New(ctx, db.Pool, cfg.DataDir.ProjectsPath())
+	projects, err := project.New(ctx, db.DB, cfg.DataDir.ProjectsPath())
 	if err != nil {
 		return fmt.Errorf("initialize projects: %w", err)
 	}
 	projectServices := web.Projects{Manager: projects}
-	gitService, err := gitprovider.New(db.Pool, cfg.Secret, nil)
+	gitService, err := gitprovider.New(db.DB, cfg.Secret, nil)
 	if err != nil {
 		return fmt.Errorf("configure Git providers: %w", err)
 	}
-	secretStore, err := secretstore.New(db.Pool, cfg.Secret)
+	secretStore, err := secretstore.New(db.DB, cfg.Secret)
 	if err != nil {
 		return fmt.Errorf("configure secret store: %w", err)
 	}
@@ -113,7 +113,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if err != nil {
 		return err
 	}
-	sandboxes, err := sandbox.New(db.Pool, workspace, engine, cfg.SandboxLimits, cfg.SandboxImages)
+	sandboxes, err := sandbox.New(db.DB, workspace, engine, cfg.SandboxLimits, cfg.SandboxImages)
 	if err != nil {
 		return err
 	}
@@ -132,7 +132,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if err != nil {
 		logger.Warnw("remove orphan session containers", "error", err)
 	}
-	devices := push.NewDevices(db.Pool)
+	devices := push.NewDevices(db.DB)
 	var notifier session.Notifier
 	if cfg.ExpoPush {
 		expo := push.NewExpo(ctx, devices, push.ExpoURL, logger)
@@ -142,9 +142,9 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	// The collector only reads host counters and Docker stats; it never runs commands.
 	collector := metrics.New(metrics.Options{
 		DataDir: cfg.DataDir.ProjectsPath(), Containers: sandboxes.Metrics(), CPULimit: cfg.SandboxLimits.CPUs,
-		Store: metrics.NewStore(db.Pool), Logger: logger,
+		Store: metrics.NewStore(db.DB), Logger: logger,
 	})
-	sessions, err := session.New(ctx, db.Pool, session.Options{
+	sessions, err := session.New(ctx, db.DB, session.Options{
 		TaskHost: &session.TaskHost{Latest: collector.Latest, Cores: runtime.GOMAXPROCS(0), SandboxCPUs: cfg.SandboxLimits.CPUs, SandboxBytes: cfg.SandboxLimits.MemoryBytes},
 		Runtime:  sandboxes, Workspace: workspace, Projects: projects, Git: gitService,
 		GitIdentity: identityStore.GitIdentity,

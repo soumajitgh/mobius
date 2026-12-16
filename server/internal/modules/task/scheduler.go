@@ -28,6 +28,14 @@ type Candidate struct {
 	running                     int
 }
 
+type candidateRow struct {
+	ID        string `gorm:"column:id"`
+	SessionID string `gorm:"column:session_id"`
+	Prompt    string `gorm:"column:prompt"`
+	Mode      string `gorm:"column:mode"`
+	Running   int    `gorm:"column:running"`
+}
+
 // Read only the first queued task per eligible session. A busy session or
 // paused account must not block unrelated work. Start at most one per sample.
 func (m *Service) dispatchTask(ctx context.Context) error {
@@ -35,32 +43,21 @@ func (m *Service) dispatchTask(ctx context.Context) error {
 	if l.hold != "" {
 		return nil
 	}
-	rows, err := m.db.QueryContext(ctx, `SELECT t.id,t.session_id,t.prompt,COALESCE(q.mode,'auto'),
- (SELECT count(*) FROM agent_tasks r WHERE r.owner_id=t.owner_id AND r.status='running')
- FROM agent_tasks t JOIN project_sessions s ON s.id=t.session_id AND s.owner_id=t.owner_id
- JOIN projects p ON p.id=s.project_id JOIN users u ON u.id=t.owner_id
- LEFT JOIN task_settings q ON q.owner_id=t.owner_id
- WHERE t.status='queued' AND p.deleted_at IS NULL AND u.is_active AND u.deleted_at IS NULL
- AND COALESCE(q.mode,'auto')!='paused'
- AND t.position=(SELECT min(position) FROM agent_tasks a WHERE a.session_id=t.session_id AND a.status='queued')
- ORDER BY t.position`)
-	if err != nil {
+	var rows []candidateRow
+	if err := m.db.WithContext(ctx).
+		Table("agent_tasks t").
+		Select("t.id, t.session_id, t.prompt, COALESCE(q.mode, 'auto') AS mode, (SELECT count(*) FROM agent_tasks r WHERE r.owner_id = t.owner_id AND r.status = 'running') AS running").
+		Joins("JOIN project_sessions s ON s.id = t.session_id AND s.owner_id = t.owner_id").
+		Joins("JOIN projects p ON p.id = s.project_id").
+		Joins("JOIN users u ON u.id = t.owner_id").
+		Joins("LEFT JOIN task_settings q ON q.owner_id = t.owner_id").
+		Where("t.status = 'queued' AND p.deleted_at IS NULL AND u.is_active AND u.deleted_at IS NULL AND COALESCE(q.mode, 'auto') <> 'paused' AND t.position = (SELECT min(position) FROM agent_tasks a WHERE a.session_id = t.session_id AND a.status = 'queued')").
+		Order("t.position").
+		Scan(&rows).Error; err != nil {
 		return err
 	}
-	var candidates []Candidate
-	for rows.Next() {
-		var t Candidate
-		if err := rows.Scan(&t.ID, &t.SessionID, &t.Prompt, &t.mode, &t.running); err != nil {
-			rows.Close()
-			return err
-		}
-		candidates = append(candidates, t)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for _, t := range candidates {
+	for _, r := range rows {
+		t := Candidate{ID: r.ID, SessionID: r.SessionID, Prompt: r.Prompt, mode: r.Mode, running: r.Running}
 		m.mu.Lock()
 		hold := m.taskHold(l, t.mode, t.running, t.SessionID)
 		m.mu.Unlock()
@@ -79,8 +76,10 @@ func (m *Service) dispatchTask(ctx context.Context) error {
 			if errors.Is(err, sessionerr.ErrNotReady) {
 				reason = "Session is not ready."
 			}
-			_, updateErr := m.db.ExecContext(ctx, "UPDATE agent_tasks SET status='failed',detail=?,updated_at=? WHERE id=? AND status IN ('queued','running')", reason, formatTime(time.Now()), t.ID)
-			if updateErr != nil {
+			if updateErr := m.db.WithContext(ctx).
+				Model(&agentTaskRecord{}).
+				Where("id = ? AND status IN ?", t.ID, []string{"queued", "running"}).
+				Updates(map[string]any{"status": "failed", "detail": reason, "updated_at": formatTime(time.Now())}).Error; updateErr != nil {
 				return updateErr
 			}
 			return err
@@ -96,15 +95,19 @@ func (m *Service) Claim(ctx context.Context, t *Candidate) error {
 	if m.taskHold(m.taskHost.load(now), t.mode, t.running, t.SessionID) != "" {
 		return sessionerr.ErrBusy
 	}
-	result, err := m.db.ExecContext(ctx, `UPDATE agent_tasks SET status='running',updated_at=?
- WHERE id=? AND status='queued' AND COALESCE((SELECT mode FROM task_settings WHERE owner_id=agent_tasks.owner_id),'auto')=?
- AND EXISTS(SELECT 1 FROM users WHERE id=agent_tasks.owner_id AND is_active AND deleted_at IS NULL)
- AND EXISTS(SELECT 1 FROM project_sessions s JOIN projects p ON p.id=s.project_id
- WHERE s.id=agent_tasks.session_id AND s.owner_id=agent_tasks.owner_id AND p.deleted_at IS NULL)`, formatTime(now), t.ID, t.mode)
-	if err != nil {
-		return err
+	res := m.db.WithContext(ctx).
+		Model(&agentTaskRecord{}).
+		Where(`id = ? AND status = 'queued'
+			AND COALESCE((SELECT mode FROM task_settings WHERE owner_id = agent_tasks.owner_id), 'auto') = ?
+			AND EXISTS(SELECT 1 FROM users WHERE id = agent_tasks.owner_id AND is_active AND deleted_at IS NULL)
+			AND EXISTS(SELECT 1 FROM project_sessions s JOIN projects p ON p.id = s.project_id
+				WHERE s.id = agent_tasks.session_id AND s.owner_id = agent_tasks.owner_id AND p.deleted_at IS NULL)`,
+			t.ID, t.mode).
+		Updates(map[string]any{"status": "running", "updated_at": formatTime(now)})
+	if res.Error != nil {
+		return res.Error
 	}
-	if n, _ := result.RowsAffected(); n != 1 {
+	if res.RowsAffected != 1 {
 		return sessionerr.ErrBusy
 	}
 	m.lastTaskStart = now

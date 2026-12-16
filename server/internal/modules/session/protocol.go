@@ -15,9 +15,16 @@ func (m *Manager) noteHarnessReady(ctx context.Context, id string, ready protoco
 	}
 	if ready.PromptCapabilities != nil && ready.Commands != nil {
 		caps := capabilitiesFromProtocol(*ready.PromptCapabilities)
-		_, err := m.db.ExecContext(ctx,
-			"UPDATE project_sessions SET harness=?, harness_session_id=?, commands_json=?, prompt_capabilities_json=?, updated_at=? WHERE id=?",
-			ready.Harness, ready.HarnessSession, marshalJSONOr(cmds, "[]"), marshalJSONOr(caps, "{}"), formatTime(now), id)
+		err := m.db.WithContext(ctx).
+			Model(&sessionRecord{}).
+			Where("id = ?", id).
+			Updates(map[string]any{
+				"harness":                  ready.Harness,
+				"harness_session_id":       ready.HarnessSession,
+				"commands_json":            marshalJSONOr(cmds, "[]"),
+				"prompt_capabilities_json": marshalJSONOr(caps, "{}"),
+				"updated_at":               formatTime(now),
+			}).Error
 		if err != nil {
 			m.logger.Warnw("record session harness ready", "session", id, "error", err)
 		}
@@ -27,17 +34,29 @@ func (m *Manager) noteHarnessReady(ctx context.Context, id string, ready protoco
 	}
 	if ready.PromptCapabilities != nil {
 		caps := capabilitiesFromProtocol(*ready.PromptCapabilities)
-		_, err := m.db.ExecContext(ctx,
-			"UPDATE project_sessions SET harness=?, harness_session_id=?, prompt_capabilities_json=?, updated_at=? WHERE id=?",
-			ready.Harness, ready.HarnessSession, marshalJSONOr(caps, "{}"), formatTime(now), id)
+		err := m.db.WithContext(ctx).
+			Model(&sessionRecord{}).
+			Where("id = ?", id).
+			Updates(map[string]any{
+				"harness":                  ready.Harness,
+				"harness_session_id":       ready.HarnessSession,
+				"prompt_capabilities_json": marshalJSONOr(caps, "{}"),
+				"updated_at":               formatTime(now),
+			}).Error
 		if err != nil {
 			m.logger.Warnw("record session harness capabilities", "session", id, "error", err)
 		}
 		m.publish(id, Event{Type: EventStatusChanged, Transient: true, Text: string(Ready), Time: now})
 		return
 	}
-	_, err := m.db.ExecContext(ctx, "UPDATE project_sessions SET harness=?, harness_session_id=?, updated_at=? WHERE id=?",
-		ready.Harness, ready.HarnessSession, formatTime(now), id)
+	err := m.db.WithContext(ctx).
+		Model(&sessionRecord{}).
+		Where("id = ?", id).
+		Updates(map[string]any{
+			"harness":            ready.Harness,
+			"harness_session_id": ready.HarnessSession,
+			"updated_at":         formatTime(now),
+		}).Error
 	if err != nil {
 		m.logger.Warnw("record session harness", "session", id, "error", err)
 	}
