@@ -9,7 +9,9 @@ Mobius runs and reviews coding sessions from the web or a phone. `contract/opena
 | Doc | When |
 | --- | --- |
 | [`docs/architecture.md`](docs/architecture.md) | Package ownership and dependencies |
-| [`README.md`](README.md) | Setup, local run, instance admin |
+| [`README.md`](README.md) | What Mobius is and the user quick start |
+| [`docs/development.md`](docs/development.md) | Development setup, commits and CI |
+| [`docs/self-hosting.md`](docs/self-hosting.md) | Server configuration, HTTPS and administration |
 | [`infra/README.md`](infra/README.md) | Compose, sandbox runner, storage, signing key |
 | [`server/migrations/README.md`](server/migrations/README.md) | Database migrations |
 | [`website/docs/api/index.md`](website/docs/api/index.md) | API behavior and conventions |
