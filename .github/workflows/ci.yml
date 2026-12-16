@@ -1,28 +1,29 @@
 name: CI
 
-# Runs the checks of `make check` on pull requests and on main, skipping areas a
-# change does not touch (scripts/changed-areas.sh). Rulesets and release workflows
-# depend only on the final "CI passed" job.
+# Runs the checks of `make check` on each push to main, skipping areas a change
+# does not touch (scripts/changed-areas.sh). Pull requests run no CI, to save
+# compute: run this workflow by hand on a branch to check it before merging.
+# Release beta requires the final "CI passed" job on main.
 #
 # Sengi bills each job by the started minute, so checks share as few jobs as
 # possible, and every x64 job uses its smallest runner, sengi-basic-2-ubuntu-2404.
 # Set the RUNNER_X64 repository variable, for example to ubuntu-24.04, to move x64
 # jobs to GitHub-hosted runners.
 on:
-  pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   changes:
-    name: Changes and commit messages
+    name: Changes
     runs-on: ${{ vars.RUNNER_X64 || 'sengi-basic-2-ubuntu-2404' }}
     outputs:
       server: ${{ steps.areas.outputs.server }}
@@ -34,14 +35,11 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - id: areas
+        # A manual run has no previous commit, so it checks every area.
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-          PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
+          BASE: ${{ github.event.before }}
+          HEAD: ${{ github.sha }}
         run: |
-          if [ "$PULL_REQUEST" = true ]; then
-            bash scripts/check-commits.sh "$BASE" "$HEAD"
-          fi
           bash scripts/changed-areas.sh "$BASE" "$HEAD" >"$RUNNER_TEMP/areas"
           tee -a "$GITHUB_OUTPUT" <"$RUNNER_TEMP/areas"
 

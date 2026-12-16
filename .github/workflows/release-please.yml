@@ -6,9 +6,9 @@ name: Release Please
 # environment and promotes the newest beta of that version without rebuilding it.
 # See docs/releasing.md.
 #
-# Pull requests and tags made with GITHUB_TOKEN do not start workflows, so CI would
-# never run on release pull requests. Set RELEASE_APP_CLIENT_ID and the
-# RELEASE_APP_PRIVATE_KEY secret to use a GitHub App token instead.
+# Optional: set RELEASE_APP_CLIENT_ID and the RELEASE_APP_PRIVATE_KEY secret to act
+# as a GitHub App instead of GITHUB_TOKEN, whose pull requests and tags start no
+# workflows. No workflow runs on pull requests today, so GITHUB_TOKEN is enough.
 on:
   push:
     branches: [main]
