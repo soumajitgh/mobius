@@ -1,4 +1,5 @@
 @import "tailwindcss" source(none);
+@import "./dashboard.css";
 @import "basecoat-css/vega.css";
 @import "uplot/dist/uPlot.min.css" layer(components);
 @source "../templates/**/*.templ";
@@ -92,7 +93,7 @@
       .admin-brand,
       .admin-nav-group,
       .admin-nav-section-title,
-      .admin-sidebar-pair {
+      .admin-sidebar-footer {
         display: none;
       }
 
@@ -179,7 +180,7 @@
   }
 
   .admin-sidebar-footer {
-    @apply hidden shrink-0 md:block;
+    @apply hidden shrink-0 border-t border-sidebar-border p-3 md:block;
   }
 
   .admin-nav-link svg,
@@ -197,58 +198,16 @@
     color: var(--sidebar-accent-foreground);
   }
 
-  /* Bottom-of-sidebar mobile pairing section */
-  .admin-sidebar-pair {
-    @apply hidden shrink-0 gap-2.5 border-t px-3 py-3 md:grid;
-    border-color: var(--sidebar-border);
-  }
-
-  .admin-pair-header {
-    @apply flex items-center justify-between gap-1.5;
-  }
-
-  .admin-pair-heading {
-    @apply min-w-0 flex-1;
-  }
-
-  .admin-pair-toggle {
-    @apply flex w-full cursor-pointer items-center gap-1 rounded-md py-0.5 text-left text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2;
-    outline-color: var(--sidebar-ring);
-  }
-
-  .admin-pair-title {
-    @apply truncate text-xs font-medium text-inherit;
-  }
-
-  .admin-pair-chevron {
-    @apply size-3.5 shrink-0 fill-none stroke-current transition-transform duration-150;
-    stroke-width: 1.75;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-
-  .admin-sidebar-pair[data-pair-collapsed] .admin-pair-chevron {
-    transform: rotate(-90deg);
-  }
-
-  .admin-sidebar-pair[data-pair-collapsed] .admin-pair-refresh {
-    display: none;
-  }
-
-  .admin-pair-body:not([hidden]) {
-    @apply grid gap-2.5;
+  .device-pairing {
+    @apply flex min-w-0 flex-wrap items-center gap-x-6 gap-y-4 rounded-xl bg-card p-5;
   }
 
   .admin-pair-qr-frame {
-    @apply mx-auto aspect-square w-full max-w-[140px] rounded-lg bg-white p-2 text-neutral-950;
+    @apply size-36 shrink-0 rounded-lg bg-white p-3.5 text-black;
   }
 
   .admin-pair-qr-svg {
     @apply block size-full;
-  }
-
-  .admin-pair-code-value {
-    @apply block text-center font-mono text-xs tracking-widest text-muted-foreground select-all;
   }
 
   .admin-pair-stores {
@@ -456,7 +415,7 @@
     @apply mt-1 min-w-0 text-sm wrap-anywhere;
   }
 
-  /* Connected devices: activity dot and pairing modal. */
+  /* Connected devices */
   .device-status-dot {
     @apply inline-block size-2 shrink-0 rounded-full;
     background: var(--muted-foreground);
@@ -465,18 +424,6 @@
   .device-status-dot[data-status="active"],
   .device-status-dot[data-status="recent"] {
     background: var(--status-ready);
-  }
-
-  .devices-pair-modal {
-    @apply grid justify-items-center gap-4;
-  }
-
-  .devices-pair-qr {
-    @apply flex size-44 items-center justify-center rounded-lg bg-white p-3 text-black;
-  }
-
-  .devices-pair-qr .admin-pair-qr-svg {
-    @apply size-full;
   }
 
   /* Sidebar sessions, most recently active first, with the pinned ones
@@ -529,8 +476,7 @@
   }
 
   .admin-nav-empty {
-    @apply rounded-md border border-dashed px-2 py-2 text-xs text-muted-foreground hover:text-foreground;
-    border-color: var(--sidebar-border);
+    @apply grid justify-items-center gap-2 rounded-xl bg-muted/60 px-3 py-5 text-center text-sm text-muted-foreground;
   }
 
   .admin-nav-row {

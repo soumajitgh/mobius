@@ -213,3 +213,47 @@ func TestDevicesPageLifecycle(t *testing.T) {
 		t.Fatal("expected self-unpaired web session to be rejected")
 	}
 }
+
+func TestInlinePairing(t *testing.T) {
+	handler, ids, cookies, principal := setupDevicesTest(t)
+	current := func() string {
+		t.Helper()
+		code, err := ids.IssuePairingCode(principal, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return code.Code
+	}
+	code := current()
+	for _, path := range []string{"/web/", "/web/devices"} {
+		rec := webReq(handler, http.MethodGet, path, nil, cookies, false)
+		sidebar, content, ok := strings.Cut(rec.Body.String(), "</aside>")
+		if !ok || !strings.Contains(sidebar, `href="#app-store"`) || !strings.Contains(sidebar, `href="#google-play"`) || strings.Contains(sidebar, code) || strings.Contains(sidebar, "admin-pair-qr-svg") {
+			t.Errorf("%s: unexpected sidebar pairing content", path)
+		}
+		if rec.Code != 200 || strings.Count(content, "admin-pair-qr-svg") != 1 || !strings.Contains(content, code) || !strings.Contains(content, `hx-target="#device-pairing"`) {
+			t.Errorf("%s: missing inline pairing", path)
+		}
+	}
+	for _, path := range []string{"/web/monitoring", "/web/partials/dashboard", "/web/partials/devices"} {
+		rec := webReq(handler, http.MethodGet, path, nil, cookies, false)
+		if rec.Code != 200 || strings.Contains(rec.Body.String(), code) || strings.Contains(rec.Body.String(), "admin-pair-qr-svg") {
+			t.Errorf("%s: expected successful response without pairing data", path)
+		}
+	}
+	rec := webReq(handler, http.MethodPost, "/web/pairing/refresh", url.Values{"page": {"devices"}}, cookies, true)
+	replacement := current()
+	if rec.Code != 200 || rec.Header().Get("Cache-Control") != "no-store" || replacement == code || !strings.Contains(rec.Body.String(), replacement) || !strings.Contains(rec.Body.String(), `id="device-pairing"`) {
+		t.Fatal("refresh did not return a new pairing panel")
+	}
+	if _, err := ids.RedeemPairingCode(t.Context(), code, "Mobius", "127.0.0.1"); err == nil {
+		t.Fatal("old pairing code still works")
+	}
+	if _, err := ids.RedeemPairingCode(t.Context(), replacement, "Mobius", "127.0.0.1"); err != nil {
+		t.Fatalf("redeem refreshed code: %v", err)
+	}
+	rec = webReq(handler, http.MethodPost, "/web/pairing/refresh", url.Values{"page": {"devices"}}, cookies, false)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/web/devices" {
+		t.Fatal("refresh should return to devices without HTMX")
+	}
+}

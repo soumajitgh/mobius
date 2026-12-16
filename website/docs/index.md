@@ -2,7 +2,9 @@
 
 Mobius is a self-hosted control plane for project sandboxes, with a Go server, a web dashboard and an Expo mobile app. Each project gets a persistent workspace and a Docker runtime that starts on demand. The Go server exposes a versioned REST API and publishes system events over WebSocket. The web dashboard and the Expo app connect to the same server.
 
-The dashboard is available at `/web/` after you sign in. Create projects and sessions in the mobile app. On **Projects** in the dashboard, search for sessions or filter by project. Select multiple sessions to start their sandboxes, star or unstar them, or delete them. **Select all** applies to loaded sessions only. Open **Repositories** to see projects without sessions or delete a project and its sessions. `GET /api/v1/system/status` reports readiness, version and uptime, so you can check that the server is ready and that your phone, emulator or simulator can reach it.
+The dashboard is available at `/web/` after you sign in. When you have no sessions, scan the QR code on **Dashboard** with the Mobius app to pair your phone. Create a project and start a session in the app. On **Dashboard**, select a sandbox status to filter recent sessions, then select a session to resume it. **Running** includes both working agents and sandboxes waiting for a message. The dashboard shows session counts and recent activity for up to three projects. Select a project to see its sessions. Open **Monitoring** to check host usage.
+
+On **Projects** in the dashboard, search for sessions or filter by project. Select multiple sessions to start their sandboxes, star or unstar them, or delete them. **Select all** applies to loaded sessions only. Open **Repositories** to see projects without sessions or delete a project and its sessions. `GET /api/v1/system/status` reports readiness, version and uptime, so you can check that the server is ready and that your phone, emulator or simulator can reach it.
 
 For setup instructions and source code, see the [Mobius repository](https://github.com/soumajitgh/mobius#quick-start).
 

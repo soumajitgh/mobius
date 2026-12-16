@@ -22,7 +22,6 @@ const devicesPath = "/web/devices"
 
 type devicesAdmin struct {
 	identity *identity.Service
-	pairing  pairingAdmin
 	logger   *zap.SugaredLogger
 }
 
@@ -186,12 +185,6 @@ func (d devicesAdmin) buildView(r *http.Request, filter, notice, errMsg string) 
 		Error:      errMsg,
 		PartialURL: devicesPartialURL(filter),
 		TotalCount: len(all),
-	}
-
-	if d.pairing.identity != nil {
-		if pairView, pairErr := d.pairing.buildView(r, principal, false); pairErr == nil {
-			view.Pairing = pairView
-		}
 	}
 
 	for _, dev := range all {

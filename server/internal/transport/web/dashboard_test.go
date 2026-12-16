@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/soumajitgh/mobius/server/internal/modules/project"
 )
 
 func TestDashboardAndSidebar(t *testing.T) {
@@ -19,7 +21,7 @@ func TestDashboardAndSidebar(t *testing.T) {
 		`href="/web/settings/llm" class="admin-nav-link" title="LLM configuration"`,
 		`href="/web/settings" class="admin-nav-link" title="More settings"`,
 		`aria-expanded="true" aria-label="Collapse sidebar"`,
-		`data-pair-toggle aria-expanded="true" aria-controls="sidebar-pair-body"`,
+		`id="device-pairing"`,
 	} {
 		expect(t, page, 200, want)
 	}
@@ -28,9 +30,6 @@ func TestDashboardAndSidebar(t *testing.T) {
 	}
 	if strings.Contains(page.Body.String(), `data-sidebar="collapsed"`) {
 		t.Fatal("sidebar rendered collapsed without the cookie")
-	}
-	if strings.Contains(page.Body.String(), `data-pair-collapsed`) {
-		t.Fatal("pairing QR card rendered collapsed without the cookie")
 	}
 	expect(t, f.request("GET", "/web/monitoring", f.first, nil, false), 200, `href="/web/monitoring" class="admin-nav-link" title="Monitoring" aria-current="page"`)
 
@@ -79,20 +78,40 @@ func TestDashboardAndSidebar(t *testing.T) {
 	if strings.Contains(collapsed("junk").Body.String(), `data-sidebar="collapsed"`) {
 		t.Fatal("an unknown cookie value collapsed the sidebar")
 	}
+}
 
-	pairCollapsed := func(value string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/web/", nil)
-		r.AddCookie(&http.Cookie{Name: "mobius_access", Value: f.first.token})
-		r.AddCookie(&http.Cookie{Name: "mobius_sidebar_pair", Value: value})
-		w := httptest.NewRecorder()
-		f.router.ServeHTTP(w, r)
-		return w
+func TestDashboardWorkspace(t *testing.T) {
+	f := newFixture(t, nil, withProjects)
+	home := f.request("GET", "/web/", f.first, nil, false)
+	for _, want := range []string{"Connect your", "first device", `class="dash-welcome"`, `id="device-pairing"`, `src="/web/assets/gsap.min.js"`, `src="/web/assets/dashboard.js"`, `hx-get="/web/partials/dashboard"`} {
+		expect(t, home, 200, want)
 	}
-	pairFolded := pairCollapsed("collapsed")
-	expect(t, pairFolded, 200, `id="sidebar-pairing-card" class="admin-sidebar-pair" aria-labelledby="sidebar-pair-title" data-pair-collapsed`)
-	expect(t, pairFolded, 200, `data-pair-toggle aria-expanded="false" aria-controls="sidebar-pair-body"`)
-	expect(t, pairFolded, 200, `id="sidebar-pair-body" class="admin-pair-body" hidden`)
-	if strings.Contains(pairCollapsed("junk").Body.String(), `data-pair-collapsed`) {
-		t.Fatal("an unknown cookie value collapsed the pairing QR card")
+	for _, unwanted := range []string{"Recent sessions", "dash-health", "Server ready", "Host metrics"} {
+		if strings.Contains(home.Body.String(), unwanted) {
+			t.Errorf("empty dashboard includes %q", unwanted)
+		}
+	}
+	saveProfile(t, f)
+	p, err := f.builds.manager.Create(t.Context(), project.CreateRequest{Name: "dashboard example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	location := newSession(t, f, p.ID)
+	populated := f.request("GET", "/web/", f.first, nil, false)
+	expect(t, populated, 200, "Recent sessions")
+	if strings.Contains(populated.Body.String(), "dash-welcome") || strings.Contains(populated.Body.String(), "dash-health") {
+		t.Fatal("unexpected welcome screen or metrics for populated dashboard")
+	}
+	fragment := f.request("GET", "/web/partials/dashboard", f.first, nil, false)
+	for _, want := range []string{`class="dash-row" href="` + location + `"`, `href="/web/projects?project=` + p.ID + `"`, "dashboard example"} {
+		expect(t, fragment, 200, want)
+	}
+	if strings.Contains(fragment.Body.String(), "<main") {
+		t.Fatal("refresh included the page shell")
+	}
+	failed := f.request("GET", "/web/partials/dashboard?status=failed", f.first, nil, false)
+	expect(t, failed, 200, "No matching sessions")
+	if strings.Contains(failed.Body.String(), location) {
+		t.Fatal("failed filter included a ready session")
 	}
 }

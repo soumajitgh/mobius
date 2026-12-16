@@ -1,0 +1,43 @@
+package components
+
+import "context"
+
+// Pairing is the QR and manual fallback for the current web session.
+type Pairing struct {
+	Code      string
+	ServerURL string
+	QRSVG     string
+}
+
+type pairingKey struct{}
+
+func WithPairing(ctx context.Context, load func(context.Context) *Pairing) context.Context {
+	return context.WithValue(ctx, pairingKey{}, load)
+}
+
+// Keep pairing outside the polling regions so a scan isn't interrupted.
+templ PairDevice(page string) {
+	if load, ok := ctx.Value(pairingKey{}).(func(context.Context) *Pairing); ok {
+		if pairing := load(ctx); pairing != nil {
+			@PairingCard(*pairing, page)
+		}
+	}
+}
+
+templ PairingCard(pairing Pairing, page string) {
+	<section id="device-pairing" class="device-pairing" aria-labelledby="pair-device-title">
+		<div class="admin-pair-qr-frame">
+			@templ.Raw(pairing.QRSVG)
+		</div>
+		<div class="min-w-0 flex-1 basis-56">
+			<h2 id="pair-device-title" class="text-base font-semibold tracking-tight">Pair a device</h2>
+			<div class="pair-instructions mt-1 text-sm text-muted-foreground">Scan with the Mobius app or enter the code manually.</div>
+			<div class="pair-address mt-3 font-mono text-xs wrap-anywhere text-muted-foreground select-all">{ pairing.ServerURL }</div>
+			<form method="post" action="/web/pairing/refresh" hx-post="/web/pairing/refresh" hx-target="#device-pairing" hx-swap="outerHTML" class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
+				<input type="hidden" name="page" value={ page }/>
+				<code class="font-mono text-base tracking-widest select-all" aria-live="polite">{ pairing.Code }</code>
+				<button type="submit" class="cursor-pointer py-2 text-xs text-primary hover:underline focus-visible:outline-primary">Refresh code</button>
+			</form>
+		</div>
+	</section>
+}

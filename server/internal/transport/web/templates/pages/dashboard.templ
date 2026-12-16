@@ -1,9 +1,170 @@
 package pages
 
-import "github.com/soumajitgh/mobius/server/internal/transport/web/templates/components"
+import (
+	"fmt"
+	"net/url"
+	"strconv"
 
-// Dashboard is the dashboard's home page. It has no content yet.
-templ Dashboard() {
-	@components.AdminLayout("Dashboard", "dashboard") {
+	"github.com/soumajitgh/mobius/server/internal/transport/web/templates/components"
+	"github.com/soumajitgh/mobius/server/internal/transport/web/templates/sessions"
+)
+
+type DashboardFilter struct {
+	Key, Label string
+	Count      int
+}
+
+type DashboardProject struct {
+	Name, Href, Activity string
+	Count                int
+}
+
+type DashboardView struct {
+	Name, Status    string
+	Available, More bool
+	Page            int
+	Filters         []DashboardFilter
+	Projects        []DashboardProject
+	Rows            []sessions.SessionRow
+}
+
+func sessionCount(n int) string {
+	if n == 1 {
+		return "1 session"
 	}
+	return fmt.Sprintf("%d sessions", n)
+}
+
+func dashboardLink(path, status string, page int) string {
+	q := url.Values{}
+	if status != "" {
+		q.Set("status", status)
+	}
+	if page > 1 {
+		q.Set("page", strconv.Itoa(page))
+	}
+	if len(q) == 0 {
+		return path
+	}
+	return path + "?" + q.Encode()
+}
+
+func greeting(name string) string {
+	if name == "" {
+		return "Welcome back"
+	}
+	return "Welcome back, " + name
+}
+
+templ Dashboard(v DashboardView) {
+	@components.AdminLayout("Dashboard", "dashboard") {
+		<div class="dashboard">
+			<div class="dash-layout">
+				<div class="dash-fire" aria-hidden="true">
+					<div class="dash-flames"></div>
+					<div class="dash-flames"></div>
+					<div class="dash-embers">
+						for range 18 {
+							<span></span>
+						}
+					</div>
+				</div>
+				<div class="dash-intro">
+					<h2 id="dash-greeting" data-name={ v.Name }>{ greeting(v.Name) }</h2>
+					<span class="dash-date"></span>
+				</div>
+				@DashboardContent(v)
+				@components.PairDevice("dashboard")
+				<div class="dash-next">Already connected? Start a session in the Mobius app.</div>
+			</div>
+		</div>
+		<script src="/web/assets/gsap.min.js" defer></script>
+		<script src="/web/assets/dashboard.js" defer></script>
+	}
+}
+
+templ DashboardContent(v DashboardView) {
+	<div id="dash-content" hx-get={ dashboardLink("/web/partials/dashboard", v.Status, v.Page) } hx-trigger="dashboard-refresh" hx-swap="outerHTML">
+		if v.Available && len(v.Filters) > 0 && v.Filters[0].Count == 0 {
+			<div class="dash-welcome">
+				<h2>Connect your <span>first device</span></h2>
+				<p class="dash-scan">Scan this code with the Mobius app to pair your phone.</p>
+				<p class="dash-pair-error">Pairing code unavailable. <a href="/web/">Try again</a></p>
+			</div>
+		} else {
+			<section>
+				<header>
+					<h3>Recent sessions</h3>
+					if v.Available {
+						<a href="/web/projects">View all →</a>
+					}
+				</header>
+				if v.Available {
+					<nav class="dash-stats" aria-label="Filter sessions by sandbox status">
+						for _, f := range v.Filters {
+							<a
+								href={ dashboardLink("/web/", f.Key, 1) }
+								if f.Key == v.Status {
+									aria-current="page"
+								}
+							>
+								{ f.Label }
+								<strong>{ strconv.Itoa(f.Count) }</strong>
+							</a>
+						}
+					</nav>
+				}
+				if !v.Available {
+					<p>Session data is unavailable.</p>
+				} else if len(v.Rows) == 0 {
+					<p>No matching sessions. <a href="/web/">Show all sessions</a></p>
+				}
+				for _, row := range v.Rows {
+					<a class="dash-row" href={ row.Href }>
+						<div class="min-w-0">
+							<strong class="block truncate">{ row.Title }</strong>
+							<div class="truncate text-xs text-muted-foreground">
+								{ row.Project }
+								if row.PRNumber > 0 {
+									{ fmt.Sprintf(" · PR #%d", row.PRNumber) }
+								}
+							</div>
+						</div>
+						<span data-state={ row.Status }><i></i>{ row.StatusLabel }</span>
+						<time datetime={ row.ActivityTime }>{ row.Activity }</time>
+					</a>
+				}
+				if v.Page > 1 || v.More {
+					<footer>
+						if v.Page > 1 {
+							<a href={ dashboardLink("/web/", v.Status, v.Page-1) }>← Newer</a>
+						}
+						if v.More {
+							<a class="ml-auto" href={ dashboardLink("/web/", v.Status, v.Page+1) }>Older →</a>
+						}
+					</footer>
+				}
+			</section>
+			if v.Available {
+				<section class="dash-projects">
+					<header><h3>Projects</h3><a href="/web/projects?view=projects">View all →</a></header>
+					if len(v.Projects) == 0 {
+						<p>Create a project in the Mobius app to get started.</p>
+					}
+					<div>
+						for _, p := range v.Projects {
+							<a href={ p.Href }>
+								<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm0 2h18"></path></svg>
+								<span class="truncate">{ p.Name }</span>
+								<span class="dash-project-count">{ sessionCount(p.Count) }</span>
+								if p.Activity != "" {
+									<span class="dash-project-time"><span class="sr-only">Last active </span>{ p.Activity }</span>
+								}
+							</a>
+						}
+					</div>
+				</section>
+			}
+		}
+	</div>
 }

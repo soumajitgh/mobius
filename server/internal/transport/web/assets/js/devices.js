@@ -1,8 +1,7 @@
-// Connected devices page: rename dialog, pair dialog, and polling pause while
+// Connected devices page: rename dialog and polling pause while
 // the tab is hidden or a dialog is open.
 (() => {
   const renameDialog = document.getElementById('rename-device-dialog');
-  const pairDialog = document.getElementById('pair-device-dialog');
 
   if (renameDialog instanceof HTMLDialogElement) {
     const form = renameDialog.querySelector('[data-device-rename-form]');
@@ -36,23 +35,11 @@
     });
   }
 
-  if (pairDialog instanceof HTMLDialogElement) {
-    document.addEventListener('click', event => {
-      if (event.target.closest?.('[data-device-pair-open]')) {
-        pairDialog.showModal();
-        return;
-      }
-      if (event.target.closest?.('[data-device-pair-cancel]') || event.target === pairDialog) {
-        pairDialog.close();
-      }
-    });
-  }
-
   // Pause background activity polling when the tab is hidden or a modal dialog is open.
   document.addEventListener('htmx:beforeRequest', event => {
     const elt = event.detail?.elt;
     if (!(elt instanceof HTMLElement) || !elt.hasAttribute('data-devices-poll')) return;
-    if (document.hidden || renameDialog?.open || pairDialog?.open) {
+    if (document.hidden || renameDialog?.open) {
       event.preventDefault();
     }
   });

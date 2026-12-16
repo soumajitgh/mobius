@@ -25,11 +25,10 @@ func (p pairingAdmin) routes(r chi.Router, limit func(http.Handler) http.Handler
 	r.With(limit).Post("/pairing/refresh", p.refresh)
 }
 
-// withPairing attaches a lazy loader so authenticated admin pages render a
-// sleek QR code at the bottom of the left sidebar.
+// Only pages that render PairDevice need to issue a code.
 func (p pairingAdmin) withPairing(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := components.WithPairing(r.Context(), func(ctx context.Context) *components.SidebarPairing {
+		ctx := components.WithPairing(r.Context(), func(ctx context.Context) *components.Pairing {
 			principal, ok := middleware.Optional(r.WithContext(ctx))
 			if !ok {
 				return nil
@@ -37,7 +36,7 @@ func (p pairingAdmin) withPairing(next http.Handler) http.Handler {
 			view, err := p.buildView(r, principal, false)
 			if err != nil {
 				if p.logger != nil {
-					p.logger.Warnw("build sidebar pairing QR", "error", err)
+					p.logger.Warnw("build pairing QR", "error", err)
 				}
 				return nil
 			}
@@ -52,20 +51,25 @@ func (p pairingAdmin) refresh(w http.ResponseWriter, r *http.Request) {
 	view, err := p.buildView(r, principal, true)
 	if err != nil {
 		if p.logger != nil {
-			p.logger.Warnw("refresh sidebar pairing QR", "error", err)
+			p.logger.Warnw("refresh pairing QR", "error", err)
 		}
 		Error(w, r, http.StatusInternalServerError)
 		return
 	}
-	if r.Header.Get("HX-Request") == "true" {
+	page, destination := "dashboard", "/web/"
+	if r.PostFormValue("page") == "devices" {
+		page, destination = "devices", devicesPath
+	}
+	if isHTMX(r) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_ = components.SidebarPairingCard(*view).Render(r.Context(), w)
+		w.Header().Set("Cache-Control", "no-store")
+		_ = components.PairingCard(*view, page).Render(r.Context(), w)
 		return
 	}
-	redirectAdmin(w, r, "/web/")
+	redirectAdmin(w, r, destination)
 }
 
-func (p pairingAdmin) buildView(r *http.Request, principal identity.Principal, rotate bool) (*components.SidebarPairing, error) {
+func (p pairingAdmin) buildView(r *http.Request, principal identity.Principal, rotate bool) (*components.Pairing, error) {
 	issued, err := p.identity.IssuePairingCode(principal, rotate)
 	if err != nil {
 		return nil, err
@@ -76,7 +80,7 @@ func (p pairingAdmin) buildView(r *http.Request, principal identity.Principal, r
 	if err != nil {
 		return nil, err
 	}
-	return &components.SidebarPairing{
+	return &components.Pairing{
 		Code:      issued.Code,
 		ServerURL: serverURL,
 		QRSVG:     svg,

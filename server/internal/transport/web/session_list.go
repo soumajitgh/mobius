@@ -104,6 +104,10 @@ func (a projectAdmin) navigation(ctx context.Context, owner uuid.UUID) component
 		a.logger.Warnw("list sessions for navigation", "error", err)
 		return components.Navigation{}
 	}
+	return a.navigationFor(entries, names)
+}
+
+func (a projectAdmin) navigationFor(entries []sessionEntry, names map[string]string) components.Navigation {
 	var nav components.Navigation
 	now := time.Now()
 	pinned, recent := splitPinned(entries)
@@ -385,7 +389,10 @@ func (a projectAdmin) projectResults(projects []project.Project, names map[strin
 
 func (a projectAdmin) sessionRow(e sessionEntry, now time.Time) sessionsview.SessionRow {
 	activity, _ := a.Sessions.(sessionActivity)
-	status := sandboxLifecycle(e.Session, activity)
+	return sessionRowWithStatus(e, now, sandboxLifecycle(e.Session, activity))
+}
+
+func sessionRowWithStatus(e sessionEntry, now time.Time, status string) sessionsview.SessionRow {
 	row := sessionsview.SessionRow{
 		ID: e.ID, Title: e.Title, Href: sessionURL(e.ProjectID, e.ID),
 		Status: status, StatusLabel: components.SessionStatusLabel(status), Starred: e.Starred(),
