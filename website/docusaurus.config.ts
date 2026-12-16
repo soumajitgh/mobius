@@ -155,7 +155,10 @@ const config: Config = {
         },
         {
           title: 'Legal',
-          items: [{ label: 'Privacy policy', to: '/legal/privacy' }],
+          items: [
+            { label: 'Privacy policy', to: '/legal/privacy' },
+            { label: 'Terms of service', to: '/legal/terms' },
+          ],
         },
       ],
       copyright: `© ${new Date().getFullYear()} Mobius`,
