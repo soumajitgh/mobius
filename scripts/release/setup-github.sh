@@ -84,14 +84,6 @@ gh api --method "$method" "$path" --input - >/dev/null <<EOF
         "required_review_thread_resolution": false,
         "allowed_merge_methods": ["merge", "rebase"]
       }
-    },
-    {
-      "type": "required_status_checks",
-      "parameters": {
-        "strict_required_status_checks_policy": false,
-        "do_not_enforce_on_create": false,
-        "required_status_checks": [{ "context": "CI passed", "integration_id": 15368 }]
-      }
     }
   ]
 }

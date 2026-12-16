@@ -11,8 +11,8 @@ The server image is `ghcr.io/soumajitgh/mobius`. Each server release also attach
 
 ## How a release moves
 
-1. Merge pull requests to `main`. CI runs on each one. Release Please keeps one release pull request open per component, with the next version and changelog worked out from Conventional Commit subjects under `server/` or `mobile/`. The first release of each is `0.1.0`.
-2. Run **Release beta** from the Actions tab, or `gh workflow run release-beta.yml -f component=server`. It takes the version from that component's open release pull request, refuses a commit on which CI has not passed, and waits for approval on the `beta` environment.
+1. Merge pull requests to `main`. Pull requests run no CI, to save compute; CI runs on each push to `main`. Release Please keeps one release pull request open per component, with the next version and changelog worked out from Conventional Commit subjects under `server/` or `mobile/`. The first release of each is `0.1.0`.
+2. Run **Release beta** from the Actions tab, or `gh workflow run release-beta.yml -f component=server`. It takes the version from that component's open release pull request, refuses a commit on which CI has not passed on `main`, and waits for approval on the `beta` environment.
 3. Test the beta. To fix something, merge the fix and run **Release beta** again for `beta.2`.
 4. Merge the release pull request. Release Please tags the release and creates the GitHub release. The promote job waits for approval on the `production` environment, then promotes the newest beta of that version.
 
@@ -29,7 +29,7 @@ The workflow stamps `mobile/app.json` only in its own checkout. In the repositor
 
 ## GitHub settings
 
-[`setup-github.sh`](../scripts/release/setup-github.sh) creates the settings below. It fills missing values with placeholders and never overwrites existing ones. Run it again with `--enforce` to turn on the `main` ruleset, which requires pull requests and the **CI passed** check.
+[`setup-github.sh`](../scripts/release/setup-github.sh) creates the settings below. It fills missing values with placeholders and never overwrites existing ones. Run it again with `--enforce` to turn on the `main` ruleset, which requires pull requests but no status checks.
 
 | Environment | Variables | Secrets |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ Both environments require your approval and accept only `main`. Self-review is a
 ## One-time setup outside the repository
 
 1. **Sengi**: install the Sengi GitHub App on this repository. Until then, set `RUNNER_X64` to `ubuntu-24.04`, or x64 jobs wait for a runner.
-2. **GitHub App for Release Please**: pull requests made with `GITHUB_TOKEN` do not start workflows, so CI does not run on release pull requests and the ruleset blocks them. Create an app with read and write access to contents and pull requests, install it on this repository, and set `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY`.
+2. **GitHub App for Release Please** (optional): pull requests and tags made with `GITHUB_TOKEN` start no workflows. No workflow runs on pull requests today, so Release Please works without an app. To act as an app, create one with read and write access to contents and pull requests, install it on this repository, and set `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY`.
 3. **Expo**: run `eas init` in `mobile/` to create the EAS project, which records its owner and ID in `app.json`, and store an access token as `EXPO_TOKEN`. Run `eas credentials` once so EAS keeps the Android upload key; the build downloads it.
 4. **Google Play**: create the app, turn on Play App Signing and upload the first app bundle by hand, because the Play API cannot create an app's first release. Create a service account, grant it release access to the app in Play Console, and store its JSON key as `PLAY_SERVICE_ACCOUNT_JSON`. Personal developer accounts created after November 2023 must run a closed test with at least 12 testers for 14 days before Play allows production releases.
 5. **GitHub Container Registry**: after the first server beta, make the `mobius` package public and link it to this repository.
