@@ -3,11 +3,14 @@
     "name": "mobius",
     "slug": "mobius",
     "scheme": "mobius",
-    "version": "0.0.0",
+    "version": "0.1.0",
     "userInterfaceStyle": "dark",
     "icon": "./assets/icon.png",
     "backgroundColor": "#131318",
-    "platforms": ["android", "ios"],
+    "platforms": [
+      "android",
+      "ios"
+    ],
     "ios": {
       "bundleIdentifier": "dev.soumajit.mobius"
     },
