@@ -7,6 +7,7 @@ module.exports = defineConfig([
       "coverage/**",
       ".expo/**",
       "dist/**",
+      "drizzle/**",
       "src/core/api/generated.ts",
       "src/shared/ui/**",
     ],

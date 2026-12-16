@@ -1,7 +1,7 @@
-import * as SQLite from "expo-sqlite";
-import { Platform } from "react-native";
+import { and, eq } from "drizzle-orm";
 
-const DB_NAME = "mobius.db";
+import { appSettings, commandUsage, getDatabase } from "@/core/db";
+
 const FRECENCY_HALF_LIFE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type CommandUsageRecord = {
@@ -13,52 +13,17 @@ export type CommandUsageRecord = {
   lastUsedAt: number;
 };
 
-let dbPromise: Promise<SQLite.SQLiteDatabase | null> | null = null;
 const memoryStore = new Map<string, string>();
 const memoryCommandUsage = new Map<string, CommandUsageRecord>();
 
-async function openDB(): Promise<SQLite.SQLiteDatabase | null> {
-  if (Platform.OS === "web") {
-    return null;
-  }
-  if (!dbPromise) {
-    dbPromise = (async () => {
-      try {
-        const db = await SQLite.openDatabaseAsync(DB_NAME);
-        await db.execAsync(`
-          PRAGMA journal_mode = WAL;
-          CREATE TABLE IF NOT EXISTS app_settings (
-            key TEXT PRIMARY KEY NOT NULL,
-            value TEXT NOT NULL,
-            updated_at INTEGER NOT NULL
-          );
-          CREATE TABLE IF NOT EXISTS command_usage (
-            harness_kind TEXT NOT NULL,
-            project_id TEXT NOT NULL,
-            command_name TEXT NOT NULL,
-            count INTEGER NOT NULL DEFAULT 0,
-            frecency REAL NOT NULL DEFAULT 0,
-            last_used_at INTEGER NOT NULL DEFAULT 0,
-            PRIMARY KEY (harness_kind, project_id, command_name)
-          );
-        `);
-        return db;
-      } catch {
-        return null;
-      }
-    })();
-  }
-  return dbPromise;
-}
-
 export async function loadAllSettings(): Promise<Record<string, string>> {
-  const db = await openDB();
+  const db = await getDatabase();
   if (!db) {
     return Object.fromEntries(memoryStore.entries());
   }
-  const rows = await db.getAllAsync<{ key: string; value: string }>(
-    "SELECT key, value FROM app_settings",
-  );
+  const rows = await db
+    .select({ key: appSettings.key, value: appSettings.value })
+    .from(appSettings);
   const out: Record<string, string> = {};
   for (const row of rows) {
     out[row.key] = row.value;
@@ -68,23 +33,23 @@ export async function loadAllSettings(): Promise<Record<string, string>> {
 
 export async function saveSetting(key: string, value: string): Promise<void> {
   memoryStore.set(key, value);
-  const db = await openDB();
+  const db = await getDatabase();
   if (!db) return;
-  await db.runAsync(
-    `INSERT INTO app_settings (key, value, updated_at)
-     VALUES (?, ?, ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-    key,
-    value,
-    Date.now(),
-  );
+  const now = Date.now();
+  await db
+    .insert(appSettings)
+    .values({ key, value, updatedAt: now })
+    .onConflictDoUpdate({
+      target: appSettings.key,
+      set: { value, updatedAt: now },
+    });
 }
 
 export async function clearAllSettings(): Promise<void> {
   memoryStore.clear();
-  const db = await openDB();
+  const db = await getDatabase();
   if (!db) return;
-  await db.runAsync("DELETE FROM app_settings");
+  await db.delete(appSettings);
 }
 
 function commandUsageKey(
@@ -98,32 +63,23 @@ function commandUsageKey(
 export async function loadCommandUsage(
   harnessKind: string,
 ): Promise<CommandUsageRecord[]> {
-  const db = await openDB();
+  const db = await getDatabase();
   if (!db) {
     return Array.from(memoryCommandUsage.values()).filter(
       (r) => r.harnessKind === harnessKind,
     );
   }
-  const rows = await db.getAllAsync<{
-    harness_kind: string;
-    project_id: string;
-    command_name: string;
-    count: number;
-    frecency: number;
-    last_used_at: number;
-  }>(
-    `SELECT harness_kind, project_id, command_name, count, frecency, last_used_at
-     FROM command_usage WHERE harness_kind = ?`,
-    harnessKind,
-  );
-  return rows.map((r) => ({
-    harnessKind: r.harness_kind,
-    projectId: r.project_id,
-    commandName: r.command_name,
-    count: r.count,
-    frecency: r.frecency,
-    lastUsedAt: r.last_used_at,
-  }));
+  return db
+    .select({
+      harnessKind: commandUsage.harnessKind,
+      projectId: commandUsage.projectId,
+      commandName: commandUsage.commandName,
+      count: commandUsage.count,
+      frecency: commandUsage.frecency,
+      lastUsedAt: commandUsage.lastUsedAt,
+    })
+    .from(commandUsage)
+    .where(eq(commandUsage.harnessKind, harnessKind));
 }
 
 export async function recordCommandUsage(
@@ -133,20 +89,24 @@ export async function recordCommandUsage(
   now = Date.now(),
 ): Promise<CommandUsageRecord> {
   const key = commandUsageKey(harnessKind, projectId, commandName);
-  const db = await openDB();
+  const db = await getDatabase();
   let prev = memoryCommandUsage.get(key);
   if (db) {
-    const row = await db.getFirstAsync<{
-      count: number;
-      frecency: number;
-      last_used_at: number;
-    }>(
-      `SELECT count, frecency, last_used_at FROM command_usage
-       WHERE harness_kind = ? AND project_id = ? AND command_name = ?`,
-      harnessKind,
-      projectId,
-      commandName,
-    );
+    const [row] = await db
+      .select({
+        count: commandUsage.count,
+        frecency: commandUsage.frecency,
+        lastUsedAt: commandUsage.lastUsedAt,
+      })
+      .from(commandUsage)
+      .where(
+        and(
+          eq(commandUsage.harnessKind, harnessKind),
+          eq(commandUsage.projectId, projectId),
+          eq(commandUsage.commandName, commandName),
+        ),
+      )
+      .limit(1);
     if (row) {
       prev = {
         harnessKind,
@@ -154,7 +114,7 @@ export async function recordCommandUsage(
         commandName,
         count: row.count,
         frecency: row.frecency,
-        lastUsedAt: row.last_used_at,
+        lastUsedAt: row.lastUsedAt,
       };
     }
   }
@@ -172,18 +132,28 @@ export async function recordCommandUsage(
   };
   memoryCommandUsage.set(key, next);
   if (db) {
-    await db.runAsync(
-      `INSERT INTO command_usage (harness_kind, project_id, command_name, count, frecency, last_used_at)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(harness_kind, project_id, command_name)
-       DO UPDATE SET count = excluded.count, frecency = excluded.frecency, last_used_at = excluded.last_used_at`,
-      next.harnessKind,
-      next.projectId,
-      next.commandName,
-      next.count,
-      next.frecency,
-      next.lastUsedAt,
-    );
+    await db
+      .insert(commandUsage)
+      .values({
+        harnessKind: next.harnessKind,
+        projectId: next.projectId,
+        commandName: next.commandName,
+        count: next.count,
+        frecency: next.frecency,
+        lastUsedAt: next.lastUsedAt,
+      })
+      .onConflictDoUpdate({
+        target: [
+          commandUsage.harnessKind,
+          commandUsage.projectId,
+          commandUsage.commandName,
+        ],
+        set: {
+          count: next.count,
+          frecency: next.frecency,
+          lastUsedAt: next.lastUsedAt,
+        },
+      });
   }
   return next;
 }
