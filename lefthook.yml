@@ -1,0 +1,4 @@
+commit-msg:
+  commands:
+    conventional-commit:
+      run: bash scripts/check-commits.sh --message-file {1}
