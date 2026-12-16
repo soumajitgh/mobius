@@ -28,9 +28,33 @@
   padding-inline: clamp(1rem, 2.5vw, 2.5rem);
 }
 
-/* Basecoat already ships the neutral palette. Match the default shadcn dark accents. */
+/* Keep shared colors aligned with mobile/src/core/theme/tokens.ts. */
 .dark {
-  --accent: oklch(0.269 0 0);
+  --background: #131318;
+  --foreground: #fff8e8;
+  --card: #1e1e26;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: #ff825f;
+  --primary-foreground: var(--background);
+  --secondary: #2c2c36;
+  --secondary-foreground: var(--foreground);
+  --muted: var(--secondary);
+  --muted-foreground: #b1afbc;
+  --accent: #34333e;
+  --accent-foreground: var(--foreground);
+  --destructive: #ff737e;
+  --border: #383741;
+  --input: #54525f;
+  --ring: var(--primary);
+  --sidebar: #19191f;
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: #392821;
+  --sidebar-accent-foreground: var(--primary);
+  --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
   --star: oklch(0.84 0.17 85);
   /* Basecoat draws these from data: URIs, which the Content-Security-Policy
@@ -108,7 +132,7 @@
   }
 
   .admin-brand {
-    @apply inline-flex h-8 items-center rounded-sm text-[1.375rem] leading-none font-bold tracking-[-0.065em] focus-visible:outline-2 focus-visible:outline-offset-2;
+    @apply inline-flex h-8 items-center rounded-sm text-[1.375rem] leading-none font-extrabold tracking-[-0.048em] focus-visible:outline-2 focus-visible:outline-offset-2;
     outline-color: var(--sidebar-ring);
   }
 
@@ -1465,7 +1489,7 @@
 
   .terminal {
     @apply relative flex min-h-0 flex-1 flex-col;
-    background: #0a0a0a;
+    background: var(--background);
   }
 
   /* Flush tabs, as in an editor: square segments that fill the bar, split
@@ -1497,7 +1521,7 @@
 
   .terminal-tab[data-active] {
     @apply z-[1] text-foreground;
-    background: #0a0a0a;
+    background: var(--background);
   }
 
   /* A line across the top marks the focused shell; a fainter one marks the
@@ -3185,14 +3209,14 @@
   }
 
   .pr-action-primary {
-    @apply bg-foreground text-background hover:bg-foreground/90;
+    @apply bg-primary text-primary-foreground hover:bg-primary/90;
   }
 }
 
 .dark {
-  --status-ready: oklch(0.72 0.16 152);
-  --status-building: oklch(0.72 0.14 245);
-  --status-queued: oklch(0.8 0.14 80);
+  --status-ready: #d1f98d;
+  --status-building: #9edfff;
+  --status-queued: #c4b3ff;
 
   /* Chart series, validated for color-vision deficiency on the card surface.
      Slots are assigned in this order; slot 0 is the neutral "other". */
@@ -3205,9 +3229,9 @@
   --series-6: #0aac23;
   --series-7: #9887ef;
   --series-8: #eb6263;
-  --chart-grid: #262626;
-  --chart-axis: #474747;
-  --chart-ink-2: #9c9c9c;
+  --chart-grid: var(--border);
+  --chart-axis: var(--input);
+  --chart-ink-2: var(--muted-foreground);
   --level-warning: var(--status-queued);
   --level-critical: var(--destructive);
 }

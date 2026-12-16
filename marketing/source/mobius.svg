@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Mobius">
+  <g transform="translate(42 0) skewX(-9)">
+    <path fill="#ff825f" d="M90 364V246C90 180 133 140 194 140C221 140 243 149 256 166C271 149 293 140 319 140C380 140 422 180 422 246V274H348V242C348 218 338 206 319 206C301 206 293 220 293 242V327L256 364H219V242C219 218 210 206 193 206C174 206 164 218 164 242V327L127 364Z"/>
+    <path fill="#d1f98d" d="M348 290H422V364H348Z"/>
+  </g>
+</svg>

@@ -3,6 +3,7 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useState, useSyncExternalStore } from "react";
 import { Pressable, View } from "react-native";
 
+import { themeColors } from "@/core/theme/tokens";
 import { Text } from "@/shared/ui/text";
 
 export function ListNotice({
@@ -96,7 +97,7 @@ export function PageGradient() {
         right: 0,
         top: 0,
         height: 126,
-        backgroundImage: "linear-gradient(178deg, #1e1e24, #10111400)",
+        backgroundImage: `linear-gradient(178deg, ${themeColors.card}, ${themeColors.background}00)`,
       }}
     />
   );

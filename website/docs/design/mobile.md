@@ -28,6 +28,8 @@ Use the four main tabs for switching destinations. On detail screens, preserve a
 
 ## Visual language
 
+Use `BrandLogo` on the pairing screen. It renders the lowercase `mobius` wordmark in Geist ExtraBold with the same spacing as the [dashboard wordmark](web.md#wordmark-and-colors). Reserve the standalone **m** for the app icon.
+
 Use the semantic colors and Geist families in `mobile/src/core/theme/tokens.ts`. Keep native props and `mobile/global.css` aligned. The measurements below use React Native layout units and allow text to scale.
 
 | Element | Starting point |
