@@ -15,12 +15,14 @@ Mobius limits request rates to protect sign-in from guessing and to keep a small
 
 | Requests | Keyed by | Sustained rate | Burst |
 | --- | --- | --- | --- |
-| `POST` operations, including sign-in, pairing and refresh | Client IP address | 1 request every 5 seconds | 10 |
-| Monitoring reads | Account (IP address before sign-in) | 5 requests per second | 30 |
+| Unauthenticated auth `POST` operations: onboarding, sign-in and pairing | Client IP address | 1 request every 5 seconds | 10 |
+| Token refresh (`POST /api/v1/auth/refresh`) | Client IP address | 1 request per second | 10 |
+| Authenticated mutating operations (`POST`, `PUT`, `PATCH`, `DELETE`) | Account | 2 requests per second | 20 |
+| Authenticated read operations (`GET`, including monitoring) | Account | 5 requests per second | 30 |
 
 Each limit also has a server-wide cap. These values are server defaults, not part of the contract, and may change. Design clients to handle `429` from any operation.
 
-Limits use the direct peer address. Clients behind the same reverse proxy, or the same NAT, share one bucket.
+IP-keyed limits use the direct peer address unless the peer is inside the server's configured trusted proxy CIDR (`MOBIUS_TRUSTED_PROXY`), in which case the server reads the left-most client IP from `X-Forwarded-For`. Clients behind an untrusted proxy or the same NAT share one bucket.
 
 ## Handling `429`
 

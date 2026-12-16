@@ -149,6 +149,13 @@ func (ps *pairingStore) revokeSession(session uuid.UUID) {
 	}
 }
 
+func (ps *pairingStore) clear() {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	clear(ps.byDigest)
+	clear(ps.bySession)
+}
+
 func generatePairingCode() (string, error) {
 	limit := big.NewInt(int64(len(pairingAlphabet)))
 	var b strings.Builder
@@ -245,21 +252,13 @@ func (s *Service) RedeemPairingCode(ctx context.Context, rawCode, agent, ip stri
 	return s.pair(Principal{creds.Account, sid}, token)
 }
 
-type ownerLookup interface {
-	Owner(context.Context) (Account, error)
-}
-
 // DevAutolink opens a session for the sole owner account without a pairing
 // code. Callers must only invoke this in development when MOBIUS_DEV_AUTOLINK
 // is explicitly enabled.
 func (s *Service) DevAutolink(ctx context.Context, agent, ip string) (pair Pair, err error) {
 	defer func() { s.log.Infow("dev autolink attempt", "success", err == nil, "ip", ip) }()
 
-	lookup, ok := s.repo.(ownerLookup)
-	if !ok {
-		return Pair{}, ErrDenied
-	}
-	account, err := lookup.Owner(ctx)
+	account, err := s.repo.Owner(ctx)
 	if err != nil {
 		if errors.Is(err, ErrMissing) {
 			return Pair{}, ErrDenied

@@ -122,7 +122,7 @@ func forms(r chi.Router, s *identity.Service, limit func(http.Handler) http.Hand
 				values["email"] = strings.TrimSpace(v.Get("email"))
 				var e error
 				if on {
-					e = s.Bootstrap(r.Context(), identity.BootstrapInput{
+					_, e = s.Bootstrap(r.Context(), identity.BootstrapInput{
 						Name:         v.Get("name"),
 						Email:        v.Get("email"),
 						Password:     v.Get("password"),

@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"net/http"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -34,14 +33,30 @@ type SessionConversation interface {
 	ReplyPermission(ctx context.Context, id, item, option string) error
 }
 
-// sessionActivity reports live sandbox and turn state.
+// SessionTaskQueue is the follow-up task queue surface of session.Manager.
+type SessionTaskQueue interface {
+	TaskBoard(ctx context.Context, owner uuid.UUID) (session.TaskBoard, error)
+	TaskMode(ctx context.Context, owner uuid.UUID) (string, error)
+	EnqueueTask(ctx context.Context, owner uuid.UUID, sessionID, prompt, requestID string) (session.Task, error)
+	CancelTask(ctx context.Context, owner uuid.UUID, taskID string) error
+	SetTaskMode(ctx context.Context, owner uuid.UUID, mode string) error
+}
+
+// SessionHarnessPrefs reads and writes the account's default session harness.
+type SessionHarnessPrefs interface {
+	DefaultHarness(ctx context.Context, owner uuid.UUID) (string, error)
+	SetDefaultHarness(ctx context.Context, owner uuid.UUID, kind string) error
+}
+
 type sessionActivity interface {
 	Running(id string) bool
 	Live(id string) bool
 }
 
-// sessionBrowser reports whether a session's browser runs and shows it to
-// viewers.
+type turnTracker interface {
+	Running(id string) bool
+}
+
 type sessionBrowser interface {
 	BrowserRunning(id string) bool
 	AttachBrowser(ctx context.Context, id string, mode session.BrowserMode) (session.BrowserViewer, error)
@@ -91,17 +106,14 @@ type sessionGitHistoryReader interface {
 	GitHistory(ctx context.Context, id string) (dirty bool, commits []session.GitCommit, err error)
 }
 
-// SessionDependencies bundles the services used by the first-class Sessions API.
+// SessionDependencies bundles the services used by the Sessions and Tasks APIs.
 type SessionDependencies struct {
 	Projects      ProjectManager
 	Sessions      ProjectSessions
 	Conversations SessionConversation
 	LLM           *llm.Service
-	// Profile picks the LLM profile of a new session on the harness kind
-	// when the server has no LLM service.
-	Profile func(ctx context.Context, owner uuid.UUID, harness string) (string, error)
-	Git     *gitprovider.Service
-	Monitor interface {
+	Git           *gitprovider.Service
+	Monitor       interface {
 		Touch()
 		Session(string, time.Duration, int64) metrics.SessionSeries
 	}
@@ -110,79 +122,49 @@ type SessionDependencies struct {
 	Logger   *zap.SugaredLogger
 }
 
-// SessionRoutes mounts the standard-timeout Sessions REST routes.
-func SessionRoutes(
-	r chi.Router,
-	deps SessionDependencies,
-	auth, limit, readLimit func(http.Handler) http.Handler,
-) {
+// SessionRoutes mounts all authenticated Sessions and Tasks REST routes onto
+// the caller's pre-authenticated fast and slow read/write router groups.
+func SessionRoutes(reads, writes, slowReads, slowWrites chi.Router, deps SessionDependencies) {
 	if deps.Sessions == nil {
 		return
 	}
 	h := newSessionHandlers(deps)
-	protected := r.With(auth)
-	reads, writes := protected, protected
-	if readLimit != nil {
-		reads = reads.With(readLimit)
-	}
-	if limit != nil {
-		writes = writes.With(limit)
-	}
 
-	if q, ok := deps.Sessions.(taskQueue); ok {
-		h.taskRoutes(reads, writes, q)
-	}
+	// Fast reads (10s timeout + ReadLimit)
 	reads.Get(sessionsPath, h.list)
-	writes.Post(sessionsPath, h.create)
 	reads.Get(sessionsPath+"/{sessionId}", h.get)
-	protected.Patch(sessionsPath+"/{sessionId}", h.update)
-	protected.Delete(sessionsPath+"/{sessionId}", h.delete)
-	writes.Post(sessionsPath+"/{sessionId}/start", h.start)
 	reads.Get(sessionsPath+"/{sessionId}/events", h.listEvents)
 	reads.Get(sessionsPath+"/{sessionId}/commands", h.listCommands)
 	reads.Get(sessionsPath+"/{sessionId}/attachments/{attachmentId}", h.getAttachment)
+	reads.Get(sessionsPath+"/{sessionId}/metrics", h.metrics)
+
+	// Fast writes (10s timeout + WriteLimit)
+	writes.Post(sessionsPath, h.create)
+	writes.Patch(sessionsPath+"/{sessionId}", h.update)
+	writes.Delete(sessionsPath+"/{sessionId}", h.delete)
+	writes.Post(sessionsPath+"/{sessionId}/start", h.start)
 	writes.Post(sessionsPath+"/{sessionId}/messages", h.sendMessage)
-	protected.Post(sessionsPath+"/{sessionId}/cancel", h.cancelTurn)
-	protected.Post(sessionsPath+"/{sessionId}/permissions/{itemId}", h.replyPermission)
+	writes.Post(sessionsPath+"/{sessionId}/cancel", h.cancelTurn)
+	writes.Post(sessionsPath+"/{sessionId}/permissions/{itemId}", h.replyPermission)
 	writes.Post(sessionsPath+"/{sessionId}/pull-request", h.submitPR)
 	writes.Post(sessionsPath+"/{sessionId}/push", h.pushBranch)
-	reads.Get(sessionsPath+"/{sessionId}/metrics", h.metrics)
-	if _, ok := deps.Sessions.(harnessPreferences); ok {
-		reads.Get(harnessDefaultPath, h.getDefaultHarness)
-		protected.Put(harnessDefaultPath, h.setDefaultHarness)
-	}
+
+	// Slow reads (30s timeout + ReadLimit)
+	slowReads.Get(sessionsPath+"/{sessionId}/changes", h.changes)
+	slowReads.Get(sessionsPath+"/{sessionId}/files", h.listFiles)
+	slowReads.Get(sessionsPath+"/{sessionId}/pull-request", h.getPR)
+
+	// Slow writes (30s timeout + WriteLimit)
+	slowWrites.Post(sessionsPath+"/{sessionId}/attachments", h.uploadAttachment)
+	slowWrites.Post(sessionsPath+"/{sessionId}/pull-request/draft", h.draftPR)
+	slowWrites.Post(sessionsPath+"/{sessionId}/pull-request/sync", h.syncPR)
+
+	// Tasks (10s timeout + ReadLimit/WriteLimit)
+	h.taskRoutes(reads, writes)
 }
 
-// SessionLongRoutes mounts session endpoints that run Git diffs, GitHub calls,
-// or LLM draft generation and need a longer request timeout (e.g. 30s).
-func SessionLongRoutes(
-	r chi.Router,
-	deps SessionDependencies,
-	auth, limit, readLimit func(http.Handler) http.Handler,
-) {
-	if deps.Sessions == nil {
-		return
-	}
-	h := newSessionHandlers(deps)
-	protected := r.With(auth)
-	reads, writes := protected, protected
-	if readLimit != nil {
-		reads = reads.With(readLimit)
-	}
-	if limit != nil {
-		writes = writes.With(limit)
-	}
-
-	reads.Get(sessionsPath+"/{sessionId}/changes", h.changes)
-	reads.Get(sessionsPath+"/{sessionId}/files", h.listFiles)
-	writes.Post(sessionsPath+"/{sessionId}/attachments", h.uploadAttachment)
-	reads.Get(sessionsPath+"/{sessionId}/pull-request", h.getPR)
-	writes.Post(sessionsPath+"/{sessionId}/pull-request/draft", h.draftPR)
-	writes.Post(sessionsPath+"/{sessionId}/pull-request/sync", h.syncPR)
-}
-
-// SessionStreamRoutes mounts the long-lived WebSocket session stream outside
-// HTTP timeout and compression middleware.
+// SessionStreamRoutes mounts the long-lived WebSocket session and browser
+// streams outside HTTP timeout and compression middleware.
 func SessionStreamRoutes(r chi.Router, deps SessionDependencies) {
 	if deps.Sessions == nil {
 		return
@@ -194,8 +176,43 @@ func SessionStreamRoutes(r chi.Router, deps SessionDependencies) {
 
 type sessionHandlers struct {
 	SessionDependencies
+	activity    sessionActivity
+	turns       turnTracker
+	browser     sessionBrowser
+	starter     sessionStarter
+	renamer     sessionRenamer
+	starrer     sessionStarrer
+	changesRead sessionChangesReader
+	msgSender   sessionMessageSender
+	cmdsRead    sessionCommandsReader
+	filesRead   sessionFilesReader
+	attachments sessionAttachmentStore
+	pr          sessionPRService
+	gitHistory  sessionGitHistoryReader
+	harness     SessionHarnessPrefs
+	tasks       SessionTaskQueue
 }
 
 func newSessionHandlers(deps SessionDependencies) sessionHandlers {
-	return sessionHandlers{SessionDependencies: deps}
+	h := sessionHandlers{SessionDependencies: deps}
+	if deps.Sessions != nil {
+		h.activity, _ = deps.Sessions.(sessionActivity)
+		h.turns, _ = deps.Sessions.(turnTracker)
+		h.browser, _ = deps.Sessions.(sessionBrowser)
+		h.starter, _ = deps.Sessions.(sessionStarter)
+		h.renamer, _ = deps.Sessions.(sessionRenamer)
+		h.starrer, _ = deps.Sessions.(sessionStarrer)
+		h.changesRead, _ = deps.Sessions.(sessionChangesReader)
+		h.filesRead, _ = deps.Sessions.(sessionFilesReader)
+		h.attachments, _ = deps.Sessions.(sessionAttachmentStore)
+		h.pr, _ = deps.Sessions.(sessionPRService)
+		h.gitHistory, _ = deps.Sessions.(sessionGitHistoryReader)
+		h.harness, _ = deps.Sessions.(SessionHarnessPrefs)
+		h.tasks, _ = deps.Sessions.(SessionTaskQueue)
+	}
+	if deps.Conversations != nil {
+		h.msgSender, _ = deps.Conversations.(sessionMessageSender)
+		h.cmdsRead, _ = deps.Conversations.(sessionCommandsReader)
+	}
+	return h
 }

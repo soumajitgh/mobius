@@ -21,7 +21,7 @@ import { useProjectSessions, type ProjectSession } from "@/features/projects";
 
 export type TaskTarget = Pick<
   ProjectSession,
-  "id" | "title" | "project_name" | "harness_kind"
+  "id" | "title" | "project_name" | "harness"
 >;
 
 function SessionPicker({ choose }: { choose: (s: TaskTarget) => void }) {
@@ -47,7 +47,11 @@ function SessionPicker({ choose }: { choose: (s: TaskTarget) => void }) {
         data={result.sessions}
         keyExtractor={(s) => s.id}
         renderItem={({ item }) => {
-          const available = item.status === "ready" && !!item.profile_id;
+          const ready =
+            item.lifecycle === "live" ||
+            item.lifecycle === "idle" ||
+            item.lifecycle === "working";
+          const available = ready && !!item.profile_id;
           return (
             <Pressable
               accessibilityRole="button"
@@ -61,12 +65,12 @@ function SessionPicker({ choose }: { choose: (s: TaskTarget) => void }) {
               <Text className="text-[13px] text-muted-foreground">
                 {[
                   item.project_name,
-                  item.harness_kind,
-                  item.status !== "ready"
-                    ? item.status
+                  item.harness,
+                  !ready
+                    ? item.lifecycle
                     : !item.profile_id
                       ? "Choose a model first"
-                      : item.busy
+                      : item.lifecycle === "working"
                         ? "Working"
                         : "",
                 ]
@@ -194,7 +198,7 @@ export function TaskComposer({
                 {target?.title || "New session"}
               </Text>
               <Text className="text-[13px] text-muted-foreground">
-                {[target?.project_name, target?.harness_kind]
+                {[target?.project_name, target?.harness]
                   .filter(Boolean)
                   .join(" · ")}
               </Text>

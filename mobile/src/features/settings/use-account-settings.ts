@@ -58,7 +58,7 @@ export function useSetDefaultGitProvider() {
   });
 }
 
-/** Messages for the validation codes PATCH /auth/me returns per field. */
+/** Messages for the validation codes PATCH /account returns per field. */
 const fieldMessages: Record<string, string> = {
   email: "Enter a valid email address.",
   max: "This is too long.",

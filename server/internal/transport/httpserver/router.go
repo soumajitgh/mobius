@@ -21,6 +21,16 @@ import (
 	"go.uber.org/zap"
 )
 
+var allowedMethods = []string{
+	http.MethodGet,
+	http.MethodHead,
+	http.MethodPost,
+	http.MethodPut,
+	http.MethodPatch,
+	http.MethodDelete,
+	http.MethodOptions,
+}
+
 func Router(ctx context.Context, service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects web.Projects, monitor web.Monitor, cfg config.Config, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
@@ -54,7 +64,7 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 		routeError(w, req, http.StatusNotFound, "not_found")
 	})
 	r.MethodNotAllowed(func(w http.ResponseWriter, req *http.Request) {
-		for _, method := range []string{http.MethodGet, http.MethodHead} {
+		for _, method := range allowedMethods {
 			if r.Match(chi.NewRouteContext(), method, req.URL.Path) {
 				w.Header().Add("Allow", method)
 			}
@@ -62,73 +72,102 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 		routeError(w, req, http.StatusMethodNotAllowed, "method_not_allowed")
 	})
 
-	limit := identitymw.Limit()
+	authLimit := identitymw.AuthLimit()
+	refreshLimit := identitymw.RefreshLimit()
+	writeLimit := identitymw.WriteLimit()
 	readLimit := identitymw.ReadLimit()
+
 	r.Use(identitymw.Transport(cfg))
-	bearer := func(next http.Handler) http.Handler {
-		return identitymw.Initialized(identityService)(identitymw.Bearer(identityService)(next))
-	}
-	sessionDeps := api.SessionDependencies{
-		Projects:      projects.Manager,
-		Sessions:      projects.Sessions,
-		Conversations: projects.Conversations,
-		LLM:           llmService,
-		Profile:       web.DefaultSessionProfile(llmService),
-		Git:           gitService,
-		Monitor:       monitor,
-		Identity:      identityService,
-		Stopping:      ctx,
-		Logger:        logger,
-	}
-	r.Group(func(ordinary chi.Router) {
-		ordinary.Use(middleware.Timeout(10 * time.Second))
-		ordinary.Use(identitymw.APISecurity)
-		ordinary.Use(middleware.Compress(5, "application/json", "application/problem+json"))
-		redirect := func(w http.ResponseWriter, req *http.Request) {
-			http.Redirect(w, req, "/web/", http.StatusTemporaryRedirect)
-		}
-		ordinary.Get("/", redirect)
-		ordinary.Get("/settings", func(w http.ResponseWriter, req *http.Request) {
-			http.Redirect(w, req, "/web/settings", http.StatusTemporaryRedirect)
-		})
-		api.Identity(ordinary, identityService, limit)
+
+	fast := r.With(
+		middleware.Timeout(10*time.Second),
+		identitymw.APISecurity,
+		middleware.Compress(5, "application/json", "application/problem+json"),
+	)
+	slow := r.With(
+		middleware.Timeout(30*time.Second),
+		identitymw.APISecurity,
+		middleware.Compress(5, "application/json", "application/problem+json"),
+	)
+
+	fast.Get("/", func(w http.ResponseWriter, req *http.Request) {
+		http.Redirect(w, req, "/web/", http.StatusTemporaryRedirect)
+	})
+	fast.Get("/settings", func(w http.ResponseWriter, req *http.Request) {
+		http.Redirect(w, req, "/web/settings", http.StatusTemporaryRedirect)
+	})
+
+	// Public probes and system journal endpoints.
+	api.SystemRoutes(fast, service, journal)
+
+	if identityService != nil {
+		onboardingLimited := fast.With(authLimit)
+		initialized := fast.With(identitymw.Initialized(identityService))
+		authLimited := initialized.With(authLimit)
+		refreshLimited := initialized.With(refreshLimit)
+
+		api.AuthPublicRoutes(fast, onboardingLimited, authLimited, refreshLimited, identityService)
 		if !cfg.Production && cfg.DevAutolink {
 			logger.Warn("MOBIUS_DEV_AUTOLINK is enabled; mobile dev clients can pair automatically without a QR code")
-			api.DevAutolink(ordinary, identityService, limit)
+			api.DevAutolink(authLimited, identityService)
 		}
-		if llmService != nil {
-			api.AgentCredentials(ordinary, llmService, identityService, limit)
+
+		fastAuthed := initialized.With(identitymw.Bearer(identityService))
+		fastReads := fastAuthed.With(readLimit)
+		fastWrites := fastAuthed.With(writeLimit)
+
+		slowAuthed := slow.With(
+			identitymw.Initialized(identityService),
+			identitymw.Bearer(identityService),
+		)
+		slowReads := slowAuthed.With(readLimit)
+		slowWrites := slowAuthed.With(writeLimit)
+
+		var gitAPI api.GitService
+		if gitService != nil {
+			gitAPI = gitService
 		}
-		if identityService != nil {
-			if llmService != nil {
-				api.LLMProfileRoutes(ordinary, llmService, bearer, readLimit, logger)
+
+		prefsDeps := api.PreferencesDependencies{
+			LLM:    llmService,
+			Git:    gitAPI,
+			Logger: logger,
+		}
+		if projects.Sessions != nil {
+			if h, ok := projects.Sessions.(api.SessionHarnessPrefs); ok {
+				prefsDeps.Harness = h
 			}
-			api.MonitoringRoutes(ordinary, service, monitor, projects.Manager, projects.Sessions, bearer, readLimit, logger)
-			if projects.Manager != nil {
-				api.ProjectRoutes(ordinary, projects.Manager, projects.Sessions, projects.Images, web.DefaultSessionProfile(llmService), bearer, limit, readLimit, logger)
-			}
-			if projects.Sessions != nil {
-				api.SessionRoutes(ordinary, sessionDeps, bearer, limit, readLimit)
-			}
-			if gitService != nil {
-				api.GitRoutes(ordinary, gitService, bearer, readLimit, logger)
+			if t, ok := projects.Sessions.(api.SessionTaskQueue); ok {
+				prefsDeps.Tasks = t
 			}
 		}
-		api.HandlerWithOptions(api.New(service, journal), api.ChiServerOptions{
-			BaseRouter: ordinary, ErrorHandlerFunc: api.InvalidParams,
-		})
-	})
-	if identityService != nil && projects.Sessions != nil {
-		r.Group(func(longAPI chi.Router) {
-			longAPI.Use(middleware.Timeout(30 * time.Second))
-			longAPI.Use(identitymw.APISecurity)
-			longAPI.Use(middleware.Compress(5, "application/json", "application/problem+json"))
-			api.SessionLongRoutes(longAPI, sessionDeps, bearer, limit, readLimit)
-		})
-		api.SessionStreamRoutes(r, sessionDeps)
+
+		sessionDeps := api.SessionDependencies{
+			Projects:      projects.Manager,
+			Sessions:      projects.Sessions,
+			Conversations: projects.Conversations,
+			LLM:           llmService,
+			Git:           gitService,
+			Monitor:       monitor,
+			Identity:      identityService,
+			Stopping:      ctx,
+			Logger:        logger,
+		}
+
+		api.AccountRoutes(fastReads, fastWrites, identityService, prefsDeps)
+		api.MonitoringRoutes(fastReads, service, monitor, projects.Manager, projects.Sessions, logger)
+		api.AgentCredentialRoutes(fastReads, fastWrites, slowWrites, llmService)
+		api.LLMProfileRoutes(slowReads, fastWrites, llmService, logger)
+		api.GitRoutes(fastReads, slowReads, gitAPI, logger)
+		api.ProjectRoutes(fastReads, fastWrites, slowWrites, projects.Manager, projects.Sessions, projects.Images, logger)
+		api.SessionRoutes(fastReads, fastWrites, slowReads, slowWrites, sessionDeps)
+		if projects.Sessions != nil {
+			api.SessionStreamRoutes(r, sessionDeps)
+		}
 	}
+
 	// The dashboard bounds its own requests: session event streams stay open.
-	r.Mount("/web", web.Routes(ctx, service, identityService, llmService, gitService, projects, monitor, limit, logger))
+	r.Mount("/web", web.Routes(ctx, service, identityService, llmService, gitService, projects, monitor, authLimit, logger))
 	r.Get("/api/v1/system/stream", stream.ServeHTTP)
 	return r
 }

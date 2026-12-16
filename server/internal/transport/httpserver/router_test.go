@@ -1,21 +1,36 @@
 package httpserver
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/server/internal/integrations/gitprovider"
+	"github.com/soumajitgh/mobius/server/internal/integrations/llm"
+	"github.com/soumajitgh/mobius/server/internal/integrations/llm/filestore"
+	"github.com/soumajitgh/mobius/server/internal/modules/identity"
+	identitysqlite "github.com/soumajitgh/mobius/server/internal/modules/identity/sqlite"
+	"github.com/soumajitgh/mobius/server/internal/modules/project"
+	"github.com/soumajitgh/mobius/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/server/internal/modules/system"
 	"github.com/soumajitgh/mobius/server/internal/platform/config"
+	"github.com/soumajitgh/mobius/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/server/internal/platform/event"
 	"github.com/soumajitgh/mobius/server/internal/transport/api"
 	"github.com/soumajitgh/mobius/server/internal/transport/web"
+	"github.com/soumajitgh/mobius/server/migrations"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
+	"gopkg.in/yaml.v3"
 )
 
 func TestRouterLogsReadableDevRequests(t *testing.T) {
@@ -70,5 +85,130 @@ func TestRouterLogsProductionFormat(t *testing.T) {
 	msg := entries[0].Message
 	if !strings.HasPrefix(msg, "HTTP request request_id=") || !strings.Contains(msg, `method="GET" route="/healthz" status=200`) {
 		t.Fatalf("unexpected production HTTP log: %q", msg)
+	}
+}
+
+type contractSessionStub struct{}
+
+func (contractSessionStub) Create(context.Context, session.CreateRequest) (*session.Session, error) {
+	return nil, session.ErrNotFound
+}
+func (contractSessionStub) Start(context.Context, string) error { return nil }
+func (contractSessionStub) Get(context.Context, string) (*session.Session, error) {
+	return nil, session.ErrNotFound
+}
+func (contractSessionStub) List(context.Context, string) ([]session.Session, error) { return nil, nil }
+func (contractSessionStub) Delete(context.Context, string) error                    { return nil }
+func (contractSessionStub) TaskBoard(context.Context, uuid.UUID) (session.TaskBoard, error) {
+	return session.TaskBoard{}, nil
+}
+func (contractSessionStub) TaskMode(context.Context, uuid.UUID) (string, error) { return "auto", nil }
+func (contractSessionStub) EnqueueTask(context.Context, uuid.UUID, string, string, string) (session.Task, error) {
+	return session.Task{}, nil
+}
+func (contractSessionStub) CancelTask(context.Context, uuid.UUID, string) error  { return nil }
+func (contractSessionStub) SetTaskMode(context.Context, uuid.UUID, string) error { return nil }
+
+// TestRouterMatchesOpenAPIContract guarantees 1:1 parity between the registered
+// Chi routes and contract/openapi.yaml (plus the 3 documented WebSockets).
+func TestRouterMatchesOpenAPIContract(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	db, err := database.OpenSQLite(ctx, filepath.Join(dir, "mobius.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Pool.Close()
+	mig, err := migrations.Provider(db.Pool, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mig.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	log := zap.NewNop().Sugar()
+	key := make([]byte, 32)
+	idSvc := identity.New(identitysqlite.New(db.DB), key, log)
+	llmStore, err := filestore.New(filepath.Join(dir, "llm.json"), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	llmSvc := llm.NewService(llmStore, nil, nil)
+	gitSvc, err := gitprovider.New(db.DB, key, gitprovider.NewRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	projMgr, err := project.New(ctx, db.DB, filepath.Join(dir, "projects"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal := event.New(16)
+	sysSvc := system.New(journal, time.Now)
+	_ = sysSvc.Start()
+
+	handler := Router(ctx, sysSvc, journal, NewStream(journal, api.WriteProblem), idSvc, llmSvc, gitSvc,
+		web.Projects{Manager: projMgr, Sessions: contractSessionStub{}}, nil, config.Config{}, log)
+	routes, ok := handler.(chi.Routes)
+	if !ok {
+		t.Fatalf("expected chi.Routes, got %T", handler)
+	}
+
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "contract", "openapi.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Paths map[string]map[string]any `yaml:"paths"`
+	}
+	if err := yaml.Unmarshal(raw, &spec); err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]bool{
+		"GET /api/v1/system/stream":                       true,
+		"GET /api/v1/sessions/{sessionId}/stream":         true,
+		"GET /api/v1/sessions/{sessionId}/browser/stream": true,
+	}
+	for path, methods := range spec.Paths {
+		for method := range methods {
+			m := strings.ToUpper(method)
+			switch m {
+			case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+				want[m+" "+path] = true
+			}
+		}
+	}
+
+	got := map[string]bool{}
+	if err := chi.Walk(routes, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		if route == "/healthz" || route == "/readyz" || strings.HasPrefix(route, "/api/") {
+			got[method+" "+route] = true
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for key := range want {
+		if !got[key] {
+			t.Errorf("route in OpenAPI contract is missing from router: %s", key)
+		}
+	}
+	for key := range got {
+		if !want[key] {
+			t.Errorf("registered router route is missing from OpenAPI contract: %s", key)
+		}
+	}
+
+	// Verify 405 Method Not Allowed advertises all registered methods (not just GET/HEAD).
+	req := httptest.NewRequest(http.MethodDelete, "http://example.org/api/v1/account", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("DELETE /api/v1/account got %d, want 405", rec.Code)
+	}
+	allow := strings.Join(rec.Header().Values("Allow"), ", ")
+	if !strings.Contains(allow, "GET") || !strings.Contains(allow, "PATCH") {
+		t.Fatalf("Allow header = %q, want GET and PATCH", allow)
 	}
 }

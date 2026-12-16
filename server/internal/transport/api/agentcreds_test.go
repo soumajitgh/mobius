@@ -49,7 +49,7 @@ func TestOpenAIProviderConnection(t *testing.T) {
 	}
 	users := identity.New(identitysqlite.New(db.DB), key, log)
 	const adminEmail, password = "admin@example.org", "example test password"
-	if err := users.Bootstrap(ctx, identity.BootstrapInput{Name: "Admin User", Email: adminEmail, Password: password, Confirmation: password}); err != nil {
+	if _, err := users.Bootstrap(ctx, identity.BootstrapInput{Name: "Admin User", Email: adminEmail, Password: password, Confirmation: password}); err != nil {
 		t.Fatal(err)
 	}
 	signIn := func(email string) (identity.Pair, identity.Principal) {
@@ -101,9 +101,9 @@ func TestOpenAIProviderConnection(t *testing.T) {
 		}
 	}
 	check("GET", route, "", "", 401, "invalid_credentials")
-	check("POST", route, `{"id":"personal","provider":"openai","api_key":"example-valid-key"}`, admin.Access, 200, `"auth_type":"api_key"`)
-	check("POST", route, `{"id":"personal","provider":"openai","api_key":"example-invalid-key"}`, admin.Access, 422, "provider_key_rejected")
-	check("GET", route, "", admin.Access, 200, `"id":"personal"`)
+	check("PUT", route+"/personal", `{"provider":"openai","api_key":"example-valid-key"}`, admin.Access, 200, `"auth_type":"api_key"`)
+	check("PUT", route+"/personal", `{"provider":"openai","api_key":"example-invalid-key"}`, admin.Access, 422, "provider_key_rejected")
+	check("GET", route, "", admin.Access, 200, `"credentials":[{"auth_type":"api_key","id":"personal","provider":"openai"}]`)
 	if got, err := store.GetConnection(ctx, principal.User.ID, "personal"); err != nil || got.APIKey != "example-valid-key" {
 		t.Fatal("rejected replacement changed the previously accepted key", err)
 	}

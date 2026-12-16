@@ -132,6 +132,7 @@ export function ProjectsScreen() {
     try {
       await Promise.all([
         query.refetch(),
+        cache.invalidateQueries({ queryKey: projectKeys.running() }),
         cache.invalidateQueries({ queryKey: projectKeys.previews() }),
       ]);
     } finally {
@@ -267,13 +268,13 @@ export function ProjectsScreen() {
                       filled
                       pulse
                       color={
-                        item.busy
+                        item.lifecycle === "working"
                           ? themeColors.statusBuilding
                           : themeColors.statusQueued
                       }
                     />
                     <Text className="text-xs text-muted-foreground">
-                      {item.busy ? "Working" : "Starting"}
+                      {item.lifecycle === "working" ? "Working" : "Starting"}
                     </Text>
                   </Pressable>
                 ))}

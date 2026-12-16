@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/soumajitgh/mobius/server/internal/modules/identity"
+	"github.com/soumajitgh/mobius/server/internal/modules/project"
 	"github.com/soumajitgh/mobius/server/internal/modules/session"
 )
 
@@ -25,7 +25,7 @@ func (h sessionHandlers) listEvents(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	fields := identity.Fields{}
+	fields := fieldErrors{}
 	var after int64
 	if values.Has("after") {
 		parsed, err := strconv.ParseInt(values.Get("after"), 10, 64)
@@ -45,7 +45,7 @@ func (h sessionHandlers) listEvents(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(fields) > 0 {
-		failure(w, fields)
+		writeFieldErrors(w, fields)
 		return
 	}
 	transcript, err := h.Conversations.Transcript(r.Context(), s.ID)
@@ -72,12 +72,12 @@ func (h sessionHandlers) listEvents(w http.ResponseWriter, r *http.Request) {
 	for _, e := range filtered {
 		out = append(out, sessionEventView(s.ID, e))
 	}
+	lifecycle := computeSessionLifecycle(*s, transcript.Running || h.isBusy(s.ID), h.isLive(s.ID), h.activity != nil || h.turns != nil)
 	writeJSON(w, SessionEventPage{
 		Events:    out,
 		LatestSeq: latestSeq,
 		HasMore:   hasMore,
-		Running:   transcript.Running,
-		Status:    SessionStatus(s.Status),
+		Lifecycle: lifecycle,
 	})
 }
 
@@ -94,9 +94,8 @@ func (h sessionHandlers) sendMessage(w http.ResponseWriter, r *http.Request) {
 		WriteProblem(w, http.StatusConflict, "profile_required")
 		return
 	}
-	input, err := decodeLimit[SendMessageInput](w, r, 64<<10)
-	if err != nil {
-		failure(w, err)
+	input, ok := decodeJSONLimit[SendMessageInput](w, r, 64<<10)
+	if !ok {
 		return
 	}
 	text := ""
@@ -110,7 +109,7 @@ func (h sessionHandlers) sendMessage(w http.ResponseWriter, r *http.Request) {
 	var refs []session.FileReference
 	if input.References != nil {
 		if len(*input.References) > session.MaxMessageReferences {
-			failure(w, identity.Fields{"references": "max"})
+			writeFieldErrors(w, fieldErrors{"references": "max"})
 			return
 		}
 		refs = make([]session.FileReference, 0, len(*input.References))
@@ -124,24 +123,25 @@ func (h sessionHandlers) sendMessage(w http.ResponseWriter, r *http.Request) {
 	var attachmentIDs []string
 	if input.AttachmentIds != nil {
 		if len(*input.AttachmentIds) > session.MaxMessageImages {
-			failure(w, identity.Fields{"attachment_ids": "max"})
+			writeFieldErrors(w, fieldErrors{"attachment_ids": "max"})
 			return
 		}
 		attachmentIDs = *input.AttachmentIds
 	}
 	if text == "" && len(refs) == 0 && len(attachmentIDs) == 0 {
-		failure(w, identity.Fields{"text": "required"})
+		writeFieldErrors(w, fieldErrors{"text": "required"})
 		return
 	}
-	if sender, ok := h.Conversations.(sessionMessageSender); ok {
-		err = sender.SendMessage(r.Context(), s.ID, session.MessageInput{
+	var err error
+	if h.msgSender != nil {
+		err = h.msgSender.SendMessage(r.Context(), s.ID, session.MessageInput{
 			Text:          text,
 			References:    refs,
 			AttachmentIDs: attachmentIDs,
 		})
 	} else {
 		if text == "" {
-			failure(w, identity.Fields{"text": "required"})
+			writeFieldErrors(w, fieldErrors{"text": "required"})
 			return
 		}
 		err = h.Conversations.Send(r.Context(), s.ID, text)
@@ -156,7 +156,7 @@ func (h sessionHandlers) sendMessage(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, session.ErrUnsupportedCapability):
 		WriteProblem(w, http.StatusUnprocessableEntity, "unsupported_capability")
 	case errors.Is(err, session.ErrInvalid):
-		failure(w, identity.Fields{"text": "invalid"})
+		writeFieldErrors(w, fieldErrors{"text": "invalid"})
 	case err != nil:
 		h.fail(w, "send session message", err)
 	default:
@@ -177,7 +177,7 @@ func (h sessionHandlers) cancelTurn(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "cancel session turn", err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	writeNoContent(w)
 }
 
 func (h sessionHandlers) replyPermission(w http.ResponseWriter, r *http.Request) {
@@ -191,20 +191,19 @@ func (h sessionHandlers) replyPermission(w http.ResponseWriter, r *http.Request)
 	}
 	itemID := strings.TrimSpace(chi.URLParam(r, "itemId"))
 	if itemID == "" {
-		WriteProblem(w, http.StatusBadRequest, "invalid_input")
+		writeFieldErrors(w, fieldErrors{"itemId": "required"})
 		return
 	}
-	input, err := decode[ReplyPermissionInput](w, r)
-	if err != nil {
-		failure(w, err)
+	input, ok := decodeJSON[ReplyPermissionInput](w, r)
+	if !ok {
 		return
 	}
 	optionID := strings.TrimSpace(input.OptionId)
 	if optionID == "" {
-		failure(w, identity.Fields{"option_id": "required"})
+		writeFieldErrors(w, fieldErrors{"option_id": "required"})
 		return
 	}
-	err = h.Conversations.ReplyPermission(r.Context(), s.ID, itemID, optionID)
+	err := h.Conversations.ReplyPermission(r.Context(), s.ID, itemID, optionID)
 	switch {
 	case errors.Is(err, session.ErrInvalid):
 		WriteProblem(w, http.StatusConflict, "permission_already_resolved")
@@ -217,7 +216,7 @@ func (h sessionHandlers) replyPermission(w http.ResponseWriter, r *http.Request)
 
 func (h sessionHandlers) fail(w http.ResponseWriter, action string, err error) {
 	switch {
-	case errors.Is(err, session.ErrNotFound):
+	case errors.Is(err, session.ErrNotFound), errors.Is(err, project.ErrNotFound), errors.Is(err, project.ErrInvalid):
 		WriteProblem(w, http.StatusNotFound, "not_found")
 	case errors.Is(err, session.ErrBusy):
 		WriteProblem(w, http.StatusConflict, "session_busy")

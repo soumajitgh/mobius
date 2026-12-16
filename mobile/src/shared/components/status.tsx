@@ -21,7 +21,7 @@ import { Text } from "@/shared/ui/text";
 import { seriesColors, themeColors } from "@/core/theme/tokens";
 
 import type { components } from "@/core/api/generated";
-type ProjectSession = components["schemas"]["ProjectSession"];
+type Session = components["schemas"]["Session"];
 
 export type SessionState = {
   label: string;
@@ -35,37 +35,37 @@ export type SessionState = {
  * Maps a session to one visual state, most urgent first: a running turn
  * outranks the harness status.
  */
-export function sessionState(s: ProjectSession): SessionState {
-  if (s.status === "failed") {
-    return {
-      label: "Failed",
-      color: themeColors.destructive,
-      filled: true,
-      pulse: false,
-    };
+export function sessionState(s: Session): SessionState {
+  switch (s.lifecycle) {
+    case "failed":
+      return {
+        label: "Failed",
+        color: themeColors.destructive,
+        filled: true,
+        pulse: false,
+      };
+    case "working":
+      return {
+        label: "Working",
+        color: themeColors.statusBuilding,
+        filled: true,
+        pulse: true,
+      };
+    case "starting":
+      return {
+        label: "Starting",
+        color: themeColors.statusQueued,
+        filled: true,
+        pulse: true,
+      };
+    default:
+      return {
+        label: "Idle",
+        color: themeColors.mutedForeground,
+        filled: false,
+        pulse: false,
+      };
   }
-  if (s.busy) {
-    return {
-      label: "Working",
-      color: themeColors.statusBuilding,
-      filled: true,
-      pulse: true,
-    };
-  }
-  if (s.status === "starting") {
-    return {
-      label: "Starting",
-      color: themeColors.statusQueued,
-      filled: true,
-      pulse: true,
-    };
-  }
-  return {
-    label: "Idle",
-    color: themeColors.mutedForeground,
-    filled: false,
-    pulse: false,
-  };
 }
 
 /**
@@ -140,7 +140,7 @@ export function StatusDot({
   );
 }
 
-type PullRequest = NonNullable<ProjectSession["pull_request"]>;
+type PullRequest = NonNullable<Session["pull_request"]>;
 
 /** GitHub's pull request colors and glyphs, by state. */
 export function pullRequestStyle(state: string) {

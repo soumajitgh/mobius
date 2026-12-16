@@ -13,7 +13,7 @@ export interface paths {
         };
         /**
          * Check liveness
-         * @description Legacy liveness check. Returns 200 while the HTTP server accepts connections, even during initialization.
+         * @description Liveness probe. Returns 200 while the HTTP server accepts connections, even during initialization.
          */
         get: operations["getHealth"];
         put?: never;
@@ -115,7 +115,7 @@ export interface paths {
         put?: never;
         /**
          * Complete onboarding
-         * @description Creates the single account of the installation during initial setup. Fails once the installation is initialized. Restrict network access to the server until onboarding completes.
+         * @description Creates the single account of the installation during initial setup. Fails with 409 already_initialized once the installation is initialized. Restrict network access to the server until onboarding completes.
          */
         post: operations["completeOnboarding"];
         delete?: never;
@@ -135,7 +135,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in
-         * @description Exchanges the account's credentials for an access token and a refresh token.
+         * @description Exchanges the account's credentials for an access token and a rotating refresh token.
          */
         post: operations["signIn"];
         delete?: never;
@@ -204,7 +204,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/me": {
+    "/api/v1/account": {
         parameters: {
             query?: never;
             header?: never;
@@ -215,7 +215,7 @@ export interface paths {
          * Get account
          * @description Returns the account of the access token. Clients call it after sign-in or pairing to verify the tokens.
          */
-        get: operations["getMe"];
+        get: operations["getAccount"];
         put?: never;
         post?: never;
         delete?: never;
@@ -223,9 +223,33 @@ export interface paths {
         head?: never;
         /**
          * Update account
-         * @description Changes the account's name, email or password. A password change revokes every existing session.
+         * @description Changes the account's name, email, password or Git commit author overrides. A password change revokes every existing session.
          */
         patch: operations["updateAccount"];
+        trace?: never;
+    };
+    "/api/v1/account/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get account preferences
+         * @description Returns the signed-in account's defaults for new sessions, Git operations and queued task parallelism.
+         */
+        get: operations["getAccountPreferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update account preferences
+         * @description Partially updates the account's default harness, default LLM profile, default Git provider or task queue mode. Only supplied fields change.
+         */
+        patch: operations["updateAccountPreferences"];
         trace?: never;
     };
     "/api/v1/agent-credentials": {
@@ -241,11 +265,7 @@ export interface paths {
          */
         get: operations["listAgentCredentials"];
         put?: never;
-        /**
-         * Save credential
-         * @description Validates a provider API key with the provider and saves it. Saving an existing ID replaces its key.
-         */
-        post: operations["saveAgentCredential"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -256,11 +276,18 @@ export interface paths {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                /** @description Connection identifier. */
+                id: string;
+            };
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /**
+         * Save credential
+         * @description Validates a provider API key with the provider and saves or replaces the connection with this ID.
+         */
+        put: operations["saveAgentCredential"];
         post?: never;
         /**
          * Delete credential
@@ -272,7 +299,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/monitoring/summary": {
+    "/api/v1/llm-profiles": {
         parameters: {
             query?: never;
             header?: never;
@@ -280,10 +307,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get monitoring summary
-         * @description Returns the latest collected host and sandbox metrics along with server status and available time ranges. Supports conditional requests via ETag / If-None-Match to avoid transferring unchanged payloads.
+         * List session models
+         * @description Lists models from the account's active API key providers and saved presets, including the harnesses that can run each choice. Pass the opaque id as profile_id when starting or updating a session. Selecting a discovered model saves its settings automatically. If discovery fails, cached models and saved presets remain available.
          */
-        get: operations["getMonitoringSummary"];
+        get: operations["listLLMProfiles"];
         put?: never;
         post?: never;
         delete?: never;
@@ -292,7 +319,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/monitoring/series": {
+    "/api/v1/llm-profiles/{profileId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description LLM profile or discovered model choice ID. */
+                profileId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update LLM profile
+         * @description Stars or unstars a model choice for the signed-in account. A missing choice returns 404.
+         */
+        patch: operations["updateLLMProfile"];
+        trace?: never;
+    };
+    "/api/v1/git/sources": {
         parameters: {
             query?: never;
             header?: never;
@@ -300,10 +350,30 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get monitoring series
-         * @description Returns aligned time-series columns for the selected window. Pass after (Unix ms) to fetch only new points incrementally, and max_points to downsample large windows for bandwidth- and battery-constrained mobile clients.
+         * List repository sources
+         * @description Lists the Git providers whose repositories can be browsed when creating a project, whether the signed-in account has connected each one, and which connected provider is the default. Connect providers from the server dashboard's settings.
          */
-        get: operations["getMonitoringSeries"];
+        get: operations["listGitSources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/git/sources/{provider}/repositories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search repositories
+         * @description Lists repositories the account's token for a provider can read, best match first. Without a query it lists recently updated repositories. Pass a repository's clone_url as repository_url when creating a project. Fails with 409 git_provider_not_connected when the provider has no usable token.
+         */
+        get: operations["listGitRepositories"];
         put?: never;
         post?: never;
         delete?: never;
@@ -367,66 +437,6 @@ export interface paths {
         patch: operations["updateProject"];
         trace?: never;
     };
-    "/api/v1/llm-profiles": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List session models
-         * @description Lists models from the account's active API key providers and saved presets, including the harnesses that can run each choice. Pass the opaque id as profile_id when starting or updating a session. Selecting a discovered model saves its settings automatically. If discovery fails, cached models and saved presets remain available.
-         */
-        get: operations["listLLMProfiles"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/llm-profiles/star": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Star or unstar a model
-         * @description Set the signed-in account's star on one model choice. A missing choice returns 404.
-         */
-        put: operations["setModelStar"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/llm-profiles/default": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Set default LLM profile
-         * @description Sets the signed-in account's default LLM profile. A new session without `profile_id` uses it when its harness can run it. An `id` that is not one of the account's profiles fails with `404 not_found`.
-         */
-        put: operations["setDefaultLLMProfile"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/sandbox-images": {
         parameters: {
             query?: never;
@@ -441,88 +451,6 @@ export interface paths {
         get: operations["listSandboxImages"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/harness/default": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get default harness
-         * @description Returns the harness that the signed-in account's new sessions run when they name none. It is `opencode` until the account chooses another.
-         */
-        get: operations["getDefaultHarness"];
-        /**
-         * Set default harness
-         * @description Sets the harness that the signed-in account's new sessions run when they name none. Existing sessions keep their harness.
-         */
-        put: operations["setDefaultHarness"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/tasks": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get the signed-in user's task board
-         * @description Returns pending and running follow-ups and the latest 50 finished tasks in active projects.
-         */
-        get: operations["listTasks"];
-        put?: never;
-        /**
-         * Queue a follow-up in an existing session
-         * @description Uses the session model and approvals at dispatch. Reuse the request ID with the same session and text to retry without adding another task. Each account can have up to 100 queued tasks.
-         */
-        post: operations["enqueueTask"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/tasks/mode": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Limit parallel queued work for the signed-in account */
-        put: operations["setTaskMode"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/tasks/{taskId}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Cancel a queued follow-up or request cancellation of its running turn */
-        post: operations["cancelTask"];
         delete?: never;
         options?: never;
         head?: never;
@@ -544,7 +472,7 @@ export interface paths {
         put?: never;
         /**
          * Create a session
-         * @description Creates and starts a new coding session in the requested project. The session runs harness_kind when given, otherwise the account's default harness, and keeps it for its lifetime. Uses profile_id when given, otherwise the account's default or first LLM profile the harness can run. Fails with 400 invalid_input when the harness cannot run the profile or the approval policy.
+         * @description Creates and starts a new coding session in the requested project. The session runs harness when given, otherwise the account's default harness, and keeps it for its lifetime. Uses profile_id when given, otherwise the account's default or first LLM profile the harness can run. Fails with 400 invalid_input when the harness cannot run the profile or the approval policy.
          */
         post: operations["createSession"];
         delete?: never;
@@ -807,7 +735,7 @@ export interface paths {
         };
         /**
          * Get session workspace changes
-         * @description Reads the Git diff of the session's workspace (committed and uncommitted) against its base branch. Pass include_hunks=false for a lightweight file summary, or path to inspect a single file's hunks.
+         * @description Reads the Git diff of the session's workspace (committed and uncommitted) against its base branch. Pass include_hunks=false for a lightweight file summary, or path to inspect a single file's hunks. Summary totals (file_count, additions, deletions) match the returned files.
          */
         get: operations["getSessionChanges"];
         put?: never;
@@ -926,7 +854,7 @@ export interface paths {
         };
         /**
          * Get session sandbox metrics
-         * @description Returns recent CPU and memory usage for the session's sandbox container as aligned time-series columns. Pass after (Unix ms) to fetch only newer points.
+         * @description Returns recent CPU and memory usage for the session's sandbox container as aligned time-series columns. Pass after (Unix ms) to fetch points incrementally.
          */
         get: operations["getSessionMetrics"];
         put?: never;
@@ -937,63 +865,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{projectId}/sessions": {
+    "/api/v1/tasks": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                /** @description 12-character project ID. */
-                projectId: components["parameters"]["ProjectId"];
-            };
+            path?: never;
             cookie?: never;
         };
         /**
-         * List project sessions
-         * @description Lists a project's sessions, most recently changed first unless sort says otherwise. query and filter narrow the list. Results come in pages; pass next_cursor as cursor, with the same query, filter and sort, to read the next one. A cursor read under another sort fails with invalid_cursor. A session that changes between pages can move ahead of the cursor, so refresh from the first page to see the latest order.
+         * List tasks
+         * @description Returns pending and running follow-ups and the latest 50 finished tasks in active projects, along with current queue capacity.
          */
-        get: operations["listProjectSessions"];
+        get: operations["listTasks"];
         put?: never;
         /**
-         * Start session
-         * @description Starts a session on the account's default harness, using the default or first model profile that harness can run.
+         * Queue a follow-up task
+         * @description Queues a follow-up prompt in an existing ready session using its model and approval policy at dispatch. Reuse request_id with the same session_id and prompt to retry idempotently. Each account can have up to 100 queued tasks.
          */
-        post: operations["createProjectSession"];
+        post: operations["enqueueTask"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{projectId}/sessions/{sessionId}": {
+    "/api/v1/tasks/{taskId}/cancel": {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                /** @description 12-character project ID. */
-                projectId: components["parameters"]["ProjectId"];
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
+                /** @description 12-character task ID. */
+                taskId: string;
             };
             cookie?: never;
         };
         get?: never;
         put?: never;
-        post?: never;
         /**
-         * Delete session
-         * @description Stops any running turn and removes the session, its sandbox and workspace.
+         * Cancel task
+         * @description Cancels a queued follow-up or requests cancellation of its running turn.
          */
-        delete: operations["deleteProjectSession"];
+        post: operations["cancelTask"];
+        delete?: never;
         options?: never;
         head?: never;
-        /**
-         * Update session
-         * @description Stars or unstars a session.
-         */
-        patch: operations["updateProjectSession"];
+        patch?: never;
         trace?: never;
     };
-    "/api/v1/git/sources": {
+    "/api/v1/monitoring/summary": {
         parameters: {
             query?: never;
             header?: never;
@@ -1001,10 +920,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List repository sources
-         * @description Lists the Git providers whose repositories can be browsed when creating a project, whether the signed-in account has connected each one, and which connected provider is the default. Connect providers from the server dashboard's settings.
+         * Get monitoring summary
+         * @description Returns the latest collected host and sandbox metrics along with server status and available time ranges. Supports conditional requests via weak ETag / If-None-Match to avoid transferring unchanged payloads.
          */
-        get: operations["listGitSources"];
+        get: operations["getMonitoringSummary"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1013,27 +932,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/git/default": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Set default Git provider
-         * @description Sets the signed-in account's default Git provider for new projects and sessions without a remote. The provider must be supported and have a usable connection.
-         */
-        put: operations["setDefaultGitProvider"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/git/sources/{provider}/repositories": {
+    "/api/v1/monitoring/series": {
         parameters: {
             query?: never;
             header?: never;
@@ -1041,10 +940,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Search repositories
-         * @description Lists repositories the account's token for a provider can read, best match first. Without a query it lists recently updated repositories. Pass a repository's clone_url as repository_url when creating a project. Fails with 409 git_provider_not_connected when the provider has no usable token.
+         * Get monitoring series
+         * @description Returns aligned time-series columns for the selected window. Pass after (Unix ms) to fetch only new points incrementally, and max_points to downsample large windows for bandwidth- and battery-constrained mobile clients.
          */
-        get: operations["listGitRepositories"];
+        get: operations["getMonitoringSeries"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1057,6 +956,231 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Health: {
+            /** @enum {string} */
+            status: "ok";
+        };
+        SystemStatus: {
+            /**
+             * @description ok when ready, unavailable during initialization or shutdown.
+             * @enum {string}
+             */
+            status: "ok" | "unavailable";
+            ready: boolean;
+            version: string;
+            /**
+             * Format: date-time
+             * @description UTC RFC 3339 process start time.
+             */
+            started_at: string;
+            /** Format: int64 */
+            uptime_seconds: number;
+        };
+        Problem: {
+            type: string;
+            title: string;
+            status: number;
+            fields?: {
+                [key: string]: string;
+            };
+            code: string;
+        };
+        EventPage: {
+            stream_id: string;
+            /**
+             * Format: int64
+             * @description Zero when the journal is empty.
+             */
+            oldest_sequence: number;
+            /**
+             * Format: int64
+             * @description Zero when the journal is empty.
+             */
+            latest_sequence: number;
+            events: components["schemas"]["SystemEvent"][];
+            has_more: boolean;
+        };
+        /** @description Skip unknown types and versions. SystemStartedEvent describes system.started version 1. */
+        SystemEvent: {
+            id: string;
+            stream_id: string;
+            /** Format: int64 */
+            sequence: number;
+            type: string;
+            version: number;
+            /** Format: date-time */
+            timestamp: string;
+            payload: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * @example {
+         *       "id": "5fbd9172-bf5f-4fc5-a424-ac74a2993ea3",
+         *       "stream_id": "f6048800-520f-4a52-9be8-108910784f58",
+         *       "sequence": 1,
+         *       "type": "system.started",
+         *       "version": 1,
+         *       "timestamp": "2026-11-28T08:00:00Z",
+         *       "payload": {
+         *         "version": "dev"
+         *       }
+         *     }
+         */
+        SystemStartedEvent: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            stream_id: string;
+            sequence: number;
+            /** @enum {string} */
+            type: "system.started";
+            /** @enum {integer} */
+            version: 1;
+            /** Format: date-time */
+            timestamp: string;
+            payload: {
+                version: string;
+            };
+        };
+        InstanceStatus: {
+            initialized: boolean;
+        };
+        SetupInput: {
+            name: string;
+            /** Format: email */
+            email: string;
+            password: string;
+            password_confirmation: string;
+        };
+        LoginInput: {
+            /** Format: email */
+            email: string;
+            password: string;
+        };
+        PairInput: {
+            code: string;
+        };
+        RefreshInput: {
+            refresh_token: string;
+        };
+        TokenPair: {
+            access_token: string;
+            refresh_token: string;
+            /** @description Lifetime of access_token in seconds. */
+            expires_in: number;
+        };
+        Account: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: email */
+            email: string;
+            /** @enum {string} */
+            role: "admin" | "user";
+            is_active: boolean;
+            /** @description Optional Git commit author name override; empty means the account name is used. */
+            git_author_name?: string;
+            /** @description Optional Git commit author email override; empty means the account email is used. */
+            git_author_email?: string;
+        };
+        UpdateAccountInput: {
+            name?: string;
+            /** Format: email */
+            email?: string;
+            password?: string;
+            /** @description Optional Git commit author name override. Pass an empty string to revert to the account name. */
+            git_author_name?: string;
+            /** @description Optional Git commit author email override. Pass an empty string to revert to the account email. */
+            git_author_email?: string;
+        };
+        AccountPreferences: {
+            default_harness: components["schemas"]["SessionHarness"];
+            /** @description Account's default LLM profile ID, or null when none is selected. */
+            default_profile_id: string | null;
+            /** @description Connected default Git provider ID (such as github, gitlab or gitea), or null when none is connected. */
+            default_git_provider: string | null;
+            task_mode: components["schemas"]["TaskMode"];
+        };
+        UpdateAccountPreferencesInput: {
+            default_harness?: components["schemas"]["SessionHarness"];
+            default_profile_id?: string;
+            default_git_provider?: string;
+            task_mode?: components["schemas"]["TaskMode"];
+        };
+        AgentCredential: {
+            id: string;
+            provider: string;
+            /** @enum {string} */
+            auth_type: "api_key" | "oauth";
+        };
+        AgentCredentialList: {
+            credentials: components["schemas"]["AgentCredential"][];
+        };
+        SaveAgentCredentialInput: {
+            /** @enum {string} */
+            provider: "openai" | "anthropic" | "gemini" | "openrouter";
+            /** Format: password */
+            api_key: string;
+        };
+        LLMProfile: {
+            id: string;
+            name: string;
+            model: string;
+            provider: string;
+            connection_id: string;
+            /** @description Display name of the provider connection, when set. */
+            connection_name?: string;
+            thinking?: string;
+            starred: boolean;
+            is_default: boolean;
+            /** @description Harnesses that can run this profile. */
+            harnesses: components["schemas"]["SessionHarness"][];
+        };
+        LLMProfileList: {
+            profiles: components["schemas"]["LLMProfile"][];
+        };
+        UpdateLLMProfileInput: {
+            starred: boolean;
+        };
+        GitSource: {
+            /** @description Provider ID used in repository search paths, such as github, gitlab or gitea. */
+            provider: string;
+            /** @description Display name, such as GitHub, GitLab or Gitea. */
+            name: string;
+            /** @description Git host served by this provider, including any configured self-hosted hostname. */
+            host?: string;
+            /** @description Whether the account has a usable token for this provider. */
+            connected: boolean;
+            /** @description Whether this connected provider is the account's default Git source. */
+            default?: boolean;
+            /** @description Account the token belongs to, when connected. */
+            login?: string;
+        };
+        GitSourceList: {
+            sources: components["schemas"]["GitSource"][];
+        };
+        GitRepository: {
+            /** @description Provider path, such as owner/name. */
+            full_name: string;
+            owner: string;
+            name: string;
+            description: string;
+            /** @description Credential-free HTTPS remote to pass as repository_url. */
+            clone_url: string;
+            default_branch: string;
+            private: boolean;
+            archived: boolean;
+            fork: boolean;
+            /**
+             * Format: date-time
+             * @description When the repository was last pushed to; null when the provider does not say.
+             */
+            pushed_at: string | null;
+        };
+        GitRepositoryList: {
+            repositories: components["schemas"]["GitRepository"][];
+        };
         Project: {
             /** @description 12-character project ID. */
             id: string;
@@ -1085,28 +1209,46 @@ export interface components {
             updated_at: string;
         };
         ProjectList: {
-            /** @description Most recently updated starting or busy sessions across all projects. */
-            running_sessions: components["schemas"]["RunningSession"][];
             projects: components["schemas"]["Project"][];
             /** @description Cursor for the next page; null on the last page. */
             next_cursor: string | null;
         };
-        RunningSession: {
-            id: string;
-            project_id: string;
-            project_name: string;
-            title: string;
-            busy: boolean;
-            /** Format: date-time */
-            updated_at: string;
+        CreateProjectInput: {
+            /** @description Defaults to the repository name from repository_url. Required without one. */
+            name?: string;
+            description?: string;
+            /** @description Credential-free HTTPS Git remote, such as a clone_url from the repository search. */
+            repository_url?: string;
+            default_branch?: string;
+            setup_instructions?: string;
+            /** @description Name of a sandbox image from GET /api/v1/sandbox-images. Omit it, or send an empty string, for the Mobius base image. */
+            sandbox_image?: string;
+        };
+        UpdateProjectInput: {
+            name?: string;
+            description?: string;
+            repository_url?: string;
+            default_branch?: string;
+            setup_instructions?: string;
+            /** @description Name of a sandbox image from GET /api/v1/sandbox-images, or an empty string for the Mobius base image. */
+            sandbox_image?: string;
+            /** @description Stars or unstars the project. */
+            starred?: boolean;
+        };
+        SandboxImage: {
+            /** @description Name a project sets as sandbox_image. */
+            name: string;
+            /** @description Docker image reference the server runs for this name. */
+            reference: string;
+            /** @description True when the image is on the server's Docker host and built from the Mobius base image. */
+            available: boolean;
+        };
+        SandboxImageList: {
+            /** @description Configured sandbox images, ordered by name. */
+            images: components["schemas"]["SandboxImage"][];
         };
         /**
-         * @description starting while the workspace and harness start, ready once the harness runs, failed when the latest start failed.
-         * @enum {string}
-         */
-        SessionStatus: "starting" | "ready" | "failed";
-        /**
-         * @description Live sandbox lifecycle state: starting while provisioning, working while a turn runs, live when the harness is warm and ready, idle when ready with a stopped container, failed when the last start failed.
+         * @description Authoritative session lifecycle state: starting while provisioning, working while an agent turn runs, live when the harness is warm and ready, idle when ready with a stopped container, failed when the last start failed.
          * @enum {string}
          */
         SessionLifecycle: "starting" | "working" | "live" | "idle" | "failed";
@@ -1128,21 +1270,16 @@ export interface components {
             project_name?: string;
             /** @description Session title; empty until the session is named. */
             title: string;
-            status: components["schemas"]["SessionStatus"];
-            /** @description True while the agent is running a turn. */
-            busy: boolean;
-            /** @description True while the sandbox container and harness are running. */
-            live: boolean;
-            /** @description True while the session's web browser runs. The agent starts it the first time it uses its browser tools, and it stops with the harness. Watch it live on the WebSocket at /api/v1/sessions/{sessionId}/browser/stream; a transient browser_changed event reports each change. */
-            browser_running: boolean;
             lifecycle: components["schemas"]["SessionLifecycle"];
+            /** @description True while the session's web browser runs. Watch it live on the WebSocket at /api/v1/sessions/{sessionId}/browser/stream; a transient browser_changed event reports each change. */
+            browser_running: boolean;
             /** @description True when the session is pinned under its project. */
             starred: boolean;
             /** @description Git branch name dedicated to this session. */
             branch: string;
-            harness_kind: components["schemas"]["SessionHarness"];
-            /** @description Harness that last started, such as "OpenCode 2.4.5"; empty if none has. */
-            harness: string;
+            harness: components["schemas"]["SessionHarness"];
+            /** @description Harness build that last started, such as "OpenCode 2.4.5"; empty if none has. */
+            harness_version: string;
             /** @description Selected model ID, or null after removal. Choose another model before sending a message. */
             profile_id: string | null;
             approval: components["schemas"]["SessionApproval"];
@@ -1161,40 +1298,25 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
-        TaskInput: {
-            session_id: string;
-            prompt: string;
-            request_id: string;
+        SessionList: {
+            sessions: components["schemas"]["Session"][];
+            /** @description Cursor for the next page; null on the last page. */
+            next_cursor: string | null;
         };
-        /** @enum {string} */
-        TaskMode: "auto" | "paused" | "one" | "two" | "four";
-        TaskSettings: {
-            mode: components["schemas"]["TaskMode"];
+        CreateSessionInput: {
+            project_id: string;
+            /** @description Optional LLM profile ID; defaults to the account default or first profile the harness can run. */
+            profile_id?: string;
+            approval?: components["schemas"]["SessionApproval"];
+            /** @description Optional harness; defaults to the account's default harness. It cannot change later. */
+            harness?: components["schemas"]["SessionHarness"];
         };
-        TaskBoard: {
-            mode: components["schemas"]["TaskMode"];
-            /** @description Parallelism ceiling for this account based on host size, sandbox limits and queue setting. */
-            capacity: number;
-            /** @description Why dispatch is waiting, or empty when capacity is available. */
-            hold: string;
-            tasks: components["schemas"]["AgentTask"][];
+        UpdateSessionInput: {
+            title?: string;
+            starred?: boolean;
+            profile_id?: string;
+            approval?: components["schemas"]["SessionApproval"];
         };
-        AgentTask: {
-            id: string;
-            session_id: string;
-            project_name: string;
-            session_title: string;
-            harness: string;
-            prompt: string;
-            /** @enum {string} */
-            status: "queued" | "running" | "approval" | "done" | "failed" | "cancelled";
-            detail: string;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            updated_at: string;
-        };
-        ProjectSession: components["schemas"]["Session"];
         SessionPromptCapabilities: {
             image: boolean;
             audio: boolean;
@@ -1256,54 +1378,6 @@ export interface components {
              */
             synced_at?: string | null;
         };
-        SessionList: {
-            sessions: components["schemas"]["Session"][];
-            /** @description Cursor for the next page; null on the last page. */
-            next_cursor: string | null;
-        };
-        ProjectSessionList: components["schemas"]["SessionList"];
-        CreateSessionInput: {
-            project_id: string;
-            /** @description Optional LLM profile ID; defaults to the account default or first profile the harness can run. */
-            profile_id?: string;
-            approval?: components["schemas"]["SessionApproval"];
-            /** @description Optional harness; defaults to the account's default harness. It cannot change later. */
-            harness_kind?: components["schemas"]["SessionHarness"];
-        };
-        UpdateSessionInput: {
-            title?: string;
-            starred?: boolean;
-            profile_id?: string;
-            approval?: components["schemas"]["SessionApproval"];
-        };
-        LLMProfile: {
-            id: string;
-            name: string;
-            model: string;
-            provider: string;
-            connection_id: string;
-            /** @description Display name of the provider connection, when set. */
-            connection_name?: string;
-            thinking?: string;
-            starred: boolean;
-            is_default: boolean;
-            /** @description Harnesses that can run this profile. */
-            harnesses: components["schemas"]["SessionHarness"][];
-        };
-        LLMProfileList: {
-            profiles: components["schemas"]["LLMProfile"][];
-        };
-        ModelStarInput: {
-            id: string;
-            starred: boolean;
-        };
-        DefaultLLMProfileInput: {
-            /** @description ID of one of the account's LLM profiles. */
-            id: string;
-        };
-        DefaultHarness: {
-            harness_kind: components["schemas"]["SessionHarness"];
-        };
         SessionProfileRef: {
             id: string;
             name?: string;
@@ -1342,6 +1416,10 @@ export interface components {
             status?: string;
             priority?: string;
         };
+        /** @description Whether the session's browser runs, on a transient browser_changed event. */
+        SessionBrowserStatus: {
+            running: boolean;
+        };
         SessionEvent: {
             /**
              * Format: int64
@@ -1372,8 +1450,7 @@ export interface components {
             /** Format: int64 */
             latest_seq: number;
             has_more: boolean;
-            running: boolean;
-            status: components["schemas"]["SessionStatus"];
+            lifecycle: components["schemas"]["SessionLifecycle"];
         };
         /** @description JSON frame sent over the /api/v1/sessions/{sessionId}/stream WebSocket. */
         SessionStreamFrame: {
@@ -1383,10 +1460,6 @@ export interface components {
             /** Format: int64 */
             latest_seq?: number;
             event?: components["schemas"]["SessionEvent"];
-        };
-        /** @description Whether the session's browser runs, on a transient browser_changed event. */
-        SessionBrowserStatus: {
-            running: boolean;
         };
         BrowserTab: {
             id: string;
@@ -1416,7 +1489,7 @@ export interface components {
              */
             data: string;
         };
-        /** @description JSON frame sent over the /api/v1/sessions/{sessionId}/browser/stream WebSocket. The stream opens with the latest state and picture, then sends a state frame whenever the tabs change and an image frame each time the followed tab redraws. A thumbnail stream gets small pictures at most twice a second; a full stream gets the browser window's size, every frame. An ended frame closes the stream: not_running when the browser does not run, sandbox_stopped when the session's sandbox stopped. */
+        /** @description JSON frame sent over the /api/v1/sessions/{sessionId}/browser/stream WebSocket. The stream opens with the latest state and picture, then sends a state frame whenever the tabs change and an image frame each time the followed tab redraws. */
         BrowserStreamFrame: {
             /** @enum {string} */
             frame: "state" | "image" | "ended";
@@ -1425,15 +1498,15 @@ export interface components {
             /** @enum {string} */
             reason?: "not_running" | "sandbox_stopped";
         };
-        /** @description JSON message a client sends over the browser stream. Without an Authorization header, the first message must be auth with an access token. Send mode to switch between a thumbnail and the full view; a stream starts in the mode of its mode query parameter, thumbnail by default. */
+        /** @enum {string} */
+        BrowserViewMode: "thumbnail" | "full";
+        /** @description JSON message a client sends over the browser stream. Without an Authorization header, the first message must be auth with an access token. Send mode to switch between thumbnail and full view. */
         BrowserStreamMessage: {
             /** @enum {string} */
             type: "auth" | "mode";
             token?: string;
             mode?: components["schemas"]["BrowserViewMode"];
         };
-        /** @enum {string} */
-        BrowserViewMode: "thumbnail" | "full";
         SendMessageInput: {
             text?: string;
             references?: components["schemas"]["SessionFileReference"][];
@@ -1444,7 +1517,7 @@ export interface components {
         };
         SessionChangeLine: {
             /** @enum {string} */
-            op: " " | "+" | "-";
+            op: "context" | "add" | "remove";
             old_line?: number | null;
             new_line?: number | null;
             text: string;
@@ -1536,230 +1609,35 @@ export interface components {
             mem_limit_bytes: number;
             cpu_limit: number;
         };
-        CreateProjectInput: {
-            /** @description Defaults to the repository name from repository_url. Required without one. */
-            name?: string;
-            description?: string;
-            /** @description Credential-free HTTPS Git remote, such as a clone_url from the repository search. */
-            repository_url?: string;
-            default_branch?: string;
-            setup_instructions?: string;
-            /** @description Name of a sandbox image from GET /api/v1/sandbox-images. Omit it, or send an empty string, for the Mobius base image. */
-            sandbox_image?: string;
+        TaskInput: {
+            session_id: string;
+            prompt: string;
+            request_id: string;
         };
-        UpdateProjectInput: {
-            name?: string;
-            description?: string;
-            repository_url?: string;
-            default_branch?: string;
-            setup_instructions?: string;
-            /** @description Name of a sandbox image from GET /api/v1/sandbox-images, or an empty string for the Mobius base image. It applies to each session the next time its sandbox starts. */
-            sandbox_image?: string;
-            /** @description Stars or unstars the project. */
-            starred?: boolean;
+        /** @enum {string} */
+        TaskMode: "auto" | "paused" | "one" | "two" | "four";
+        TaskBoard: {
+            mode: components["schemas"]["TaskMode"];
+            /** @description Parallelism ceiling for this account based on host size, sandbox limits and queue setting. */
+            capacity: number;
+            /** @description Why dispatch is waiting, or empty when capacity is available. */
+            hold: string;
+            tasks: components["schemas"]["AgentTask"][];
         };
-        DefaultGitProviderInput: {
-            /** @description Connected Git provider ID to set as default, such as github, gitlab or gitea. */
-            provider: string;
-        };
-        GitSource: {
-            /** @description Provider ID used in repository search paths, such as github, gitlab or gitea. */
-            provider: string;
-            /** @description Display name, such as GitHub, GitLab or Gitea. */
-            name: string;
-            /** @description Git host served by this provider, including any configured self-hosted hostname (such as github.com, gitlab.com or git.example.com). */
-            host?: string;
-            /** @description Whether the account has a usable token for this provider. */
-            connected: boolean;
-            /** @description Whether this connected provider is the account's default Git source. */
-            default?: boolean;
-            /** @description Account the token belongs to, when connected. */
-            login?: string;
-        };
-        SandboxImageList: {
-            /** @description Configured sandbox images, ordered by name. */
-            images: components["schemas"]["SandboxImage"][];
-        };
-        SandboxImage: {
-            /** @description Name a project sets as sandbox_image. */
-            name: string;
-            /** @description Docker image reference the server runs for this name. */
-            reference: string;
-            /** @description True when the image is on the server's Docker host and built from the Mobius base image, so sessions can start with it. */
-            available: boolean;
-        };
-        GitSourceList: {
-            sources: components["schemas"]["GitSource"][];
-        };
-        GitRepository: {
-            /** @description Provider path, such as owner/name. */
-            full_name: string;
-            owner: string;
-            name: string;
-            description: string;
-            /** @description Credential-free HTTPS remote to pass as repository_url. */
-            clone_url: string;
-            default_branch: string;
-            private: boolean;
-            archived: boolean;
-            fork: boolean;
-            /**
-             * Format: date-time
-             * @description When the repository was last pushed to; null when the provider does not say.
-             */
-            pushed_at: string | null;
-        };
-        GitRepositoryList: {
-            repositories: components["schemas"]["GitRepository"][];
-        };
-        AgentCredential: {
+        AgentTask: {
             id: string;
-            provider: string;
+            session_id: string;
+            project_name: string;
+            session_title: string;
+            harness: components["schemas"]["SessionHarness"];
+            prompt: string;
             /** @enum {string} */
-            auth_type: "api_key" | "oauth";
-        };
-        SaveAgentCredentialInput: {
-            id: string;
-            /** @enum {string} */
-            provider: "openai" | "anthropic" | "gemini" | "openrouter";
-            /** Format: password */
-            api_key: string;
-        };
-        SetupInput: {
-            name: string;
-            /** Format: email */
-            email: string;
-            password: string;
-            password_confirmation: string;
-        };
-        LoginInput: {
-            /** Format: email */
-            email: string;
-            password: string;
-        };
-        UpdateAccountInput: {
-            name?: string;
-            /** Format: email */
-            email?: string;
-            password?: string;
-            /** @description Optional Git commit author name override. Pass an empty string to revert to the account name. */
-            git_author_name?: string;
-            /** @description Optional Git commit author email override. Pass an empty string to revert to the account email. */
-            git_author_email?: string;
-        };
-        PairInput: {
-            code: string;
-        };
-        RefreshInput: {
-            refresh_token: string;
-        };
-        TokenPair: {
-            access_token: string;
-            refresh_token: string;
-        };
-        InstanceStatus: {
-            initialized: boolean;
-        };
-        Account: {
-            /** Format: uuid */
-            id: string;
-            name: string;
-            /** Format: email */
-            email: string;
-            /** @enum {string} */
-            role: "admin" | "user";
-            is_active: boolean;
-            /** @description Optional Git commit author name override; empty means the account name is used. */
-            git_author_name?: string;
-            /** @description Optional Git commit author email override; empty means the account email is used. */
-            git_author_email?: string;
-        };
-        Health: {
-            /** @enum {string} */
-            status: "ok";
-        };
-        SystemStatus: {
-            /**
-             * @description ok when ready, unavailable during initialization or shutdown.
-             * @enum {string}
-             */
-            status: "ok" | "unavailable";
-            ready: boolean;
-            version: string;
-            /**
-             * Format: date-time
-             * @description UTC RFC 3339 process start time.
-             */
-            started_at: string;
-            /** Format: int64 */
-            uptime_seconds: number;
-        };
-        Problem: {
-            type: string;
-            title: string;
-            status: number;
-            fields?: {
-                [key: string]: string;
-            };
-            code: string;
-        };
-        EventPage: {
-            stream_id: string;
-            /**
-             * Format: int64
-             * @description Zero when the journal is empty.
-             */
-            oldest_sequence: number;
-            /**
-             * Format: int64
-             * @description Zero when the journal is empty.
-             */
-            latest_sequence: number;
-            events: components["schemas"]["SystemEvent"][];
-            has_more: boolean;
-        };
-        /** @description Skip unknown types and versions. SystemStartedEvent describes system.started version 1. */
-        SystemEvent: {
-            id: string;
-            stream_id: string;
-            /** Format: int64 */
-            sequence: number;
-            type: string;
-            version: number;
+            status: "queued" | "running" | "approval" | "done" | "failed" | "cancelled";
+            detail: string;
             /** Format: date-time */
-            timestamp: string;
-            payload: {
-                [key: string]: unknown;
-            };
-        };
-        /**
-         * @example {
-         *       "id": "5fbd9172-bf5f-4fc5-a424-ac74a2993ea3",
-         *       "stream_id": "f6048800-520f-4a52-9be8-108910784f58",
-         *       "sequence": 1,
-         *       "type": "system.started",
-         *       "version": 1,
-         *       "timestamp": "2026-11-28T08:00:00Z",
-         *       "payload": {
-         *         "version": "dev"
-         *       }
-         *     }
-         */
-        SystemStartedEvent: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            stream_id: string;
-            sequence: number;
-            /** @enum {string} */
-            type: "system.started";
-            /** @enum {integer} */
-            version: 1;
+            created_at: string;
             /** Format: date-time */
-            timestamp: string;
-            payload: {
-                version: string;
-            };
+            updated_at: string;
         };
         /**
          * @default 15m
@@ -1886,7 +1764,7 @@ export interface components {
         };
     };
     responses: {
-        /** @description Request error. Codes include invalid_cursor, stream_reset, not_ready, invalid_input, invalid_credentials, rate_limited, not_found, git_provider_not_connected, git_token_rejected and git_provider_unavailable. */
+        /** @description Request error. Codes include invalid_input, invalid_cursor, invalid_credentials, forbidden, https_required, origin_forbidden, onboarding_required, already_initialized, not_found, method_not_allowed, rate_limited, stream_reset, stream_unavailable, not_ready, unavailable, internal_error, profile_required, session_busy, session_not_ready, permission_already_resolved, task_queue_full, message_too_large, attachment_too_large, unsupported_media_type, unsupported_capability, provider_key_rejected, provider_unavailable, provider_connection_in_use, provider_connection_active, provider_connection_managed, provider_connection_conflict, git_provider_not_connected, git_token_rejected, git_provider_unavailable and metrics_unavailable. */
         Problem: {
             headers: {
                 [name: string]: unknown;
@@ -2009,7 +1887,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Success */
+            /** @description Initialization state of the installation. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2034,13 +1912,17 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Success */
+            /** @description Account created. */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
             };
+            400: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -2057,7 +1939,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Success */
+            /** @description Token pair for the signed-in session. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2066,6 +1948,9 @@ export interface operations {
                     "application/json": components["schemas"]["TokenPair"];
                 };
             };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -2082,7 +1967,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Success */
+            /** @description Token pair for the paired device session. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2091,6 +1976,9 @@ export interface operations {
                     "application/json": components["schemas"]["TokenPair"];
                 };
             };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -2107,7 +1995,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Success */
+            /** @description Rotated token pair. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2116,6 +2004,8 @@ export interface operations {
                     "application/json": components["schemas"]["TokenPair"];
                 };
             };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -2128,7 +2018,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Success */
+            /** @description Session revoked. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -2138,7 +2028,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    getMe: {
+    getAccount: {
         parameters: {
             query?: never;
             header?: never;
@@ -2147,7 +2037,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Success */
+            /** @description The signed-in account. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2172,13 +2062,65 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Account updated. Password changes revoke existing sessions. */
-            204: {
+            /** @description Updated account. Password changes revoke existing sessions. */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
             };
+            400: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAccountPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current account preferences. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountPreferences"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateAccountPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAccountPreferencesInput"];
+            };
+        };
+        responses: {
+            /** @description Updated account preferences. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountPreferences"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -2197,7 +2139,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AgentCredential"][];
+                    "application/json": components["schemas"]["AgentCredentialList"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -2207,7 +2149,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                /** @description Connection identifier. */
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2225,6 +2170,8 @@ export interface operations {
                     "application/json": components["schemas"]["AgentCredential"];
                 };
             };
+            400: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             502: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
@@ -2235,6 +2182,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description Connection identifier. */
                 id: string;
             };
             cookie?: never;
@@ -2249,10 +2197,11 @@ export interface operations {
                 content?: never;
             };
             404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
-    getMonitoringSummary: {
+    listLLMProfiles: {
         parameters: {
             query?: never;
             header?: never;
@@ -2261,51 +2210,99 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Latest monitoring snapshot. */
+            /** @description Usable LLM profiles. */
             200: {
                 headers: {
-                    /** @description Entity tag representing the current snapshot state. */
-                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MonitoringSummary"];
+                    "application/json": components["schemas"]["LLMProfileList"];
                 };
-            };
-            /** @description Snapshot unchanged since the client's ETag. */
-            304: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             default: components["responses"]["Problem"];
         };
     };
-    getMonitoringSeries: {
+    updateLLMProfile: {
         parameters: {
-            query?: {
-                range?: components["schemas"]["MonitoringRange"];
-                /** @description Inclusive lower timestamp bound in Unix milliseconds for incremental updates. */
-                after?: number;
-                /** @description Optional maximum number of points to return; server downsamples when exceeded. */
-                max_points?: number;
+            query?: never;
+            header?: never;
+            path: {
+                /** @description LLM profile or discovered model choice ID. */
+                profileId: string;
             };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLLMProfileInput"];
+            };
+        };
+        responses: {
+            /** @description Updated LLM profile. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LLMProfile"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listGitSources: {
+        parameters: {
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Aligned time-series metrics. */
+            /** @description Browsable Git providers. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MonitoringSeries"];
+                    "application/json": components["schemas"]["GitSourceList"];
                 };
             };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listGitRepositories: {
+        parameters: {
+            query?: {
+                /** @description Text to match against repository names. */
+                query?: string;
+                /** @description Maximum number of repositories to return. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Provider ID from the sources list, such as github, gitlab or gitea. */
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching repositories. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitRepositoryList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            502: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -2442,73 +2439,6 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    listLLMProfiles: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Usable LLM profiles. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LLMProfileList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    setModelStar: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ModelStarInput"];
-            };
-        };
-        responses: {
-            /** @description Model star saved. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    setDefaultLLMProfile: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DefaultLLMProfileInput"];
-            };
-        };
-        responses: {
-            /** @description Default LLM profile updated. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
     listSandboxImages: {
         parameters: {
             query?: never;
@@ -2530,138 +2460,6 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    getDefaultHarness: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The account's default harness. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DefaultHarness"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    setDefaultHarness: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DefaultHarness"];
-            };
-        };
-        responses: {
-            /** @description Default harness updated. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listTasks: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Task board and queue capacity. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TaskBoard"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    enqueueTask: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TaskInput"];
-            };
-        };
-        responses: {
-            /** @description Follow-up accepted. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    setTaskMode: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TaskSettings"];
-            };
-        };
-        responses: {
-            /** @description Setting saved. Active turns continue. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    cancelTask: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                taskId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Cancelled, cancellation requested or already finished. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
     listSessions: {
         parameters: {
             query?: {
@@ -2673,7 +2471,7 @@ export interface operations {
                 query?: string;
                 /** @description recent orders by when sessions last changed, newest first; newest and oldest order by when sessions were created. */
                 sort?: "recent" | "newest" | "oldest";
-                /** @description active keeps sessions that are starting or running a turn; pull_request keeps sessions with an open or draft pull request; stopped keeps sessions that are neither starting nor running a turn, including failed ones. */
+                /** @description active keeps sessions that are starting or working; pull_request keeps sessions with an open or draft pull request; stopped keeps sessions that are neither starting nor working, including failed ones. */
                 filter?: "active" | "pull_request" | "stopped";
                 /** @description Maximum number of sessions to return. */
                 limit?: number;
@@ -3093,6 +2891,7 @@ export interface operations {
                     "application/json": components["schemas"]["SessionChanges"];
                 };
             };
+            400: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
@@ -3228,6 +3027,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            400: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
@@ -3237,7 +3037,7 @@ export interface operations {
     getSessionMetrics: {
         parameters: {
             query?: {
-                /** @description Exclusive lower timestamp bound in Unix milliseconds. */
+                /** @description Inclusive lower timestamp bound in Unix milliseconds. */
                 after?: number;
             };
             header?: never;
@@ -3263,129 +3063,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    listProjectSessions: {
-        parameters: {
-            query?: {
-                /** @description Opaque cursor from a previous page's next_cursor. Omit it for the first page. A cursor that cannot be read fails with 400 invalid_cursor. */
-                cursor?: components["parameters"]["PageCursor"];
-                /** @description Case-insensitive text the session title must contain. */
-                query?: string;
-                /** @description recent orders by when sessions last changed, newest first; newest and oldest order by when sessions were created. */
-                sort?: "recent" | "newest" | "oldest";
-                /** @description active keeps sessions that are starting or running a turn; pull_request keeps sessions with an open or draft pull request; stopped keeps sessions that are neither starting nor running a turn, including failed ones. */
-                filter?: "active" | "pull_request" | "stopped";
-                /** @description Maximum number of sessions to return. */
-                limit?: number;
-            };
-            header?: never;
-            path: {
-                /** @description 12-character project ID. */
-                projectId: components["parameters"]["ProjectId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A page of the project's sessions. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionList"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    createProjectSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character project ID. */
-                projectId: components["parameters"]["ProjectId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The newly created session. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Session"];
-                };
-            };
-            /** @description No usable model profile is available. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    deleteProjectSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character project ID. */
-                projectId: components["parameters"]["ProjectId"];
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Session deleted. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    updateProjectSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character project ID. */
-                projectId: components["parameters"]["ProjectId"];
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    starred: boolean;
-                };
-            };
-        };
-        responses: {
-            /** @description Session updated. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listGitSources: {
+    listTasks: {
         parameters: {
             query?: never;
             header?: never;
@@ -3394,19 +3072,19 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Browsable Git providers. */
+            /** @description Task board and queue capacity. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["GitSourceList"];
+                    "application/json": components["schemas"]["TaskBoard"];
                 };
             };
             default: components["responses"]["Problem"];
         };
     };
-    setDefaultGitProvider: {
+    enqueueTask: {
         parameters: {
             query?: never;
             header?: never;
@@ -3415,50 +3093,105 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DefaultGitProviderInput"];
+                "application/json": components["schemas"]["TaskInput"];
             };
         };
         responses: {
-            /** @description Default Git provider updated. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listGitRepositories: {
-        parameters: {
-            query?: {
-                /** @description Text to match against repository names. */
-                query?: string;
-                /** @description Maximum number of repositories to return. */
-                limit?: number;
-            };
-            header?: never;
-            path: {
-                /** @description Provider ID from the sources list, such as github, gitlab or gitea. */
-                provider: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Matching repositories. */
-            200: {
+            /** @description Follow-up task accepted. */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["GitRepositoryList"];
+                    "application/json": components["schemas"]["AgentTask"];
                 };
             };
             400: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
-            502: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    cancelTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character task ID. */
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cancelled, cancellation requested or already finished. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getMonitoringSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Latest monitoring snapshot. */
+            200: {
+                headers: {
+                    /** @description Weak entity tag representing the current snapshot state. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringSummary"];
+                };
+            };
+            /** @description Snapshot unchanged since the client's ETag. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getMonitoringSeries: {
+        parameters: {
+            query?: {
+                range?: components["schemas"]["MonitoringRange"];
+                /** @description Inclusive lower timestamp bound in Unix milliseconds for incremental updates. */
+                after?: number;
+                /** @description Optional maximum number of points to return; server downsamples when exceeded. */
+                max_points?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Aligned time-series metrics. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringSeries"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

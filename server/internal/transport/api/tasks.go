@@ -1,76 +1,119 @@
 package api
 
 import (
-	"context"
 	"errors"
 	"net/http"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/modules/session"
+	"github.com/soumajitgh/mobius/server/internal/platform/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/transport/middleware"
 )
 
-type taskQueue interface {
-	TaskBoard(context.Context, uuid.UUID) (session.TaskBoard, error)
-	EnqueueTask(context.Context, uuid.UUID, string, string, string) error
-	CancelTask(context.Context, uuid.UUID, string) error
-	SetTaskMode(context.Context, uuid.UUID, string) error
+const (
+	tasksPath          = "/api/v1/tasks"
+	maxTaskPromptRunes = 4000
+	minTaskRequestID   = 8
+	maxTaskRequestID   = 80
+)
+
+func (h sessionHandlers) taskRoutes(reads, writes chi.Router) {
+	if h.tasks == nil {
+		return
+	}
+	reads.Get(tasksPath, h.listTasks)
+	writes.Post(tasksPath, h.enqueueTask)
+	writes.Post(tasksPath+"/{taskId}/cancel", h.cancelTask)
 }
 
-func (h sessionHandlers) taskRoutes(reads, writes chi.Router, q taskQueue) {
-	const path = "/api/v1/tasks"
-	reads.Get(path, func(w http.ResponseWriter, r *http.Request) {
-		b, err := q.TaskBoard(r.Context(), middleware.Principal(r).User.ID)
-		if err != nil {
-			h.fail(w, "get task board", err)
-			return
-		}
-		out := TaskBoard{Mode: TaskMode(b.Mode), Capacity: b.Capacity, Hold: b.Hold, Tasks: make([]AgentTask, 0, len(b.Tasks))}
-		for _, t := range b.Tasks {
-			out.Tasks = append(out.Tasks, AgentTask{
-				Id: t.ID, SessionId: t.SessionID, ProjectName: t.ProjectName, SessionTitle: t.SessionTitle,
-				Harness: t.Harness, Prompt: t.Prompt, Status: AgentTaskStatus(t.Status), Detail: t.Detail,
-				CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
-			})
-		}
-		writeJSON(w, out)
-	})
-	writes.Post(path, func(w http.ResponseWriter, r *http.Request) {
-		input, err := decodeLimit[TaskInput](w, r, 32<<10)
-		if err != nil {
-			failure(w, err)
-			return
-		}
-		err = q.EnqueueTask(r.Context(), middleware.Principal(r).User.ID, input.SessionId, input.Prompt, input.RequestId)
-		switch {
-		case errors.Is(err, session.ErrQueueFull):
-			WriteProblem(w, http.StatusConflict, "task_queue_full")
-		case errors.Is(err, session.ErrProfileRequired):
-			WriteProblem(w, http.StatusConflict, "profile_required")
-		case err != nil:
-			h.fail(w, "enqueue task", err)
-		default:
-			w.WriteHeader(http.StatusAccepted)
-		}
-	})
-	writes.Put(path+"/mode", func(w http.ResponseWriter, r *http.Request) {
-		input, err := decode[TaskSettings](w, r)
-		if err != nil {
-			failure(w, err)
-			return
-		}
-		if err := q.SetTaskMode(r.Context(), middleware.Principal(r).User.ID, string(input.Mode)); err != nil {
-			h.fail(w, "set task mode", err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
-	writes.Post(path+"/{taskId}/cancel", func(w http.ResponseWriter, r *http.Request) {
-		if err := q.CancelTask(r.Context(), middleware.Principal(r).User.ID, chi.URLParam(r, "taskId")); err != nil {
-			h.fail(w, "cancel task", err)
-			return
-		}
-		w.WriteHeader(http.StatusAccepted)
-	})
+func agentTaskView(t session.Task) AgentTask {
+	harness := t.Harness
+	if harness == "" {
+		harness = session.DefaultHarness
+	}
+	return AgentTask{
+		Id:           t.ID,
+		SessionId:    t.SessionID,
+		ProjectName:  t.ProjectName,
+		SessionTitle: t.SessionTitle,
+		Harness:      SessionHarness(harness),
+		Prompt:       t.Prompt,
+		Status:       AgentTaskStatus(t.Status),
+		Detail:       t.Detail,
+		CreatedAt:    t.CreatedAt.UTC(),
+		UpdatedAt:    t.UpdatedAt.UTC(),
+	}
+}
+
+func (h sessionHandlers) listTasks(w http.ResponseWriter, r *http.Request) {
+	b, err := h.tasks.TaskBoard(r.Context(), middleware.Principal(r).User.ID)
+	if err != nil {
+		h.fail(w, "get task board", err)
+		return
+	}
+	out := TaskBoard{
+		Mode:     TaskMode(b.Mode),
+		Capacity: b.Capacity,
+		Hold:     b.Hold,
+		Tasks:    make([]AgentTask, 0, len(b.Tasks)),
+	}
+	for _, t := range b.Tasks {
+		out.Tasks = append(out.Tasks, agentTaskView(t))
+	}
+	writeJSON(w, out)
+}
+
+func (h sessionHandlers) enqueueTask(w http.ResponseWriter, r *http.Request) {
+	input, ok := decodeJSONLimit[TaskInput](w, r, 32<<10)
+	if !ok {
+		return
+	}
+	fields := fieldErrors{}
+	sessionID := strings.TrimSpace(input.SessionId)
+	if !nanoid.Valid(sessionID) {
+		fields["session_id"] = "invalid"
+	}
+	prompt := strings.TrimSpace(input.Prompt)
+	if prompt == "" {
+		fields["prompt"] = "required"
+	} else if utf8.RuneCountInString(prompt) > maxTaskPromptRunes {
+		fields["prompt"] = "max"
+	}
+	reqID := input.RequestId
+	if len(reqID) < minTaskRequestID || len(reqID) > maxTaskRequestID {
+		fields["request_id"] = "invalid"
+	}
+	if len(fields) > 0 {
+		writeFieldErrors(w, fields)
+		return
+	}
+
+	task, err := h.tasks.EnqueueTask(r.Context(), middleware.Principal(r).User.ID, sessionID, prompt, reqID)
+	switch {
+	case errors.Is(err, session.ErrQueueFull):
+		WriteProblem(w, http.StatusConflict, "task_queue_full")
+	case errors.Is(err, session.ErrProfileRequired):
+		WriteProblem(w, http.StatusConflict, "profile_required")
+	case errors.Is(err, session.ErrInvalid):
+		writeFieldErrors(w, fieldErrors{"request_id": "invalid"})
+	case err != nil:
+		h.fail(w, "enqueue task", err)
+	default:
+		writeJSONStatus(w, http.StatusAccepted, agentTaskView(task))
+	}
+}
+
+func (h sessionHandlers) cancelTask(w http.ResponseWriter, r *http.Request) {
+	taskID := chi.URLParam(r, "taskId")
+	if !nanoid.Valid(taskID) {
+		WriteProblem(w, http.StatusNotFound, "not_found")
+		return
+	}
+	if err := h.tasks.CancelTask(r.Context(), middleware.Principal(r).User.ID, taskID); err != nil {
+		h.fail(w, "cancel task", err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
 }

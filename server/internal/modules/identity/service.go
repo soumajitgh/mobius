@@ -35,6 +35,7 @@ type Repository interface {
 	Update(context.Context, uuid.UUID, Changes) error
 	ByEmail(context.Context, string) (Credentials, error)
 	Open(context.Context, Credentials, uuid.UUID, string, string, string, string, string) error
+	Owner(context.Context) (Account, error)
 	Current(context.Context, uuid.UUID) (Account, error)
 	Rotate(context.Context, string, string) (Principal, error)
 	Close(context.Context, uuid.UUID) error
@@ -146,7 +147,7 @@ func (s *Service) CheckSession(ctx context.Context, p Principal) error {
 	if err != nil {
 		return err
 	}
-	if u.ID != p.User.ID || u.Role != p.User.Role {
+	if !u.IsActive || u.ID != p.User.ID || u.Role != p.User.Role {
 		return ErrDenied
 	}
 	return nil

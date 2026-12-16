@@ -83,7 +83,9 @@ export function SessionHeader({
   const chat = screen === "chat";
   const searching = chat && search !== null;
   const pr = session?.pull_request;
-  const state = session && sessionState({ ...session, busy });
+  const state =
+    session &&
+    sessionState(busy ? { ...session, lifecycle: "working" } : session);
   const attention = reconnecting || pending;
   const status = reconnecting
     ? "Reconnecting…"

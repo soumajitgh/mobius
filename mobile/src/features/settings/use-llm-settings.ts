@@ -56,7 +56,7 @@ export function useSetDefaultProfile() {
   });
 }
 
-/** Servers without GET /harness/default answer 404, so the setting hides. */
+/** Reads the account's default session harness preference. */
 export function useDefaultHarness() {
   const api = useApiClient();
   return useQuery({
@@ -72,6 +72,6 @@ export function useSetDefaultHarness() {
   return useMutation({
     mutationFn: (kind: SessionHarness) => api.harness.setDefault(kind),
     onSuccess: (_, kind) =>
-      cache.setQueryData(llmSettingsKeys.harness, { harness_kind: kind }),
+      cache.setQueryData(llmSettingsKeys.harness, { harness: kind }),
   });
 }

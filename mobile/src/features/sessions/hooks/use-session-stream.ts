@@ -65,7 +65,7 @@ export function useSessionStream(sessionId: string) {
           signal,
         });
         collected.push(...page.events);
-        running = page.running;
+        running = page.lifecycle === "working";
         if (page.events.length > 0) {
           cursor = Math.max(
             cursor,

@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -10,14 +9,14 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/soumajitgh/mobius/server/internal/modules/identity"
 	"github.com/soumajitgh/mobius/server/internal/modules/project"
 	"github.com/soumajitgh/mobius/server/internal/modules/session"
+	"github.com/soumajitgh/mobius/server/internal/transport/middleware"
 )
 
-// respond writes the project with its session stats.
 func (h projectHandlers) respond(w http.ResponseWriter, r *http.Request, p *project.Project) {
-	stats, err := h.activity(r.Context(), p.ID)
+	owner := middleware.Principal(r).User.ID
+	stats, err := h.activity(r.Context(), owner, p.ID)
 	if err != nil {
 		h.fail(w, "list sessions for project", err)
 		return
@@ -35,9 +34,8 @@ func (h projectHandlers) get(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h projectHandlers) create(w http.ResponseWriter, r *http.Request) {
-	input, err := decode[CreateProjectInput](w, r)
-	if err != nil {
-		failure(w, err)
+	input, ok := decodeJSON[CreateProjectInput](w, r)
+	if !ok {
 		return
 	}
 	req := project.CreateRequest{
@@ -59,7 +57,7 @@ func (h projectHandlers) create(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(fields) > 0 {
-		failure(w, fields)
+		writeFieldErrors(w, fields)
 		return
 	}
 	p, err := h.projects.Create(r.Context(), req)
@@ -67,24 +65,21 @@ func (h projectHandlers) create(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "create project", err)
 		return
 	}
-	// A new project has no sessions yet.
 	w.Header().Set("Location", projectsPath+"/"+p.ID)
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(projectView(*p, sessionStats{}))
+	writeJSONStatus(w, http.StatusCreated, projectView(*p, sessionStats{}))
 }
 
 func (h projectHandlers) update(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "projectId")
-	input, err := decode[UpdateProjectInput](w, r)
-	if err != nil {
-		failure(w, err)
+	input, ok := decodeJSON[UpdateProjectInput](w, r)
+	if !ok {
 		return
 	}
 	req := project.UpdateRequest{
-		Name: trimmedPtr(input.Name), Description: trimmedPtr(input.Description),
-		RepositoryURL: trimmedPtr(input.RepositoryUrl), DefaultBranch: trimmedPtr(input.DefaultBranch),
+		Name:              trimmedPtr(input.Name),
+		Description:       trimmedPtr(input.Description),
+		RepositoryURL:     trimmedPtr(input.RepositoryUrl),
+		DefaultBranch:     trimmedPtr(input.DefaultBranch),
 		SetupInstructions: trimmedPtr(input.SetupInstructions),
 		SandboxImage:      trimmedPtr(input.SandboxImage),
 	}
@@ -94,7 +89,7 @@ func (h projectHandlers) update(w http.ResponseWriter, r *http.Request) {
 		fields["name"] = "required"
 	}
 	if len(fields) > 0 {
-		failure(w, fields)
+		writeFieldErrors(w, fields)
 		return
 	}
 	if err := h.projects.Update(r.Context(), id, req); err != nil {
@@ -115,41 +110,45 @@ func (h projectHandlers) update(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, p)
 }
 
-// delete removes the project's sessions, with their containers and clones,
-// then the project, as the dashboard does.
 func (h projectHandlers) delete(w http.ResponseWriter, r *http.Request) {
-	p, err := h.projects.Get(r.Context(), chi.URLParam(r, "projectId"))
+	ctx := r.Context()
+	p, err := h.projects.Get(ctx, chi.URLParam(r, "projectId"))
 	if err != nil {
 		h.fail(w, "get project to delete", err)
 		return
 	}
 	if h.sessions != nil {
-		list, err := h.sessions.List(r.Context(), p.ID)
-		if err != nil {
-			h.fail(w, "list sessions of deleted project", err)
-			return
-		}
-		for _, s := range list {
-			if err := h.sessions.Delete(r.Context(), s.ID); err != nil && !errors.Is(err, session.ErrNotFound) {
-				h.fail(w, "delete session of deleted project", err)
+		if bulk, ok := h.sessions.(projectSessionBulkDeleter); ok {
+			if err := bulk.DeleteByProject(ctx, p.ID); err != nil {
+				h.fail(w, "delete sessions of deleted project", err)
 				return
+			}
+		} else {
+			list, err := h.sessions.List(ctx, p.ID)
+			if err != nil {
+				h.fail(w, "list sessions of deleted project", err)
+				return
+			}
+			for _, s := range list {
+				if err := h.sessions.Delete(ctx, s.ID); err != nil && !errors.Is(err, session.ErrNotFound) {
+					h.fail(w, "delete session of deleted project", err)
+					return
+				}
 			}
 		}
 	}
-	if err := h.projects.Delete(r.Context(), p.ID); err != nil && !errors.Is(err, project.ErrNotFound) {
+	if err := h.projects.Delete(ctx, p.ID); err != nil && !errors.Is(err, project.ErrNotFound) {
 		h.fail(w, "delete project", err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	writeNoContent(w)
 }
 
-// fail maps project errors to problems. Invalid IDs read as not found, so
-// clients cannot tell a malformed ID from a deleted project.
 func (h projectHandlers) fail(w http.ResponseWriter, action string, err error) {
 	var field *project.FieldError
 	switch {
 	case errors.As(err, &field):
-		failure(w, identity.Fields{field.Field: "invalid"})
+		writeFieldErrors(w, fieldErrors{field.Field: "invalid"})
 	case errors.Is(err, session.ErrNotFound), errors.Is(err, project.ErrNotFound), errors.Is(err, project.ErrInvalid):
 		WriteProblem(w, http.StatusNotFound, "not_found")
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
@@ -162,10 +161,8 @@ func (h projectHandlers) fail(w http.ResponseWriter, action string, err error) {
 	}
 }
 
-// checkProjectFields checks the length of each field supplied and that a
-// repository URL is one sessions can clone. A nil field is not checked.
-func checkProjectFields(name, description, repositoryURL, branch, setup *string) identity.Fields {
-	fields := identity.Fields{}
+func checkProjectFields(name, description, repositoryURL, branch, setup *string) fieldErrors {
+	fields := fieldErrors{}
 	for _, f := range [...]struct {
 		key   string
 		value *string
@@ -187,9 +184,7 @@ func checkProjectFields(name, description, repositoryURL, branch, setup *string)
 	return fields
 }
 
-// checkSandboxImage accepts an empty sandbox image, for the base image, or
-// the name of one the server offers. A nil name is not checked.
-func (h projectHandlers) checkSandboxImage(fields identity.Fields, name *string) {
+func (h projectHandlers) checkSandboxImage(fields fieldErrors, name *string) {
 	switch {
 	case name == nil || *name == "":
 	case utf8.RuneCountInString(*name) > maxSandboxImage:
@@ -199,7 +194,6 @@ func (h projectHandlers) checkSandboxImage(fields identity.Fields, name *string)
 	}
 }
 
-// sandboxImages lists the sandbox images projects can choose.
 func (h projectHandlers) sandboxImages(w http.ResponseWriter, r *http.Request) {
 	out := SandboxImageList{Images: []SandboxImage{}}
 	if h.images != nil {
@@ -212,20 +206,15 @@ func (h projectHandlers) sandboxImages(w http.ResponseWriter, r *http.Request) {
 			out.Images = append(out.Images, SandboxImage{Name: s.Name, Reference: s.Reference, Available: s.Available})
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(out)
+	writeJSON(w, out)
 }
 
-// cloneableRemote accepts the credential-free HTTPS remotes sessions clone.
-// Private repositories authenticate with a connected Git provider's token.
 func cloneableRemote(raw string) bool {
 	u, err := url.Parse(raw)
 	return err == nil && u.Scheme == "https" && u.Host != "" && strings.Trim(u.Path, "/") != "" &&
 		u.User == nil && u.RawQuery == "" && u.Fragment == "" && !u.ForceQuery
 }
 
-// repositoryName is the last path segment of a remote, without .git.
 func repositoryName(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -233,19 +222,4 @@ func repositoryName(raw string) string {
 	}
 	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
 	return strings.TrimSuffix(parts[len(parts)-1], ".git")
-}
-
-func trimmed(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return strings.TrimSpace(*s)
-}
-
-func trimmedPtr(s *string) *string {
-	if s == nil {
-		return nil
-	}
-	v := strings.TrimSpace(*s)
-	return &v
 }

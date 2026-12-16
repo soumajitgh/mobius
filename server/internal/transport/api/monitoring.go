@@ -13,10 +13,12 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/modules/monitoring"
 	"github.com/soumajitgh/mobius/server/internal/modules/project"
 	"github.com/soumajitgh/mobius/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/server/internal/modules/system"
+	"github.com/soumajitgh/mobius/server/internal/transport/middleware"
 	"go.uber.org/zap"
 )
 
@@ -45,14 +47,14 @@ const (
 	maxMaxPoints          = 500
 )
 
-// MonitoringRoutes mounts the authenticated monitoring REST API endpoints.
+// MonitoringRoutes mounts the authenticated monitoring REST API endpoints onto
+// the caller's pre-authenticated read router group.
 func MonitoringRoutes(
-	r chi.Router,
+	reads chi.Router,
 	service *system.Service,
 	monitor Monitor,
 	projects ProjectLister,
 	sessions SessionLister,
-	auth, readLimit func(http.Handler) http.Handler,
 	logger *zap.SugaredLogger,
 ) {
 	h := monitoringHandlers{
@@ -62,12 +64,8 @@ func MonitoringRoutes(
 		sessions: sessions,
 		logger:   logger,
 	}
-	protected := r.With(auth)
-	if readLimit != nil {
-		protected = protected.With(readLimit)
-	}
-	protected.Get(monitoringSummaryPath, h.summary)
-	protected.Get(monitoringSeriesPath, h.series)
+	reads.Get(monitoringSummaryPath, h.summary)
+	reads.Get(monitoringSeriesPath, h.series)
 }
 
 type monitoringHandlers struct {
@@ -86,7 +84,7 @@ type sandboxMeta struct {
 	order       int
 }
 
-func (h monitoringHandlers) sandboxIndex(ctx context.Context) map[string]*sandboxMeta {
+func (h monitoringHandlers) sandboxIndex(ctx context.Context, owner uuid.UUID) map[string]*sandboxMeta {
 	out := map[string]*sandboxMeta{}
 	if h.projects == nil || h.sessions == nil {
 		return out
@@ -109,18 +107,23 @@ func (h monitoringHandlers) sandboxIndex(ctx context.Context) map[string]*sandbo
 	for _, p := range projects {
 		projectNames[p.ID] = p.Name
 	}
-	for i, s := range sessions {
+	order := 0
+	for _, s := range sessions {
+		if owner != uuid.Nil && s.OwnerID != owner {
+			continue
+		}
 		slot := 0
-		if i < monitoringSeriesSlots {
-			slot = i + 1
+		if order < monitoringSeriesSlots {
+			slot = order + 1
 		}
 		out[s.ID] = &sandboxMeta{
 			name:        s.Title,
 			projectID:   s.ProjectID,
 			projectName: projectNames[s.ProjectID],
 			slot:        slot,
-			order:       i,
+			order:       order,
 		}
+		order++
 	}
 	return out
 }
@@ -155,10 +158,14 @@ func (h monitoringHandlers) summary(w http.ResponseWriter, r *http.Request) {
 		Ranges:    ranges,
 	}
 
-	var snap metrics.Snapshot
+	var owner uuid.UUID
+	if p, ok := middleware.Optional(r); ok {
+		owner = p.User.ID
+	}
+
 	if h.monitor != nil {
 		h.monitor.Touch()
-		snap = h.monitor.Latest()
+		snap := h.monitor.Latest()
 		out.DockerError = snap.DockerErr
 		if !snap.At.IsZero() {
 			at := snap.At.UTC()
@@ -185,7 +192,7 @@ func (h monitoringHandlers) summary(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		index := h.sandboxIndex(r.Context())
+		index := h.sandboxIndex(r.Context(), owner)
 		samples := make(map[string]metrics.Sandbox, len(snap.Sandboxes))
 		var totalCores float64
 		var totalMem uint64
@@ -229,11 +236,12 @@ func (h monitoringHandlers) summary(w http.ResponseWriter, r *http.Request) {
 
 	etag := summaryETag(out)
 	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "private, no-cache")
 	if matchETag(r.Header.Get("If-None-Match"), etag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	writeJSON(w, out)
+	writeCacheableJSON(w, http.StatusOK, "private, no-cache", out)
 }
 
 func buildMonitoringSandbox(id string, meta *sandboxMeta, sample metrics.Sandbox, running bool) MonitoringSandbox {
@@ -294,17 +302,18 @@ func summaryETag(s MonitoringSummary) string {
 	for _, sb := range s.Sandboxes {
 		fmt.Fprintf(h, "|%s:%t:%s", sb.SessionId, sb.Running, sb.Status)
 	}
-	return `"` + hex.EncodeToString(h.Sum(nil)[:12]) + `"`
+	return `W/"` + hex.EncodeToString(h.Sum(nil)[:12]) + `"`
 }
 
 func matchETag(ifNoneMatch, etag string) bool {
 	if ifNoneMatch == "" {
 		return false
 	}
+	target := strings.TrimPrefix(etag, "W/")
 	for _, candidate := range strings.Split(ifNoneMatch, ",") {
 		trimmed := strings.TrimSpace(candidate)
 		trimmed = strings.TrimPrefix(trimmed, "W/")
-		if trimmed == "*" || trimmed == etag {
+		if trimmed == "*" || trimmed == target {
 			return true
 		}
 	}
@@ -316,42 +325,57 @@ func (h monitoringHandlers) series(w http.ResponseWriter, r *http.Request) {
 		WriteProblem(w, http.StatusServiceUnavailable, "metrics_unavailable")
 		return
 	}
-
-	rawRange := r.URL.Query().Get("range")
+	values, ok := queryValues(w, r)
+	if !ok {
+		return
+	}
+	fields := fieldErrors{}
 	rng := metrics.Ranges[0]
-	if rawRange != "" {
+	if values.Has("range") {
+		rawRange := values.Get("range")
 		found := false
-		for _, candidate := range metrics.Ranges {
-			if candidate.Name == rawRange {
-				rng = candidate
-				found = true
-				break
+		if len(values["range"]) == 1 {
+			for _, candidate := range metrics.Ranges {
+				if candidate.Name == rawRange {
+					rng = candidate
+					found = true
+					break
+				}
 			}
 		}
 		if !found {
-			WriteProblem(w, http.StatusBadRequest, "invalid_range")
-			return
+			fields["range"] = "invalid"
 		}
 	}
 
 	var after int64
-	if raw := r.URL.Query().Get("after"); raw != "" {
-		parsed, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil || parsed < 0 {
-			WriteProblem(w, http.StatusBadRequest, "invalid_cursor")
-			return
+	if values.Has("after") {
+		parsed, err := strconv.ParseInt(values.Get("after"), 10, 64)
+		if err != nil || parsed < 0 || len(values["after"]) > 1 {
+			fields["after"] = "invalid"
+		} else {
+			after = parsed
 		}
-		after = parsed
 	}
 
 	var maxPoints int
-	if raw := r.URL.Query().Get("max_points"); raw != "" {
-		parsed, err := strconv.Atoi(raw)
-		if err != nil || parsed < minMaxPoints || parsed > maxMaxPoints {
-			WriteProblem(w, http.StatusBadRequest, "invalid_max_points")
-			return
+	if values.Has("max_points") {
+		parsed, err := strconv.Atoi(values.Get("max_points"))
+		if err != nil || len(values["max_points"]) > 1 || parsed < minMaxPoints || parsed > maxMaxPoints {
+			fields["max_points"] = "invalid"
+		} else {
+			maxPoints = parsed
 		}
-		maxPoints = parsed
+	}
+
+	if len(fields) > 0 {
+		writeFieldErrors(w, fields)
+		return
+	}
+
+	var owner uuid.UUID
+	if p, ok := middleware.Optional(r); ok {
+		owner = p.User.ID
 	}
 
 	h.monitor.Touch()
@@ -386,7 +410,7 @@ func (h monitoringHandlers) series(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	index := h.sandboxIndex(r.Context())
+	index := h.sandboxIndex(r.Context(), owner)
 	type rawSandbox struct {
 		id       string
 		name     string
@@ -411,22 +435,21 @@ func (h monitoringHandlers) series(w http.ResponseWriter, r *http.Request) {
 		rawSandboxes = append(rawSandboxes, rs)
 	}
 
-	// Downsample when a bandwidth-constrained client requests fewer points.
 	if maxPoints > 0 && len(times) > maxPoints {
-		buckets := partitionBuckets(len(times), maxPoints)
-		times = downsampleTimes(times, buckets)
-		hostCPU = downsampleAvg(hostCPU, buckets)
-		hostUser = downsampleAvg(hostUser, buckets)
-		hostSystem = downsampleAvg(hostSystem, buckets)
-		hostOther = downsampleAvg(hostOther, buckets)
-		hostMemUsed = downsampleAvg(hostMemUsed, buckets)
-		hostMemCache = downsampleAvg(hostMemCache, buckets)
+		buckets := metrics.PartitionBuckets(len(times), maxPoints)
+		times = metrics.DownsampleTimes(times, buckets)
+		hostCPU = metrics.DownsampleAvg(hostCPU, buckets)
+		hostUser = metrics.DownsampleAvg(hostUser, buckets)
+		hostSystem = metrics.DownsampleAvg(hostSystem, buckets)
+		hostOther = metrics.DownsampleAvg(hostOther, buckets)
+		hostMemUsed = metrics.DownsampleAvg(hostMemUsed, buckets)
+		hostMemCache = metrics.DownsampleAvg(hostMemCache, buckets)
 		if hostPeak != nil {
-			hostPeak = downsampleMax(hostPeak, buckets)
+			hostPeak = metrics.DownsampleMax(hostPeak, buckets)
 		}
 		for i := range rawSandboxes {
-			rawSandboxes[i].cpu = downsampleAvg(rawSandboxes[i].cpu, buckets)
-			rawSandboxes[i].mem = downsampleAvg(rawSandboxes[i].mem, buckets)
+			rawSandboxes[i].cpu = metrics.DownsampleAvg(rawSandboxes[i].cpu, buckets)
+			rawSandboxes[i].mem = metrics.DownsampleAvg(rawSandboxes[i].mem, buckets)
 		}
 	}
 
@@ -477,69 +500,6 @@ func (h monitoringHandlers) series(w http.ResponseWriter, r *http.Request) {
 		Sandboxes:     sandboxes,
 		Events:        events,
 	})
-}
-
-type bucketSpan struct{ start, end int }
-
-func partitionBuckets(n, target int) []bucketSpan {
-	out := make([]bucketSpan, target)
-	for i := range target {
-		start := i * n / target
-		end := (i + 1) * n / target
-		if end <= start {
-			end = start + 1
-		}
-		out[i] = bucketSpan{start: start, end: end}
-	}
-	return out
-}
-
-func downsampleTimes(times []int64, buckets []bucketSpan) []int64 {
-	out := make([]int64, len(buckets))
-	for i, b := range buckets {
-		out[i] = times[b.end-1]
-	}
-	return out
-}
-
-func downsampleAvg(values []*float64, buckets []bucketSpan) []*float64 {
-	out := make([]*float64, len(buckets))
-	for i, b := range buckets {
-		var sum float64
-		var count int
-		for j := b.start; j < b.end; j++ {
-			if v := values[j]; v != nil && !math.IsNaN(*v) && !math.IsInf(*v, 0) {
-				sum += *v
-				count++
-			}
-		}
-		if count > 0 {
-			avg := sum / float64(count)
-			out[i] = &avg
-		}
-	}
-	return out
-}
-
-func downsampleMax(values []*float64, buckets []bucketSpan) []*float64 {
-	out := make([]*float64, len(buckets))
-	for i, b := range buckets {
-		var peak float64
-		var has bool
-		for j := b.start; j < b.end; j++ {
-			if v := values[j]; v != nil && !math.IsNaN(*v) && !math.IsInf(*v, 0) {
-				if !has || *v > peak {
-					peak = *v
-					has = true
-				}
-			}
-		}
-		if has {
-			v := peak
-			out[i] = &v
-		}
-	}
-	return out
 }
 
 func toSeriesColumn(values []*float64) MonitoringSeriesColumn {

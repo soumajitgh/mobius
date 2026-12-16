@@ -17,9 +17,9 @@ import {
 import { useSettings } from "@/core/settings";
 
 export type Project = components["schemas"]["Project"];
-export type ProjectSession = components["schemas"]["ProjectSession"];
+export type ProjectSession = components["schemas"]["Session"];
 type ProjectList = components["schemas"]["ProjectList"];
-type ProjectSessionList = components["schemas"]["ProjectSessionList"];
+type ProjectSessionList = components["schemas"]["SessionList"];
 
 const PROJECT_PAGE = 25;
 const SESSION_PAGE = 30;
@@ -34,6 +34,7 @@ const POLL_MS = {
 export const projectKeys = {
   all: ["projects"] as const,
   list: () => ["projects", "list"] as const,
+  running: () => ["projects", "running"] as const,
   detail: (id: string) => ["projects", "detail", id] as const,
   previews: () => ["projects", "preview"] as const,
   sessions: (id: string) => ["projects", "sessions", id] as const,
@@ -82,6 +83,7 @@ function usePollInterval(kind: keyof typeof POLL_MS): number | false {
 export function useProjects() {
   const api = useApiClient();
   const refetchInterval = usePollInterval("projects");
+  const sessionInterval = usePollInterval("sessions");
   const query = useInfiniteQuery({
     queryKey: projectKeys.list(),
     queryFn: ({ pageParam, signal }) =>
@@ -91,6 +93,19 @@ export function useProjects() {
     refetchInterval,
     refetchIntervalInBackground: false,
   });
+  const activeQuery = useQuery({
+    queryKey: projectKeys.running(),
+    queryFn: async ({ signal }) => {
+      const { data, response, error } = await api.raw.GET("/api/v1/sessions", {
+        params: { query: { filter: "active", limit: 3 } },
+        signal,
+      });
+      if (!data) throw apiErrorFromResponse(response, error);
+      return data;
+    },
+    refetchInterval: sessionInterval,
+    refetchIntervalInBackground: false,
+  });
   const projects = useMemo(
     () => flatten(query.data, (page) => page.projects),
     [query.data],
@@ -98,7 +113,7 @@ export function useProjects() {
   return {
     ...query,
     projects,
-    running: query.data?.pages[0]?.running_sessions ?? [],
+    running: activeQuery.data?.sessions ?? [],
   };
 }
 
@@ -287,30 +302,28 @@ export function useChangeSessions() {
       action: SessionAction;
       targets: ProjectSession[];
     }) => {
-      const path = "/api/v1/projects/{projectId}/sessions/{sessionId}";
+      const path = "/api/v1/sessions/{sessionId}";
       const failed: string[] = [];
       let firstError: unknown;
       // Bound concurrent sandbox cleanups. Each request has its own deadline.
       for (let i = 0; i < targets.length; i += 3) {
         await Promise.all(
-          targets
-            .slice(i, i + 3)
-            .map(async ({ id: sessionId, project_id: projectId }) => {
-              const params = { path: { projectId, sessionId } };
-              try {
-                const { response, error } =
-                  action === "delete"
-                    ? await raw.DELETE(path, { params })
-                    : await raw.PATCH(path, {
-                        params,
-                        body: { starred: action === "star" },
-                      });
-                if (!response.ok) throw apiErrorFromResponse(response, error);
-              } catch (error) {
-                firstError ??= error;
-                failed.push(sessionId);
-              }
-            }),
+          targets.slice(i, i + 3).map(async ({ id: sessionId }) => {
+            const params = { path: { sessionId } };
+            try {
+              const { response, error } =
+                action === "delete"
+                  ? await raw.DELETE(path, { params })
+                  : await raw.PATCH(path, {
+                      params,
+                      body: { starred: action === "star" },
+                    });
+              if (!response.ok) throw apiErrorFromResponse(response, error);
+            } catch (error) {
+              firstError ??= error;
+              failed.push(sessionId);
+            }
+          }),
         );
       }
       return { failed, firstError };
@@ -318,6 +331,7 @@ export function useChangeSessions() {
     onSettled: (_result, _error, { targets }) => {
       const keys: (readonly string[])[] = [
         projectKeys.list(),
+        projectKeys.running(),
         projectKeys.sessions(""),
       ];
       for (const id of new Set(targets.map((s) => s.project_id)))

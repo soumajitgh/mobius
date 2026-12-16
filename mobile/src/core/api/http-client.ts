@@ -24,7 +24,7 @@ type PageParams = {
 };
 
 type SessionListQuery = NonNullable<
-  paths["/api/v1/projects/{projectId}/sessions"]["get"]["parameters"]["query"]
+  paths["/api/v1/sessions"]["get"]["parameters"]["query"]
 >;
 
 export type SessionListParams = PageParams & {
@@ -108,7 +108,13 @@ export type MobiusApiClient = {
     }) => Promise<components["schemas"]["Account"]>;
     update: (
       body: components["schemas"]["UpdateAccountInput"],
-    ) => Promise<void>;
+    ) => Promise<components["schemas"]["Account"]>;
+    getPreferences: (options?: {
+      signal?: AbortSignal;
+    }) => Promise<components["schemas"]["AccountPreferences"]>;
+    updatePreferences: (
+      body: components["schemas"]["UpdateAccountPreferencesInput"],
+    ) => Promise<components["schemas"]["AccountPreferences"]>;
   };
   git: {
     sources: (options?: {
@@ -131,7 +137,7 @@ export type MobiusApiClient = {
   harness: {
     getDefault: (options?: {
       signal?: AbortSignal;
-    }) => Promise<components["schemas"]["DefaultHarness"]>;
+    }) => Promise<{ harness: components["schemas"]["SessionHarness"] }>;
     setDefault: (
       kind: components["schemas"]["SessionHarness"],
     ) => Promise<void>;

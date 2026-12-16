@@ -1,5 +1,6 @@
 import type { MobiusApiClient } from "../http-client";
 import { apiErrorFromResponse } from "../errors";
+
 export function llmProfilesEndpoints(
   raw: MobiusApiClient["raw"],
 ): MobiusApiClient["llmProfiles"] {
@@ -14,15 +15,19 @@ export function llmProfilesEndpoints(
       return data;
     },
     async setStar(id, starred) {
-      const { error, response } = await raw.PUT("/api/v1/llm-profiles/star", {
-        body: { id, starred },
-      });
+      const { error, response } = await raw.PATCH(
+        "/api/v1/llm-profiles/{profileId}",
+        {
+          params: { path: { profileId: id } },
+          body: { starred },
+        },
+      );
       if (!response.ok) throw apiErrorFromResponse(response, error);
     },
     async setDefault(id) {
-      const { error, response } = await raw.PUT(
-        "/api/v1/llm-profiles/default",
-        { body: { id } },
+      const { error, response } = await raw.PATCH(
+        "/api/v1/account/preferences",
+        { body: { default_profile_id: id } },
       );
       if (!response.ok) {
         throw apiErrorFromResponse(response, error);

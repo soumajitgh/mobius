@@ -313,6 +313,20 @@ func (m *Manager) List(ctx context.Context, projectID string) ([]Session, error)
 	return listSessions(ctx, m.db, projectID)
 }
 
+// DeleteByProject stops and removes every session belonging to projectID.
+func (m *Manager) DeleteByProject(ctx context.Context, projectID string) error {
+	list, err := m.List(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	for _, s := range list {
+		if err := m.Delete(ctx, s.ID); err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+	}
+	return nil
+}
+
 // Delete stops and removes the session's container and host workspace when it
 // can, then deletes the session record.
 func (m *Manager) Delete(ctx context.Context, id string) error {

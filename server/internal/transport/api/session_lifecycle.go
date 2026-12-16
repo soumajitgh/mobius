@@ -1,13 +1,11 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/soumajitgh/mobius/server/internal/modules/identity"
 	"github.com/soumajitgh/mobius/server/internal/modules/session"
 )
 
@@ -16,7 +14,7 @@ func (h sessionHandlers) get(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, sessionViewFor(*s, h.Sessions, h.projectName(r.Context(), s.ProjectID)))
+	writeJSON(w, h.sessionView(*s, h.projectName(r.Context(), s.ProjectID)))
 }
 
 func (h sessionHandlers) update(w http.ResponseWriter, r *http.Request) {
@@ -24,12 +22,11 @@ func (h sessionHandlers) update(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	input, err := decode[UpdateSessionInput](w, r)
-	if err != nil {
-		failure(w, err)
+	input, ok := decodeJSON[UpdateSessionInput](w, r)
+	if !ok {
 		return
 	}
-	fields := identity.Fields{}
+	fields := fieldErrors{}
 	if input.Title != nil {
 		title := strings.TrimSpace(*input.Title)
 		if title == "" {
@@ -50,7 +47,7 @@ func (h sessionHandlers) update(w http.ResponseWriter, r *http.Request) {
 		if pid == "" {
 			fields["profile_id"] = "required"
 		} else if h.LLM != nil {
-			_, usable, err := resolveSessionProfile(r.Context(), h.LLM, s.OwnerID, pid, sessionHarnessKind(*s))
+			_, usable, err := session.ResolveProfile(r.Context(), h.LLM, s.OwnerID, pid, sessionHarnessKind(*s))
 			if err != nil {
 				h.fail(w, "validate session profile", err)
 				return
@@ -61,20 +58,19 @@ func (h sessionHandlers) update(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(fields) > 0 {
-		failure(w, fields)
+		writeFieldErrors(w, fields)
 		return
 	}
 
 	ctx := r.Context()
 	if input.Title != nil {
-		renamer, ok := h.Sessions.(sessionRenamer)
-		if !ok {
+		if h.renamer == nil {
 			WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
 			return
 		}
-		if err := renamer.Rename(ctx, s.ID, *input.Title); err != nil {
+		if err := h.renamer.Rename(ctx, s.ID, *input.Title); err != nil {
 			if errors.Is(err, session.ErrInvalid) {
-				failure(w, identity.Fields{"title": "invalid"})
+				writeFieldErrors(w, fieldErrors{"title": "invalid"})
 				return
 			}
 			h.fail(w, "rename session", err)
@@ -82,12 +78,11 @@ func (h sessionHandlers) update(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if input.Starred != nil {
-		starrer, ok := h.Sessions.(sessionStarrer)
-		if !ok {
+		if h.starrer == nil {
 			WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
 			return
 		}
-		if err := starrer.SetStarred(ctx, s.ID, *input.Starred); err != nil {
+		if err := h.starrer.SetStarred(ctx, s.ID, *input.Starred); err != nil {
 			h.fail(w, "star session", err)
 			return
 		}
@@ -103,7 +98,7 @@ func (h sessionHandlers) update(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if errors.Is(err, session.ErrInvalid) {
-				failure(w, identity.Fields{"profile_id": "invalid"})
+				writeFieldErrors(w, fieldErrors{"profile_id": "invalid"})
 				return
 			}
 			h.fail(w, "switch session profile", err)
@@ -121,7 +116,7 @@ func (h sessionHandlers) update(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if errors.Is(err, session.ErrInvalid) {
-				failure(w, identity.Fields{"approval": "invalid"})
+				writeFieldErrors(w, fieldErrors{"approval": "invalid"})
 				return
 			}
 			h.fail(w, "set session approval", err)
@@ -134,7 +129,7 @@ func (h sessionHandlers) update(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "reload updated session", err)
 		return
 	}
-	writeJSON(w, sessionViewFor(*updated, h.Sessions, h.projectName(ctx, updated.ProjectID)))
+	writeJSON(w, h.sessionView(*updated, h.projectName(ctx, updated.ProjectID)))
 }
 
 func (h sessionHandlers) delete(w http.ResponseWriter, r *http.Request) {
@@ -146,7 +141,7 @@ func (h sessionHandlers) delete(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "delete session", err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	writeNoContent(w)
 }
 
 func (h sessionHandlers) start(w http.ResponseWriter, r *http.Request) {
@@ -154,12 +149,11 @@ func (h sessionHandlers) start(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	starter, ok := h.Sessions.(sessionStarter)
-	if !ok {
+	if h.starter == nil {
 		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
-	if err := starter.Start(r.Context(), s.ID); err != nil {
+	if err := h.starter.Start(r.Context(), s.ID); err != nil {
 		if errors.Is(err, session.ErrBusy) {
 			WriteProblem(w, http.StatusConflict, "session_busy")
 			return
@@ -172,8 +166,5 @@ func (h sessionHandlers) start(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "reload started session", err)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusAccepted)
-	_ = json.NewEncoder(w).Encode(sessionViewFor(*updated, h.Sessions, h.projectName(r.Context(), updated.ProjectID)))
+	writeJSONStatus(w, http.StatusAccepted, h.sessionView(*updated, h.projectName(r.Context(), updated.ProjectID)))
 }

@@ -4,13 +4,8 @@
 package api
 
 import (
-	"errors"
-	"fmt"
-	"net/http"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
@@ -172,16 +167,16 @@ func (e HealthStatus) Valid() bool {
 
 // Defines values for MonitoringEventKind.
 const (
-	Started MonitoringEventKind = "started"
-	Stopped MonitoringEventKind = "stopped"
+	MonitoringEventKindStarted MonitoringEventKind = "started"
+	MonitoringEventKindStopped MonitoringEventKind = "stopped"
 )
 
 // Valid indicates whether the value is a known member of the MonitoringEventKind enum.
 func (e MonitoringEventKind) Valid() bool {
 	switch e {
-	case Started:
+	case MonitoringEventKindStarted:
 		return true
-	case Stopped:
+	case MonitoringEventKindStopped:
 		return true
 	default:
 		return false
@@ -286,19 +281,19 @@ func (e SessionChangeFileStatus) Valid() bool {
 
 // Defines values for SessionChangeLineOp.
 const (
-	Empty SessionChangeLineOp = " "
-	Minus SessionChangeLineOp = "-"
-	Plus  SessionChangeLineOp = "+"
+	Add     SessionChangeLineOp = "add"
+	Context SessionChangeLineOp = "context"
+	Remove  SessionChangeLineOp = "remove"
 )
 
 // Valid indicates whether the value is a known member of the SessionChangeLineOp enum.
 func (e SessionChangeLineOp) Valid() bool {
 	switch e {
-	case Empty:
+	case Add:
 		return true
-	case Minus:
+	case Context:
 		return true
-	case Plus:
+	case Remove:
 		return true
 	default:
 		return false
@@ -365,27 +360,6 @@ func (e SessionLifecycle) Valid() bool {
 	case SessionLifecycleStarting:
 		return true
 	case SessionLifecycleWorking:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for SessionStatus.
-const (
-	SessionStatusFailed   SessionStatus = "failed"
-	SessionStatusReady    SessionStatus = "ready"
-	SessionStatusStarting SessionStatus = "starting"
-)
-
-// Valid indicates whether the value is a known member of the SessionStatus enum.
-func (e SessionStatus) Valid() bool {
-	switch e {
-	case SessionStatusFailed:
-		return true
-	case SessionStatusReady:
-		return true
-	case SessionStatusStarting:
 		return true
 	default:
 		return false
@@ -542,6 +516,48 @@ func (e TaskMode) Valid() bool {
 	}
 }
 
+// Defines values for ListSessionsParamsSort.
+const (
+	Newest ListSessionsParamsSort = "newest"
+	Oldest ListSessionsParamsSort = "oldest"
+	Recent ListSessionsParamsSort = "recent"
+)
+
+// Valid indicates whether the value is a known member of the ListSessionsParamsSort enum.
+func (e ListSessionsParamsSort) Valid() bool {
+	switch e {
+	case Newest:
+		return true
+	case Oldest:
+		return true
+	case Recent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListSessionsParamsFilter.
+const (
+	ListSessionsParamsFilterActive      ListSessionsParamsFilter = "active"
+	ListSessionsParamsFilterPullRequest ListSessionsParamsFilter = "pull_request"
+	ListSessionsParamsFilterStopped     ListSessionsParamsFilter = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the ListSessionsParamsFilter enum.
+func (e ListSessionsParamsFilter) Valid() bool {
+	switch e {
+	case ListSessionsParamsFilterActive:
+		return true
+	case ListSessionsParamsFilterPullRequest:
+		return true
+	case ListSessionsParamsFilterStopped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Account defines model for Account.
 type Account struct {
 	Email openapi_types.Email `json:"email"`
@@ -560,6 +576,19 @@ type Account struct {
 // AccountRole defines model for Account.Role.
 type AccountRole string
 
+// AccountPreferences defines model for AccountPreferences.
+type AccountPreferences struct {
+	// DefaultGitProvider Connected default Git provider ID (such as github, gitlab or gitea), or null when none is connected.
+	DefaultGitProvider *string `json:"default_git_provider"`
+
+	// DefaultHarness Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key profiles without a temperature or output limit, and supports both auto and ask approval policies.
+	DefaultHarness SessionHarness `json:"default_harness"`
+
+	// DefaultProfileId Account's default LLM profile ID, or null when none is selected.
+	DefaultProfileId *string  `json:"default_profile_id"`
+	TaskMode         TaskMode `json:"task_mode"`
+}
+
 // AgentCredential defines model for AgentCredential.
 type AgentCredential struct {
 	AuthType AgentCredentialAuthType `json:"auth_type"`
@@ -570,11 +599,18 @@ type AgentCredential struct {
 // AgentCredentialAuthType defines model for AgentCredential.AuthType.
 type AgentCredentialAuthType string
 
+// AgentCredentialList defines model for AgentCredentialList.
+type AgentCredentialList struct {
+	Credentials []AgentCredential `json:"credentials"`
+}
+
 // AgentTask defines model for AgentTask.
 type AgentTask struct {
-	CreatedAt    time.Time       `json:"created_at"`
-	Detail       string          `json:"detail"`
-	Harness      string          `json:"harness"`
+	CreatedAt time.Time `json:"created_at"`
+	Detail    string    `json:"detail"`
+
+	// Harness Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key profiles without a temperature or output limit, and supports both auto and ask approval policies.
+	Harness      SessionHarness  `json:"harness"`
 	Id           string          `json:"id"`
 	ProjectName  string          `json:"project_name"`
 	Prompt       string          `json:"prompt"`
@@ -607,7 +643,7 @@ type BrowserState struct {
 	Tabs    []BrowserTab `json:"tabs"`
 }
 
-// BrowserStreamFrame JSON frame sent over the /api/v1/sessions/{sessionId}/browser/stream WebSocket. The stream opens with the latest state and picture, then sends a state frame whenever the tabs change and an image frame each time the followed tab redraws. A thumbnail stream gets small pictures at most twice a second; a full stream gets the browser window's size, every frame. An ended frame closes the stream: not_running when the browser does not run, sandbox_stopped when the session's sandbox stopped.
+// BrowserStreamFrame JSON frame sent over the /api/v1/sessions/{sessionId}/browser/stream WebSocket. The stream opens with the latest state and picture, then sends a state frame whenever the tabs change and an image frame each time the followed tab redraws.
 type BrowserStreamFrame struct {
 	Frame BrowserStreamFrameFrame `json:"frame"`
 
@@ -625,7 +661,7 @@ type BrowserStreamFrameFrame string
 // BrowserStreamFrameReason defines model for BrowserStreamFrame.Reason.
 type BrowserStreamFrameReason string
 
-// BrowserStreamMessage JSON message a client sends over the browser stream. Without an Authorization header, the first message must be auth with an access token. Send mode to switch between a thumbnail and the full view; a stream starts in the mode of its mode query parameter, thumbnail by default.
+// BrowserStreamMessage JSON message a client sends over the browser stream. Without an Authorization header, the first message must be auth with an access token. Send mode to switch between thumbnail and full view.
 type BrowserStreamMessage struct {
 	Mode  *BrowserViewMode         `json:"mode,omitempty"`
 	Token *string                  `json:"token,omitempty"`
@@ -666,30 +702,12 @@ type CreateSessionInput struct {
 	// Approval auto runs allowed tools without asking; ask requests user confirmation before shell commands and edits.
 	Approval *SessionApproval `json:"approval,omitempty"`
 
-	// HarnessKind Optional harness; defaults to the account's default harness. It cannot change later.
-	HarnessKind *SessionHarness `json:"harness_kind,omitempty"`
+	// Harness Optional harness; defaults to the account's default harness. It cannot change later.
+	Harness *SessionHarness `json:"harness,omitempty"`
 
 	// ProfileId Optional LLM profile ID; defaults to the account default or first profile the harness can run.
 	ProfileId *string `json:"profile_id,omitempty"`
 	ProjectId string  `json:"project_id"`
-}
-
-// DefaultGitProviderInput defines model for DefaultGitProviderInput.
-type DefaultGitProviderInput struct {
-	// Provider Connected Git provider ID to set as default, such as github, gitlab or gitea.
-	Provider string `json:"provider"`
-}
-
-// DefaultHarness defines model for DefaultHarness.
-type DefaultHarness struct {
-	// HarnessKind Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key profiles without a temperature or output limit, and supports both auto and ask approval policies.
-	HarnessKind SessionHarness `json:"harness_kind"`
-}
-
-// DefaultLLMProfileInput defines model for DefaultLLMProfileInput.
-type DefaultLLMProfileInput struct {
-	// Id ID of one of the account's LLM profiles.
-	Id string `json:"id"`
 }
 
 // EventPage defines model for EventPage.
@@ -738,7 +756,7 @@ type GitSource struct {
 	// Default Whether this connected provider is the account's default Git source.
 	Default *bool `json:"default,omitempty"`
 
-	// Host Git host served by this provider, including any configured self-hosted hostname (such as github.com, gitlab.com or git.example.com).
+	// Host Git host served by this provider, including any configured self-hosted hostname.
 	Host *string `json:"host,omitempty"`
 
 	// Login Account the token belongs to, when connected.
@@ -796,12 +814,6 @@ type LLMProfileList struct {
 type LoginInput struct {
 	Email    openapi_types.Email `json:"email"`
 	Password string              `json:"password"`
-}
-
-// ModelStarInput defines model for ModelStarInput.
-type ModelStarInput struct {
-	Id      string `json:"id"`
-	Starred bool   `json:"starred"`
 }
 
 // MonitoringEvent defines model for MonitoringEvent.
@@ -974,16 +986,7 @@ type ProjectList struct {
 	// NextCursor Cursor for the next page; null on the last page.
 	NextCursor *string   `json:"next_cursor"`
 	Projects   []Project `json:"projects"`
-
-	// RunningSessions Most recently updated starting or busy sessions across all projects.
-	RunningSessions []RunningSession `json:"running_sessions"`
 }
-
-// ProjectSession defines model for ProjectSession.
-type ProjectSession = Session
-
-// ProjectSessionList defines model for ProjectSessionList.
-type ProjectSessionList = SessionList
 
 // PushBranchInput defines model for PushBranchInput.
 type PushBranchInput struct {
@@ -1000,19 +1003,9 @@ type ReplyPermissionInput struct {
 	OptionId string `json:"option_id"`
 }
 
-// RunningSession defines model for RunningSession.
-type RunningSession struct {
-	Busy        bool      `json:"busy"`
-	Id          string    `json:"id"`
-	ProjectId   string    `json:"project_id"`
-	ProjectName string    `json:"project_name"`
-	Title       string    `json:"title"`
-	UpdatedAt   time.Time `json:"updated_at"`
-}
-
 // SandboxImage defines model for SandboxImage.
 type SandboxImage struct {
-	// Available True when the image is on the server's Docker host and built from the Mobius base image, so sessions can start with it.
+	// Available True when the image is on the server's Docker host and built from the Mobius base image.
 	Available bool `json:"available"`
 
 	// Name Name a project sets as sandbox_image.
@@ -1031,7 +1024,6 @@ type SandboxImageList struct {
 // SaveAgentCredentialInput defines model for SaveAgentCredentialInput.
 type SaveAgentCredentialInput struct {
 	ApiKey   *string                          `json:"api_key,omitempty"`
-	Id       string                           `json:"id"`
 	Provider SaveAgentCredentialInputProvider `json:"provider"`
 }
 
@@ -1053,18 +1045,15 @@ type Session struct {
 	// Branch Git branch name dedicated to this session.
 	Branch string `json:"branch"`
 
-	// BrowserRunning True while the session's web browser runs. The agent starts it the first time it uses its browser tools, and it stops with the harness. Watch it live on the WebSocket at /api/v1/sessions/{sessionId}/browser/stream; a transient browser_changed event reports each change.
-	BrowserRunning bool `json:"browser_running"`
+	// BrowserRunning True while the session's web browser runs. Watch it live on the WebSocket at /api/v1/sessions/{sessionId}/browser/stream; a transient browser_changed event reports each change.
+	BrowserRunning bool      `json:"browser_running"`
+	CreatedAt      time.Time `json:"created_at"`
 
-	// Busy True while the agent is running a turn.
-	Busy      bool      `json:"busy"`
-	CreatedAt time.Time `json:"created_at"`
+	// Harness Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key profiles without a temperature or output limit, and supports both auto and ask approval policies.
+	Harness SessionHarness `json:"harness"`
 
-	// Harness Harness that last started, such as "OpenCode 2.4.5"; empty if none has.
-	Harness string `json:"harness"`
-
-	// HarnessKind Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key profiles without a temperature or output limit, and supports both auto and ask approval policies.
-	HarnessKind SessionHarness `json:"harness_kind"`
+	// HarnessVersion Harness build that last started, such as "OpenCode 2.4.5"; empty if none has.
+	HarnessVersion string `json:"harness_version"`
 
 	// Id 12-character session ID.
 	Id string `json:"id"`
@@ -1072,11 +1061,8 @@ type Session struct {
 	// LastError Why the latest start failed; empty otherwise.
 	LastError string `json:"last_error"`
 
-	// Lifecycle Live sandbox lifecycle state: starting while provisioning, working while a turn runs, live when the harness is warm and ready, idle when ready with a stopped container, failed when the last start failed.
+	// Lifecycle Authoritative session lifecycle state: starting while provisioning, working while an agent turn runs, live when the harness is warm and ready, idle when ready with a stopped container, failed when the last start failed.
 	Lifecycle SessionLifecycle `json:"lifecycle"`
-
-	// Live True while the sandbox container and harness are running.
-	Live bool `json:"live"`
 
 	// ProfileId Selected model ID, or null after removal. Choose another model before sending a message.
 	ProfileId *string `json:"profile_id"`
@@ -1094,9 +1080,6 @@ type Session struct {
 
 	// StartedAt When the harness last started; null if it never has.
 	StartedAt *time.Time `json:"started_at"`
-
-	// Status starting while the workspace and harness start, ready once the harness runs, failed when the latest start failed.
-	Status SessionStatus `json:"status"`
 
 	// Title Session title; empty until the session is named.
 	Title     string    `json:"title"`
@@ -1219,10 +1202,9 @@ type SessionEventPage struct {
 	Events    []SessionEvent `json:"events"`
 	HasMore   bool           `json:"has_more"`
 	LatestSeq int64          `json:"latest_seq"`
-	Running   bool           `json:"running"`
 
-	// Status starting while the workspace and harness start, ready once the harness runs, failed when the latest start failed.
-	Status SessionStatus `json:"status"`
+	// Lifecycle Authoritative session lifecycle state: starting while provisioning, working while an agent turn runs, live when the harness is warm and ready, idle when ready with a stopped container, failed when the last start failed.
+	Lifecycle SessionLifecycle `json:"lifecycle"`
 }
 
 // SessionFileList defines model for SessionFileList.
@@ -1251,7 +1233,7 @@ type SessionGitCommit struct {
 // SessionHarness Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key profiles without a temperature or output limit, and supports both auto and ask approval policies.
 type SessionHarness string
 
-// SessionLifecycle Live sandbox lifecycle state: starting while provisioning, working while a turn runs, live when the harness is warm and ready, idle when ready with a stopped container, failed when the last start failed.
+// SessionLifecycle Authoritative session lifecycle state: starting while provisioning, working while an agent turn runs, live when the harness is warm and ready, idle when ready with a stopped container, failed when the last start failed.
 type SessionLifecycle string
 
 // SessionList defines model for SessionList.
@@ -1357,9 +1339,6 @@ type SessionPullRequestView struct {
 	HasUncommitted bool                `json:"has_uncommitted"`
 	PullRequest    *SessionPullRequest `json:"pull_request"`
 }
-
-// SessionStatus starting while the workspace and harness start, ready once the harness runs, failed when the latest start failed.
-type SessionStatus string
 
 // SessionStreamFrame JSON frame sent over the /api/v1/sessions/{sessionId}/stream WebSocket.
 type SessionStreamFrame struct {
@@ -1492,14 +1471,12 @@ type TaskInput struct {
 // TaskMode defines model for TaskMode.
 type TaskMode string
 
-// TaskSettings defines model for TaskSettings.
-type TaskSettings struct {
-	Mode TaskMode `json:"mode"`
-}
-
 // TokenPair defines model for TokenPair.
 type TokenPair struct {
-	AccessToken  string `json:"access_token"`
+	AccessToken string `json:"access_token"`
+
+	// ExpiresIn Lifetime of access_token in seconds.
+	ExpiresIn    int    `json:"expires_in"`
 	RefreshToken string `json:"refresh_token"`
 }
 
@@ -1516,6 +1493,21 @@ type UpdateAccountInput struct {
 	Password      *string `json:"password,omitempty"`
 }
 
+// UpdateAccountPreferencesInput defines model for UpdateAccountPreferencesInput.
+type UpdateAccountPreferencesInput struct {
+	DefaultGitProvider *string `json:"default_git_provider,omitempty"`
+
+	// DefaultHarness Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key profiles without a temperature or output limit, and supports both auto and ask approval policies.
+	DefaultHarness   *SessionHarness `json:"default_harness,omitempty"`
+	DefaultProfileId *string         `json:"default_profile_id,omitempty"`
+	TaskMode         *TaskMode       `json:"task_mode,omitempty"`
+}
+
+// UpdateLLMProfileInput defines model for UpdateLLMProfileInput.
+type UpdateLLMProfileInput struct {
+	Starred bool `json:"starred"`
+}
+
 // UpdateProjectInput defines model for UpdateProjectInput.
 type UpdateProjectInput struct {
 	DefaultBranch *string `json:"default_branch,omitempty"`
@@ -1523,7 +1515,7 @@ type UpdateProjectInput struct {
 	Name          *string `json:"name,omitempty"`
 	RepositoryUrl *string `json:"repository_url,omitempty"`
 
-	// SandboxImage Name of a sandbox image from GET /api/v1/sandbox-images, or an empty string for the Mobius base image. It applies to each session the next time its sandbox starts.
+	// SandboxImage Name of a sandbox image from GET /api/v1/sandbox-images, or an empty string for the Mobius base image.
 	SandboxImage      *string `json:"sandbox_image,omitempty"`
 	SetupInstructions *string `json:"setup_instructions,omitempty"`
 
@@ -1549,6 +1541,91 @@ type ProjectId = string
 // SessionId defines model for SessionId.
 type SessionId = string
 
+// ListGitRepositoriesParams defines parameters for ListGitRepositories.
+type ListGitRepositoriesParams struct {
+	// Query Text to match against repository names.
+	Query *string `form:"query,omitempty" json:"query,omitempty"`
+
+	// Limit Maximum number of repositories to return.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// GetMonitoringSeriesParams defines parameters for GetMonitoringSeries.
+type GetMonitoringSeriesParams struct {
+	Range *MonitoringRange `form:"range,omitempty" json:"range,omitempty"`
+
+	// After Inclusive lower timestamp bound in Unix milliseconds for incremental updates.
+	After *int64 `form:"after,omitempty" json:"after,omitempty"`
+
+	// MaxPoints Optional maximum number of points to return; server downsamples when exceeded.
+	MaxPoints *int `form:"max_points,omitempty" json:"max_points,omitempty"`
+}
+
+// ListProjectsParams defines parameters for ListProjects.
+type ListProjectsParams struct {
+	// Cursor Opaque cursor from a previous page's next_cursor. Omit it for the first page. A cursor that cannot be read fails with 400 invalid_cursor.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Maximum number of projects to return.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListSessionsParams defines parameters for ListSessions.
+type ListSessionsParams struct {
+	// Cursor Opaque cursor from a previous page's next_cursor. Omit it for the first page. A cursor that cannot be read fails with 400 invalid_cursor.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// ProjectId Optional 12-character project ID to scope the list.
+	ProjectId *string `form:"project_id,omitempty" json:"project_id,omitempty"`
+
+	// Query Case-insensitive text the session title must contain.
+	Query *string `form:"query,omitempty" json:"query,omitempty"`
+
+	// Sort recent orders by when sessions last changed, newest first; newest and oldest order by when sessions were created.
+	Sort *ListSessionsParamsSort `form:"sort,omitempty" json:"sort,omitempty"`
+
+	// Filter active keeps sessions that are starting or working; pull_request keeps sessions with an open or draft pull request; stopped keeps sessions that are neither starting nor working, including failed ones.
+	Filter *ListSessionsParamsFilter `form:"filter,omitempty" json:"filter,omitempty"`
+
+	// Limit Maximum number of sessions to return.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListSessionsParamsSort defines parameters for ListSessions.
+type ListSessionsParamsSort string
+
+// ListSessionsParamsFilter defines parameters for ListSessions.
+type ListSessionsParamsFilter string
+
+// UploadSessionAttachmentMultipartBody defines body for UploadSessionAttachment for multipart/form-data ContentType.
+type UploadSessionAttachmentMultipartBody struct {
+	File openapi_types.File `json:"file"`
+}
+
+// GetSessionChangesParams defines parameters for GetSessionChanges.
+type GetSessionChangesParams struct {
+	// IncludeHunks When false, omits diff hunks to return a lightweight file summary.
+	IncludeHunks *bool `form:"include_hunks,omitempty" json:"include_hunks,omitempty"`
+
+	// Path Optional repository-relative file path to filter results to a single file.
+	Path *string `form:"path,omitempty" json:"path,omitempty"`
+}
+
+// ListSessionEventsParams defines parameters for ListSessionEvents.
+type ListSessionEventsParams struct {
+	// After Exclusive sequence cursor. Omit or pass 0 to start from the beginning.
+	After *int64 `form:"after,omitempty" json:"after,omitempty"`
+
+	// Limit Maximum number of persisted events to return.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// GetSessionMetricsParams defines parameters for GetSessionMetrics.
+type GetSessionMetricsParams struct {
+	// After Inclusive lower timestamp bound in Unix milliseconds.
+	After *int64 `form:"after,omitempty" json:"after,omitempty"`
+}
+
 // GetSystemEventsParams defines parameters for GetSystemEvents.
 type GetSystemEventsParams struct {
 	// StreamId Process epoch returned by a previous replay.
@@ -1561,285 +1638,56 @@ type GetSystemEventsParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
-// ServerInterface represents all server handlers.
-type ServerInterface interface {
-	// GetSystemEvents List system events
-	// (GET /api/v1/system/events)
-	GetSystemEvents(w http.ResponseWriter, r *http.Request, params GetSystemEventsParams)
-	// GetSystemStatus Get system status
-	// (GET /api/v1/system/status)
-	GetSystemStatus(w http.ResponseWriter, r *http.Request)
-	// GetHealth Check liveness
-	// (GET /healthz)
-	GetHealth(w http.ResponseWriter, r *http.Request)
-	// GetReadiness Check readiness
-	// (GET /readyz)
-	GetReadiness(w http.ResponseWriter, r *http.Request)
-}
+// UpdateAccountJSONRequestBody defines body for UpdateAccount for application/json ContentType.
+type UpdateAccountJSONRequestBody = UpdateAccountInput
 
-// Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
-type Unimplemented struct{}
+// UpdateAccountPreferencesJSONRequestBody defines body for UpdateAccountPreferences for application/json ContentType.
+type UpdateAccountPreferencesJSONRequestBody = UpdateAccountPreferencesInput
 
-// GetSystemEvents List system events
-// (GET /api/v1/system/events)
-func (_ Unimplemented) GetSystemEvents(w http.ResponseWriter, r *http.Request, params GetSystemEventsParams) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
+// SaveAgentCredentialJSONRequestBody defines body for SaveAgentCredential for application/json ContentType.
+type SaveAgentCredentialJSONRequestBody = SaveAgentCredentialInput
 
-// GetSystemStatus Get system status
-// (GET /api/v1/system/status)
-func (_ Unimplemented) GetSystemStatus(w http.ResponseWriter, r *http.Request) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
+// PairDeviceJSONRequestBody defines body for PairDevice for application/json ContentType.
+type PairDeviceJSONRequestBody = PairInput
 
-// GetHealth Check liveness
-// (GET /healthz)
-func (_ Unimplemented) GetHealth(w http.ResponseWriter, r *http.Request) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
+// RefreshSessionJSONRequestBody defines body for RefreshSession for application/json ContentType.
+type RefreshSessionJSONRequestBody = RefreshInput
 
-// GetReadiness Check readiness
-// (GET /readyz)
-func (_ Unimplemented) GetReadiness(w http.ResponseWriter, r *http.Request) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
+// SignInJSONRequestBody defines body for SignIn for application/json ContentType.
+type SignInJSONRequestBody = LoginInput
 
-// ServerInterfaceWrapper converts contexts to parameters.
-type ServerInterfaceWrapper struct {
-	Handler            ServerInterface
-	HandlerMiddlewares []MiddlewareFunc
-	ErrorHandlerFunc   func(w http.ResponseWriter, r *http.Request, err error)
-}
+// UpdateLLMProfileJSONRequestBody defines body for UpdateLLMProfile for application/json ContentType.
+type UpdateLLMProfileJSONRequestBody = UpdateLLMProfileInput
 
-type MiddlewareFunc func(http.Handler) http.Handler
+// CompleteOnboardingJSONRequestBody defines body for CompleteOnboarding for application/json ContentType.
+type CompleteOnboardingJSONRequestBody = SetupInput
 
-// GetSystemEvents operation middleware
-func (siw *ServerInterfaceWrapper) GetSystemEvents(w http.ResponseWriter, r *http.Request) {
+// CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
+type CreateProjectJSONRequestBody = CreateProjectInput
 
-	var err error
-	_ = err
+// UpdateProjectJSONRequestBody defines body for UpdateProject for application/json ContentType.
+type UpdateProjectJSONRequestBody = UpdateProjectInput
 
-	// Parameter object where we will unmarshal all parameters from the context
-	var params GetSystemEventsParams
+// CreateSessionJSONRequestBody defines body for CreateSession for application/json ContentType.
+type CreateSessionJSONRequestBody = CreateSessionInput
 
-	// ------------- Optional query parameter "stream_id" -------------
+// UpdateSessionJSONRequestBody defines body for UpdateSession for application/json ContentType.
+type UpdateSessionJSONRequestBody = UpdateSessionInput
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "stream_id", r.URL.Query(), &params.StreamId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stream_id"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stream_id", Err: err})
-		}
-		return
-	}
+// UploadSessionAttachmentMultipartRequestBody defines body for UploadSessionAttachment for multipart/form-data ContentType.
+type UploadSessionAttachmentMultipartRequestBody UploadSessionAttachmentMultipartBody
 
-	// ------------- Optional query parameter "after" -------------
+// SendSessionMessageJSONRequestBody defines body for SendSessionMessage for application/json ContentType.
+type SendSessionMessageJSONRequestBody = SendMessageInput
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", r.URL.Query(), &params.After, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
-		}
-		return
-	}
+// ReplySessionPermissionJSONRequestBody defines body for ReplySessionPermission for application/json ContentType.
+type ReplySessionPermissionJSONRequestBody = ReplyPermissionInput
 
-	// ------------- Optional query parameter "limit" -------------
+// SubmitSessionPullRequestJSONRequestBody defines body for SubmitSessionPullRequest for application/json ContentType.
+type SubmitSessionPullRequestJSONRequestBody = SubmitPullRequestInput
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
-		}
-		return
-	}
+// PushSessionBranchJSONRequestBody defines body for PushSessionBranch for application/json ContentType.
+type PushSessionBranchJSONRequestBody = PushBranchInput
 
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetSystemEvents(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetSystemStatus operation middleware
-func (siw *ServerInterfaceWrapper) GetSystemStatus(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetSystemStatus(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetHealth operation middleware
-func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetHealth(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetReadiness operation middleware
-func (siw *ServerInterfaceWrapper) GetReadiness(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetReadiness(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-type UnescapedCookieParamError struct {
-	ParamName string
-	Err       error
-}
-
-func (e *UnescapedCookieParamError) Error() string {
-	return fmt.Sprintf("error unescaping cookie parameter '%s'", e.ParamName)
-}
-
-func (e *UnescapedCookieParamError) Unwrap() error {
-	return e.Err
-}
-
-type UnmarshalingParamError struct {
-	ParamName string
-	Err       error
-}
-
-func (e *UnmarshalingParamError) Error() string {
-	return fmt.Sprintf("Error unmarshaling parameter %s as JSON: %s", e.ParamName, e.Err.Error())
-}
-
-func (e *UnmarshalingParamError) Unwrap() error {
-	return e.Err
-}
-
-type RequiredParamError struct {
-	ParamName string
-}
-
-func (e *RequiredParamError) Error() string {
-	return fmt.Sprintf("Query argument %s is required, but not found", e.ParamName)
-}
-
-type RequiredHeaderError struct {
-	ParamName string
-	Err       error
-}
-
-func (e *RequiredHeaderError) Error() string {
-	return fmt.Sprintf("Header parameter %s is required, but not found", e.ParamName)
-}
-
-func (e *RequiredHeaderError) Unwrap() error {
-	return e.Err
-}
-
-type InvalidParamFormatError struct {
-	ParamName string
-	Err       error
-}
-
-func (e *InvalidParamFormatError) Error() string {
-	return fmt.Sprintf("Invalid format for parameter %s: %s", e.ParamName, e.Err.Error())
-}
-
-func (e *InvalidParamFormatError) Unwrap() error {
-	return e.Err
-}
-
-type TooManyValuesForParamError struct {
-	ParamName string
-	Count     int
-}
-
-func (e *TooManyValuesForParamError) Error() string {
-	return fmt.Sprintf("Expected one value for %s, got %d", e.ParamName, e.Count)
-}
-
-// Handler creates http.Handler with routing matching OpenAPI spec.
-func Handler(si ServerInterface) http.Handler {
-	return HandlerWithOptions(si, ChiServerOptions{})
-}
-
-type ChiServerOptions struct {
-	BaseURL          string
-	BaseRouter       chi.Router
-	Middlewares      []MiddlewareFunc
-	ErrorHandlerFunc func(w http.ResponseWriter, r *http.Request, err error)
-}
-
-// HandlerFromMux creates http.Handler with routing matching OpenAPI spec based on the provided mux.
-func HandlerFromMux(si ServerInterface, r chi.Router) http.Handler {
-	return HandlerWithOptions(si, ChiServerOptions{
-		BaseRouter: r,
-	})
-}
-
-func HandlerFromMuxWithBaseURL(si ServerInterface, r chi.Router, baseURL string) http.Handler {
-	return HandlerWithOptions(si, ChiServerOptions{
-		BaseURL:    baseURL,
-		BaseRouter: r,
-	})
-}
-
-// HandlerWithOptions creates http.Handler with additional options
-func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handler {
-	r := options.BaseRouter
-
-	if r == nil {
-		r = chi.NewRouter()
-	}
-	if options.ErrorHandlerFunc == nil {
-		options.ErrorHandlerFunc = func(w http.ResponseWriter, r *http.Request, err error) {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-		}
-	}
-
-	wrapper := ServerInterfaceWrapper{
-		Handler:            si,
-		HandlerMiddlewares: options.Middlewares,
-		ErrorHandlerFunc:   options.ErrorHandlerFunc,
-	}
-
-	r.Group(func(r chi.Router) {
-		r.Get(options.BaseURL+"/healthz", wrapper.GetHealth)
-	})
-	r.Group(func(r chi.Router) {
-		r.Get(options.BaseURL+"/readyz", wrapper.GetReadiness)
-	})
-	r.Group(func(r chi.Router) {
-		r.Get(options.BaseURL+"/api/v1/system/status", wrapper.GetSystemStatus)
-	})
-	r.Group(func(r chi.Router) {
-		r.Get(options.BaseURL+"/api/v1/system/events", wrapper.GetSystemEvents)
-	})
-
-	return r
-}
+// EnqueueTaskJSONRequestBody defines body for EnqueueTask for application/json ContentType.
+type EnqueueTaskJSONRequestBody = TaskInput

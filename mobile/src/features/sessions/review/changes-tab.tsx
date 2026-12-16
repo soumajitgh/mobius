@@ -91,10 +91,8 @@ function DiffBody({ file }: { file: SessionChangeFile }) {
               </Text>
             </View>
             {hunk.lines.map((line, li) => {
-              // Some servers return gitdiff names instead of OpenAPI symbols.
-              const op: string = line.op;
-              const isAdd = op === "+" || op === "add";
-              const isDel = op === "-" || op === "remove";
+              const isAdd = line.op === "add";
+              const isDel = line.op === "remove";
               return (
                 <View
                   key={li}

@@ -29,7 +29,7 @@ export function ModelPicker({
 }: {
   profiles: readonly LLMProfile[];
   title?: string;
-  harness?: Session["harness_kind"];
+  harness?: Session["harness"];
   value?: string | null;
   close: () => void;
   onChange: (id: string) => void;

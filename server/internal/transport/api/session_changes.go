@@ -2,29 +2,21 @@ package api
 
 import (
 	"cmp"
-	"fmt"
 	"net/http"
 	"path"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
-	"github.com/soumajitgh/mobius/server/internal/modules/identity"
 	"github.com/soumajitgh/mobius/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/server/internal/platform/gitdiff"
 )
 
-const hiddenChangeLines = 400
-
-var generatedChangeFiles = map[string]bool{
-	"go.sum": true, "package-lock.json": true, "pnpm-lock.yaml": true, "yarn.lock": true,
-	"bun.lock": true, "bun.lockb": true, "Cargo.lock": true, "poetry.lock": true, "uv.lock": true,
-	"Gemfile.lock": true, "composer.lock": true, "Pipfile.lock": true, "flake.lock": true,
-}
+const maxChangePathFilter = 1024
 
 func (h sessionHandlers) changes(w http.ResponseWriter, r *http.Request) {
-	reader, ok := h.Sessions.(sessionChangesReader)
-	if !ok {
-		WriteProblem(w, http.StatusNotFound, "not_found")
+	if h.changesRead == nil {
+		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
 	s, ok := h.loadOwnedSession(w, r)
@@ -35,25 +27,33 @@ func (h sessionHandlers) changes(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	fields := fieldErrors{}
 	includeHunks := true
 	if values.Has("include_hunks") {
 		raw := values.Get("include_hunks")
 		if len(values["include_hunks"]) > 1 || (raw != "true" && raw != "false") {
-			failure(w, identity.Fields{"include_hunks": "invalid"})
-			return
+			fields["include_hunks"] = "invalid"
+		} else {
+			includeHunks = raw == "true"
 		}
-		includeHunks = raw == "true"
 	}
 	filterPath := ""
 	if values.Has("path") {
 		if len(values["path"]) > 1 {
-			failure(w, identity.Fields{"path": "invalid"})
-			return
+			fields["path"] = "invalid"
+		} else {
+			filterPath = strings.TrimSpace(values.Get("path"))
+			if utf8.RuneCountInString(filterPath) > maxChangePathFilter {
+				fields["path"] = "max"
+			}
 		}
-		filterPath = strings.TrimSpace(values.Get("path"))
+	}
+	if len(fields) > 0 {
+		writeFieldErrors(w, fields)
+		return
 	}
 
-	changes, err := reader.Changes(r.Context(), s.ID)
+	changes, err := h.changesRead.Changes(r.Context(), s.ID)
 	if err != nil {
 		h.fail(w, "read session changes", err)
 		return
@@ -73,16 +73,16 @@ func sessionChangesView(c session.Changes, includeHunks bool, filterPath string)
 
 	out := SessionChanges{
 		Base:      c.Base,
-		FileCount: len(files),
 		Truncated: c.Truncated,
 		Files:     make([]SessionChangeFile, 0, len(files)),
 	}
 	for _, f := range files {
-		out.Additions += f.Additions
-		out.Deletions += f.Deletions
 		if filterPath != "" && f.Path() != filterPath {
 			continue
 		}
+		out.FileCount++
+		out.Additions += f.Additions
+		out.Deletions += f.Deletions
 		out.Files = append(out.Files, sessionChangeFileView(f, includeHunks))
 	}
 	return out
@@ -114,7 +114,7 @@ func sessionChangeFileView(f gitdiff.File, includeHunks bool) SessionChangeFile 
 		old := f.OldPath
 		out.OldPath = &old
 	}
-	if reason := changeHiddenReason(f, name); reason != "" {
+	if reason := gitdiff.HiddenReason(f); reason != "" {
 		out.HiddenReason = &reason
 	}
 	if includeHunks {
@@ -153,20 +153,4 @@ func sessionChangeFileView(f gitdiff.File, includeHunks bool) SessionChangeFile 
 		out.Hunks = &hunks
 	}
 	return out
-}
-
-func changeHiddenReason(f gitdiff.File, name string) string {
-	lines := f.Lines()
-	switch {
-	case lines == 0:
-		return ""
-	case generatedChangeFiles[name]:
-		return "Generated files are not shown by default."
-	case f.Status == gitdiff.Deleted && lines > 50:
-		return fmt.Sprintf("This file was deleted (%d lines).", f.Deletions)
-	case lines > hiddenChangeLines:
-		return fmt.Sprintf("Large diffs are not shown by default (%d lines).", lines)
-	default:
-		return ""
-	}
 }

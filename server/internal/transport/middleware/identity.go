@@ -3,32 +3,68 @@ package middleware
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/soumajitgh/mobius/server/internal/modules/identity"
 	"github.com/soumajitgh/mobius/server/internal/platform/config"
-	"golang.org/x/time/rate"
 )
 
-type key struct{}
+type principalKey struct{}
+type transportKey struct{}
+type clientIPKey struct{}
 
+// Principal returns the authenticated identity attached by Bearer or web auth.
 func Principal(r *http.Request) identity.Principal {
-	return r.Context().Value(key{}).(identity.Principal)
+	return r.Context().Value(principalKey{}).(identity.Principal)
 }
+
+// Optional returns the authenticated identity if present on the request context.
+func Optional(r *http.Request) (identity.Principal, bool) {
+	p, ok := r.Context().Value(principalKey{}).(identity.Principal)
+	return p, ok
+}
+
+// With attaches an authenticated identity to the request context.
 func With(r *http.Request, p identity.Principal) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), key{}, p))
+	return r.WithContext(context.WithValue(r.Context(), principalKey{}, p))
 }
-func Problem(w http.ResponseWriter, code int, msg string) {
+
+// Problem writes an RFC 9457 Problem Details JSON response.
+func Problem(w http.ResponseWriter, status int, code string) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(map[string]any{"type": "about:blank", "title": http.StatusText(code), "status": code, "code": msg})
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"type":   "about:blank",
+		"title":  http.StatusText(status),
+		"status": status,
+		"code":   code,
+	})
 }
+
+// ExtractBearer parses an Authorization: Bearer <token> header.
+// present is true whenever a non-empty Authorization header was sent.
+func ExtractBearer(r *http.Request) (token string, present bool) {
+	authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
+	if authHeader == "" {
+		return "", false
+	}
+	scheme, raw, found := strings.Cut(authHeader, " ")
+	raw = strings.TrimSpace(raw)
+	if !found || !strings.EqualFold(scheme, "Bearer") || raw == "" || strings.ContainsAny(raw, " \t") {
+		return "", true
+	}
+	return raw, true
+}
+
+// Bearer authenticates API requests using an Authorization: Bearer access token.
+// Invalid/expired tokens return 401 invalid_credentials; transient storage or
+// context failures return 503 unavailable so clients do not revoke sessions.
 func Bearer(s *identity.Service) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -36,17 +72,20 @@ func Bearer(s *identity.Service) func(http.Handler) http.Handler {
 				Problem(w, http.StatusServiceUnavailable, "unavailable")
 				return
 			}
-			authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
-			scheme, token, found := strings.Cut(authHeader, " ")
-			token = strings.TrimSpace(token)
-			if found && strings.EqualFold(scheme, "Bearer") && token != "" && !strings.ContainsAny(token, " \t") {
-				if p, e := s.Authenticate(r.Context(), token); e == nil && p.User.IsActive {
+			token, present := ExtractBearer(r)
+			if token != "" {
+				p, err := s.Authenticate(r.Context(), token)
+				if err == nil && p.User.IsActive {
 					s.RecordActivity(r.Context(), p.Session, IP(r), r.Method+" "+r.URL.Path)
 					next.ServeHTTP(w, With(r, p))
 					return
 				}
+				if err != nil && !errors.Is(err, identity.ErrDenied) {
+					Problem(w, http.StatusServiceUnavailable, "unavailable")
+					return
+				}
 			}
-			if authHeader != "" {
+			if present {
 				w.Header().Set("WWW-Authenticate", `Bearer realm="mobius", error="invalid_token"`)
 			} else {
 				w.Header().Set("WWW-Authenticate", `Bearer realm="mobius"`)
@@ -55,56 +94,13 @@ func Bearer(s *identity.Service) func(http.Handler) http.Handler {
 		})
 	}
 }
+
+// Role restricts an authenticated route to accounts with the given role.
 func Role(role string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if Principal(r).User.Role != role {
-				Problem(w, 403, "forbidden")
-				return
-			}
-			next.ServeHTTP(w, r)
-		})
-	}
-}
-func IP(r *http.Request) string { host, _, _ := net.SplitHostPort(r.RemoteAddr); return host }
-func Limit() func(http.Handler) http.Handler {
-	type bucket struct {
-		lim  *rate.Limiter
-		seen time.Time
-	}
-	var mu sync.Mutex
-	byIP := map[string]*bucket{}
-	global := rate.NewLimiter(20, 40)
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method != "POST" {
-				next.ServeHTTP(w, r)
-				return
-			}
-			ip := IP(r)
-			mu.Lock()
-			b := byIP[ip]
-			if b == nil {
-				if len(byIP) >= 4096 {
-					for k, b := range byIP {
-						if time.Since(b.seen) > time.Minute {
-							delete(byIP, k)
-						}
-					}
-				}
-				if len(byIP) < 4096 {
-					b = &bucket{lim: rate.NewLimiter(rate.Every(5*time.Second), 10)}
-					byIP[ip] = b
-				}
-			}
-			ok := false
-			if b != nil {
-				b.seen = time.Now()
-				ok = b.lim.Allow() && global.Allow()
-			}
-			mu.Unlock()
-			if !ok {
-				Problem(w, 429, "rate_limited")
+				Problem(w, http.StatusForbidden, "forbidden")
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -112,20 +108,51 @@ func Limit() func(http.Handler) http.Handler {
 	}
 }
 
-type transportKey struct{}
+func peerIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return strings.TrimSpace(r.RemoteAddr)
+	}
+	return host
+}
 
-func Secure(r *http.Request) bool { return r.TLS != nil || r.Context().Value(transportKey{}) == true }
+// IP returns the client IP address, honoring X-Forwarded-For only when Transport
+// verified that the direct peer belongs to a configured trusted proxy.
+func IP(r *http.Request) string {
+	if ip, ok := r.Context().Value(clientIPKey{}).(string); ok && ip != "" {
+		return ip
+	}
+	return peerIP(r)
+}
+
+// Secure reports whether the request arrived over HTTPS directly or via a
+// trusted reverse proxy configured in cfg.Proxy.
+func Secure(r *http.Request) bool {
+	return r.TLS != nil || r.Context().Value(transportKey{}) == true
+}
+
+// Transport enforces HTTPS in production, sets HSTS on secure connections, and
+// extracts trusted proxy scheme and client IP headers when the peer is in cfg.Proxy.
 func Transport(cfg config.Config) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ip, _ := netip.ParseAddr(IP(r))
-			if cfg.Proxy.Contains(ip) && r.Header.Get("X-Forwarded-Proto") == "https" {
-				r = r.WithContext(context.WithValue(r.Context(), transportKey{}, true))
+			peer := peerIP(r)
+			ip, err := netip.ParseAddr(peer)
+			if err == nil && cfg.Proxy.Contains(ip) {
+				if strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https") {
+					r = r.WithContext(context.WithValue(r.Context(), transportKey{}, true))
+				}
+				if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+					first, _, _ := strings.Cut(xff, ",")
+					if forwarded, parseErr := netip.ParseAddr(strings.TrimSpace(first)); parseErr == nil && forwarded.Zone() == "" {
+						r = r.WithContext(context.WithValue(r.Context(), clientIPKey{}, forwarded.String()))
+					}
+				}
 			}
 			if Secure(r) {
 				w.Header().Set("Strict-Transport-Security", "max-age=31536000")
 			} else if cfg.Production {
-				Problem(w, 403, "https_required")
+				Problem(w, http.StatusForbidden, "https_required")
 				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
@@ -133,36 +160,65 @@ func Transport(cfg config.Config) func(http.Handler) http.Handler {
 		})
 	}
 }
+
+// SameOrigin validates that any browser Origin header matches the request's
+// effective scheme (including TLS-terminating trusted proxies) and host.
+// Non-browser clients that omit Origin are permitted.
+func SameOrigin(r *http.Request) bool {
+	origins := r.Header.Values("Origin")
+	if len(origins) == 0 {
+		return true
+	}
+	if len(origins) != 1 {
+		return false
+	}
+	origin, err := url.Parse(origins[0])
+	if err != nil || origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.ForceQuery || origin.Fragment != "" {
+		return false
+	}
+	scheme := "http"
+	if Secure(r) {
+		scheme = "https"
+	}
+	return origin.Scheme == scheme && strings.EqualFold(origin.Host, r.Host)
+}
+
+// CSRF requires a matching Origin header on every state-changing web request.
 func CSRF(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "POST" {
-			scheme := "http"
-			if Secure(r) {
-				scheme = "https"
-			}
-			if r.Header.Get("Origin") != scheme+"://"+r.Host {
-				Problem(w, 403, "invalid_origin")
-				return
-			}
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			next.ServeHTTP(w, r)
+			return
+		}
+		scheme := "http"
+		if Secure(r) {
+			scheme = "https"
+		}
+		if r.Header.Get("Origin") != scheme+"://"+r.Host {
+			Problem(w, http.StatusForbidden, "invalid_origin")
+			return
 		}
 		next.ServeHTTP(w, r)
 	})
 }
-func Optional(r *http.Request) (identity.Principal, bool) {
-	p, ok := r.Context().Value(key{}).(identity.Principal)
-	return p, ok
-}
 
+// Initialized ensures the Mobius installation has completed onboarding before
+// serving authenticated or sign-in endpoints.
 func Initialized(s *identity.Service) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ready, e := s.Initialized(r.Context())
-			if e != nil {
-				Problem(w, 503, "unavailable")
+			if s == nil {
+				Problem(w, http.StatusServiceUnavailable, "unavailable")
+				return
+			}
+			ready, err := s.Initialized(r.Context())
+			if err != nil {
+				Problem(w, http.StatusServiceUnavailable, "unavailable")
 				return
 			}
 			if !ready {
-				Problem(w, 409, "onboarding_required")
+				Problem(w, http.StatusConflict, "onboarding_required")
 				return
 			}
 			next.ServeHTTP(w, r)

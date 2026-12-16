@@ -51,14 +51,14 @@ export function Timeline({
   } = timeline;
   return (
     <>
-      {session.status === "starting" ? (
+      {session.lifecycle === "starting" ? (
         <HStack className="items-center gap-2.5 border-b border-border bg-card px-4 py-2.5">
           <ActivityIndicator size="small" color={themeColors.statusQueued} />
           <Text className="flex-1 font-sans text-[13px] text-muted-foreground">
             Preparing workspace and starting harness…
           </Text>
         </HStack>
-      ) : session.status === "failed" ? (
+      ) : session.lifecycle === "failed" ? (
         <HStack className="items-center justify-between gap-3 border-b border-destructive/30 bg-destructive/10 px-4 py-2.5">
           <Text
             numberOfLines={2}

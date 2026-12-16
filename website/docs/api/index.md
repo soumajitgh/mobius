@@ -55,7 +55,7 @@ A breaking change ships under a new prefix such as `/api/v2`. `/healthz` and `/r
 - Errors are `application/problem+json`. See [Errors](./errors.md).
 - Timestamps are UTC RFC 3339 strings, such as `2026-12-11T08:00:00Z`.
 - Every response carries an `X-Request-ID` header. Include it when you report a problem; the server logs the same ID.
-- API responses send `Cache-Control: no-store`. The monitoring summary supports [conditional requests](./monitoring.md#conditional-requests) instead.
+- API responses send `Cache-Control: no-store`. The monitoring summary sends `Cache-Control: private, no-cache` and supports [conditional requests](./monitoring.md#conditional-requests) instead.
 
 ## Authentication
 
@@ -71,8 +71,9 @@ Public operations need no token: `/healthz`, `/readyz`, system status, system ev
 | [Identity](/docs/reference/identity) | Onboarding, sign-in, pairing, token refresh and the account |
 | [Agent Credentials](/docs/reference/agent-credentials) | LLM provider API keys |
 | [Monitoring](/docs/reference/monitoring) | Host, server and sandbox resource usage |
-| [Projects](/docs/reference/projects) | Projects and their sessions, with session counts and last activity |
-| [Sessions](/docs/reference/sessions) | Session transcripts, slash commands, workspace files, image attachments and pull requests |
+| [Projects](/docs/reference/projects) | Projects and sandbox images, with session counts and last activity |
+| [Sessions](/docs/reference/sessions) | Session lifecycle, transcripts, slash commands, workspace files, image attachments and pull requests |
+| [Tasks](/docs/reference/tasks) | Queued follow-up tasks across sessions |
 | [Git](/docs/reference/git) | Repository sources and search for choosing a project's repository |
 
 ## Generated clients

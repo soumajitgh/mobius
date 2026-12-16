@@ -12,7 +12,7 @@ type TokenPair = components["schemas"]["TokenPair"];
 const pairPath = "/api/v1/auth/pair" satisfies keyof paths;
 const signinPath = "/api/v1/auth/signin" satisfies keyof paths;
 const refreshPath = "/api/v1/auth/refresh" satisfies keyof paths;
-const mePath = "/api/v1/auth/me" satisfies keyof paths;
+const mePath = "/api/v1/account" satisfies keyof paths;
 const logoutPath = "/api/v1/auth/logout" satisfies keyof paths;
 const devAutolinkPath = "/api/v1/auth/dev-autolink";
 

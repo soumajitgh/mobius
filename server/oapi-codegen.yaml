@@ -2,7 +2,5 @@ package: api
 output: internal/transport/api/generated.go
 generate:
   models: true
-  chi-server: true
 output-options:
-  exclude-tags: [Identity, Agent Credentials, LLM Profiles, Environments, Sessions, Monitoring, Projects, Git]
   skip-prune: true

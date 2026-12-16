@@ -93,7 +93,7 @@ When a page introduces a new Mobius term, define it on first use and add it to t
 
 - **Front matter.** Every page except the introduction has `title` and `description`. The description is one sentence, ends with a period and says what the page lets the reader do. It appears in search results.
 - **Code.** Put identifiers, field names, values, headers, paths, status codes and error codes in backticks.
-- **Operations.** Write an operation as `METHOD /path` and link its first mention on a page to the generated reference: ``[`GET /api/v1/auth/me`](/docs/reference/get-me)``.
+- **Operations.** Write an operation as `METHOD /path` and link its first mention on a page to the generated reference: ``[`GET /api/v1/account`](/docs/reference/get-account)``.
 - **Status codes.** Write a status and error code together: "answers `409 onboarding_required`". Use "answers" for the status and "returns" for the body.
 - **Examples.** Use `http://127.0.0.1:8080` as the base URL, and `$ACCESS_TOKEN`, `$REFRESH_TOKEN` and `$PROJECT_ID` for values the reader supplies. Show the `curl` request first, then the JSON response. Keep URLs on one line so the command can be copied. Examples must run against a real server and return what the page shows.
 - **Lists.** Do not use a serial comma: "readiness, version and uptime". A list that completes the sentence before it starts each item in lowercase. Use numbered lists only for steps that happen in order.

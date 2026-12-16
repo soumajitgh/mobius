@@ -3,8 +3,8 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -34,61 +34,142 @@ type streamAuthMessage struct {
 	Token string `json:"token"`
 }
 
-func sameOriginRequest(r *http.Request) bool {
-	origins := r.Header.Values("Origin")
-	if len(origins) == 0 {
-		return true
+func (h sessionHandlers) authenticateToken(ctx context.Context, token string) (identity.Principal, error) {
+	if h.Identity == nil {
+		return identity.Principal{}, errors.New("identity service unavailable")
 	}
-	if len(origins) != 1 {
-		return false
-	}
-	origin, err := url.Parse(origins[0])
-	if err != nil || origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.ForceQuery || origin.Fragment != "" {
-		return false
-	}
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-	return origin.Scheme == scheme && strings.EqualFold(origin.Host, r.Host)
-}
-
-func extractBearerToken(r *http.Request) (token string, present bool) {
-	authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
-	if authHeader == "" {
-		return "", false
-	}
-	scheme, raw, found := strings.Cut(authHeader, " ")
-	raw = strings.TrimSpace(raw)
-	if !found || !strings.EqualFold(scheme, "Bearer") || raw == "" || strings.ContainsAny(raw, " \t") {
-		return "", true
-	}
-	return raw, true
-}
-
-func (h sessionHandlers) authenticateToken(ctx context.Context, token string) (identity.Principal, bool) {
-	if h.Identity == nil || token == "" {
-		return identity.Principal{}, false
+	if token == "" {
+		return identity.Principal{}, identity.ErrDenied
 	}
 	p, err := h.Identity.Authenticate(ctx, token)
-	if err != nil || !p.User.IsActive {
-		return identity.Principal{}, false
+	if err != nil {
+		return identity.Principal{}, err
 	}
-	return p, true
+	if !p.User.IsActive {
+		return identity.Principal{}, identity.ErrDenied
+	}
+	return p, nil
 }
 
-func (h sessionHandlers) stream(w http.ResponseWriter, r *http.Request) {
-	if !sameOriginRequest(r) {
-		WriteProblem(w, http.StatusForbidden, "origin_forbidden")
-		return
+// acceptSessionSocket authorizes a WebSocket for one of the owner's sessions
+// and accepts it. Clients authenticate with an Authorization: Bearer header or,
+// when omitted, a first-frame {"type":"auth","token":"..."} message. On
+// success, the returned cancel func releases both the request context and
+// active stream tracking.
+func (h sessionHandlers) acceptSessionSocket(w http.ResponseWriter, r *http.Request, action string) (*websocket.Conn, *session.Session, context.Context, context.CancelFunc, bool) {
+	fail := func() (*websocket.Conn, *session.Session, context.Context, context.CancelFunc, bool) {
+		return nil, nil, nil, nil, false
 	}
-	if h.Identity == nil || h.Conversations == nil {
+	if !middleware.SameOrigin(r) {
+		WriteProblem(w, http.StatusForbidden, "origin_forbidden")
+		return fail()
+	}
+	if h.Identity == nil {
 		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
-		return
+		return fail()
+	}
+	ready, err := h.Identity.Initialized(r.Context())
+	if err != nil {
+		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
+		return fail()
+	}
+	if !ready {
+		WriteProblem(w, http.StatusConflict, "onboarding_required")
+		return fail()
 	}
 	sessionID := chi.URLParam(r, "sessionId")
 	if !nanoid.Valid(sessionID) {
 		WriteProblem(w, http.StatusNotFound, "not_found")
+		return fail()
+	}
+
+	var (
+		principal identity.Principal
+		sess      *session.Session
+	)
+	if token, present := middleware.ExtractBearer(r); present {
+		p, err := h.authenticateToken(r.Context(), token)
+		if err != nil {
+			if !errors.Is(err, identity.ErrDenied) {
+				WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
+				return fail()
+			}
+			w.Header().Set("WWW-Authenticate", `Bearer realm="mobius", error="invalid_token"`)
+			WriteProblem(w, http.StatusUnauthorized, "invalid_credentials")
+			return fail()
+		}
+		s, err := h.Sessions.Get(r.Context(), sessionID)
+		if err != nil {
+			h.fail(w, "get session for socket", err)
+			return fail()
+		}
+		if s == nil || s.OwnerID != p.User.ID {
+			WriteProblem(w, http.StatusNotFound, "not_found")
+			return fail()
+		}
+		principal = p
+		sess = s
+	}
+
+	conn, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return fail()
+	}
+	conn.SetReadLimit(4096)
+
+	ctx, baseCancel := context.WithCancel(r.Context())
+	cancel := baseCancel
+	if h.Stopping != nil {
+		stop := context.AfterFunc(h.Stopping, baseCancel)
+		cancel = func() {
+			stop()
+			baseCancel()
+		}
+	}
+
+	if sess == nil {
+		authCtx, authCancel := context.WithTimeout(ctx, sessionStreamAuthTimeout)
+		var msg streamAuthMessage
+		err := wsjson.Read(authCtx, conn, &msg)
+		authCancel()
+		if err != nil || msg.Type != "auth" {
+			_ = conn.Close(wsCloseUnauthorized, "authentication required")
+			cancel()
+			return fail()
+		}
+		p, err := h.authenticateToken(ctx, strings.TrimSpace(msg.Token))
+		if err != nil {
+			if !errors.Is(err, identity.ErrDenied) {
+				_ = conn.Close(websocket.StatusInternalError, "authentication unavailable")
+			} else {
+				_ = conn.Close(wsCloseUnauthorized, "invalid credentials")
+			}
+			cancel()
+			return fail()
+		}
+		s, err := h.Sessions.Get(ctx, sessionID)
+		if err != nil || s == nil || s.OwnerID != p.User.ID {
+			_ = conn.Close(wsCloseNotFound, "session not found")
+			cancel()
+			return fail()
+		}
+		principal = p
+		sess = s
+	}
+
+	h.Identity.RecordActivity(ctx, principal.Session, middleware.IP(r), action)
+	untrack := h.Identity.TrackStream(principal.Session)
+	prevCancel := cancel
+	cancel = func() {
+		untrack()
+		prevCancel()
+	}
+	return conn, sess, ctx, cancel, true
+}
+
+func (h sessionHandlers) stream(w http.ResponseWriter, r *http.Request) {
+	if h.Conversations == nil {
+		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
 	var after int64
@@ -101,71 +182,12 @@ func (h sessionHandlers) stream(w http.ResponseWriter, r *http.Request) {
 		after = parsed
 	}
 
-	// Authenticate via Authorization header before upgrade when provided.
-	// If omitted, accept the upgrade and require a first-frame auth message.
-	var (
-		principal  identity.Principal
-		headerAuth bool
-		sess       *session.Session
-	)
-	if token, present := extractBearerToken(r); present {
-		p, ok := h.authenticateToken(r.Context(), token)
-		if !ok {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="mobius", error="invalid_token"`)
-			WriteProblem(w, http.StatusUnauthorized, "invalid_credentials")
-			return
-		}
-		s, err := h.Sessions.Get(r.Context(), sessionID)
-		if err != nil {
-			h.fail(w, "get session for stream", err)
-			return
-		}
-		if s == nil || s.OwnerID != p.User.ID {
-			WriteProblem(w, http.StatusNotFound, "not_found")
-			return
-		}
-		principal = p
-		sess = s
-		headerAuth = true
-	}
-
-	conn, err := websocket.Accept(w, r, nil)
-	if err != nil {
+	conn, sess, ctx, cancel, ok := h.acceptSessionSocket(w, r, "WS /api/v1/sessions/stream")
+	if !ok {
 		return
 	}
-	defer conn.CloseNow()
-	conn.SetReadLimit(4096)
-
-	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	if h.Stopping != nil {
-		defer context.AfterFunc(h.Stopping, cancel)()
-	}
-
-	if !headerAuth {
-		authCtx, authCancel := context.WithTimeout(ctx, sessionStreamAuthTimeout)
-		var msg streamAuthMessage
-		err := wsjson.Read(authCtx, conn, &msg)
-		authCancel()
-		if err != nil || msg.Type != "auth" {
-			_ = conn.Close(wsCloseUnauthorized, "authentication required")
-			return
-		}
-		p, ok := h.authenticateToken(ctx, strings.TrimSpace(msg.Token))
-		if !ok {
-			_ = conn.Close(wsCloseUnauthorized, "invalid credentials")
-			return
-		}
-		s, err := h.Sessions.Get(ctx, sessionID)
-		if err != nil || s == nil || s.OwnerID != p.User.ID {
-			_ = conn.Close(wsCloseNotFound, "session not found")
-			return
-		}
-		principal = p
-		sess = s
-	}
-	h.Identity.RecordActivity(ctx, principal.Session, middleware.IP(r), "WS /api/v1/sessions/stream")
-	defer h.Identity.TrackStream(principal.Session)()
+	defer conn.CloseNow()
 
 	events, err := h.Conversations.Subscribe(ctx, sess.ID, after)
 	if err != nil {
@@ -194,13 +216,11 @@ func (h sessionHandlers) stream(w http.ResponseWriter, r *http.Request) {
 				return true
 			}
 		}
-		view := sessionViewFor(*current, h.Sessions, projectName)
+		view := h.sessionView(*current, projectName)
 		return writeFrame(SessionStreamFrame{Frame: Status, Session: &view})
 	}
 
-	// Send initial snapshot immediately after subscribing so clients have
-	// authoritative metadata before replayed and live events follow.
-	snapView := sessionViewFor(*sess, h.Sessions, projectName)
+	snapView := h.sessionView(*sess, projectName)
 	snapSeq := after
 	if !writeFrame(SessionStreamFrame{Frame: Snapshot, Session: &snapView, LatestSeq: &snapSeq}) {
 		return
@@ -322,5 +342,4 @@ func (h sessionHandlers) stream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Compile-time check that streamAuthMessage marshals/unmarshals cleanly.
 var _ = json.Unmarshal

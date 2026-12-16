@@ -123,9 +123,9 @@ func TestMonitoringSummaryAndETag(t *testing.T) {
 
 	r := chi.NewRouter()
 	r.Use(middleware.APISecurity)
-	passAuth := func(next http.Handler) http.Handler { return next }
+	reads := r.With(middleware.ReadLimit())
 	api.MonitoringRoutes(
-		r,
+		reads,
 		svc,
 		mon,
 		stubProjects{list: []project.Project{{ID: "proj11111111", Name: "mobius"}}},
@@ -133,8 +133,6 @@ func TestMonitoringSummaryAndETag(t *testing.T) {
 			{ID: "sess11111111", ProjectID: "proj11111111", Title: "Fix auth"},
 			{ID: "sess22222222", ProjectID: "proj11111111", Title: "Stopped session"},
 		}},
-		passAuth,
-		middleware.ReadLimit(),
 		zap.NewNop().Sugar(),
 	)
 
@@ -149,8 +147,11 @@ func TestMonitoringSummaryAndETag(t *testing.T) {
 		t.Fatalf("expected security header X-Frame-Options=DENY, got %q", rec.Header().Get("X-Frame-Options"))
 	}
 	etag := rec.Header().Get("ETag")
-	if etag == "" {
-		t.Fatal("expected ETag header")
+	if !strings.HasPrefix(etag, `W/"`) {
+		t.Fatalf("expected weak ETag header, got %q", etag)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "private, no-cache" {
+		t.Fatalf("expected Cache-Control private, no-cache, got %q", cc)
 	}
 
 	var body api.MonitoringSummary
@@ -220,8 +221,7 @@ func TestMonitoringSeriesDownsamplingAndValidation(t *testing.T) {
 	}
 
 	r := chi.NewRouter()
-	passAuth := func(next http.Handler) http.Handler { return next }
-	api.MonitoringRoutes(r, svc, mon, nil, nil, passAuth, nil, zap.NewNop().Sugar())
+	api.MonitoringRoutes(r, svc, mon, nil, nil, zap.NewNop().Sugar())
 
 	// Downsample 100 points to 20 points.
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/monitoring/series?range=15m&max_points=20", nil)
@@ -242,16 +242,16 @@ func TestMonitoringSeriesDownsamplingAndValidation(t *testing.T) {
 	reqBadRange := httptest.NewRequest(http.MethodGet, "/api/v1/monitoring/series?range=99y", nil)
 	recBadRange := httptest.NewRecorder()
 	r.ServeHTTP(recBadRange, reqBadRange)
-	if recBadRange.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for invalid range, got %d", recBadRange.Code)
+	if recBadRange.Code != http.StatusBadRequest || !strings.Contains(recBadRange.Body.String(), `"range":"invalid"`) {
+		t.Fatalf("expected 400 invalid_input range for invalid range, got %d %s", recBadRange.Code, recBadRange.Body.String())
 	}
 
 	// Reject out-of-bounds max_points.
 	reqBadMax := httptest.NewRequest(http.MethodGet, "/api/v1/monitoring/series?max_points=5", nil)
 	recBadMax := httptest.NewRecorder()
 	r.ServeHTTP(recBadMax, reqBadMax)
-	if recBadMax.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for invalid max_points, got %d", recBadMax.Code)
+	if recBadMax.Code != http.StatusBadRequest || !strings.Contains(recBadMax.Body.String(), `"max_points":"invalid"`) {
+		t.Fatalf("expected 400 invalid_input max_points, got %d %s", recBadMax.Code, recBadMax.Body.String())
 	}
 }
 
@@ -277,7 +277,7 @@ func TestMonitoringAuthLifecycle(t *testing.T) {
 
 	users := identity.New(identitysqlite.New(db.DB), make([]byte, 32), log)
 	const email, password = "admin@example.org", "correct horse battery staple"
-	if err := users.Bootstrap(ctx, identity.BootstrapInput{
+	if _, err := users.Bootstrap(ctx, identity.BootstrapInput{
 		Name: "Admin User", Email: email, Password: password, Confirmation: password,
 	}); err != nil {
 		t.Fatal(err)

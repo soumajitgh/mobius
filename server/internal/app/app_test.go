@@ -49,15 +49,15 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 	var originalTokens api.TokenPair
 	t.Run("onboard", func(t *testing.T) {
 		startTestServer(t, client, cfg)
-		requestTestJSON(t, client, base, "POST", "/api/v1/onboarding", bootstrap, "", 201, nil)
+		requestTestJSON(t, client, base, "POST", "/api/v1/onboarding", bootstrap, "", 201, &original)
 		requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", credentials, "", 200, &originalTokens)
-		requestTestJSON(t, client, base, "GET", "/api/v1/auth/me", "", originalTokens.AccessToken, 200, &original)
+		requestTestJSON(t, client, base, "GET", "/api/v1/account", "", originalTokens.AccessToken, 200, &original)
 		if original.Name != "Ada Lovelace" {
 			t.Fatalf("unexpected onboarded name: %q", original.Name)
 		}
-		var connections []api.AgentCredential
+		var connections api.AgentCredentialList
 		requestTestJSON(t, client, base, "GET", "/api/v1/agent-credentials", "", originalTokens.AccessToken, 200, &connections)
-		if len(connections) != 1 || connections[0].Id != "env-openai" {
+		if len(connections.Credentials) != 1 || connections.Credentials[0].Id != "env-openai" {
 			t.Fatal("onboarding did not sync the provider connection")
 		}
 
@@ -68,13 +68,13 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 		var rotated api.TokenPair
 		requestTestJSON(t, client, base, "POST", "/api/v1/auth/refresh", `{"refresh_token":"`+originalTokens.RefreshToken+`"}`, "", 200, &rotated)
 		var current api.Account
-		requestTestJSON(t, client, base, "GET", "/api/v1/auth/me", "", rotated.AccessToken, 200, &current)
+		requestTestJSON(t, client, base, "GET", "/api/v1/account", "", rotated.AccessToken, 200, &current)
 		if current.Id != original.Id || current.Role != original.Role || current.Role != "admin" {
 			t.Fatalf("unexpected account on restart: %+v", current)
 		}
 		var fresh api.TokenPair
 		requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", credentials, "", 200, &fresh)
-		requestTestJSON(t, client, base, "GET", "/api/v1/auth/me", "", fresh.AccessToken, 200, &current)
+		requestTestJSON(t, client, base, "GET", "/api/v1/account", "", fresh.AccessToken, 200, &current)
 		if current.Id != original.Id || current.Role != original.Role {
 			t.Fatalf("unexpected account on sign-in: %+v", current)
 		}
@@ -169,7 +169,7 @@ func TestDevelopmentRootUserSyncedOnStartup(t *testing.T) {
 			}
 			requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", `{"email":"root@example.org","password":"first-dev-password"}`, "", 200, &initialTokens)
 			var account api.Account
-			requestTestJSON(t, client, base, "GET", "/api/v1/auth/me", "", initialTokens.AccessToken, 200, &account)
+			requestTestJSON(t, client, base, "GET", "/api/v1/account", "", initialTokens.AccessToken, 200, &account)
 			if string(account.Email) != "root@example.org" || account.Role != "admin" || account.Name != "Administrator" {
 				t.Fatalf("unexpected bootstrapped account: %+v", account)
 			}

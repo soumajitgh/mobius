@@ -75,11 +75,15 @@ func (m *Manager) TaskBoard(ctx context.Context, owner uuid.UUID) (TaskBoard, er
 	return m.tasks.TaskBoard(ctx, owner)
 }
 
+func (m *Manager) TaskMode(ctx context.Context, owner uuid.UUID) (string, error) {
+	return m.tasks.TaskMode(ctx, owner)
+}
+
 func (m *Manager) SetTaskMode(ctx context.Context, owner uuid.UUID, mode string) error {
 	return m.tasks.SetTaskMode(ctx, owner, mode)
 }
 
-func (m *Manager) EnqueueTask(ctx context.Context, owner uuid.UUID, id, prompt, key string) error {
+func (m *Manager) EnqueueTask(ctx context.Context, owner uuid.UUID, id, prompt, key string) (Task, error) {
 	return m.tasks.EnqueueTask(ctx, owner, id, prompt, key)
 }
 

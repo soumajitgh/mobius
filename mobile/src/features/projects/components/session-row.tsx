@@ -113,7 +113,7 @@ export function SessionRow({
   time: string;
 }) {
   const state = sessionState(session);
-  const failed = session.status === "failed";
+  const failed = session.lifecycle === "failed";
   const title = session.title.trim();
 
   const label = [

@@ -20,7 +20,7 @@ export function providerName(provider: string) {
 export function modelSections(
   profiles: readonly LLMProfile[],
   query: string,
-  harness?: Session["harness_kind"],
+  harness?: Session["harness"],
 ) {
   const groups = new Map<
     string,

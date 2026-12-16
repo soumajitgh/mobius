@@ -215,7 +215,7 @@ export function LLMSection() {
       {harness.data && (
         <>
           <Divider />
-          <DefaultHarnessSetting kind={harness.data.harness_kind} />
+          <DefaultHarnessSetting kind={harness.data.harness} />
         </>
       )}
     </>

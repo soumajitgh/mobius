@@ -156,7 +156,9 @@ export function SessionMenu({
   const menuOptions = useMemo<readonly Option<SessionMenuAction>[]>(() => {
     if (!session) return [];
     return [
-      ...(session.status === "ready" && session.profile_id
+      ...(session.lifecycle !== "starting" &&
+      session.lifecycle !== "failed" &&
+      session.profile_id
         ? [{ id: "queue" as const, label: "Queue a follow-up" }]
         : []),
       ...(screen === "chat"

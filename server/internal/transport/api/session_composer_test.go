@@ -136,8 +136,8 @@ func TestSessionComposerEndpoints(t *testing.T) {
 		})
 	}
 	deps := SessionDependencies{Sessions: svc, Conversations: svc}
-	SessionRoutes(r, deps, auth, nil, nil)
-	SessionLongRoutes(r, deps, auth, nil, nil)
+	authed := r.With(auth)
+	SessionRoutes(authed, authed, authed, authed, deps)
 
 	// 1. Commands endpoint.
 	rec := httptest.NewRecorder()
