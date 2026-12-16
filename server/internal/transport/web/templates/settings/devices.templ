@@ -18,7 +18,6 @@ type DevicesView struct {
 	MobileCount int
 	WebCount    int
 	Devices     []DeviceCard
-	Pairing     *components.SidebarPairing
 }
 
 // DeviceCard represents one connected device or browser session card.
@@ -50,15 +49,13 @@ type DeviceCard struct {
 }
 
 templ DevicesPage(view DevicesView) {
-	@components.AdminHeaderLayout("Devices", "devices", deviceFilterTabs(view), deviceHeaderActions(view)) {
+	@components.AdminHeaderLayout("Devices", "devices", deviceFilterTabs(view), nil) {
 		<script src="/web/assets/devices.js" defer></script>
 		<div class="settings-content">
+			@components.PairDevice("devices")
 			@DevicesContent(view)
 		</div>
 		@renameDeviceDialog(view.Filter)
-		if view.Pairing != nil {
-			@pairDeviceDialog(*view.Pairing)
-		}
 	}
 }
 
@@ -83,15 +80,6 @@ templ deviceFilterTabs(view DevicesView) {
 			}
 		>Web</a>
 	</nav>
-}
-
-templ deviceHeaderActions(view DevicesView) {
-	if view.Pairing != nil {
-		<button type="button" class="btn w-fit" data-size="sm" data-device-pair-open>
-			@plusIcon()
-			Pair device
-		</button>
-	}
 }
 
 // DevicesContent is the live-polled region containing the summary line,
@@ -295,32 +283,6 @@ templ renameDeviceDialog(filter string) {
 					<button type="submit" class="btn">Save</button>
 				</footer>
 			</form>
-		</div>
-	</dialog>
-}
-
-templ pairDeviceDialog(pairing components.SidebarPairing) {
-	<dialog id="pair-device-dialog" class="dialog settings-dialog" aria-labelledby="pair-device-title">
-		<div class="settings-dialog-panel">
-			<header class="settings-dialog-header">
-				<h2 id="pair-device-title">Pair a device</h2>
-				<button type="button" class="btn" data-variant="ghost" data-size="icon" data-device-pair-cancel aria-label="Close dialog">
-					<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 6 12 12M18 6 6 18"></path></svg>
-				</button>
-			</header>
-			<div class="devices-pair-modal">
-				<p class="text-sm text-muted-foreground">Scan this code in the Mobius app, or enter it manually.</p>
-				<div class="devices-pair-qr" title={ "Server: " + pairing.ServerURL }>
-					@templ.Raw(pairing.QRSVG)
-				</div>
-				<div class="grid gap-1 text-center">
-					<code class="font-mono text-base font-semibold tracking-widest">{ pairing.Code }</code>
-					<span class="font-mono text-xs text-muted-foreground">{ pairing.ServerURL }</span>
-				</div>
-				<footer class="flex justify-end gap-2 pt-2">
-					<button type="button" class="btn" data-variant="ghost" data-device-pair-cancel>Done</button>
-				</footer>
-			</div>
 		</div>
 	</dialog>
 }

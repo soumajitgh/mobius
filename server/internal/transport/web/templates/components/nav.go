@@ -51,23 +51,11 @@ type Navigation struct {
 	More string
 }
 
-// SidebarPairing holds the QR code and manual fallback code rendered at the
-// bottom of the admin sidebar for pairing the mobile app.
-type SidebarPairing struct {
-	Code      string
-	ServerURL string
-	QRSVG     string
-}
-
 type navKey struct{}
 
 type returnKey struct{}
 
-type pairingKey struct{}
-
 type collapsedKey struct{}
-
-type pairingCollapsedKey struct{}
 
 // WithSidebarCollapsed records whether the sidebar renders as a rail of icons.
 func WithSidebarCollapsed(ctx context.Context, collapsed bool) context.Context {
@@ -87,25 +75,6 @@ func sidebarToggleLabel(collapsed bool) string {
 	return "Collapse sidebar"
 }
 
-// WithPairingCollapsed records whether the sidebar's pairing QR card renders collapsed.
-func WithPairingCollapsed(ctx context.Context, collapsed bool) context.Context {
-	return context.WithValue(ctx, pairingCollapsedKey{}, collapsed)
-}
-
-// PairingCollapsed reports whether the sidebar's pairing QR card renders collapsed.
-// It defaults to false (open).
-func PairingCollapsed(ctx context.Context) bool {
-	collapsed, _ := ctx.Value(pairingCollapsedKey{}).(bool)
-	return collapsed
-}
-
-func pairingToggleLabel(collapsed bool) string {
-	if collapsed {
-		return "Show pairing QR code"
-	}
-	return "Hide pairing QR code"
-}
-
 // WithNavigation attaches the sidebar's loader to a request context. The
 // sidebar calls it only when a page renders the admin layout.
 func WithNavigation(ctx context.Context, load func(context.Context) Navigation) context.Context {
@@ -121,18 +90,6 @@ func WithReturnPath(ctx context.Context, path string) context.Context {
 func returnPath(ctx context.Context) string {
 	path, _ := ctx.Value(returnKey{}).(string)
 	return path
-}
-
-// WithPairing attaches the sidebar's pairing QR loader to a request context.
-func WithPairing(ctx context.Context, load func(context.Context) *SidebarPairing) context.Context {
-	return context.WithValue(ctx, pairingKey{}, load)
-}
-
-func sidebarPairing(ctx context.Context) *SidebarPairing {
-	if load, ok := ctx.Value(pairingKey{}).(func(context.Context) *SidebarPairing); ok {
-		return load(ctx)
-	}
-	return nil
 }
 
 func sidebarNavigation(ctx context.Context) Navigation {

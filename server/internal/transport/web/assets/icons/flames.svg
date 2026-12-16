@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 320" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="heat" x2="0" y2="1">
+      <stop stop-color="#ff825f" stop-opacity=".06"/>
+      <stop offset=".6" stop-color="#ff6233" stop-opacity=".34"/>
+      <stop offset="1" stop-color="#ff825f" stop-opacity=".82"/>
+    </linearGradient>
+    <linearGradient id="light" x2="0" y2="1">
+      <stop stop-color="#ff825f" stop-opacity=".02"/>
+      <stop offset=".72" stop-color="#ff825f" stop-opacity=".52"/>
+      <stop offset="1" stop-color="#ffce93"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="0" y2="1">
+      <stop stop-color="#ff825f" stop-opacity="0"/>
+      <stop offset="1" stop-color="#ffb183" stop-opacity=".55"/>
+    </linearGradient>
+  </defs>
+  <g stroke="url(#edge)" stroke-width="1.2">
+    <path fill="url(#heat)" opacity=".6" d="M-10 40C-7 158 174 123 142 244C209 186 68 105 183 4C104 150 355 128 285 273C360 241 294 148 418 96C327 193 479 189 497 284C555 239 485 186 535 146C515 211 659 212 698 296C749 253 709 197 813 163C749 233 859 223 892 277C897 215 1026 185 949 86C1103 155 977 205 1065 259C1045 169 1194 148 1158 34C1255 157 1140 188 1246 257C1192 156 1395 146 1322 4C1479 149 1295 179 1450 211V330H-10Z"/>
+    <path fill="url(#heat)" d="M-10 184C54 205 86 259 102 267C84 195 5 185 49 77C41 175 254 214 204 302C251 267 189 216 255 153C219 232 352 216 404 281C392 244 401 224 446 194C387 282 616 232 619 306C655 281 614 253 650 223C645 262 730 271 755 305C834 265 783 212 912 208C851 231 909 265 924 281C938 230 1095 230 1059 129C1153 207 1028 230 1146 294C1117 229 1323 207 1261 88C1386 206 1237 239 1314 283C1306 209 1410 225 1450 75V330H-10Z"/>
+    <path fill="url(#light)" d="M-10 224C82 309 170 262 242 324C297 292 241 240 290 213C260 287 416 248 448 313C465 285 509 264 538 260C495 305 597 299 705 320C746 301 898 309 882 265C924 276 913 312 945 318C971 258 1152 300 1211 211C1220 267 1151 271 1186 310C1241 265 1349 308 1377 189C1400 238 1366 272 1450 251V330H-10Z"/>
+  </g>
+  <g fill="#ff976d">
+    <path d="M95 141q-17-18 1-40q-6 12-1 40M370 171q-7-24 27-47q-19 17-27 47M1190 120q18-19 3-43q3 18-3 43M1020 200q-6-19 10-33q-9 15-10 33" opacity=".55"/>
+    <circle cx="76" cy="53" r="2"/><circle cx="330" cy="124" r="1.8"/><circle cx="523" cy="217" r="2"/>
+    <circle cx="849" cy="199" r="1.5"/><circle cx="1119" cy="111" r="2"/><circle cx="1388" cy="68" r="1.6"/>
+  </g>
+</svg>

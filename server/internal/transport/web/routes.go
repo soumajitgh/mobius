@@ -26,6 +26,9 @@ import (
 //go:embed assets/css/app.css
 var css []byte
 
+//go:embed assets/vendor/gsap.min.js
+var gsap []byte
+
 //go:embed assets/vendor/htmx.min.js
 var htmx []byte
 
@@ -56,6 +59,9 @@ var dialogJS []byte
 //go:embed assets/js/session-list.js
 var sessionListJS []byte
 
+//go:embed assets/js/dashboard.js
+var dashboardJS []byte
+
 //go:embed assets/js/nav.js
 var navJS []byte
 
@@ -76,6 +82,9 @@ var alpineJS []byte
 
 //go:embed assets/vendor/uplot.min.js
 var uplotJS []byte
+
+//go:embed assets/icons/flames.svg
+var flamesSVG []byte
 
 //go:embed assets/icons/favicon.svg
 var faviconSVG []byte
@@ -116,6 +125,7 @@ var assets = map[string]struct {
 	"form.js":            {"application/javascript", formJS},
 	"dialog.js":          {"application/javascript", dialogJS},
 	"session-list.js":    {"application/javascript", sessionListJS},
+	"dashboard.js":       {"application/javascript", dashboardJS},
 	"nav.js":             {"application/javascript", navJS},
 	"monitoring.js":      {"application/javascript", monitoringJS},
 	"devices.js":         {"application/javascript", devicesJS},
@@ -124,7 +134,9 @@ var assets = map[string]struct {
 	"alpine.min.js":      {"application/javascript", alpineJS},
 	"uplot.min.js":       {"application/javascript", uplotJS},
 	"app.css":            {"text/css; charset=utf-8", css},
+	"gsap.min.js":        {"text/javascript; charset=utf-8", gsap},
 	"htmx.min.js":        {"text/javascript; charset=utf-8", htmx},
+	"flames.svg":         {"image/svg+xml", flamesSVG},
 	"favicon.svg":        {"image/svg+xml", faviconSVG},
 	"chevron-down.svg":   {"image/svg+xml", chevronSVG},
 	"geist.woff2":        {"font/woff2", geist},
@@ -153,7 +165,7 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 	})
 	if identityService != nil {
 		pairing.routes(r, limit)
-		devices := devicesAdmin{identity: identityService, pairing: pairing, logger: logger}
+		devices := devicesAdmin{identity: identityService, logger: logger}
 		devices.routes(r, limit)
 	}
 	// Git providers and LLM configuration have pages of their own; the rest
@@ -184,12 +196,13 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 	}
 	monitorPages := monitoring{service: service, monitor: monitor, projects: projects, logger: logger}
 	monitorPages.routes(r)
+	r.Get("/partials/dashboard", projectPages.refreshDashboard)
 	r.Get("/", func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/web" {
 			http.Redirect(w, req, "/web/", http.StatusTemporaryRedirect)
 			return
 		}
-		monitorPages.render(w, req, pages.Dashboard())
+		projectPages.dashboard(w, req)
 	})
 	for name, asset := range assets {
 		etag := fmt.Sprintf(`"%x"`, sha256.Sum256(asset.body))
@@ -205,22 +218,13 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 	return r
 }
 
-// sidebarCookie holds "collapsed" while the sidebar is folded to icons, and
-// sidebarPairCookie holds "collapsed" while the pairing QR card is folded.
-// nav.js writes them when toggled, so the server renders the next page the
-// same way without a flash.
-const (
-	sidebarCookie     = "mobius_sidebar"
-	sidebarPairCookie = "mobius_sidebar_pair"
-)
+// nav.js saves the sidebar state so the next page renders without a flash.
+const sidebarCookie = "mobius_sidebar"
 
 func sidebarState(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if c, err := r.Cookie(sidebarCookie); err == nil && c.Value == "collapsed" {
 			r = r.WithContext(components.WithSidebarCollapsed(r.Context(), true))
-		}
-		if c, err := r.Cookie(sidebarPairCookie); err == nil && c.Value == "collapsed" {
-			r = r.WithContext(components.WithPairingCollapsed(r.Context(), true))
 		}
 		next.ServeHTTP(w, r)
 	})

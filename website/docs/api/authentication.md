@@ -32,7 +32,7 @@ Wrong credentials answer `401 invalid_credentials`. See [`POST /api/v1/auth/sign
 
 ### Pair a device
 
-The mobile app pairs instead of asking for a password. The dashboard shows a short pairing code and a QR code that encodes it with the server URL:
+The mobile app pairs instead of asking for a password. Open **Dashboard** or **Devices** to see a short pairing code and a QR code that encodes it with the server URL:
 
 ```text
 mobius://pair?url=http%3A%2F%2F192.168.1.10%3A8080&code=ABCD-EFGH
@@ -46,7 +46,7 @@ curl -X POST http://192.168.1.10:8080/api/v1/auth/pair \
   -d '{"code": "ABCD-EFGH"}'
 ```
 
-Pairing codes expire after five minutes. The response has the same shape as sign-in. See [`POST /api/v1/auth/pair`](/docs/reference/pair-device).
+Pairing codes are single-use and expire after five minutes. Select **Refresh code** on either page to replace the current code. The response has the same shape as sign-in. See [`POST /api/v1/auth/pair`](/docs/reference/pair-device).
 
 After either flow, call [`GET /api/v1/auth/me`](/docs/reference/get-me) to confirm the tokens work and to read the account.
 

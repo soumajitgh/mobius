@@ -61,33 +61,8 @@
       : `${sidebarCookie}=; path=/web; max-age=0; samesite=lax`;
   }
 
-  // Collapse or expand the sidebar pairing QR card. Default is open; the state
-  // goes in a cookie so navigation and HTMX refreshes keep the user's choice.
-  const sidebarPairCookie = 'mobius_sidebar_pair';
-  function togglePairingCard() {
-    const card = document.getElementById('sidebar-pairing-card');
-    const toggle = card?.querySelector('[data-pair-toggle]');
-    const body = document.getElementById('sidebar-pair-body');
-    if (!card || !toggle || !body) return;
-    const collapsed = !card.hasAttribute('data-pair-collapsed');
-    card.toggleAttribute('data-pair-collapsed', collapsed);
-    body.hidden = collapsed;
-    const refresh = card.querySelector('.admin-pair-refresh');
-    if (refresh instanceof HTMLElement) refresh.hidden = collapsed;
-    const label = collapsed ? 'Show pairing QR code' : 'Hide pairing QR code';
-    toggle.setAttribute('aria-expanded', String(!collapsed));
-    toggle.title = label;
-    document.cookie = collapsed
-      ? `${sidebarPairCookie}=collapsed; path=/web; max-age=31536000; samesite=lax`
-      : `${sidebarPairCookie}=; path=/web; max-age=0; samesite=lax`;
-  }
-
   document.addEventListener('click', event => {
-    if (event.target.closest?.('[data-sidebar-toggle]')) {
-      toggleSidebar();
-      return;
-    }
-    if (event.target.closest?.('[data-pair-toggle]')) togglePairingCard();
+    if (event.target.closest?.('[data-sidebar-toggle]')) toggleSidebar();
   });
 
   // Ctrl+B or Cmd+B, except while typing: the terminal and text fields keep
