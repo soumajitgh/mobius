@@ -24,20 +24,21 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { BottomSheet } from "@/components/bottom-sheet";
+import { BottomSheet } from "@/shared/components/bottom-sheet";
 import {
   DayHeading,
   ListNotice,
   PageGradient,
   useOnline,
-} from "@/components/list-layout";
-import { OptionSheet } from "@/components/option-sheet";
-import { PageTitle } from "@/components/page-title";
-import { Text } from "@/components/ui/text";
-import { apiErrorFromResponse, isApiError, useApiClient } from "@/core/api";
+} from "@/shared/components/list-layout";
+import { OptionSheet } from "@/shared/components/option-sheet";
+import { PageTitle } from "@/shared/components/page-title";
+import { Text } from "@/shared/ui/text";
+import { useApiClient } from "@/core/providers/api-provider";
+import { apiErrorFromResponse, isApiError } from "@/core/api";
 import { useSettings } from "@/core/settings";
 import { themeColors as colors } from "@/core/theme/tokens";
-import { relativeTime } from "../projects/format";
+import { relativeTime } from "@/features/projects";
 import {
   modes,
   taskColumn,

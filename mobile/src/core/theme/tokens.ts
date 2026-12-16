@@ -29,7 +29,7 @@ export const themeColors = {
 } as const;
 
 /**
- * Chart series colors aligned with server/internal/web/styles/input.css
+ * Chart series colors aligned with server/internal/transport/web/styles/input.css
  * (--series-0 through --series-8).
  */
 export const seriesColors = [

@@ -1,8 +1,10 @@
 # Mobius
 
-Mobius is a Go and Expo foundation with a generic server connectivity demo. The Go server serves an embedded templ and HTMX dashboard, a versioned REST API, and a WebSocket system event stream. The existing Expo home screen reads status and reconnects to the stream.
+Mobius runs coding sessions on your own infrastructure. Use the web dashboard or Expo app to manage projects, follow agent conversations, queue work and review changes. The Go server hosts the dashboard and API, stores state in SQLite and coordinates sandbox containers.
 
-Read the [Mobius documentation](https://soumajitgh.github.io/mobius/docs) and the [API reference](https://soumajitgh.github.io/mobius/docs/reference/mobius-api). The Docusaurus website lives in `website/`; it generates the API reference from `api/openapi.yaml` on every build. To work on it locally, run `make docs-setup` and `make docs`. Use `make docs-build` to check the static site before pushing.
+[Architecture](docs/architecture.md) · [Development](docs/development.md) · [Pre-launch database conversion](server/migrations/README.md#pre-launch-databases)
+
+Read the [Mobius documentation](https://soumajitgh.github.io/mobius/docs) and the [API reference](https://soumajitgh.github.io/mobius/docs/reference/mobius-api). The Docusaurus website lives in `website/`; it generates the API reference from `contract/openapi.yaml` on every build. To work on it locally, run `make docs-setup` and `make docs`. Use `make docs-build` to check the static site before pushing.
 
 ## Quick start
 
@@ -20,7 +22,7 @@ Open the [local admin dashboard](http://127.0.0.1:8080/web/). Set `EXPO_PUBLIC_A
 
 Run `make dev-compose` to start the server and sandbox runner with automatic rebuilds. Compose reads the root `.env` and keeps the SQLite database in a named volume. [Compose development and storage](infra/README.md)
 
-The public connectivity demo exposes process status and events. Administrator pages require a current administrator session. Bind to a private LAN address or explicitly use `HOST=0.0.0.0` for device development on a trusted network. Keep it off the public internet.
+The public system endpoints expose process status and events. Administrator pages require a current administrator session. Bind to a private LAN address or explicitly use `HOST=0.0.0.0` for device development on a trusted network. Keep it off the public internet.
 
 | Route | Purpose |
 | --- | --- |
@@ -35,7 +37,7 @@ The public connectivity demo exposes process status and events. Administrator pa
 
 Use `make help` for targets, `make check` for full verification, `make build-backend` for `server/bin/mobius`, and `make backend-image` for the local container build. The binary serves its embedded assets and applies SQLite migrations before listening.
 
-[REST contract](api/openapi.yaml) · [Event schema](api/events/event.schema.json) · [API reference](https://soumajitgh.github.io/mobius/docs/reference/mobius-api)
+[REST contract](contract/openapi.yaml) · [API reference](https://soumajitgh.github.io/mobius/docs/reference/mobius-api)
 
 ## Instance administration
 

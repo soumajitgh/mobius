@@ -12,7 +12,7 @@ const siteUrl = 'https://soumajitgh.github.io'
 const baseUrl = `${pagesBasePath}/`
 const repoUrl = 'https://github.com/soumajitgh/mobius'
 // The REST contract lives at the repository root and is shared with the server and the mobile app.
-const specPath = '../api/openapi.yaml'
+const specPath = '../contract/openapi.yaml'
 const description =
   'Mobius is a self-hosted control plane for project sandboxes, with a Go server, a web dashboard and an Expo mobile app.'
 
@@ -56,7 +56,7 @@ const config: Config = {
         docs: {
           routeBasePath: 'docs',
           sidebarPath: './sidebars.ts',
-          // Generated API reference pages set no edit URL; change api/openapi.yaml instead.
+          // Generated API reference pages set no edit URL; change contract/openapi.yaml instead.
           editUrl: `${repoUrl}/edit/main/website/`,
           showLastUpdateTime: true,
           // Renders generated `.api.mdx` and schema pages; other docs fall back to the default layout.
@@ -85,12 +85,12 @@ const config: Config = {
             specPath,
             // Generated on every dev, build and typecheck run and ignored by Git; see website/.gitignore.
             outputDir: 'docs/reference',
-            downloadUrl: `${repoUrl}/raw/main/api/openapi.yaml`,
+            downloadUrl: `${repoUrl}/raw/main/contract/openapi.yaml`,
             // Mobius servers do not send CORS headers, so a browser on this site cannot call them.
             hideSendButton: true,
             showSchemas: true,
             // The plugin's default page template, labelling each operation in the sidebar with its
-            // summary; keep summaries in api/openapi.yaml to two or three words.
+            // summary; keep summaries in contract/openapi.yaml to two or three words.
             template: 'openapi/api.mustache',
             sidebarOptions: { groupPathsBy: 'tag', categoryLinkSource: 'tag' },
           } satisfies OpenApiPlugin.Options,
@@ -148,8 +148,7 @@ const config: Config = {
           title: 'Reference',
           items: [
             { label: 'API reference', to: '/docs/reference/mobius-api' },
-            { label: 'OpenAPI document', href: `${repoUrl}/blob/main/api/openapi.yaml` },
-            { label: 'Event schema', href: `${repoUrl}/blob/main/api/events/event.schema.json` },
+            { label: 'OpenAPI document', href: `${repoUrl}/blob/main/contract/openapi.yaml` },
           ],
         },
         {

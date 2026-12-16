@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { modelSections } from "../src/features/sessions/model-options.ts";
+import { modelSections } from "../src/features/models/model-options.ts";
 
 const choices = [
   {

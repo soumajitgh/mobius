@@ -9,17 +9,15 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { BottomSheet } from "@/components/bottom-sheet";
-import { ListNotice } from "@/components/list-layout";
-import { SearchField } from "@/components/search-field";
-import { Text } from "@/components/ui/text";
-import { apiErrorFromResponse, isApiError, useApiClient } from "@/core/api";
+import { BottomSheet } from "@/shared/components/bottom-sheet";
+import { ListNotice } from "@/shared/components/list-layout";
+import { SearchField } from "@/shared/components/search-field";
+import { Text } from "@/shared/ui/text";
+import { useApiClient } from "@/core/providers/api-provider";
+import { apiErrorFromResponse, isApiError } from "@/core/api";
 import { themeColors as colors } from "@/core/theme/tokens";
-import { PageFooter } from "../projects/list-parts";
-import {
-  useProjectSessions,
-  type ProjectSession,
-} from "../projects/use-projects";
+import { PageFooter } from "@/shared/components/list-parts";
+import { useProjectSessions, type ProjectSession } from "@/features/projects";
 
 export type TaskTarget = Pick<
   ProjectSession,

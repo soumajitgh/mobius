@@ -8,5 +8,5 @@
 .docusaurus
 .cache-loader
 
-# API reference pages generated from ../api/openapi.yaml by `npm run gen-api`
+# API reference pages generated from ../contract/openapi.yaml by `npm run gen-api`
 /docs/reference

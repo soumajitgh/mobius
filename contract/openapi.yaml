@@ -1,0 +1,3269 @@
+openapi: 3.0.3
+info:
+  title: Mobius API
+  version: 0.1.0
+  description: >-
+    The Mobius API is the versioned REST and WebSocket interface of a Mobius
+    server. The Mobius mobile app and other clients use it to sign in,
+    manage LLM provider credentials, follow system events live, and watch
+    host and sandbox resource usage.
+
+
+    Every Mobius installation hosts its own API, so the base URL is the
+    origin of your server, such as `http://192.168.1.10:8080` on a trusted
+    network or `https://mobius.example.com` behind a TLS proxy. Paths under
+    `/api/v1` are stable within major version 1.
+
+
+    Requests and responses use JSON. Errors use RFC 9457 Problem Details
+    with a machine-readable `code`. Authenticated operations take a
+    short-lived access token in an `Authorization: Bearer` header.
+servers:
+  - url: "{origin}"
+    description: Your Mobius server
+    variables:
+      origin:
+        default: http://127.0.0.1:8080
+        description: Scheme, host and port of the Mobius server, with no trailing slash.
+tags:
+  - name: System
+    description: >-
+      Liveness, readiness and process status, and the replayable system event
+      journal. These operations need no authentication.
+  - name: Identity
+    description: >-
+      Onboarding, sign-in, device pairing, token refresh and the signed-in
+      account. Sign-in and pairing return an access token and a refresh token;
+      refresh tokens rotate on every use.
+  - name: Agent Credentials
+    description: >-
+      API keys for the LLM providers that coding sessions run on. Keys are
+      validated with the provider before they are saved and are never returned.
+  - name: LLM Profiles
+    description: >-
+      Configured LLM model profiles available for starting or switching coding
+      sessions.
+  - name: Monitoring
+    description: >-
+      Host, server and sandbox resource usage, as a current snapshot and as
+      time series sized for mobile clients.
+  - name: Projects
+    description: >-
+      Projects pair a Git repository with the setup instructions its coding
+      sessions follow. Each project lists its session count and last activity.
+  - name: Sessions
+    description: >-
+      First-class coding sessions. Each session owns an isolated Git clone on
+      its own branch, a dedicated sandbox container, an authoritative event
+      transcript, a live WebSocket event stream, workspace diffs, and pull
+      request workflows.
+  - name: Git
+    description: >-
+      Connected Git hosting accounts, and repository search for choosing a
+      project's repository. Tokens are connected from the server dashboard.
+paths:
+  /healthz:
+    get:
+      operationId: getHealth
+      tags: [System]
+      summary: Check liveness
+      description: Legacy liveness check. Returns 200 while the HTTP server accepts connections, even during initialization.
+      responses:
+        "200":
+          description: The HTTP server is alive.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /readyz:
+    get:
+      operationId: getReadiness
+      tags: [System]
+      summary: Check readiness
+      description: Returns 200 once initialization has completed and 503 during initialization or shutdown. Use it for load balancer and orchestrator health checks.
+      responses:
+        "200":
+          description: Initialization has completed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemStatus"
+        "503":
+          $ref: "#/components/responses/Problem"
+  /api/v1/system/status:
+    get:
+      operationId: getSystemStatus
+      tags: [System]
+      summary: Get system status
+      description: Reports readiness, version and uptime. Clients call it to check that the server is reachable before they sign in.
+      responses:
+        "200":
+          description: Current process status, including readiness.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemStatus"
+  /api/v1/system/events:
+    get:
+      operationId: getSystemEvents
+      tags: [System]
+      summary: List system events
+      description: >-
+        Returns retained system events in ascending sequence, after an
+        exclusive cursor. Pass the stream_id of a previous page with after; if
+        the server restarted, the stream_id changed and the request fails with
+        409 stream_reset, so start again without a cursor. Follow live events
+        on the system WebSocket at /api/v1/system/stream.
+      parameters:
+        - name: stream_id
+          in: query
+          schema:
+            type: string
+            pattern: "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
+          description: Process epoch returned by a previous replay.
+        - name: after
+          in: query
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+            maximum: 9007199254740991
+          description: Exclusive cursor. Omit to start at the oldest retained event.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 256
+            default: 100
+          description: Maximum number of events to return.
+      responses:
+        "200":
+          description: Replay page in ascending sequence.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventPage"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+  /api/v1/onboarding/status:
+    get:
+      {
+        "operationId": "onboardingStatus",
+        "summary": "Get onboarding status",
+        "description": "Reports whether the installation already has its account. Clients send the user to onboarding while initialized is false.",
+        "tags": ["Identity"],
+        "responses":
+          {
+            "200":
+              {
+                "description": "Success",
+                "content":
+                  {
+                    "application/json":
+                      {
+                        "schema":
+                          { "$ref": "#/components/schemas/InstanceStatus" },
+                      },
+                  },
+              },
+            "default": { "$ref": "#/components/responses/Problem" },
+          },
+      }
+
+  /api/v1/onboarding:
+    post:
+      {
+        "operationId": "completeOnboarding",
+        "summary": "Complete onboarding",
+        "description": "Creates the single account of the installation during initial setup. Fails once the installation is initialized. Restrict network access to the server until onboarding completes.",
+        "tags": ["Identity"],
+        "requestBody":
+          {
+            "required": true,
+            "content":
+              {
+                "application/json":
+                  { "schema": { "$ref": "#/components/schemas/SetupInput" } },
+              },
+          },
+        "responses":
+          {
+            "201": { "description": "Success" },
+            "default": { "$ref": "#/components/responses/Problem" },
+          },
+      }
+
+  /api/v1/auth/signin:
+    post:
+      {
+        "operationId": "signIn",
+        "summary": "Sign in",
+        "description": "Exchanges the account's credentials for an access token and a refresh token.",
+        "tags": ["Identity"],
+        "requestBody":
+          {
+            "required": true,
+            "content":
+              {
+                "application/json":
+                  { "schema": { "$ref": "#/components/schemas/LoginInput" } },
+              },
+          },
+        "responses":
+          {
+            "200":
+              {
+                "description": "Success",
+                "content":
+                  {
+                    "application/json":
+                      {
+                        "schema": { "$ref": "#/components/schemas/TokenPair" },
+                      },
+                  },
+              },
+            "default": { "$ref": "#/components/responses/Problem" },
+          },
+      }
+
+  /api/v1/auth/pair:
+    post:
+      {
+        "operationId": "pairDevice",
+        "summary": "Pair device",
+        "description": "Exchanges a short-lived pairing code shown in the web dashboard for an access token and a refresh token. The mobile app reads the code from a QR code of the form mobius://pair?url=...&code=.... Codes expire after five minutes.",
+        "tags": ["Identity"],
+        "requestBody":
+          {
+            "required": true,
+            "content":
+              {
+                "application/json":
+                  { "schema": { "$ref": "#/components/schemas/PairInput" } },
+              },
+          },
+        "responses":
+          {
+            "200":
+              {
+                "description": "Success",
+                "content":
+                  {
+                    "application/json":
+                      {
+                        "schema": { "$ref": "#/components/schemas/TokenPair" },
+                      },
+                  },
+              },
+            "default": { "$ref": "#/components/responses/Problem" },
+          },
+      }
+
+  /api/v1/auth/refresh:
+    post:
+      {
+        "operationId": "refreshSession",
+        "summary": "Refresh tokens",
+        "description": "Exchanges a refresh token for a new token pair and invalidates the old refresh token. Serialize refresh requests per session and store both new tokens. Reusing a previous refresh token revokes the session.",
+        "tags": ["Identity"],
+        "requestBody":
+          {
+            "required": true,
+            "content":
+              {
+                "application/json":
+                  { "schema": { "$ref": "#/components/schemas/RefreshInput" } },
+              },
+          },
+        "responses":
+          {
+            "200":
+              {
+                "description": "Success",
+                "content":
+                  {
+                    "application/json":
+                      {
+                        "schema": { "$ref": "#/components/schemas/TokenPair" },
+                      },
+                  },
+              },
+            "default": { "$ref": "#/components/responses/Problem" },
+          },
+      }
+
+  /api/v1/auth/logout:
+    post:
+      {
+        "operationId": "logout",
+        "summary": "Sign out",
+        "description": "Revokes the session of the access token, including its refresh token.",
+        "tags": ["Identity"],
+        "security": [{ "Bearer": [] }],
+        "responses":
+          {
+            "204": { "description": "Success" },
+            "default": { "$ref": "#/components/responses/Problem" },
+          },
+      }
+
+  /api/v1/auth/me:
+    get:
+      {
+        "operationId": "getMe",
+        "summary": "Get account",
+        "description": "Returns the account of the access token. Clients call it after sign-in or pairing to verify the tokens.",
+        "tags": ["Identity"],
+        "security": [{ "Bearer": [] }],
+        "responses":
+          {
+            "200":
+              {
+                "description": "Success",
+                "content":
+                  {
+                    "application/json":
+                      { "schema": { "$ref": "#/components/schemas/Account" } },
+                  },
+              },
+            "default": { "$ref": "#/components/responses/Problem" },
+          },
+      }
+
+    patch:
+      operationId: updateAccount
+      tags: [Identity]
+      security: [{Bearer: []}]
+      summary: Update account
+      description: Changes the account's name, email or password. A password change revokes every existing session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/UpdateAccountInput"}
+      responses:
+        "204": {description: Account updated. Password changes revoke existing sessions.}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /api/v1/agent-credentials:
+    get:
+      operationId: listAgentCredentials
+      tags: [Agent Credentials]
+      summary: List credentials
+      description: Lists the signed-in account's provider connections. API keys are never returned.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Provider connection metadata.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AgentCredential"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: saveAgentCredential
+      tags: [Agent Credentials]
+      summary: Save credential
+      description: Validates a provider API key with the provider and saves it. Saving an existing ID replaces its key.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveAgentCredentialInput"
+      responses:
+        "200":
+          description: Saved provider connection metadata.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentCredential"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "502":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/agent-credentials/{id}:
+    delete:
+      operationId: deleteAgentCredential
+      tags: [Agent Credentials]
+      summary: Delete credential
+      description: Deletes a provider connection owned by the signed-in account.
+      security: [{ Bearer: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$'
+      responses:
+        "204":
+          description: Deleted.
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/monitoring/summary:
+    get:
+      operationId: getMonitoringSummary
+      tags: [Monitoring]
+      summary: Get monitoring summary
+      description: >-
+        Returns the latest collected host and sandbox metrics along with
+        server status and available time ranges. Supports conditional requests
+        via ETag / If-None-Match to avoid transferring unchanged payloads.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Latest monitoring snapshot.
+          headers:
+            ETag:
+              description: Entity tag representing the current snapshot state.
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonitoringSummary"
+        "304":
+          description: Snapshot unchanged since the client's ETag.
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/monitoring/series:
+    get:
+      operationId: getMonitoringSeries
+      tags: [Monitoring]
+      summary: Get monitoring series
+      description: >-
+        Returns aligned time-series columns for the selected window. Pass
+        after (Unix ms) to fetch only new points incrementally, and max_points
+        to downsample large windows for bandwidth- and battery-constrained
+        mobile clients.
+      security: [{ Bearer: [] }]
+      parameters:
+        - name: range
+          in: query
+          schema:
+            $ref: "#/components/schemas/MonitoringRange"
+        - name: after
+          in: query
+          description: Inclusive lower timestamp bound in Unix milliseconds for incremental updates.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+        - name: max_points
+          in: query
+          description: Optional maximum number of points to return; server downsamples when exceeded.
+          schema:
+            type: integer
+            minimum: 16
+            maximum: 500
+      responses:
+        "200":
+          description: Aligned time-series metrics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonitoringSeries"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/projects:
+    get:
+      operationId: listProjects
+      tags: [Projects]
+      summary: List projects
+      description: >-
+        Lists active projects. Starred projects come first; within each group
+        projects are most recently active first: by the time any of their
+        sessions last changed, or when the project itself last changed if that
+        is later. Each project carries its session count. Results come in
+        pages; pass next_cursor as cursor to read the next one.
+      security: [{ Bearer: [] }]
+      parameters:
+        - $ref: "#/components/parameters/PageCursor"
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+          description: Maximum number of projects to return.
+      responses:
+        "200":
+          description: A page of active projects.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectList"
+        "400":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createProject
+      tags: [Projects]
+      summary: Create project
+      description: >-
+        Creates a project and its workspace. Sessions clone repository_url;
+        omit it for a project that starts from an empty repository. When name
+        is omitted it is taken from the last segment of repository_url. Fields
+        that fail validation are named in the invalid_input problem's fields.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProjectInput"
+      responses:
+        "201":
+          description: Project created.
+          headers:
+            Location:
+              description: Path of the new project.
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/projects/{projectId}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: getProject
+      tags: [Projects]
+      summary: Get project
+      description: Returns one active project.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: The project.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+    patch:
+      operationId: updateProject
+      tags: [Projects]
+      summary: Update project
+      description: >-
+        Changes only the fields sent. An empty string clears an optional
+        field; name cannot be cleared. A new repository_url or default_branch
+        applies to sessions created afterwards. Starring or unstarring a
+        project does not change its updated_at.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProjectInput"
+      responses:
+        "200":
+          description: The updated project.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteProject
+      tags: [Projects]
+      summary: Delete project
+      description: >-
+        Deletes the project's sessions, with their sandboxes and clones, then
+        removes the project from the list. The project's own workspace
+        directory is kept on the server.
+      security: [{ Bearer: [] }]
+      responses:
+        "204":
+          description: Deleted.
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/llm-profiles:
+    get:
+      operationId: listLLMProfiles
+      tags: [LLM Profiles]
+      summary: List session models
+      description: >-
+        Lists models from the account's active API key providers and saved
+        presets, including the harnesses that can run each choice. Pass the
+        opaque id as profile_id when starting or updating a session. Selecting
+        a discovered model saves its settings automatically. If discovery
+        fails, cached models and saved presets remain available.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Usable LLM profiles.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LLMProfileList"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/llm-profiles/star:
+    put:
+      operationId: setModelStar
+      tags: [LLM Profiles]
+      summary: Star or unstar a model
+      description: Set the signed-in account's star on one model choice. A missing choice returns 404.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModelStarInput"
+      responses:
+        "204":
+          description: Model star saved.
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/llm-profiles/default:
+    put:
+      operationId: setDefaultLLMProfile
+      tags: [LLM Profiles]
+      summary: Set default LLM profile
+      description: >-
+        Sets the signed-in account's default LLM profile. A new session without
+        `profile_id` uses it when its harness can run it. An `id` that is not
+        one of the account's profiles fails with `404 not_found`.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DefaultLLMProfileInput"
+      responses:
+        "204":
+          description: Default LLM profile updated.
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/sandbox-images:
+    get:
+      operationId: listSandboxImages
+      tags: [Projects]
+      summary: List sandbox images
+      description: >-
+        Lists the sandbox images the server administrator configured in
+        MOBIUS_SANDBOX_IMAGES, which a project can choose instead of the Mobius
+        base image. The list is empty when none are configured.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Configured sandbox images.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SandboxImageList"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/harness/default:
+    get:
+      operationId: getDefaultHarness
+      tags: [Sessions]
+      summary: Get default harness
+      description: >-
+        Returns the harness that the signed-in account's new sessions run when
+        they name none. It is `opencode` until the account chooses another.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: The account's default harness.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DefaultHarness"
+        default:
+          $ref: "#/components/responses/Problem"
+    put:
+      operationId: setDefaultHarness
+      tags: [Sessions]
+      summary: Set default harness
+      description: >-
+        Sets the harness that the signed-in account's new sessions run when
+        they name none. Existing sessions keep their harness.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DefaultHarness"
+      responses:
+        "204":
+          description: Default harness updated.
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/tasks:
+    get:
+      operationId: listTasks
+      tags: [Sessions]
+      summary: Get the signed-in user's task board
+      description: Returns pending and running follow-ups and the latest 50 finished tasks in active projects.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Task board and queue capacity.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskBoard"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: enqueueTask
+      tags: [Sessions]
+      summary: Queue a follow-up in an existing session
+      description: >-
+        Uses the session model and approvals at dispatch. Reuse the request ID with
+        the same session and text to retry without adding another task.
+        Each account can have up to 100 queued tasks.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskInput"
+      responses:
+        "202":
+          description: Follow-up accepted.
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/tasks/mode:
+    put:
+      operationId: setTaskMode
+      tags: [Sessions]
+      summary: Limit parallel queued work for the signed-in account
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskSettings"
+      responses:
+        "204":
+          description: Setting saved. Active turns continue.
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/tasks/{taskId}/cancel:
+    post:
+      operationId: cancelTask
+      tags: [Sessions]
+      summary: Cancel a queued follow-up or request cancellation of its running turn
+      security: [{ Bearer: [] }]
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "202":
+          description: Cancelled, cancellation requested or already finished.
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/sessions:
+    get:
+      operationId: listSessions
+      tags: [Sessions]
+      summary: List sessions
+      description: >-
+        Lists the signed-in user's sessions across active projects, or within a
+        single project when project_id is provided. Results are paginated by
+        cursor.
+      security: [{ Bearer: [] }]
+      parameters:
+        - $ref: "#/components/parameters/PageCursor"
+        - name: project_id
+          in: query
+          schema:
+            type: string
+            pattern: "^[0-9a-z]{12}$"
+          description: Optional 12-character project ID to scope the list.
+        - name: query
+          in: query
+          schema:
+            type: string
+            maxLength: 200
+          description: Case-insensitive text the session title must contain.
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [recent, newest, oldest]
+            default: recent
+          description: >-
+            recent orders by when sessions last changed, newest first; newest
+            and oldest order by when sessions were created.
+        - name: filter
+          in: query
+          schema:
+            type: string
+            enum: [active, pull_request, stopped]
+          description: >-
+            active keeps sessions that are starting or running a turn;
+            pull_request keeps sessions with an open or draft pull request;
+            stopped keeps sessions that are neither starting nor running a
+            turn, including failed ones.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 30
+          description: Maximum number of sessions to return.
+      responses:
+        "200":
+          description: A page of sessions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionList"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createSession
+      tags: [Sessions]
+      summary: Create a session
+      description: >-
+        Creates and starts a new coding session in the requested project. The
+        session runs harness_kind when given, otherwise the account's default
+        harness, and keeps it for its lifetime. Uses profile_id when given,
+        otherwise the account's default or first LLM profile the harness can
+        run. Fails with 400 invalid_input when the harness cannot run the
+        profile or the approval policy.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSessionInput"
+      responses:
+        "201":
+          description: The newly created session.
+          headers:
+            Location:
+              description: Path of the new session.
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/sessions/{sessionId}:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      operationId: getSession
+      tags: [Sessions]
+      summary: Get session
+      description: Returns a single session owned by the signed-in user.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: The session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+    patch:
+      operationId: updateSession
+      tags: [Sessions]
+      summary: Update session
+      description: >-
+        Partially updates a session's title, starred state, LLM profile, or
+        approval policy. Changing profile_id or approval while a turn is
+        running fails with 409 session_busy. The harness cannot change; a
+        profile or policy it cannot run fails with 400 invalid_input.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSessionInput"
+      responses:
+        "200":
+          description: The updated session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteSession
+      tags: [Sessions]
+      summary: Delete session
+      description: Stops any running turn and removes the session, its sandbox and workspace.
+      security: [{ Bearer: [] }]
+      responses:
+        "204":
+          description: Session deleted.
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/sessions/{sessionId}/start:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      operationId: startSession
+      tags: [Sessions]
+      summary: Start or restart session
+      description: >-
+        Starts the session's sandbox and harness. Fails with 409 session_busy
+        when a start or turn is already in progress.
+      security: [{ Bearer: [] }]
+      responses:
+        "202":
+          description: Session start initiated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/sessions/{sessionId}/events:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      operationId: listSessionEvents
+      tags: [Sessions]
+      summary: List session transcript events
+      description: >-
+        Returns persisted transcript events in ascending sequence order after
+        an exclusive cursor. Follow live events, streaming text deltas, and
+        status updates on the WebSocket at /api/v1/sessions/{sessionId}/stream.
+      security: [{ Bearer: [] }]
+      parameters:
+        - name: after
+          in: query
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+          description: Exclusive sequence cursor. Omit or pass 0 to start from the beginning.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 200
+          description: Maximum number of persisted events to return.
+      responses:
+        "200":
+          description: Transcript event page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionEventPage"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/sessions/{sessionId}/messages:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      operationId: sendSessionMessage
+      tags: [Sessions]
+      summary: Send message to session
+      description: >-
+        Records the user's message (with optional workspace file/folder
+        references and uploaded image attachments) and starts an agent turn.
+        Fails with 409 profile_required after the selected model is removed,
+        409 session_busy while a turn is running, 422
+        unsupported_capability when images are attached for a harness that does
+        not advertise image input, or 503 session_not_ready while the session
+        is not ready.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendMessageInput"
+      responses:
+        "202":
+          description: Message accepted and turn started.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "413":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/sessions/{sessionId}/commands:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      operationId: listSessionCommands
+      tags: [Sessions]
+      summary: List session slash commands
+      description: >-
+        Returns the latest slash commands advertised by the session's ACP
+        harness.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Available ACP slash commands for the session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionCommandList"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/sessions/{sessionId}/files:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      operationId: listSessionFiles
+      tags: [Sessions]
+      summary: List session workspace files
+      description: >-
+        Lists tracked and non-ignored untracked files inside the session's
+        sandbox workspace with Git status and recent-edit metadata for file
+        pickers and context suggestions.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Bounded listing of session workspace files.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionFileList"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/sessions/{sessionId}/attachments:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      operationId: uploadSessionAttachment
+      tags: [Sessions]
+      summary: Upload session image attachment
+      description: >-
+        Uploads a PNG, JPEG, WebP or GIF image (up to 8 MiB) into the session's
+        state directory so it can be attached to a subsequent prompt via
+        attachment_ids.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: Image attachment stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionAttachment"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "413":
+          $ref: "#/components/responses/Problem"
+        "415":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/sessions/{sessionId}/attachments/{attachmentId}:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+      - name: attachmentId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: "^[0-9a-z]{12}$"
+        description: 12-character attachment ID.
+    get:
+      operationId: getSessionAttachment
+      tags: [Sessions]
+      summary: Download session image attachment
+      description: Streams a previously uploaded image attachment for the session.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Image binary content.
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            image/gif:
+              schema:
+                type: string
+                format: binary
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/sessions/{sessionId}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      operationId: cancelSessionTurn
+      tags: [Sessions]
+      summary: Cancel running turn
+      description: Requests cancellation of the currently running turn, if any.
+      security: [{ Bearer: [] }]
+      responses:
+        "204":
+          description: Cancellation requested.
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/sessions/{sessionId}/permissions/{itemId}:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+      - name: itemId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description: Item ID of the pending permission request event.
+    post:
+      operationId: replySessionPermission
+      tags: [Sessions]
+      summary: Answer permission request
+      description: >-
+        Answers a pending tool permission request in the running turn. Fails
+        with 409 permission_already_resolved when the request is no longer
+        waiting.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplyPermissionInput"
+      responses:
+        "202":
+          description: Permission answer delivered.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/sessions/{sessionId}/changes:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      operationId: getSessionChanges
+      tags: [Sessions]
+      summary: Get session workspace changes
+      description: >-
+        Reads the Git diff of the session's workspace (committed and
+        uncommitted) against its base branch. Pass include_hunks=false for a
+        lightweight file summary, or path to inspect a single file's hunks.
+      security: [{ Bearer: [] }]
+      parameters:
+        - name: include_hunks
+          in: query
+          schema:
+            type: boolean
+            default: true
+          description: When false, omits diff hunks to return a lightweight file summary.
+        - name: path
+          in: query
+          schema:
+            type: string
+            maxLength: 1024
+          description: Optional repository-relative file path to filter results to a single file.
+      responses:
+        "200":
+          description: Workspace changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionChanges"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/sessions/{sessionId}/pull-request:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      operationId: getSessionPullRequest
+      tags: [Sessions]
+      summary: Get session pull request state and commit history
+      description: >-
+        Returns the session's branch, associated pull request (if any), Git
+        provider connection status, uncommitted state, and branch commit log.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Pull request state and Git history.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionPullRequestView"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: submitSessionPullRequest
+      tags: [Sessions]
+      summary: Create or update pull request
+      description: >-
+        Dispatches an agent turn to commit, push, and create or update the
+        session's pull request.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitPullRequestInput"
+      responses:
+        "202":
+          description: Pull request workflow started.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/sessions/{sessionId}/pull-request/draft:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      operationId: draftSessionPullRequest
+      tags: [Sessions]
+      summary: Generate pull request draft
+      description: >-
+        Inspects the session's diff and commit history to generate a suggested
+        pull request title, body, and commit message.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Generated pull request draft.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionPRDraft"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/sessions/{sessionId}/pull-request/sync:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      operationId: syncSessionPullRequest
+      tags: [Sessions]
+      summary: Sync pull request state
+      description: Queries the Git provider for the latest pull request state on the session's branch.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Synced pull request metadata (or null if none exists).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionPullRequestSync"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/sessions/{sessionId}/push:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      operationId: pushSessionBranch
+      tags: [Sessions]
+      summary: Commit and push session branch
+      description: Dispatches an agent turn to commit uncommitted changes and push the session's branch.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PushBranchInput"
+      responses:
+        "202":
+          description: Push workflow started.
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/sessions/{sessionId}/metrics:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      operationId: getSessionMetrics
+      tags: [Sessions]
+      summary: Get session sandbox metrics
+      description: >-
+        Returns recent CPU and memory usage for the session's sandbox container
+        as aligned time-series columns. Pass after (Unix ms) to fetch only
+        newer points.
+      security: [{ Bearer: [] }]
+      parameters:
+        - name: after
+          in: query
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+          description: Exclusive lower timestamp bound in Unix milliseconds.
+      responses:
+        "200":
+          description: Session sandbox metrics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionMetrics"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/projects/{projectId}/sessions:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: createProjectSession
+      tags: [Projects]
+      summary: Start session
+      description: >-
+        Starts a session on the account's default harness, using the default
+        or first model profile that harness can run.
+      security: [{ Bearer: [] }]
+      responses:
+        "201":
+          description: The newly created session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "409":
+          description: No usable model profile is available.
+        default:
+          $ref: "#/components/responses/Problem"
+    get:
+      operationId: listProjectSessions
+      tags: [Projects]
+      summary: List project sessions
+      description: >-
+        Lists a project's sessions, most recently changed first unless sort
+        says otherwise. query and filter narrow the list. Results come in
+        pages; pass next_cursor as cursor, with the same query, filter and
+        sort, to read the next one. A cursor read under another sort fails
+        with invalid_cursor. A session that changes between pages can move
+        ahead of the cursor, so refresh from the first page to see the latest
+        order.
+      security: [{ Bearer: [] }]
+      parameters:
+        - $ref: "#/components/parameters/PageCursor"
+        - name: query
+          in: query
+          schema:
+            type: string
+            maxLength: 200
+          description: Case-insensitive text the session title must contain.
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [recent, newest, oldest]
+            default: recent
+          description: >-
+            recent orders by when sessions last changed, newest first; newest
+            and oldest order by when sessions were created.
+        - name: filter
+          in: query
+          schema:
+            type: string
+            enum: [active, pull_request, stopped]
+          description: >-
+            active keeps sessions that are starting or running a turn;
+            pull_request keeps sessions with an open or draft pull request;
+            stopped keeps sessions that are neither starting nor running a
+            turn, including failed ones.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 30
+          description: Maximum number of sessions to return.
+      responses:
+        "200":
+          description: A page of the project's sessions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionList"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/projects/{projectId}/sessions/{sessionId}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/SessionId"
+    patch:
+      operationId: updateProjectSession
+      tags: [Projects]
+      summary: Update session
+      description: Stars or unstars a session.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [starred]
+              properties:
+                starred:
+                  type: boolean
+      responses:
+        "204":
+          description: Session updated.
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteProjectSession
+      tags: [Projects]
+      summary: Delete session
+      description: Stops any running turn and removes the session, its sandbox and workspace.
+      security: [{ Bearer: [] }]
+      responses:
+        "204":
+          description: Session deleted.
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/git/sources:
+    get:
+      operationId: listGitSources
+      tags: [Git]
+      summary: List repository sources
+      description: >-
+        Lists the Git providers whose repositories can be browsed when
+        creating a project, whether the signed-in account has connected each
+        one, and which connected provider is the default. Connect providers
+        from the server dashboard's settings.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Browsable Git providers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitSourceList"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/git/default:
+    put:
+      operationId: setDefaultGitProvider
+      tags: [Git]
+      summary: Set default Git provider
+      description: >-
+        Sets the signed-in account's default Git provider for new projects and
+        sessions without a remote. The provider must be supported and have a
+        usable connection.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DefaultGitProviderInput"
+      responses:
+        "204":
+          description: Default Git provider updated.
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/git/sources/{provider}/repositories:
+    get:
+      operationId: listGitRepositories
+      tags: [Git]
+      summary: Search repositories
+      description: >-
+        Lists repositories the account's token for a provider can read, best
+        match first. Without a query it lists recently updated repositories.
+        Pass a repository's clone_url as repository_url when creating a
+        project. Fails with 409 git_provider_not_connected when the provider
+        has no usable token.
+      security: [{ Bearer: [] }]
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-z0-9_-]{1,32}$"
+          description: Provider ID from the sources list, such as github, gitlab or gitea.
+        - name: query
+          in: query
+          schema:
+            type: string
+            maxLength: 200
+          description: Text to match against repository names.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+          description: Maximum number of repositories to return.
+      responses:
+        "200":
+          description: Matching repositories.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitRepositoryList"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "502":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+components:
+  securitySchemes:
+    Bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: "^[0-9a-z]{12}$"
+      description: 12-character project ID.
+    SessionId:
+      name: sessionId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: "^[0-9a-z]{12}$"
+      description: 12-character session ID.
+    PageCursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+        maxLength: 256
+        pattern: "^[A-Za-z0-9_-]+$"
+      description: >-
+        Opaque cursor from a previous page's next_cursor. Omit it for the first
+        page. A cursor that cannot be read fails with 400 invalid_cursor.
+  responses:
+    Problem:
+      description: Request error. Codes include invalid_cursor, stream_reset, not_ready, invalid_input, invalid_credentials, rate_limited, not_found, git_provider_not_connected, git_token_rejected and git_provider_unavailable.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    Project:
+      type: object
+      required:
+        - id
+        - name
+        - description
+        - repository_url
+        - default_branch
+        - setup_instructions
+        - sandbox_image
+        - starred
+        - session_count
+        - last_activity_at
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          description: 12-character project ID.
+        name:
+          type: string
+        description:
+          type: string
+        repository_url:
+          type: string
+          description: HTTPS Git remote that sessions clone; empty for a project without a repository.
+        default_branch:
+          type: string
+          description: Branch sessions start from; empty for the repository's default branch.
+        setup_instructions:
+          type: string
+          description: Instructions the agent follows to set up the workspace.
+        sandbox_image:
+          type: string
+          description: >-
+            Name of the sandbox image the project's sessions run, from
+            GET /api/v1/sandbox-images; empty for the Mobius base image.
+        starred:
+          type: boolean
+          description: True when the project is pinned to the top of project lists.
+        session_count:
+          type: integer
+          minimum: 0
+          description: Number of sessions in the project.
+        last_activity_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When any of the project's sessions last changed; null when it has none.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ProjectList:
+      type: object
+      required: [projects, next_cursor, running_sessions]
+      properties:
+        running_sessions:
+          type: array
+          maxItems: 3
+          description: Most recently updated starting or busy sessions across all projects.
+          items:
+            $ref: "#/components/schemas/RunningSession"
+        projects:
+          type: array
+          items:
+            $ref: "#/components/schemas/Project"
+        next_cursor:
+          type: string
+          nullable: true
+          description: Cursor for the next page; null on the last page.
+    RunningSession:
+      type: object
+      required: [id, project_id, project_name, title, busy, updated_at]
+      properties:
+        id:
+          type: string
+        project_id:
+          type: string
+        project_name:
+          type: string
+        title:
+          type: string
+        busy:
+          type: boolean
+        updated_at:
+          type: string
+          format: date-time
+    SessionStatus:
+      type: string
+      enum: [starting, ready, failed]
+      description: >-
+        starting while the workspace and harness start, ready once the harness
+        runs, failed when the latest start failed.
+    SessionLifecycle:
+      type: string
+      enum: [starting, working, live, idle, failed]
+      description: >-
+        Live sandbox lifecycle state: starting while provisioning, working
+        while a turn runs, live when the harness is warm and ready, idle when
+        ready with a stopped container, failed when the last start failed.
+    SessionApproval:
+      type: string
+      enum: [auto, ask]
+      description: >-
+        auto runs allowed tools without asking; ask requests user confirmation
+        before shell commands and edits.
+    SessionHarness:
+      type: string
+      enum: [opencode, codex, claude]
+      description: >-
+        Harness a session runs. A session keeps the harness it was created
+        with. codex runs only on OpenAI API key profiles without a temperature
+        or output limit, and only with the auto approval policy. claude runs
+        only on Anthropic API key profiles without a temperature or output
+        limit, and supports both auto and ask approval policies.
+    Session:
+      type: object
+      required:
+        - id
+        - project_id
+        - title
+        - status
+        - busy
+        - live
+        - browser_running
+        - lifecycle
+        - starred
+        - branch
+        - harness_kind
+        - harness
+        - profile_id
+        - approval
+        - last_error
+        - pull_request
+        - started_at
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          description: 12-character session ID.
+        project_id:
+          type: string
+        project_name:
+          type: string
+          description: Name of the project this session belongs to, when available.
+        title:
+          type: string
+          description: Session title; empty until the session is named.
+        status:
+          $ref: "#/components/schemas/SessionStatus"
+        busy:
+          type: boolean
+          description: True while the agent is running a turn.
+        live:
+          type: boolean
+          description: True while the sandbox container and harness are running.
+        browser_running:
+          type: boolean
+          description: >-
+            True while the session's web browser runs. The agent starts it the
+            first time it uses its browser tools, and it stops with the
+            harness. Watch it live on the WebSocket at
+            /api/v1/sessions/{sessionId}/browser/stream; a transient
+            browser_changed event reports each change.
+        lifecycle:
+          $ref: "#/components/schemas/SessionLifecycle"
+        starred:
+          type: boolean
+          description: True when the session is pinned under its project.
+        branch:
+          type: string
+          description: Git branch name dedicated to this session.
+        harness_kind:
+          $ref: "#/components/schemas/SessionHarness"
+        harness:
+          type: string
+          description: Harness that last started, such as "OpenCode 2.4.5"; empty if none has.
+        profile_id:
+          type: string
+          nullable: true
+          description: Selected model ID, or null after removal. Choose another model before sending a message.
+        approval:
+          $ref: "#/components/schemas/SessionApproval"
+        last_error:
+          type: string
+          description: Why the latest start failed; empty otherwise.
+        pull_request:
+          allOf:
+            - $ref: "#/components/schemas/SessionPullRequest"
+          nullable: true
+          description: Pull request opened from the session's branch, if any.
+        prompt_capabilities:
+          $ref: "#/components/schemas/SessionPromptCapabilities"
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the harness last started; null if it never has.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    TaskInput:
+      type: object
+      additionalProperties: false
+      required: [session_id, prompt, request_id]
+      properties:
+        session_id: {type: string}
+        prompt: {type: string, minLength: 1, maxLength: 4000}
+        request_id: {type: string, minLength: 8, maxLength: 80}
+    TaskMode:
+      type: string
+      enum: [auto, paused, one, two, four]
+    TaskSettings:
+      type: object
+      required: [mode]
+      properties:
+        mode:
+          $ref: "#/components/schemas/TaskMode"
+    TaskBoard:
+      type: object
+      required: [tasks, mode, capacity, hold]
+      properties:
+        mode:
+          $ref: "#/components/schemas/TaskMode"
+        capacity:
+          type: integer
+          description: Parallelism ceiling for this account based on host size, sandbox limits and queue setting.
+        hold:
+          type: string
+          description: Why dispatch is waiting, or empty when capacity is available.
+        tasks:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentTask"
+    AgentTask:
+      type: object
+      required: [id, session_id, project_name, session_title, harness, prompt, status, detail, created_at, updated_at]
+      properties:
+        id: {type: string}
+        session_id: {type: string}
+        project_name: {type: string}
+        session_title: {type: string}
+        harness: {type: string}
+        prompt: {type: string}
+        status:
+          type: string
+          enum: [queued, running, approval, done, failed, cancelled]
+        detail: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    ProjectSession:
+      $ref: "#/components/schemas/Session"
+    SessionPromptCapabilities:
+      type: object
+      required: [image, audio, embedded_context]
+      properties:
+        image:
+          type: boolean
+        audio:
+          type: boolean
+        embedded_context:
+          type: boolean
+    SessionCommand:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          description: Command name without leading slash, such as compact or review.
+        description:
+          type: string
+        input_hint:
+          type: string
+          description: Optional argument hint advertised by the ACP harness.
+    SessionCommandList:
+      type: object
+      required: [commands]
+      properties:
+        commands:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionCommand"
+    SessionWorkspaceFile:
+      type: object
+      required: [path]
+      properties:
+        path:
+          type: string
+        size:
+          type: integer
+          format: int64
+        git_status:
+          type: string
+          enum: [modified, added, untracked, renamed, deleted]
+        modified_at:
+          type: string
+          format: date-time
+        recent_rank:
+          type: integer
+          description: 1-based recency rank from recent commits when present.
+    SessionFileList:
+      type: object
+      required: [files, truncated]
+      properties:
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionWorkspaceFile"
+        truncated:
+          type: boolean
+    SessionFileReference:
+      type: object
+      additionalProperties: false
+      required: [path, kind]
+      properties:
+        path:
+          type: string
+          minLength: 1
+          maxLength: 1024
+        kind:
+          type: string
+          enum: [file, directory]
+    SessionAttachment:
+      type: object
+      required: [id, mime_type, name, size, width, height, url]
+      properties:
+        id:
+          type: string
+        mime_type:
+          type: string
+        name:
+          type: string
+        size:
+          type: integer
+          format: int64
+        width:
+          type: integer
+        height:
+          type: integer
+        url:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    SessionPullRequest:
+      type: object
+      required: [number, url, state, title]
+      properties:
+        number:
+          type: integer
+        url:
+          type: string
+        state:
+          type: string
+          description: Provider state, such as open, closed, merged or draft.
+        title:
+          type: string
+        base:
+          type: string
+          description: Target base branch of the pull request.
+        synced_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When pull request metadata was last synced from the provider.
+    SessionList:
+      type: object
+      required: [sessions, next_cursor]
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Session"
+        next_cursor:
+          type: string
+          nullable: true
+          description: Cursor for the next page; null on the last page.
+    ProjectSessionList:
+      $ref: "#/components/schemas/SessionList"
+    CreateSessionInput:
+      type: object
+      additionalProperties: false
+      required: [project_id]
+      properties:
+        project_id:
+          type: string
+          pattern: "^[0-9a-z]{12}$"
+        profile_id:
+          type: string
+          maxLength: 128
+          description: Optional LLM profile ID; defaults to the account default or first profile the harness can run.
+        approval:
+          $ref: "#/components/schemas/SessionApproval"
+        harness_kind:
+          allOf:
+            - $ref: "#/components/schemas/SessionHarness"
+          description: Optional harness; defaults to the account's default harness. It cannot change later.
+    UpdateSessionInput:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 80
+        starred:
+          type: boolean
+        profile_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        approval:
+          $ref: "#/components/schemas/SessionApproval"
+    LLMProfile:
+      type: object
+      required: [id, name, model, provider, connection_id, is_default, starred, harnesses]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        model:
+          type: string
+        provider:
+          type: string
+        connection_id:
+          type: string
+        connection_name:
+          type: string
+          description: Display name of the provider connection, when set.
+        thinking:
+          type: string
+        starred:
+          type: boolean
+        is_default:
+          type: boolean
+        harnesses:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionHarness"
+          description: Harnesses that can run this profile.
+    LLMProfileList:
+      type: object
+      required: [profiles]
+      properties:
+        profiles:
+          type: array
+          items:
+            $ref: "#/components/schemas/LLMProfile"
+    ModelStarInput:
+      type: object
+      additionalProperties: false
+      required: [id, starred]
+      properties:
+        id:
+          type: string
+        starred:
+          type: boolean
+    DefaultLLMProfileInput:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$'
+          description: ID of one of the account's LLM profiles.
+    DefaultHarness:
+      type: object
+      additionalProperties: false
+      required: [harness_kind]
+      properties:
+        harness_kind:
+          $ref: "#/components/schemas/SessionHarness"
+    SessionProfileRef:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        model:
+          type: string
+    SessionPermissionOption:
+      type: object
+      required: [id, name, kind, allows]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        kind:
+          type: string
+          description: ACP permission option kind, such as allow_once, allow_always, reject_once, reject_always.
+        allows:
+          type: boolean
+    SessionPermission:
+      type: object
+      required: [options]
+      properties:
+        options:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionPermissionOption"
+        selected:
+          type: string
+        cancelled:
+          type: boolean
+    SessionToolContent:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [text, diff, terminal]
+        text:
+          type: string
+        truncated:
+          type: boolean
+        path:
+          type: string
+        old_text:
+          type: string
+        new_text:
+          type: string
+    SessionToolCall:
+      type: object
+      properties:
+        title:
+          type: string
+        kind:
+          type: string
+        status:
+          type: string
+        locations:
+          type: array
+          items:
+            type: string
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionToolContent"
+    SessionPlanEntry:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+        status:
+          type: string
+        priority:
+          type: string
+    SessionEvent:
+      type: object
+      required: [seq, type, time]
+      properties:
+        seq:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Monotonically increasing sequence number for persisted events; 0 for ephemeral deltas and transients.
+        type:
+          type: string
+          description: Event type such as user_message, agent_message, agent_thought, tool_call, plan, turn_started, turn_ended, error, profile_changed, approval_changed, permission_requested, permission_resolved, title_changed, commands_updated, browser_changed.
+        item_id:
+          type: string
+        text:
+          type: string
+        truncated:
+          type: boolean
+        delta:
+          type: boolean
+        transient:
+          type: boolean
+        tool:
+          $ref: "#/components/schemas/SessionToolCall"
+        plan:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionPlanEntry"
+        references:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionFileReference"
+        images:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionAttachment"
+        commands:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionCommand"
+        profile:
+          $ref: "#/components/schemas/SessionProfileRef"
+        permission:
+          $ref: "#/components/schemas/SessionPermission"
+        browser:
+          $ref: "#/components/schemas/SessionBrowserStatus"
+        stop_reason:
+          type: string
+        time:
+          type: string
+          format: date-time
+    SessionEventPage:
+      type: object
+      required: [events, latest_seq, has_more, running, status]
+      properties:
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionEvent"
+        latest_seq:
+          type: integer
+          format: int64
+          minimum: 0
+        has_more:
+          type: boolean
+        running:
+          type: boolean
+        status:
+          $ref: "#/components/schemas/SessionStatus"
+    SessionStreamFrame:
+      type: object
+      description: JSON frame sent over the /api/v1/sessions/{sessionId}/stream WebSocket.
+      required: [frame]
+      properties:
+        frame:
+          type: string
+          enum: [snapshot, event, delta, transient, status]
+        session:
+          $ref: "#/components/schemas/Session"
+        latest_seq:
+          type: integer
+          format: int64
+        event:
+          $ref: "#/components/schemas/SessionEvent"
+    SessionBrowserStatus:
+      type: object
+      description: Whether the session's browser runs, on a transient browser_changed event.
+      required: [running]
+      properties:
+        running:
+          type: boolean
+    BrowserTab:
+      type: object
+      required: [id, url, title]
+      properties:
+        id:
+          type: string
+        url:
+          type: string
+        title:
+          type: string
+    BrowserState:
+      type: object
+      description: >-
+        What the session's browser shows. The view follows the tab the agent
+        most recently opened or navigated; active names it.
+      required: [running, tabs]
+      properties:
+        running:
+          type: boolean
+        tabs:
+          type: array
+          items:
+            $ref: "#/components/schemas/BrowserTab"
+        active:
+          type: string
+          description: ID of the tab the frames show; absent while no tab is open.
+    BrowserImage:
+      type: object
+      description: One JPEG picture of the followed tab.
+      required: [tab, width, height, time, data]
+      properties:
+        tab:
+          type: string
+        width:
+          type: integer
+        height:
+          type: integer
+        time:
+          type: string
+          format: date-time
+          description: When the browser drew the picture.
+        data:
+          type: string
+          format: byte
+          description: Base64 JPEG.
+    BrowserStreamFrame:
+      type: object
+      description: >-
+        JSON frame sent over the /api/v1/sessions/{sessionId}/browser/stream
+        WebSocket. The stream opens with the latest state and picture, then
+        sends a state frame whenever the tabs change and an image frame each
+        time the followed tab redraws. A thumbnail stream gets small pictures
+        at most twice a second; a full stream gets the browser window's size,
+        every frame. An ended frame closes the stream: not_running when the
+        browser does not run, sandbox_stopped when the session's sandbox
+        stopped.
+      required: [frame]
+      properties:
+        frame:
+          type: string
+          enum: [state, image, ended]
+        state:
+          $ref: "#/components/schemas/BrowserState"
+        image:
+          $ref: "#/components/schemas/BrowserImage"
+        reason:
+          type: string
+          enum: [not_running, sandbox_stopped]
+    BrowserStreamMessage:
+      type: object
+      description: >-
+        JSON message a client sends over the browser stream. Without an
+        Authorization header, the first message must be auth with an access
+        token. Send mode to switch between a thumbnail and the full view; a
+        stream starts in the mode of its mode query parameter, thumbnail by
+        default.
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [auth, mode]
+        token:
+          type: string
+        mode:
+          $ref: "#/components/schemas/BrowserViewMode"
+    BrowserViewMode:
+      type: string
+      enum: [thumbnail, full]
+    SendMessageInput:
+      type: object
+      additionalProperties: false
+      properties:
+        text:
+          type: string
+          maxLength: 16384
+        references:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/SessionFileReference"
+        attachment_ids:
+          type: array
+          maxItems: 4
+          items:
+            type: string
+            pattern: "^[0-9a-z]{12}$"
+    ReplyPermissionInput:
+      type: object
+      additionalProperties: false
+      required: [option_id]
+      properties:
+        option_id:
+          type: string
+          minLength: 1
+          maxLength: 200
+    SessionChangeLine:
+      type: object
+      required: [op, text]
+      properties:
+        op:
+          type: string
+          enum: [" ", "+", "-"]
+        old_line:
+          type: integer
+          nullable: true
+        new_line:
+          type: integer
+          nullable: true
+        text:
+          type: string
+        no_newline:
+          type: boolean
+    SessionChangeHunk:
+      type: object
+      required: [header, lines]
+      properties:
+        header:
+          type: string
+        section:
+          type: string
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionChangeLine"
+    SessionChangeFile:
+      type: object
+      required: [path, name, dir, status, binary, mode_change, additions, deletions, truncated, fingerprint]
+      properties:
+        path:
+          type: string
+        old_path:
+          type: string
+        name:
+          type: string
+        dir:
+          type: string
+        status:
+          type: string
+          enum: [added, modified, deleted, renamed, copied]
+        binary:
+          type: boolean
+        mode_change:
+          type: string
+        additions:
+          type: integer
+        deletions:
+          type: integer
+        truncated:
+          type: boolean
+        hidden_reason:
+          type: string
+        fingerprint:
+          type: string
+        hunks:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionChangeHunk"
+    SessionChanges:
+      type: object
+      required: [base, file_count, additions, deletions, truncated, files]
+      properties:
+        base:
+          type: string
+        file_count:
+          type: integer
+        additions:
+          type: integer
+        deletions:
+          type: integer
+        truncated:
+          type: boolean
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionChangeFile"
+    SessionGitCommit:
+      type: object
+      required: [hash, subject, relative_time, base]
+      properties:
+        hash:
+          type: string
+        subject:
+          type: string
+        relative_time:
+          type: string
+        base:
+          type: boolean
+    SessionPullRequestView:
+      type: object
+      required: [branch, base, busy, git_connected, has_uncommitted, pull_request, commits]
+      properties:
+        branch:
+          type: string
+        base:
+          type: string
+        busy:
+          type: boolean
+        git_connected:
+          type: boolean
+        has_uncommitted:
+          type: boolean
+        pull_request:
+          allOf:
+            - $ref: "#/components/schemas/SessionPullRequest"
+          nullable: true
+        commits:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionGitCommit"
+    SessionPRDraft:
+      type: object
+      required: [title, body, commit_message, base, branch, files, additions, deletions, has_uncommitted, generated, commits]
+      properties:
+        title:
+          type: string
+        body:
+          type: string
+        commit_message:
+          type: string
+        base:
+          type: string
+        branch:
+          type: string
+        files:
+          type: integer
+        additions:
+          type: integer
+        deletions:
+          type: integer
+        has_uncommitted:
+          type: boolean
+        generated:
+          type: boolean
+        commits:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionGitCommit"
+    SubmitPullRequestInput:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        body:
+          type: string
+          maxLength: 16384
+        base:
+          type: string
+          maxLength: 255
+        commit_message:
+          type: string
+          maxLength: 500
+        draft:
+          type: boolean
+    SessionPullRequestSync:
+      type: object
+      required: [pull_request]
+      properties:
+        pull_request:
+          allOf:
+            - $ref: "#/components/schemas/SessionPullRequest"
+          nullable: true
+    PushBranchInput:
+      type: object
+      additionalProperties: false
+      properties:
+        commit_message:
+          type: string
+          maxLength: 500
+    SessionMetrics:
+      type: object
+      required: [now_ms, span_ms, poll_ms, gap_ms, timestamps, cpu, mem, mem_limit_bytes, cpu_limit]
+      properties:
+        now_ms:
+          type: integer
+          format: int64
+        span_ms:
+          type: integer
+          format: int64
+        poll_ms:
+          type: integer
+          format: int64
+        gap_ms:
+          type: integer
+          format: int64
+        timestamps:
+          type: array
+          items:
+            type: integer
+            format: int64
+        cpu:
+          $ref: "#/components/schemas/MonitoringSeriesColumn"
+        mem:
+          $ref: "#/components/schemas/MonitoringSeriesColumn"
+        mem_limit_bytes:
+          type: integer
+          format: int64
+        cpu_limit:
+          type: number
+    CreateProjectInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 200
+          description: Defaults to the repository name from repository_url. Required without one.
+        description:
+          type: string
+          maxLength: 2000
+        repository_url:
+          type: string
+          maxLength: 2048
+          description: Credential-free HTTPS Git remote, such as a clone_url from the repository search.
+        default_branch:
+          type: string
+          maxLength: 255
+        setup_instructions:
+          type: string
+          maxLength: 8000
+        sandbox_image:
+          type: string
+          maxLength: 63
+          description: >-
+            Name of a sandbox image from GET /api/v1/sandbox-images. Omit it, or
+            send an empty string, for the Mobius base image.
+    UpdateProjectInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 2000
+        repository_url:
+          type: string
+          maxLength: 2048
+        default_branch:
+          type: string
+          maxLength: 255
+        setup_instructions:
+          type: string
+          maxLength: 8000
+        sandbox_image:
+          type: string
+          maxLength: 63
+          description: >-
+            Name of a sandbox image from GET /api/v1/sandbox-images, or an empty
+            string for the Mobius base image. It applies to each session the
+            next time its sandbox starts.
+        starred:
+          type: boolean
+          description: Stars or unstars the project.
+    DefaultGitProviderInput:
+      type: object
+      additionalProperties: false
+      required: [provider]
+      properties:
+        provider:
+          type: string
+          pattern: "^[a-z0-9_-]{1,32}$"
+          description: Connected Git provider ID to set as default, such as github, gitlab or gitea.
+    GitSource:
+      type: object
+      required: [provider, name, connected]
+      properties:
+        provider:
+          type: string
+          description: Provider ID used in repository search paths, such as github, gitlab or gitea.
+        name:
+          type: string
+          description: Display name, such as GitHub, GitLab or Gitea.
+        host:
+          type: string
+          description: Git host served by this provider, including any configured self-hosted hostname (such as github.com, gitlab.com or git.example.com).
+        connected:
+          type: boolean
+          description: Whether the account has a usable token for this provider.
+        default:
+          type: boolean
+          description: Whether this connected provider is the account's default Git source.
+        login:
+          type: string
+          description: Account the token belongs to, when connected.
+    SandboxImageList:
+      type: object
+      required: [images]
+      properties:
+        images:
+          type: array
+          description: Configured sandbox images, ordered by name.
+          items:
+            $ref: "#/components/schemas/SandboxImage"
+    SandboxImage:
+      type: object
+      required: [name, reference, available]
+      properties:
+        name:
+          type: string
+          description: Name a project sets as sandbox_image.
+        reference:
+          type: string
+          description: Docker image reference the server runs for this name.
+        available:
+          type: boolean
+          description: >-
+            True when the image is on the server's Docker host and built from
+            the Mobius base image, so sessions can start with it.
+    GitSourceList:
+      type: object
+      required: [sources]
+      properties:
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/GitSource"
+    GitRepository:
+      type: object
+      required: [full_name, owner, name, description, clone_url, default_branch, private, archived, fork, pushed_at]
+      properties:
+        full_name:
+          type: string
+          description: Provider path, such as owner/name.
+        owner:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        clone_url:
+          type: string
+          description: Credential-free HTTPS remote to pass as repository_url.
+        default_branch:
+          type: string
+        private:
+          type: boolean
+        archived:
+          type: boolean
+        fork:
+          type: boolean
+        pushed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the repository was last pushed to; null when the provider does not say.
+    GitRepositoryList:
+      type: object
+      required: [repositories]
+      properties:
+        repositories:
+          type: array
+          items:
+            $ref: "#/components/schemas/GitRepository"
+    AgentCredential:
+      type: object
+      required: [id, provider, auth_type]
+      properties:
+        id:
+          type: string
+        provider:
+          type: string
+        auth_type:
+          type: string
+          enum: [api_key, oauth]
+    SaveAgentCredentialInput:
+      type: object
+      additionalProperties: false
+      required: [id, provider, api_key]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$'
+        provider:
+          type: string
+          enum: [openai, anthropic, gemini, openrouter]
+        api_key:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 8192
+          writeOnly: true
+    SetupInput:
+      type: object
+      additionalProperties: false
+      required: [name, email, password, password_confirmation]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 100 }
+        email: { type: string, format: email, maxLength: 254 }
+        password: { type: string, minLength: 8, maxLength: 128 }
+        password_confirmation: { type: string, minLength: 8, maxLength: 128 }
+    LoginInput:
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "properties":
+          {
+            "email": { "type": "string", "format": "email", "maxLength": 254 },
+            "password": { "type": "string", "minLength": 8, "maxLength": 128 },
+          },
+        "required": ["email", "password"],
+      }
+    UpdateAccountInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 2, maxLength: 100 }
+        email: { type: string, format: email, maxLength: 254 }
+        password: { type: string, minLength: 8, maxLength: 128 }
+        git_author_name: { type: string, maxLength: 100, description: "Optional Git commit author name override. Pass an empty string to revert to the account name." }
+        git_author_email: { type: string, maxLength: 254, description: "Optional Git commit author email override. Pass an empty string to revert to the account email." }
+    PairInput:
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "properties":
+          {
+            "code": { "type": "string", "minLength": 1, "maxLength": 32 },
+          },
+        "required": ["code"],
+      }
+    RefreshInput:
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": { "refresh_token": { "type": "string" } },
+        "required": ["refresh_token"],
+      }
+    TokenPair:
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "properties":
+          {
+            "access_token": { "type": "string" },
+            "refresh_token": { "type": "string" },
+          },
+        "required": ["access_token", "refresh_token"],
+      }
+    InstanceStatus:
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": { "initialized": { "type": "boolean" } },
+        "required": ["initialized"],
+      }
+    Account:
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "properties":
+          {
+            "id": { "type": "string", "format": "uuid" },
+            "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+            "email": { "type": "string", "format": "email", "maxLength": 254 },
+            "role": { "type": "string", "enum": ["admin", "user"] },
+            "is_active": { "type": "boolean" },
+            "git_author_name": { "type": "string", "maxLength": 100, "description": "Optional Git commit author name override; empty means the account name is used." },
+            "git_author_email": { "type": "string", "maxLength": 254, "description": "Optional Git commit author email override; empty means the account email is used." },
+          },
+        "required": ["id", "name", "email", "role", "is_active"],
+      }
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+
+    SystemStatus:
+      type: object
+      required: [status, ready, version, started_at, uptime_seconds]
+      properties:
+        status:
+          type: string
+          enum: [ok, unavailable]
+          description: ok when ready, unavailable during initialization or shutdown.
+        ready:
+          type: boolean
+        version:
+          type: string
+        started_at:
+          type: string
+          format: date-time
+          description: UTC RFC 3339 process start time.
+        uptime_seconds:
+          type: integer
+          format: int64
+          minimum: 0
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+        code:
+          type: string
+    EventPage:
+      type: object
+      required: [stream_id, oldest_sequence, latest_sequence, events, has_more]
+      properties:
+        stream_id:
+          type: string
+        oldest_sequence:
+          type: integer
+          format: int64
+          description: Zero when the journal is empty.
+        latest_sequence:
+          type: integer
+          format: int64
+          description: Zero when the journal is empty.
+        events:
+          type: array
+          maxItems: 256
+          items:
+            $ref: "#/components/schemas/SystemEvent"
+        has_more:
+          type: boolean
+    SystemEvent:
+      type: object
+      description: Skip unknown types and versions. SystemStartedEvent describes system.started version 1.
+      required: [id, stream_id, sequence, type, version, timestamp, payload]
+      properties:
+        id:
+          type: string
+        stream_id:
+          type: string
+        sequence:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        type:
+          type: string
+        version:
+          type: integer
+          minimum: 1
+        timestamp:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: true
+    SystemStartedEvent:
+      type: object
+      additionalProperties: false
+      required: [id, stream_id, sequence, type, version, timestamp, payload]
+      properties:
+        id: { type: string, format: uuid }
+        stream_id: { type: string, format: uuid }
+        sequence: { type: integer, minimum: 1, maximum: 9007199254740991 }
+        type: { type: string, enum: [system.started] }
+        version: { type: integer, enum: [1] }
+        timestamp: { type: string, format: date-time, pattern: 'Z$' }
+        payload:
+          type: object
+          additionalProperties: false
+          required: [version]
+          properties:
+            version: { type: string, minLength: 1, maxLength: 128 }
+      example:
+        id: 5fbd9172-bf5f-4fc5-a424-ac74a2993ea3
+        stream_id: f6048800-520f-4a52-9be8-108910784f58
+        sequence: 1
+        type: system.started
+        version: 1
+        timestamp: '2026-11-28T08:00:00Z'
+        payload: { version: dev }
+    MonitoringRange:
+      type: string
+      enum: ["15m", "1h", "6h", "24h", "7d"]
+      default: "15m"
+    MonitoringRangeOption:
+      type: object
+      required: [name, label, span_ms, poll_ms, live]
+      properties:
+        name:
+          $ref: "#/components/schemas/MonitoringRange"
+        label: { type: string }
+        span_ms: { type: integer, format: int64 }
+        poll_ms: { type: integer, format: int64 }
+        live: { type: boolean }
+    MonitoringHost:
+      type: object
+      required:
+        - source
+        - cpu_percent
+        - user_percent
+        - system_percent
+        - other_percent
+        - load_1
+        - load_5
+        - load_15
+        - mem_total_bytes
+        - mem_used_bytes
+        - mem_cache_bytes
+        - swap_total_bytes
+        - swap_used_bytes
+        - disk_total_bytes
+        - disk_used_bytes
+      properties:
+        source: { type: string }
+        cpu_percent: { type: number }
+        user_percent: { type: number }
+        system_percent: { type: number }
+        other_percent: { type: number }
+        load_1: { type: number }
+        load_5: { type: number }
+        load_15: { type: number }
+        mem_total_bytes: { type: integer, format: int64 }
+        mem_used_bytes: { type: integer, format: int64 }
+        mem_cache_bytes: { type: integer, format: int64 }
+        swap_total_bytes: { type: integer, format: int64 }
+        swap_used_bytes: { type: integer, format: int64 }
+        disk_total_bytes: { type: integer, format: int64 }
+        disk_used_bytes: { type: integer, format: int64 }
+    MonitoringSandbox:
+      type: object
+      required:
+        - session_id
+        - name
+        - slot
+        - running
+        - status
+        - warm
+        - cpu_percent
+        - cores
+        - cpu_limit
+        - mem_used_bytes
+        - mem_limit_bytes
+        - pids
+        - pid_limit
+        - net_rx_bytes_per_sec
+        - net_tx_bytes_per_sec
+        - disk_read_bytes_per_sec
+        - disk_write_bytes_per_sec
+      properties:
+        session_id: { type: string }
+        project_id: { type: string }
+        name: { type: string }
+        project_name: { type: string }
+        slot: { type: integer }
+        running: { type: boolean }
+        status: { type: string }
+        warm: { type: boolean }
+        cpu_percent: { type: number }
+        cores: { type: number }
+        cpu_limit: { type: number }
+        mem_used_bytes: { type: integer, format: int64 }
+        mem_limit_bytes: { type: integer, format: int64 }
+        pids: { type: integer, format: int64 }
+        pid_limit: { type: integer, format: int64 }
+        net_rx_bytes_per_sec: { type: number }
+        net_tx_bytes_per_sec: { type: number }
+        disk_read_bytes_per_sec: { type: number }
+        disk_write_bytes_per_sec: { type: number }
+    MonitoringSummary:
+      type: object
+      required:
+        - server
+        - available
+        - sampled
+        - docker_error
+        - running_sandboxes
+        - total_sandboxes
+        - sandbox_cores_used
+        - sandbox_mem_used_bytes
+        - sandboxes
+        - ranges
+      properties:
+        server:
+          $ref: "#/components/schemas/SystemStatus"
+        available: { type: boolean }
+        sampled: { type: boolean }
+        sampled_at: { type: string, format: date-time }
+        docker_error: { type: boolean }
+        host:
+          $ref: "#/components/schemas/MonitoringHost"
+        running_sandboxes: { type: integer }
+        total_sandboxes: { type: integer }
+        sandbox_cores_used: { type: number }
+        sandbox_mem_used_bytes: { type: integer, format: int64 }
+        sandboxes:
+          type: array
+          items:
+            $ref: "#/components/schemas/MonitoringSandbox"
+        ranges:
+          type: array
+          items:
+            $ref: "#/components/schemas/MonitoringRangeOption"
+    MonitoringSeriesColumn:
+      type: array
+      items:
+        type: number
+        nullable: true
+    MonitoringHostSeries:
+      type: object
+      required: [cpu, user, system, other, mem_used, mem_cache]
+      properties:
+        cpu:
+          $ref: "#/components/schemas/MonitoringSeriesColumn"
+        user:
+          $ref: "#/components/schemas/MonitoringSeriesColumn"
+        system:
+          $ref: "#/components/schemas/MonitoringSeriesColumn"
+        other:
+          $ref: "#/components/schemas/MonitoringSeriesColumn"
+        mem_used:
+          $ref: "#/components/schemas/MonitoringSeriesColumn"
+        mem_cache:
+          $ref: "#/components/schemas/MonitoringSeriesColumn"
+        peak:
+          $ref: "#/components/schemas/MonitoringSeriesColumn"
+    MonitoringSandboxSeries:
+      type: object
+      required: [session_id, name, slot, cpu, mem, mem_limit_bytes]
+      properties:
+        session_id: { type: string }
+        name: { type: string }
+        slot: { type: integer }
+        cpu:
+          $ref: "#/components/schemas/MonitoringSeriesColumn"
+        mem:
+          $ref: "#/components/schemas/MonitoringSeriesColumn"
+        mem_limit_bytes: { type: integer, format: int64 }
+    MonitoringEvent:
+      type: object
+      required: [timestamp_ms, session_id, kind]
+      properties:
+        timestamp_ms: { type: integer, format: int64 }
+        session_id: { type: string }
+        kind:
+          type: string
+          enum: [started, stopped]
+    MonitoringSeries:
+      type: object
+      required:
+        - range
+        - live
+        - poll_ms
+        - gap_ms
+        - span_ms
+        - now_ms
+        - timestamps
+        - mem_total_bytes
+        - host
+        - sandboxes
+        - events
+      properties:
+        range:
+          $ref: "#/components/schemas/MonitoringRange"
+        live: { type: boolean }
+        poll_ms: { type: integer, format: int64 }
+        gap_ms: { type: integer, format: int64 }
+        span_ms: { type: integer, format: int64 }
+        now_ms: { type: integer, format: int64 }
+        timestamps:
+          type: array
+          items: { type: integer, format: int64 }
+        mem_total_bytes: { type: integer, format: int64 }
+        host:
+          $ref: "#/components/schemas/MonitoringHostSeries"
+        sandboxes:
+          type: array
+          items:
+            $ref: "#/components/schemas/MonitoringSandboxSeries"
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/MonitoringEvent"

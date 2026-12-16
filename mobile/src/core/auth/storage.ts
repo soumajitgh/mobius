@@ -1,11 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 
-export type PairedSession = {
-  serverUrl: string;
-  accessToken: string;
-  refreshToken: string;
-};
-
+import type { PairedSession } from "../paired-session";
+export type { PairedSession } from "../paired-session";
 const SESSION_KEY = "mobius.paired_session.v1";
 
 let memoryFallback: string | null = null;

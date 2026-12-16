@@ -2,7 +2,7 @@ services:
   server:
     build:
       context: .
-      dockerfile: server/Dockerfile
+      dockerfile: infra/docker/server/Dockerfile
       target: development
     environment:
       APP_ENV: development
@@ -41,7 +41,7 @@ services:
   runner:
     build:
       context: .
-      dockerfile: docker/base/Dockerfile
+      dockerfile: infra/docker/sandbox/Dockerfile
     image: mobius/base:v1
     init: true
     networks:
@@ -56,11 +56,13 @@ services:
     develop:
       watch:
         - action: rebuild
-          path: ./docker/base/Dockerfile
+          path: ./infra/docker/sandbox
         - action: rebuild
           path: ./server/cmd/runner
         - action: rebuild
-          path: ./server/internal/runner
+          path: ./server/internal/runtime
+        - action: rebuild
+          path: ./server/internal/platform
         - action: rebuild
           path: ./server/go.mod
         - action: rebuild

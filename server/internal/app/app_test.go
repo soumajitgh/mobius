@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soumajitgh/mobius/server/internal/api"
-	"github.com/soumajitgh/mobius/server/internal/config"
-	"github.com/soumajitgh/mobius/server/internal/database"
-	"github.com/soumajitgh/mobius/server/internal/gitprovider"
-	"github.com/soumajitgh/mobius/server/internal/llm"
-	"github.com/soumajitgh/mobius/server/internal/sandbox"
+	"github.com/soumajitgh/mobius/server/internal/integrations/gitprovider"
+	"github.com/soumajitgh/mobius/server/internal/integrations/llm"
+	"github.com/soumajitgh/mobius/server/internal/platform/config"
+	"github.com/soumajitgh/mobius/server/internal/platform/database"
+	"github.com/soumajitgh/mobius/server/internal/runtime/sandbox"
+	"github.com/soumajitgh/mobius/server/internal/transport/api"
 	"github.com/soumajitgh/mobius/server/migrations"
 	"go.uber.org/zap"
 )
@@ -133,7 +133,7 @@ func TestFailedSQLiteMigrationPreventsStartup(t *testing.T) {
 	defer db.Pool.Close()
 	var committed int
 	err = db.Pool.QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM sqlite_schema WHERE name = 'instance_state')
-		+ (SELECT count(*) FROM goose_db_version WHERE version_id = 20261205000000)`).Scan(&committed)
+		+ (SELECT count(*) FROM goose_db_version WHERE version_id = 20261216000001)`).Scan(&committed)
 	if err != nil || committed != 0 {
 		t.Fatalf("failed baseline left schema or version records: %d, %v", committed, err)
 	}

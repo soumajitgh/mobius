@@ -3,13 +3,13 @@ import test from "node:test";
 import {
   matchCommandScore,
   rankCommands,
-} from "../src/features/sessions/command-ranking.ts";
+} from "../src/features/sessions/composer/command-ranking.ts";
 import {
   buildFileTree,
   buildSuggestedFiles,
   flattenVisibleTree,
   searchWorkspaceEntries,
-} from "../src/features/sessions/file-tree-model.ts";
+} from "../src/features/sessions/files/file-tree-model.ts";
 
 test("rankCommands boosts compact on long sessions and review on dirty workspaces", () => {
   const commands = [
@@ -102,22 +102,23 @@ test("rankCommands prioritizes project-scoped frecency with time decay and fuzzy
 
 test("buildFileTree compacts single-child folders and propagates git changes", () => {
   const files = [
-    { path: "server/internal/runner/host.go", git_status: "modified" },
-    { path: "server/internal/runner/acp.go" },
+    { path: "server/internal/runtime/runner/host.go", git_status: "modified" },
+    { path: "server/internal/runtime/runner/acp.go" },
     { path: "README.md" },
   ];
   const { roots, folderPaths } = buildFileTree(files);
   assert.equal(roots.length, 2);
   assert.equal(roots[0].kind, "folder");
-  assert.equal(roots[0].displayName, "server/internal/runner");
-  assert.equal(roots[0].path, "server/internal/runner");
+  assert.equal(roots[0].displayName, "server/internal/runtime/runner");
+  assert.equal(roots[0].path, "server/internal/runtime/runner");
   assert.equal(roots[0].hasChanges, true);
   assert.equal(roots[1].kind, "file");
   assert.equal(roots[1].displayName, "README.md");
   assert.deepEqual(folderPaths, [
     "server",
     "server/internal",
-    "server/internal/runner",
+    "server/internal/runtime",
+    "server/internal/runtime/runner",
   ]);
 
   const collapsed = flattenVisibleTree(roots, new Set());
@@ -125,7 +126,7 @@ test("buildFileTree compacts single-child folders and propagates git changes", (
 
   const expanded = flattenVisibleTree(
     roots,
-    new Set(["server/internal/runner"]),
+    new Set(["server/internal/runtime/runner"]),
   );
   assert.equal(expanded.length, 4);
   assert.equal(expanded[1].displayName, "acp.go");
@@ -154,8 +155,8 @@ test("buildSuggestedFiles ranks transcript edits above reads and repo history", 
 
 test("searchWorkspaceEntries matches both files and folders", () => {
   const files = [
-    { path: "mobile/src/features/sessions/session-composer.tsx" },
-    { path: "server/internal/runner/host.go" },
+    { path: "mobile/src/features/sessions/composer/session-composer.tsx" },
+    { path: "server/internal/runtime/runner/host.go" },
   ];
   const { folderPaths } = buildFileTree(files);
   const res = searchWorkspaceEntries(files, folderPaths, "sessions");
@@ -169,7 +170,7 @@ test("searchWorkspaceEntries matches both files and folders", () => {
     res.some(
       (r) =>
         r.kind === "file" &&
-        r.path === "mobile/src/features/sessions/session-composer.tsx",
+        r.path === "mobile/src/features/sessions/composer/session-composer.tsx",
     ),
   );
 });

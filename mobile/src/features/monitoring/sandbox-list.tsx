@@ -9,10 +9,10 @@ import {
 import React, { useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 
-import { IconButton } from "@/components/icon-button";
-import { SearchField } from "@/components/search-field";
-import { HStack } from "@/components/ui/hstack";
-import { Text } from "@/components/ui/text";
+import { IconButton } from "@/shared/components/icon-button";
+import { SearchField } from "@/shared/components/search-field";
+import { HStack } from "@/shared/ui/hstack";
+import { Text } from "@/shared/ui/text";
 import { themeColors } from "@/core/theme/tokens";
 import {
   formatBytes,

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Alert, Pressable } from "react-native";
 
-import { Text } from "@/components/ui/text";
+import { Text } from "@/shared/ui/text";
 import { useAuth } from "@/core/auth/auth-context";
 
 /** Actions that disconnect this device, kept apart from routine settings. */

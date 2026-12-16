@@ -16,11 +16,11 @@ import {
   ActionsheetDragIndicator,
   ActionsheetDragIndicatorWrapper,
   ActionsheetScrollView,
-} from "@/components/ui/actionsheet";
+} from "@/shared/ui/actionsheet";
 
-import { HStack } from "@/components/ui/hstack";
-import { Text } from "@/components/ui/text";
-import { VStack } from "@/components/ui/vstack";
+import { HStack } from "@/shared/ui/hstack";
+import { Text } from "@/shared/ui/text";
+import { VStack } from "@/shared/ui/vstack";
 import { seriesColorForSlot, themeColors } from "@/core/theme/tokens";
 
 import {

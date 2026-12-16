@@ -1,0 +1,447 @@
+package settings
+
+import (
+	"strings"
+
+	"github.com/soumajitgh/mobius/server/internal/transport/web/templates/components"
+)
+
+type ProviderOption struct {
+	ID     string
+	Name   string
+	Method string
+	Logo   Logo
+}
+
+// Logo is a provider or model lab logo under /web/assets/logos. Mono logos
+// are drawn in black and inverted to suit the dark theme. A blank Src draws a
+// generic icon.
+type Logo struct {
+	Src  string
+	Name string
+	Mono bool
+}
+
+type ProviderConnection struct {
+	ProviderID         string
+	EnvironmentManaged bool
+	ID                 string
+	Name               string
+	Provider           string
+	Method             string
+	Status             string
+	Warning            bool
+	Disabled           bool
+	ChatGPT            bool
+	Logo               Logo
+}
+
+type ProviderSetup struct {
+	Provider   ProviderOption
+	Action     string
+	Name       string
+	ChatGPT    bool
+	LocalOAuth bool
+	Replace    bool
+	Error      string
+	NameError  string
+	KeyError   string
+}
+
+// LLMView is the LLM configuration page: provider connections and the default
+// harness.
+type LLMView struct {
+	LocalOAuth      bool
+	Connections     []ProviderConnection
+	Saved           string
+	ProviderMessage string
+	ProviderOptions []ProviderOption
+	ProviderEditor  templ.Component
+	// Harness is nil when the server runs no sessions.
+	Harness *HarnessSettings
+}
+
+// HarnessSettings is the default harness setting: the coding agent the
+// account's new sessions run.
+type HarnessSettings struct {
+	Default string
+	Options []HarnessOption
+	Saved   bool
+}
+
+// HarnessOption is a harness new sessions can run.
+type HarnessOption struct {
+	ID          string
+	Name        string
+	Description string
+}
+
+const providerDialogID = "llm-provider-dialog"
+
+templ llmActions(view LLMView) {
+	<div class="llm-actions flex items-center gap-2">
+		<a
+			class="btn"
+			data-size="sm"
+			if view.ProviderEditor==nil {
+				data-dialog-open={ providerDialogID }
+			}
+			href="/web/settings/providers/connect"
+		>
+			@plusIcon()
+			Connect provider
+		</a>
+	</div>
+}
+
+templ LLMSettings(view LLMView) {
+	@components.AdminHeaderLayout("LLM configuration", "settings/llm", nil, llmActions(view)) {
+		<script src="/web/assets/dialog.js" defer></script>
+		@components.SettingsDialog(providerDialogID, "Provider connection", "/web/settings/llm", view.ProviderEditor != nil) {
+			if view.ProviderEditor!=nil {
+				@view.ProviderEditor
+			} else {
+				@ProviderPicker(view.ProviderOptions)
+			}
+		}
+		<div class="settings-content">
+			@providersSection(view)
+			if view.Harness != nil {
+				@harnessSection(*view.Harness)
+			}
+		</div>
+	}
+}
+
+// LLMUnavailable stands in for the LLM configuration page on a server
+// without LLM settings.
+templ LLMUnavailable() {
+	@components.AdminLayout("LLM configuration", "settings/llm") {
+		<p class="card p-5 text-sm">LLM settings are unavailable on this server.</p>
+	}
+}
+
+templ providersSection(view LLMView) {
+	<section id="providers" class="settings-section" aria-labelledby="providers-title" tabindex="-1">
+		<header class="settings-section-header">
+			<div>
+				<h2 id="providers-title" class="text-base font-semibold tracking-tight">Providers</h2>
+				<p class="mt-1 text-sm text-muted-foreground">Connect an API key to choose compatible models directly in a session.</p>
+			</div>
+		</header>
+		if view.ProviderMessage != "" {
+			<p class="rounded-md border border-border px-4 py-3 text-sm" role="alert">{ view.ProviderMessage }</p>
+		}
+		if len(view.Connections) == 0 {
+			@llmEmpty(view.ProviderOptions)
+		} else {
+			<ul class="item-list" aria-label="Provider connections">
+				for _, c := range view.Connections {
+					@providerRow(c, view)
+				}
+			</ul>
+		}
+	</section>
+}
+
+templ harnessSection(h HarnessSettings) {
+	<section id="harness" class="settings-section" aria-labelledby="harness-title" tabindex="-1">
+		<header class="settings-section-header">
+			<div>
+				<h2 id="harness-title" class="text-base font-semibold tracking-tight">Default harness</h2>
+				<p class="mt-1 text-sm text-muted-foreground">The coding agent new sessions run. A session keeps its harness, so this changes only new sessions.</p>
+			</div>
+		</header>
+		<form method="post" action="/web/settings/harness" class="grid gap-3">
+			<fieldset class="settings-list">
+				<legend class="sr-only">Default harness</legend>
+				for _, option := range h.Options {
+					<label class="harness-option">
+						<input type="radio" name="harness" value={ option.ID } checked?={ option.ID == h.Default } required class="mt-0.5 size-4 shrink-0 accent-primary"/>
+						<span class="grid gap-1">
+							<span class="text-sm font-medium">{ option.Name }</span>
+							<span class="text-sm text-muted-foreground">{ option.Description }</span>
+						</span>
+					</label>
+				}
+			</fieldset>
+			<div class="flex flex-wrap items-center gap-3">
+				<button type="submit" class="btn w-fit" data-size="sm">Save default harness</button>
+				if h.Saved {
+					<p class="text-sm text-muted-foreground" role="status">Saved.</p>
+				}
+			</div>
+		</form>
+	</section>
+}
+
+templ providerRow(c ProviderConnection, view LLMView) {
+	<li id={ "connection-" + c.ID } class={ "item-row", templ.KV("item-row-saved", c.ID == view.Saved) }>
+		@logoMark(c.Logo, c.Provider, "llm-logo-tile")
+		<div class="item-text">
+			<div class="item-title">
+				<h3 class="truncate text-sm font-medium">{ c.Name }</h3>
+				if c.Warning {
+					<span class="badge shrink-0" data-variant="destructive">{ c.Status }</span>
+				} else {
+					<span class="badge shrink-0" data-variant="secondary">{ c.Status }</span>
+				}
+			</div>
+			<p class="item-subtitle">{ connectionDetails(c) }</p>
+			if c.ID == view.Saved {
+				<p class="mt-0.5 text-xs text-muted-foreground" role="status">
+					Connection saved.
+				</p>
+			}
+		</div>
+		<div class="item-actions">
+			@providerMenu(c, view.LocalOAuth)
+		</div>
+	</li>
+}
+
+// providerMenu holds a connection's other actions. A connection the server
+// environment sets has none; a lock says why.
+templ providerMenu(c ProviderConnection, localOAuth bool) {
+	{{ path := "/web/settings/providers/" + c.ID }}
+	if c.EnvironmentManaged {
+		<span class="icon-slot" title="Set by the server environment" aria-label="Set by the server environment" role="img">
+			<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>
+		</span>
+	} else {
+		@rowMenu("connection-menu-"+c.ID, "Actions for "+c.Name) {
+			if c.ChatGPT {
+				if localOAuth {
+					@menuForm(path+"/reconnect", "", false) {
+						@refreshIcon()
+						Reconnect
+					}
+				}
+				if c.Status=="Connected" {
+					@menuForm(path+"/signout", "", false) {
+						@signOutIcon()
+						Sign out of ChatGPT
+					}
+				}
+			} else {
+				<a class="admin-nav-menu-item" role="menuitem" href={ templ.SafeURL(path + "/replace") }>
+					@keyIcon()
+					Replace key
+				</a>
+			}
+			if !c.ChatGPT || c.Status!="Connected" {
+				@menuForm(path+"/remove", "Remove “"+c.Name+"”?", true) {
+					@components.TrashIcon()
+					Remove connection
+				}
+			}
+		}
+	}
+}
+
+// rowMenu is a row's overflow menu behind a vertical three-dot button. It
+// opens as a native popover; nav.js places it beside its button.
+templ rowMenu(id, label string) {
+	<button type="button" class="btn" data-variant="ghost" data-size="icon-sm" popovertarget={ id } aria-haspopup="menu" aria-label={ label } title="More actions">
+		<svg class="icon-dots" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5.5" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="12" cy="18.5" r="1"></circle></svg>
+	</button>
+	<div id={ id } class="admin-nav-menu" popover="auto" role="menu" aria-label={ label }>
+		{ children... }
+	</div>
+}
+
+// menuForm is a menu item that posts to action. nav.js asks to confirm first
+// when confirm is set.
+templ menuForm(action, confirm string, destructive bool) {
+	<form
+		method="post"
+		action={ templ.SafeURL(action) }
+		if confirm != "" {
+			data-confirm={ confirm }
+		}
+	>
+		<button
+			type="submit"
+			class="admin-nav-menu-item"
+			role="menuitem"
+			if destructive {
+				data-variant="destructive"
+			}
+		>
+			{ children... }
+		</button>
+	</form>
+}
+
+// llmEmpty offers every provider when nothing is connected yet.
+templ llmEmpty(options []ProviderOption) {
+	<ul class="llm-provider-options" aria-label="Providers you can connect">
+		for _, option := range options {
+			<li>
+				<a class="llm-provider-option" href={ templ.SafeURL("/web/settings/providers/connect?provider=" + option.ID) }>
+					@logoMark(option.Logo, option.Name, "llm-logo-tile")
+					<span class="min-w-0">
+						<span class="block truncate text-sm font-medium">{ option.Name }</span>
+						<span class="block text-xs text-muted-foreground">{ option.Method }</span>
+					</span>
+				</a>
+			</li>
+		}
+	</ul>
+}
+
+// logoMark draws a provider or model lab logo, or a generic chip icon when
+// the lab is not known.
+templ logoMark(logo Logo, label, class string) {
+	<span class={ "llm-logo", class } title={ label }>
+		if logo.Src != "" {
+			<img src={ logo.Src } alt="" class={ templ.KV("llm-logo-mono", logo.Mono) } width="20" height="20"/>
+		} else {
+			<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"></rect><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"></path></svg>
+		}
+	</span>
+}
+
+templ keyIcon() {
+	<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"></circle><path d="m10.8 12.2 8.7-8.7M17 6l2.5 2.5M14.5 8.5 17 11"></path></svg>
+}
+
+templ refreshIcon() {
+	<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"></path><path d="M21 3v6h-6"></path></svg>
+}
+
+templ signOutIcon() {
+	<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4.5h3.5a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H14"></path><path d="M10 16.5 5.5 12 10 7.5"></path><path d="M5.5 12h10"></path></svg>
+}
+
+func connectionDetails(c ProviderConnection) string {
+	parts := []string{c.Provider}
+	if c.Method != "" {
+		parts = append(parts, c.Method)
+	}
+	return strings.Join(parts, " · ")
+}
+
+templ ProviderPicker(options []ProviderOption) {
+	<div class="card grid max-w-2xl gap-4 p-5">
+		<div class="flex flex-wrap items-center justify-between gap-3">
+			<h3 class="font-semibold">Choose a provider</h3>
+			@backLink("/web/settings/llm#providers", "Cancel")
+		</div>
+		<form method="get" action="/web/settings/providers/connect#providers" class="grid gap-4">
+			<fieldset class="grid gap-2">
+				<legend class="sr-only">Provider</legend>
+				for _, option := range options {
+					<label class="flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 hover:border-primary has-checked:border-primary">
+						<input type="radio" name="provider" value={ option.ID } required class="size-4 shrink-0 accent-primary"/>
+						@logoMark(option.Logo, option.Name, "llm-logo-sm")
+						<span class="flex-1 text-sm font-medium">{ option.Name }</span>
+						<span class="text-sm text-muted-foreground">{ option.Method }</span>
+					</label>
+				}
+			</fieldset>
+			<button type="submit" class="btn w-fit">Continue</button>
+		</form>
+	</div>
+}
+
+templ ProviderSetupEditor(form ProviderSetup) {
+	<div class="grid max-w-2xl gap-3">
+		<div class="flex flex-wrap items-center justify-between gap-3">
+			if form.Replace {
+				<h3 class="font-semibold">Replace API key</h3>
+				@backLink("/web/settings/llm#providers", "Cancel")
+			} else {
+				<h3 class="font-semibold">Connect { form.Provider.Name }</h3>
+				@backLink("/web/settings/providers/connect#providers", "Change provider")
+			}
+		</div>
+		@ProviderSetupForm(form)
+	</div>
+}
+
+templ ProviderSetupForm(form ProviderSetup) {
+	if form.ChatGPT && !form.LocalOAuth {
+		<div id="provider-form" class="card gap-4 p-5">
+			<p>ChatGPT sign-in requires a native Mobius server on this computer.</p>
+			<a class="btn w-fit" data-variant="outline" href="/web/settings/providers/connect#providers">Choose another provider</a>
+		</div>
+	} else {
+		<form
+			id="provider-form"
+			class="card grid gap-5 p-5"
+			method="post"
+			action={ templ.SafeURL(form.Action + "#providers") }
+			hx-post={ form.Action }
+			hx-target="this"
+			hx-swap="outerHTML"
+			hx-disabled-elt="find button"
+		>
+			<input type="hidden" name="provider" value={ form.Provider.ID }/>
+			@fieldError("provider-error", form.Error)
+			if form.Replace {
+				<p class="font-medium">{ form.Name } · { form.Provider.Name }</p>
+			} else {
+				<label class="grid gap-2">
+					<span class="text-sm font-medium">Connection name</span>
+					<input
+						class="input w-full"
+						name="name"
+						value={ form.Name }
+						required
+						maxlength="128"
+						autocomplete="off"
+						placeholder="e.g. Personal"
+						if form.NameError!="" {
+							aria-invalid="true"
+							aria-describedby="provider-name-error"
+						}
+					/>
+					@fieldError("provider-name-error", form.NameError)
+				</label>
+			}
+			if form.ChatGPT {
+				<button class="btn w-fit" type="submit">Continue with ChatGPT</button>
+			} else {
+				<label class="grid gap-2">
+					<span class="text-sm font-medium">API key</span>
+					<input
+						class="input w-full"
+						type="password"
+						name="api_key"
+						required
+						maxlength="8192"
+						autocomplete="off"
+						spellcheck="false"
+						if form.KeyError!="" {
+							aria-invalid="true"
+							aria-describedby="provider-key-error"
+						}
+					/>
+					@fieldError("provider-key-error", form.KeyError)
+				</label>
+				<button class="btn w-fit" type="submit">Save connection</button>
+			}
+		</form>
+	}
+}
+
+templ backLink(path, text string) {
+	<a class="w-fit text-sm text-muted-foreground hover:text-foreground" href={ templ.SafeURL(path) }>← { text }</a>
+}
+
+templ fieldError(id, message string) {
+	if message!="" {
+		<p id={ id } class="text-sm text-destructive" role="alert">{ message }</p>
+	}
+}
+
+templ removeAction(path, submit, prompt string) {
+	<details class="relative">
+		<summary class="btn list-none" data-variant="ghost">Remove</summary>
+		<form class="card mt-2 gap-3 p-4 sm:absolute sm:right-0 sm:z-10 sm:w-64" method="post" action={ templ.SafeURL(path) }>
+			<p class="text-sm wrap-anywhere">{ prompt }</p>
+			<button class="btn w-fit" data-variant="destructive" type="submit">{ submit }</button>
+		</form>
+	</details>
+}

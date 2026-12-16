@@ -1,0 +1,88 @@
+package session
+
+import (
+	"context"
+	"database/sql"
+
+	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/server/internal/modules/task"
+)
+
+type TaskHost = task.TaskHost
+type Task = task.Task
+type TaskBoard = task.TaskBoard
+
+var ErrQueueFull = task.ErrQueueFull
+
+type taskRuntime struct{ m *Manager }
+
+func (r taskRuntime) Validate(ctx context.Context, tx *sql.Tx, owner uuid.UUID, id string) error {
+	s, err := getSession(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if s.OwnerID != owner {
+		return ErrNotFound
+	}
+	if err := activeProject(ctx, tx, s.ProjectID); err != nil {
+		return err
+	}
+	if s.Status != Ready {
+		return ErrNotReady
+	}
+	if s.ProfileID == "" {
+		return ErrProfileRequired
+	}
+	return nil
+}
+
+func (r taskRuntime) Active() []string {
+	ids := make([]string, 0, len(r.m.turns)+len(r.m.starts))
+	for id := range r.m.turns {
+		ids = append(ids, id)
+	}
+	for id := range r.m.starts {
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func (r taskRuntime) Busy(id string) bool { return r.m.busy(id) }
+
+func (r taskRuntime) Cancel(sid, id string) bool {
+	if t := r.m.turns[sid]; t != nil && t.taskID == id {
+		t.cancel()
+		return true
+	}
+	return false
+}
+
+func (r taskRuntime) Pending(sid, id string) bool {
+	t := r.m.turns[sid]
+	if t == nil || t.taskID != id {
+		return false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.pending) > 0
+}
+
+func (r taskRuntime) Start(ctx context.Context, c *task.Candidate) error {
+	return r.m.sendMessage(ctx, c.SessionID, MessageInput{Text: c.Prompt}, c)
+}
+
+func (m *Manager) TaskBoard(ctx context.Context, owner uuid.UUID) (TaskBoard, error) {
+	return m.tasks.TaskBoard(ctx, owner)
+}
+
+func (m *Manager) SetTaskMode(ctx context.Context, owner uuid.UUID, mode string) error {
+	return m.tasks.SetTaskMode(ctx, owner, mode)
+}
+
+func (m *Manager) EnqueueTask(ctx context.Context, owner uuid.UUID, id, prompt, key string) error {
+	return m.tasks.EnqueueTask(ctx, owner, id, prompt, key)
+}
+
+func (m *Manager) CancelTask(ctx context.Context, owner uuid.UUID, id string) error {
+	return m.tasks.CancelTask(ctx, owner, id)
+}

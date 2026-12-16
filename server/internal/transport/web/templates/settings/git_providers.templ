@@ -1,0 +1,431 @@
+package settings
+
+import "github.com/soumajitgh/mobius/server/internal/transport/web/templates/components"
+
+// GitProviderOption describes a provider in the add dialog. Unavailable
+// providers are listed as coming soon.
+type GitProviderOption struct {
+	ID                 string
+	Name               string
+	DefaultHost        string
+	Available          bool
+	Connected          bool
+	SupportsCustomHost bool
+	HostPlaceholder    string
+	HostHelp           string
+	TokenLabel         string
+	TokenPlaceholder   string
+	TokenURL           string
+	TokenHelp          string
+}
+
+type GitProviderRow struct {
+	ID        string
+	Name      string
+	Login     string
+	Host      string
+	TokenHint string
+	Scopes    []string
+	// Expires is blank when the provider reports no expiry.
+	Expires string
+	// Updated is when the token was last saved.
+	Updated       string
+	Status        string
+	Warning       bool
+	Managed       bool
+	Default       bool
+	CanSetDefault bool
+	Variable      string
+	Problem       string
+}
+
+type GitProviderSetup struct {
+	Options       []GitProviderOption
+	Provider      GitProviderOption
+	Action        string
+	Replace       bool
+	Login         string
+	Host          string
+	Error         string
+	ProviderError string
+	HostError     string
+	TokenError    string
+}
+
+type GitSettings struct {
+	Connections []GitProviderRow
+	CanAdd      bool
+	Saved       string
+	Defaulted   string
+	Form        GitProviderSetup
+	DialogOpen  bool
+}
+
+const gitDialogID = "git-provider-dialog"
+
+templ gitActions(git GitSettings) {
+	if git.CanAdd {
+		@gitDialogTrigger("/web/settings/git/new", "btn w-fit", "") {
+			@plusIcon()
+			Add provider
+		}
+	}
+}
+
+templ GitSettingsPage(git GitSettings) {
+	@components.AdminHeaderLayout("Git providers", "settings/git", nil, gitActions(git)) {
+		<script src="/web/assets/dialog.js" defer></script>
+		<div class="settings-content">
+			@GitProviders(git)
+		</div>
+	}
+}
+
+// GitUnavailable stands in for the Git providers page on a server without
+// Git provider support.
+templ GitUnavailable() {
+	@components.AdminLayout("Git providers", "settings/git") {
+		<p class="card p-5 text-sm">Git providers are unavailable on this server.</p>
+	}
+}
+
+templ GitProviders(git GitSettings) {
+	<section id="git-providers" class="settings-section" aria-label="Connected providers" tabindex="-1">
+		if len(git.Connections) == 0 {
+			<div class="settings-empty">
+				<h3 class="text-sm font-medium">No Git providers connected</h3>
+				<p class="text-sm text-muted-foreground">Public repositories clone without a token. Add a provider to clone private repositories.</p>
+			</div>
+		} else {
+			<ul class="grid gap-4" aria-label="Connected Git providers">
+				for _, c := range git.Connections {
+					@gitProviderRow(c, c.ID == git.Saved, c.ID == git.Defaulted)
+				}
+			</ul>
+		}
+		@gitProviderDialog(git.Form, git.DialogOpen)
+	</section>
+}
+
+templ gitProviderRow(c GitProviderRow, saved, defaulted bool) {
+	<li class={ "git-connection", templ.KV("git-connection-saved", saved || defaulted) }>
+		<header class="git-connection-header">
+			<div class="flex min-w-0 items-center gap-3">
+				<span class="llm-logo llm-logo-tile" aria-hidden="true">
+					@gitProviderIcon(c.ID)
+				</span>
+				<div class="min-w-0">
+					<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+						<h3 class="text-sm font-semibold">{ c.Name }</h3>
+						if c.Default {
+							<span class="badge" data-variant="outline">Default</span>
+						}
+						if c.Warning {
+							<span class="badge" data-variant="destructive">{ c.Status }</span>
+						} else {
+							<span class="badge" data-variant="secondary">{ c.Status }</span>
+						}
+					</div>
+					<p class="mt-0.5 text-xs text-muted-foreground">
+						if c.Login != "" {
+							<span class="font-medium text-foreground">{ "@" + c.Login }</span> on { c.Host }
+						} else {
+							{ c.Host }
+						}
+					</p>
+					if saved {
+						<p class="mt-1 text-xs text-muted-foreground" role="status">Token verified and saved.</p>
+					} else if defaulted {
+						<p class="mt-1 text-xs text-muted-foreground" role="status">Set as default Git provider.</p>
+					}
+				</div>
+			</div>
+			<div class="flex flex-wrap items-center gap-2">
+				if c.CanSetDefault {
+					<form method="post" action={ templ.SafeURL("/web/settings/git/" + c.ID + "/default") }>
+						<button class="btn" data-variant="outline" type="submit">Set as default</button>
+					</form>
+				}
+				if !c.Managed {
+					@gitDialogTrigger("/web/settings/git/"+c.ID+"/replace", "btn", "outline") {
+						Replace token
+					}
+					@removeAction("/web/settings/git/"+c.ID+"/disconnect", "Disconnect", "Disconnect "+c.Name+" and delete its token? Private repositories on "+c.Host+" will stop cloning.")
+				}
+			</div>
+		</header>
+		if c.Problem != "" {
+			<p class="git-connection-problem" role="alert">{ c.Problem }</p>
+		}
+		<dl class="git-connection-details">
+			<div>
+				<dt>Account</dt>
+				<dd>
+					if c.Login != "" {
+						{ "@" + c.Login }
+					} else {
+						<span class="text-muted-foreground">Not reported</span>
+					}
+				</dd>
+			</div>
+			<div>
+				<dt>Host</dt>
+				<dd class="font-mono">{ c.Host }</dd>
+			</div>
+			<div>
+				<dt>Token</dt>
+				<dd>
+					if c.TokenHint != "" {
+						Ending <span class="font-mono">{ c.TokenHint }</span>
+					} else {
+						Saved
+					}
+				</dd>
+			</div>
+			<div>
+				<dt>Expires</dt>
+				<dd>
+					if c.Expires != "" {
+						{ c.Expires }
+					} else {
+						<span class="text-muted-foreground">No expiry reported</span>
+					}
+				</dd>
+			</div>
+			<div>
+				<dt>Source</dt>
+				<dd>
+					if c.Managed {
+						<code class="font-mono">{ c.Variable }</code>
+					} else {
+						Saved in Mobius, encrypted
+					}
+				</dd>
+			</div>
+			<div>
+				<dt>Last saved</dt>
+				<dd>{ c.Updated }</dd>
+			</div>
+			<div class="sm:col-span-2 lg:col-span-3">
+				<dt>Scopes</dt>
+				<dd class="flex flex-wrap gap-1">
+					if len(c.Scopes) == 0 {
+						<span class="text-muted-foreground">None reported</span>
+					}
+					for _, scope := range c.Scopes {
+						<span class="badge font-mono" data-variant="outline">{ scope }</span>
+					}
+				</dd>
+			</div>
+		</dl>
+	</li>
+}
+
+// gitDialogTrigger loads a dialog form with HTMX and opens the dialog. Without
+// JavaScript it navigates to a page that renders the dialog open.
+templ gitDialogTrigger(path, class, variant string) {
+	<a
+		class={ class }
+		if variant != "" {
+			data-variant={ variant }
+		}
+		href={ templ.SafeURL(path + "#git-providers") }
+		hx-get={ path }
+		hx-target="#git-provider-form"
+		hx-swap="outerHTML"
+		data-dialog-open={ gitDialogID }
+	>
+		{ children... }
+	</a>
+}
+
+templ gitProviderDialog(form GitProviderSetup, open bool) {
+	<dialog
+		id={ gitDialogID }
+		class="dialog"
+		aria-labelledby="git-provider-dialog-title"
+		data-dialog-return="/web/settings/git"
+		if open {
+			open
+		}
+	>
+		@GitProviderForm(form)
+	</dialog>
+}
+
+templ GitProviderForm(form GitProviderSetup) {
+	<form
+		id="git-provider-form"
+		class="sm:max-w-lg"
+		method="post"
+		action={ templ.SafeURL(form.Action + "#git-providers") }
+		hx-post={ form.Action }
+		hx-target="this"
+		hx-swap="outerHTML"
+		hx-disabled-elt="find button[type='submit']"
+	>
+		<header>
+			if form.Replace {
+				<h2 id="git-provider-dialog-title">Replace { form.Provider.Name } token</h2>
+				<p class="text-muted-foreground">
+					Connected as <span class="font-medium text-foreground">{ "@" + form.Login }</span>. The new token is verified before it replaces the current one.
+				</p>
+			} else {
+				<h2 id="git-provider-dialog-title">Add Git provider</h2>
+				<p class="text-muted-foreground">Mobius verifies the token with the provider and stores it encrypted.</p>
+			}
+		</header>
+		<section class="grid gap-5">
+			@fieldError("git-provider-error", form.Error)
+			if form.Replace {
+				<input type="hidden" name="provider" value={ form.Provider.ID }/>
+				<input type="hidden" name="replace" value="true"/>
+			} else {
+				@gitProviderPicker(form)
+			}
+			<label class="grid gap-2">
+				<span class="text-sm font-medium">{ form.Provider.TokenLabel }</span>
+				<input
+					class="input w-full font-mono"
+					type="password"
+					name="token"
+					required
+					maxlength="1024"
+					autocomplete="off"
+					spellcheck="false"
+					placeholder={ form.Provider.TokenPlaceholder }
+					if form.TokenError!="" {
+						aria-invalid="true"
+						aria-describedby="git-provider-token-error git-provider-token-help"
+					} else {
+						aria-describedby="git-provider-token-help"
+					}
+				/>
+				@fieldError("git-provider-token-error", form.TokenError)
+				<span id="git-provider-token-help" class="text-sm text-muted-foreground">
+					{ form.Provider.TokenHelp }
+					if form.Provider.TokenURL != "" {
+						<a class="font-medium text-foreground underline underline-offset-4" href={ templ.SafeURL(form.Provider.TokenURL) } target="_blank" rel="noopener noreferrer">Create a token</a>
+					}
+				</span>
+			</label>
+			if form.Provider.SupportsCustomHost {
+				<details class="project-advanced" open?={ form.Host != "" || form.HostError != "" }>
+					<summary>Advanced settings</summary>
+					<div class="grid gap-2 pt-3">
+						<label class="grid gap-2">
+							<span class="text-sm font-medium">Self-hosted host <span class="font-normal text-muted-foreground">(optional)</span></span>
+							<input
+								class="input w-full font-mono"
+								type="text"
+								name="host"
+								value={ form.Host }
+								maxlength="255"
+								autocomplete="off"
+								spellcheck="false"
+								placeholder={ form.Provider.HostPlaceholder }
+								if form.HostError != "" {
+									aria-invalid="true"
+									aria-describedby="git-provider-host-error git-provider-host-help"
+								} else {
+									aria-describedby="git-provider-host-help"
+								}
+							/>
+							@fieldError("git-provider-host-error", form.HostError)
+							if form.Provider.HostHelp != "" {
+								<span id="git-provider-host-help" class="text-sm text-muted-foreground">{ form.Provider.HostHelp }</span>
+							}
+						</label>
+					</div>
+				</details>
+			}
+		</section>
+		<footer>
+			<a class="btn" data-variant="outline" href="/web/settings/git" data-dialog-close>Cancel</a>
+			<button class="btn" type="submit">Verify and save</button>
+		</footer>
+		<button type="button" aria-label="Close dialog" data-dialog-close>
+			<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+		</button>
+	</form>
+}
+
+templ gitProviderPicker(form GitProviderSetup) {
+	<fieldset class="grid gap-2">
+		<legend class="mb-2 text-sm font-medium">Provider</legend>
+		<div class="grid grid-cols-2 gap-2">
+			for _, option := range form.Options {
+				<label
+					class={ "flex items-center gap-3 rounded-lg border border-border bg-card px-3 py-2.5",
+						templ.KV("cursor-pointer hover:border-primary has-checked:border-primary has-checked:ring-1 has-checked:ring-primary has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring", option.Available),
+						templ.KV("cursor-not-allowed opacity-60", !option.Available) }
+				>
+					<input
+						type="radio"
+						name="provider"
+						value={ option.ID }
+						class="sr-only"
+						disabled?={ !option.Available }
+						checked?={ option.ID == form.Provider.ID }
+						if option.Available {
+							hx-get={ "/web/settings/git/new?provider=" + option.ID }
+							hx-target="#git-provider-form"
+							hx-swap="outerHTML"
+						}
+						required
+					/>
+					<span class="grid size-7 shrink-0 place-items-center" aria-hidden="true">
+						@gitProviderIcon(option.ID)
+					</span>
+					<span class="min-w-0 flex-1">
+						<span class="block text-sm font-medium">{ option.Name }</span>
+						if !option.Available {
+							<span class="block text-xs text-muted-foreground">Coming soon</span>
+						} else if option.Connected {
+							<span class="block text-xs text-muted-foreground">Connected</span>
+						}
+					</span>
+				</label>
+			}
+		</div>
+		@fieldError("git-provider-choice-error", form.ProviderError)
+	</fieldset>
+}
+
+templ gitProviderIcon(id string) {
+	switch id {
+		case "github":
+			<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="size-5 fill-current text-foreground" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"></path></svg>
+		case "gitlab":
+			<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="size-5" aria-hidden="true">
+				<path fill="#E24329" d="M12 22 8.3 9.5h7.4L12 22ZM3.1 9.5 5.3 2.4a.35.35 0 0 1 .66 0L8.3 9.5H3.1Zm12.6 0 2.34-7.1a.35.35 0 0 1 .66 0l2.2 7.1h-5.2Z"></path>
+				<path fill="#FC6D26" d="M12 22 3.1 9.5h5.2L12 22Zm0 0 3.7-12.5h5.2L12 22Z"></path>
+				<path fill="#FCA326" d="M12 22 1.5 14.3a.75.75 0 0 1-.27-.84L3.1 9.5 12 22Zm0 0 8.9-12.5 1.87 3.96a.75.75 0 0 1-.27.84L12 22Z"></path>
+			</svg>
+		case "gitea":
+			<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="size-5" aria-hidden="true">
+				<path fill="#609926" d="M3.5 6.5h13.5a1 1 0 0 1 1 1v6.2a6.3 6.3 0 0 1-6.3 6.3H8.8a6.3 6.3 0 0 1-6.3-6.3V7.5a1 1 0 0 1 1-1Z"></path>
+				<path fill="none" stroke="#609926" stroke-width="2.1" stroke-linecap="round" d="M18 8.7h1.4a2.6 2.6 0 0 1 0 5.2H18"></path>
+				<path fill="none" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M9.5 6.5v9.2M9.5 10.8l3.3 2.4"></path>
+				<circle cx="9.5" cy="10.8" r="1.3" fill="#FFFFFF"></circle>
+				<circle cx="9.5" cy="15.8" r="1.3" fill="#FFFFFF"></circle>
+				<circle cx="13" cy="13.4" r="1.3" fill="#FFFFFF"></circle>
+			</svg>
+		case "bitbucket":
+			<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="size-5" aria-hidden="true">
+				<path fill="#2684FF" d="M2.65 3.5a.75.75 0 0 0-.74.88L4.7 19.7a1 1 0 0 0 .98.8h12.64a.8.8 0 0 0 .79-.67L22.09 4.38a.75.75 0 0 0-.74-.88H2.65Zm11.65 11.7H9.7l-1.2-6h7l-1.2 6Z"></path>
+				<path fill="#0052CC" d="M21 9.2h-5.5l-1.2 6H9.7l-4.5 5.1c.15.13.34.2.55.2h12.57a.8.8 0 0 0 .79-.67L21 9.2Z"></path>
+			</svg>
+		case "azure_devops":
+			<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="size-5" aria-hidden="true">
+				<path fill="#0078D7" d="M22 4.5v14.8l-5.5 3.2-8.5-3.1V22l-4.8-6.3 13.3 1.1V5.2L22 4.5Z"></path>
+				<path fill="#005A9E" d="M16.5 5.2 10.3 2v3.3L3.8 7.2 2 9.5v5.1l2.8 1.2V9.5l11.7-4.3Z"></path>
+			</svg>
+		default:
+			<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg>
+	}
+}
+
+templ plusIcon() {
+	<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>
+}

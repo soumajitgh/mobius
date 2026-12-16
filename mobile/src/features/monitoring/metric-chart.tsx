@@ -13,12 +13,12 @@ import Svg, {
   Stop,
 } from "react-native-svg";
 
-import { Box } from "@/components/ui/box";
+import { Box } from "@/shared/ui/box";
 
-import { HStack } from "@/components/ui/hstack";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Text } from "@/components/ui/text";
-import { VStack } from "@/components/ui/vstack";
+import { HStack } from "@/shared/ui/hstack";
+import { Skeleton } from "@/shared/ui/skeleton";
+import { Text } from "@/shared/ui/text";
+import { VStack } from "@/shared/ui/vstack";
 import { themeColors } from "@/core/theme/tokens";
 
 import { nearestSample } from "./sample-time";

@@ -1718,7 +1718,7 @@ export interface components {
             events: components["schemas"]["SystemEvent"][];
             has_more: boolean;
         };
-        /** @description See api/events/event.schema.json for the known versioned payload. */
+        /** @description Skip unknown types and versions. SystemStartedEvent describes system.started version 1. */
         SystemEvent: {
             id: string;
             stream_id: string;
@@ -1730,6 +1730,35 @@ export interface components {
             timestamp: string;
             payload: {
                 [key: string]: unknown;
+            };
+        };
+        /**
+         * @example {
+         *       "id": "5fbd9172-bf5f-4fc5-a424-ac74a2993ea3",
+         *       "stream_id": "f6048800-520f-4a52-9be8-108910784f58",
+         *       "sequence": 1,
+         *       "type": "system.started",
+         *       "version": 1,
+         *       "timestamp": "2026-11-28T08:00:00Z",
+         *       "payload": {
+         *         "version": "dev"
+         *       }
+         *     }
+         */
+        SystemStartedEvent: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            stream_id: string;
+            sequence: number;
+            /** @enum {string} */
+            type: "system.started";
+            /** @enum {integer} */
+            version: 1;
+            /** Format: date-time */
+            timestamp: string;
+            payload: {
+                version: string;
             };
         };
         /**
