@@ -83,7 +83,7 @@ func TestDashboardAndSidebar(t *testing.T) {
 func TestDashboardWorkspace(t *testing.T) {
 	f := newFixture(t, nil, withProjects)
 	home := f.request("GET", "/web/", f.first, nil, false)
-	for _, want := range []string{"Connect your", "first device", `class="dash-welcome"`, `id="device-pairing"`, `src="/web/assets/gsap.min.js"`, `src="/web/assets/dashboard.js"`, `hx-get="/web/partials/dashboard"`} {
+	for _, want := range []string{"Connect your", "first device", `class="dash-welcome"`, `id="device-pairing"`, `src="/web/assets/gsap.min.js"`, `class="dash-glow"`, `src="/web/assets/dashboard.js"`, `hx-get="/web/partials/dashboard"`} {
 		expect(t, home, 200, want)
 	}
 	for _, unwanted := range []string{"Recent sessions", "dash-health", "Server ready", "Host metrics"} {

@@ -23,21 +23,10 @@
       if (!welcome) return;
       motion.add('(prefers-reduced-motion: no-preference)', () => {
         window.gsap.timeline({ defaults: { ease: 'power3.out' } })
-          .from('.dash-fire', { opacity: 0, duration: 1.2 }, 0)
-          .from('.dash-flames', {
-            scaleY: 0.62, skewX: -5, duration: 1.1, stagger: 0.24,
-          }, 0)
-          .to('.dash-flames', {
-            scaleY: 1.09, skewX: 3, duration: 0.72, repeat: 3, yoyo: true,
-            stagger: 0.2, ease: 'sine.inOut',
-          }, 1.35)
-          .to('.dash-embers span', {
-            keyframes: {
-              opacity: [0, 0.9, 0],
-              easeEach: 'sine.inOut',
-            },
-            duration: 2.3, y: 'random(-260, -90)', x: 'random(-42, 42)',
-            stagger: { each: 0.11, from: 'random' },
+          .from('.dash-glow', { scale: 1.18, rotation: -5, opacity: 0.35, duration: 4 }, 0)
+          .from('.dash-sparks svg > *', {
+            transformOrigin: 'center',
+            scale: 0, rotation: -70, duration: 0.8, stagger: { amount: 0.55, from: 'center' }, ease: 'back.out(1.7)',
           }, 0.3)
           .from('.dash-welcome h2', { y: 12, opacity: 0, duration: 0.75 }, 0)
           .from('.dash-welcome p', { y: 6, opacity: 0, duration: 0.65 }, 0.1)
