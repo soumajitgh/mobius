@@ -48,3 +48,7 @@ For host development, set `MOBIUS_SECRET_TOKEN` in `server/.env` or the root `.e
 Production requires HTTPS. Terminate TLS at a reverse proxy, restrict direct access to the listener, configure `MOBIUS_TRUSTED_PROXY` with the proxy's IP prefix, preserve Host, and overwrite X-Forwarded-Proto. HTTP is enabled only with `APP_ENV=development`. Rate limits use the direct peer address, so clients behind one proxy share a bucket.
 
 Run `make test`, `make test-integration`, and `make vuln` to verify identity changes.
+
+## License
+
+Mobius is licensed under the [Apache License 2.0](LICENSE).
