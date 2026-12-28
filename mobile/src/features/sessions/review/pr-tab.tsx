@@ -365,7 +365,11 @@ export function PullRequestTab({
                 false: themeColors.secondary,
                 true: themeColors.primary,
               }}
-              thumbColor={themeColors.foreground}
+              thumbColor={
+                draftMode
+                  ? themeColors.primaryForeground
+                  : themeColors.foreground
+              }
             />
           </Pressable>
         ) : null}

@@ -73,7 +73,9 @@ export function SettingRow(props: RowProps) {
             false: themeColors.secondary,
             true: themeColors.primary,
           }}
-          thumbColor={themeColors.foreground}
+          thumbColor={
+            props.value ? themeColors.primaryForeground : themeColors.foreground
+          }
         />
       ) : (
         <>

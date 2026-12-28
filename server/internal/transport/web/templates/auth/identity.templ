@@ -10,7 +10,7 @@ templ IdentityForm(onboarding bool, message string, values, fields map[string]st
 		}
 	}}
 	@components.Layout(title) {
-		<form class="card grid gap-5 p-4 sm:p-6" method="post">
+		<form class="card grid w-full gap-5 p-4 sm:p-6" method="post">
 			if message!="" {
 				<p role="alert">{ message }</p>
 			}

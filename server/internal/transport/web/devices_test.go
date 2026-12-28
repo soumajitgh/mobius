@@ -129,7 +129,7 @@ func TestDevicesPageLifecycle(t *testing.T) {
 	stopStream := ids.TrackStream(mobilePrincipal.Session)
 	defer stopStream()
 
-	// 1. Devices page renders sidebar link, summary, both cards, and live telemetry.
+	// 1. Devices page renders sidebar link, device cards and live telemetry.
 	rec := webReq(handler, http.MethodGet, "/web/devices", nil, cookies, false)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /web/devices returned %d", rec.Code)
@@ -138,6 +138,14 @@ func TestDevicesPageLifecycle(t *testing.T) {
 	for _, want := range []string{
 		`href="/web/devices"`,
 		`This device`,
+		`class="admin-header-actions"><a class="btn"`,
+		`data-dialog-open="pair-dialog"`,
+		`data-dialog-open="device-` + mobilePrincipal.Session.String() + `"`,
+		`title="Connections" aria-current="page"`,
+		`class="device-grid"`,
+		`class="device-mockup" data-kind="mobile"`,
+		`class="device-mockup" data-kind="web"`,
+		`Pair a device`,
 		`Chrome on macOS`,
 		`192.168.1.42`,
 		`GET /api/v1/sessions`,
@@ -228,8 +236,13 @@ func TestInlinePairing(t *testing.T) {
 	for _, path := range []string{"/web/", "/web/devices"} {
 		rec := webReq(handler, http.MethodGet, path, nil, cookies, false)
 		sidebar, content, ok := strings.Cut(rec.Body.String(), "</aside>")
-		if !ok || !strings.Contains(sidebar, `href="#app-store"`) || !strings.Contains(sidebar, `href="#google-play"`) || strings.Contains(sidebar, code) || strings.Contains(sidebar, "admin-pair-qr-svg") {
+		if !ok || strings.Contains(sidebar, "admin-pair-store") || strings.Contains(sidebar, code) || strings.Contains(sidebar, "admin-pair-qr-svg") {
 			t.Errorf("%s: unexpected sidebar pairing content", path)
+		}
+		for _, badge := range []string{`href="#app-store"`, `href="#google-play"`} {
+			if strings.Contains(content, badge) != (path == "/web/") {
+				t.Errorf("%s: expected %s only on the dashboard", path, badge)
+			}
 		}
 		if rec.Code != 200 || strings.Count(content, "admin-pair-qr-svg") != 1 || !strings.Contains(content, code) || !strings.Contains(content, `hx-target="#device-pairing"`) {
 			t.Errorf("%s: missing inline pairing", path)

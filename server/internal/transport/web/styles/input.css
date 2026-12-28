@@ -25,39 +25,35 @@
   --font-mono: "Geist Mono", ui-monospace, monospace;
 }
 
-@utility page-gutters {
-  padding-inline: clamp(1rem, 2.5vw, 2.5rem);
-}
-
 /* Keep shared colors aligned with mobile/src/core/theme/tokens.ts. */
 .dark {
-  --background: #0b0907;
-  --foreground: #fff3e6;
-  --card: #17100b;
+  --background: #080b12;
+  --foreground: #e2e8f0;
+  --card: #131823;
   --card-foreground: var(--foreground);
   --popover: var(--card);
   --popover-foreground: var(--foreground);
-  --primary: #ff6b1a;
+  --primary: #f0f6ff;
   --primary-foreground: var(--background);
-  --secondary: #231710;
+  --secondary: #1c2432;
   --secondary-foreground: var(--foreground);
   --muted: var(--secondary);
-  --muted-foreground: #c9ab93;
-  --accent: #2e1d12;
+  --muted-foreground: #94a3b8;
+  --accent: #263246;
   --accent-foreground: var(--foreground);
   --destructive: #ff737e;
-  --border: #36251a;
-  --input: #553a27;
+  --border: #303d52;
+  --input: #63748d;
   --ring: var(--primary);
-  --sidebar: #120c08;
+  --sidebar: #0e131e;
   --sidebar-foreground: var(--foreground);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: #3d1f0c;
+  --sidebar-accent: #24334a;
   --sidebar-accent-foreground: var(--primary);
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
-  --star: oklch(0.84 0.17 85);
+  --star: var(--primary);
   /* Basecoat draws these from data: URIs, which the Content-Security-Policy
      blocks. */
   --chevron-down-icon: url("/web/assets/chevron-down.svg");
@@ -65,6 +61,46 @@
 }
 
 @layer components {
+  /* Headers span the workspace. Only the page body has a width limit. */
+  :root {
+    --workspace-padding: 1rem;
+    @variant md {
+      --workspace-padding: 1.5rem;
+    }
+    @variant xl {
+      --workspace-padding: 2rem;
+    }
+  }
+
+  main {
+    --workspace-width: 80rem;
+  }
+
+  main:has(.monitor, .projects-page, #devices-content, .changes, .terminal) {
+    --workspace-width: 92rem;
+  }
+
+  main:has(.settings-content, .chat-workspace) {
+    --workspace-width: 68rem;
+  }
+
+  main:has(> .page-content > form) {
+    --workspace-width: 52rem;
+  }
+
+  .page-gutters,
+  .page-content,
+  .chat-workspace > .chat,
+  .session-workspace-main {
+    padding-inline: var(--workspace-padding);
+  }
+
+  main > .page-content {
+    max-width: var(--workspace-width);
+    margin-inline: auto;
+    container-type: inline-size;
+  }
+
   .admin-shell {
     @apply min-h-dvh pb-14 md:grid md:grid-cols-[15.5rem_minmax(0,1fr)] md:pb-0 lg:grid-cols-[17.5rem_minmax(0,1fr)];
     padding-bottom: calc(3.5rem + env(safe-area-inset-bottom));
@@ -91,8 +127,7 @@
       }
 
       .admin-brand,
-      .admin-nav-group,
-      .admin-sidebar-footer .admin-pair-stores {
+      .admin-nav-group {
         display: none;
       }
 
@@ -106,11 +141,6 @@
 
       .admin-sidebar-footer {
         @apply px-0;
-      }
-
-      /* The rail has no project list, so it keeps the projects link. */
-      .admin-navigation .admin-nav-projects-link {
-        display: flex;
       }
     }
   }
@@ -142,7 +172,7 @@
 
   .admin-navigation {
     @apply fixed inset-x-0 bottom-0 z-20 flex min-h-12 items-center border-t px-2 py-1.5;
-    @apply md:static md:min-h-0 md:flex-1 md:flex-col md:items-stretch md:border-t-0 md:p-2;
+    @apply md:static md:min-h-0 md:flex-1 md:flex-col md:items-stretch md:gap-1 md:border-t-0 md:p-2;
     background: var(--sidebar);
     border-color: var(--sidebar-border);
     padding-bottom: calc(0.375rem + env(safe-area-inset-bottom));
@@ -172,21 +202,11 @@
     @apply sr-only truncate md:not-sr-only;
   }
 
-  /* Settings sits at the bottom of the sidebar, below the app store links.
+  /* Settings sits at the bottom of the sidebar.
      On narrow screens it joins the bottom bar. */
   .admin-sidebar-footer {
     @apply contents md:-mx-2 md:grid md:shrink-0 md:gap-2 md:border-t md:px-2 md:pt-2;
     border-color: var(--sidebar-border);
-  }
-
-  .admin-sidebar-footer .admin-pair-stores {
-    @apply hidden md:grid;
-  }
-
-  /* The expanded sidebar lists projects, so its projects link would repeat
-     them. */
-  .admin-navigation:has(.admin-nav-projects) .admin-nav-projects-link {
-    @apply md:hidden;
   }
 
   .admin-nav-link svg,
@@ -198,8 +218,12 @@
   }
 
   .admin-nav-link:hover,
-  .admin-nav-link[aria-current="page"],
   .admin-sidebar-button:hover {
+    background: color-mix(in srgb, var(--sidebar-accent) 50%, var(--sidebar));
+    color: var(--foreground);
+  }
+
+  .admin-nav-link[aria-current="page"] {
     background: var(--sidebar-accent);
     color: var(--sidebar-accent-foreground);
   }
@@ -217,7 +241,7 @@
   }
 
   .admin-pair-stores {
-    @apply grid grid-cols-2 gap-1.5 pt-0.5;
+    @apply grid w-full max-w-60 grid-cols-2 gap-2 pt-2;
   }
 
   .admin-pair-store-badge {
@@ -230,7 +254,7 @@
   }
 
   .page-content {
-    @apply mx-auto grid w-full max-w-7xl content-start gap-5 py-5 sm:gap-6 sm:py-6;
+    @apply grid w-full min-w-0 grid-cols-1 content-start gap-5 py-5 sm:gap-6 sm:py-6;
   }
 
   .admin-skip-link {
@@ -256,12 +280,18 @@
     @apply px-1 text-sm font-medium text-muted-foreground;
   }
 
-  .settings-row-text {
-    @apply grid min-w-0 gap-0.5;
+  @container (min-width: 54rem) {
+    .settings-group {
+      grid-template-columns: 10rem minmax(0, 1fr);
+      column-gap: 1.5rem;
+    }
+
+    .settings-group-title { @apply px-0 pt-4 text-foreground; }
+    .settings-group > :not(.settings-group-title) { grid-column: 2; }
   }
 
-  .settings-row-control {
-    @apply grid w-full gap-1.5 lg:w-80 lg:shrink-0;
+  .settings-row-text {
+    @apply grid min-w-0 gap-0.5;
   }
 
   .settings-list:has(.settings-row-link) {
@@ -460,6 +490,54 @@
   }
 
   /* Connected devices */
+  .device-grid {
+    @apply grid min-w-0 items-start gap-4;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  }
+
+  @container (min-width: 72rem) {
+    .device-grid {
+      @apply gap-5;
+      grid-template-columns: repeat(auto-fill, minmax(16.5rem, 1fr));
+    }
+    .device-grid .device-card { @apply gap-4 p-5; }
+    .device-grid .device-mockup { @apply h-32; }
+  }
+
+  .device-card {
+    @apply min-w-0 rounded-xl border border-border bg-card transition-colors hover:border-input;
+    @apply grid gap-3 p-4 focus-visible:outline-2 focus-visible:outline-ring;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .device-mockup {
+    @apply mx-auto h-28 max-w-full text-muted-foreground;
+  }
+
+  .device-facts {
+    @apply grid gap-3 border-y border-border py-4 text-sm;
+  }
+
+  .device-facts > div {
+    @apply grid grid-cols-[auto_minmax(0,1fr)] gap-3;
+  }
+
+  .device-facts dt { @apply text-muted-foreground; }
+  .device-facts dd { @apply text-right wrap-anywhere; }
+
+  #pair-dialog .device-pairing {
+    @apply justify-center bg-transparent p-0;
+  }
+
+  @container (max-width: 32rem) {
+    .admin-page-header:has([data-dialog-open="pair-dialog"]) {
+      @apply relative h-21 pb-9;
+    }
+    .admin-page-header:has([data-dialog-open="pair-dialog"]) .header-tabs {
+      @apply absolute bottom-1;
+    }
+  }
+
   .device-status-dot {
     @apply inline-block size-2 shrink-0 rounded-full;
     background: var(--muted-foreground);
@@ -481,9 +559,26 @@
   /* The links and settings stay in place; the sessions below them scroll.
      The negative margin lets row outlines and hover fills reach the edges. */
   .admin-nav-scroll {
-    @apply hidden md:-mx-2 md:mt-3 md:flex md:min-h-0 md:flex-1 md:flex-col md:gap-4 md:overflow-y-auto md:overscroll-contain md:border-t md:px-2 md:pt-2;
+    @apply hidden md:-mx-2 md:mt-3 md:flex md:min-h-0 md:flex-1 md:flex-col md:gap-4 md:overflow-hidden md:border-t md:px-2 md:pt-2;
     border-color: var(--sidebar-border);
   }
+
+  .admin-nav-projects {
+    @apply min-h-0 shrink-0;
+    max-height: 40%;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .admin-nav-projects ul,
+  .admin-nav-history {
+    @apply min-h-0 overflow-y-auto overscroll-contain;
+  }
+
+  .admin-nav-history {
+    @apply flex flex-1 flex-col gap-4;
+  }
+
+  .admin-nav-history .admin-nav-group { @apply shrink-0; }
 
   .admin-nav-group[hidden] {
     display: none;
@@ -542,7 +637,7 @@
   }
 
   .admin-nav-empty {
-    @apply grid justify-items-center gap-2 rounded-xl bg-muted/60 px-3 py-5 text-center text-sm text-muted-foreground;
+    @apply mx-1 rounded-lg border border-dashed border-sidebar-border bg-muted/25 px-3 py-4 text-center text-sm text-muted-foreground;
   }
 
   .admin-nav-row {
@@ -706,10 +801,6 @@
     stroke-width: 1.8;
     stroke-linecap: round;
     stroke-linejoin: round;
-  }
-
-  .page-content:has(> .projects-page) {
-    @apply max-w-[96rem];
   }
 
   main:has(> .admin-page-header) {
@@ -967,7 +1058,7 @@
   }
 
   .page-content:has(> .session-page) {
-    @apply flex min-h-0 max-w-none flex-1 flex-col;
+    @apply flex min-h-0 flex-1 flex-col;
   }
 
   /* The transcript scrolls right up to the header, so the page adds no
@@ -977,21 +1068,20 @@
   }
 
   .session-page {
-    @apply mx-auto flex min-h-0 w-full max-w-6xl min-w-0 flex-1 flex-col gap-4;
+    @apply flex min-h-0 w-full min-w-0 flex-1 flex-col gap-4;
   }
 
   .session-page:not(:has(> .chat, > .chat-workspace, > .changes, > .terminal)) {
     @apply overflow-y-auto;
   }
 
-  /* The chat workspace runs edge to edge; the transcript pads itself. */
-  .page-content:has(> .session-page > .chat-workspace) {
-    @apply py-0;
-    padding-inline: 0 !important;
+  /* Split panes own their padding so the panels can meet the sidebar. */
+  .page-content:has(> .session-page > :is(.chat-workspace, .changes, .terminal)) {
+    @apply p-0;
   }
 
-  .session-page:has(> .chat-workspace) {
-    @apply max-w-none gap-0;
+  .session-page:has(> :is(.chat-workspace, .changes, .terminal)) {
+    @apply gap-0;
   }
 
   .chat-workspace {
@@ -999,11 +1089,11 @@
   }
 
   .chat-workspace > .chat {
-    @apply min-h-0 min-w-0 flex-1 px-4 pb-6 sm:px-6 lg:px-8;
+    @apply min-h-0 min-w-0 flex-1 pb-6;
   }
 
   .session-workspace-main {
-    @apply min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8;
+    @apply min-h-0 min-w-0 flex-1 overflow-y-auto py-6;
   }
 
   /* Header star button: pins or unpins the session under its project in the
@@ -1120,15 +1210,6 @@
   /* Session changes: the changed files in a column flush with the app's
      sidebar, the diffs beside them. On large screens the panel fills the
      window under the header and the list and the diffs scroll apart. */
-  .page-content:has(> .session-page > .changes) {
-    @apply py-0;
-    padding-inline: 0 !important;
-  }
-
-  .session-page:has(> .changes) {
-    @apply max-w-none gap-0;
-  }
-
   .changes {
     @apply flex min-h-0 flex-1 flex-col lg:flex-row;
   }
@@ -1490,15 +1571,6 @@
 
   /* Session terminal: shell tabs over the active shell, filling the window
      under the header, flush with the sidebar like the Changes tab. */
-  .page-content:has(> .session-page > .terminal) {
-    @apply py-0;
-    padding-inline: 0 !important;
-  }
-
-  .session-page:has(> .terminal) {
-    @apply max-w-none gap-0;
-  }
-
   .terminal {
     @apply relative flex min-h-0 flex-1 flex-col;
     background: var(--background);
@@ -1778,7 +1850,7 @@
      scroll instead of being cut off. Each fade is no taller than the padding
      at its end, so nothing is faded while the log rests at that end. */
   .chat-log {
-    @apply min-h-0 flex-1 overflow-y-auto px-1 py-8 sm:px-2;
+    @apply min-h-0 flex-1 overflow-y-auto py-8;
     overscroll-behavior: contain;
     mask-image: linear-gradient(to bottom, transparent, black 2rem, black calc(100% - 2rem), transparent);
     /* The log still scrolls by wheel, touch and keyboard, without a bar. */
@@ -1790,7 +1862,7 @@
   }
 
   .chat-items {
-    @apply mx-auto grid max-w-5xl min-w-0 gap-4;
+    @apply grid min-w-0 grid-cols-1 gap-4;
   }
 
   .chat-empty {
@@ -1806,7 +1878,7 @@
   }
 
   .chat-skeleton-group {
-    @apply mx-auto grid w-full max-w-2xl gap-5;
+    @apply grid w-full min-w-0 gap-5;
   }
 
   .chat-skeleton-bubble {
@@ -2178,7 +2250,7 @@
   }
 
   .chat-working {
-    @apply mx-auto mt-4 flex max-w-5xl items-center gap-2 text-sm text-muted-foreground;
+    @apply mt-4 flex min-w-0 items-center gap-2 text-sm text-muted-foreground;
   }
 
   /* Clears the read-only note, which is taller where it shows the QR code. */
@@ -2256,7 +2328,7 @@
   }
 
   .chat-composer {
-    @apply mx-auto grid w-full max-w-5xl shrink-0 gap-2 pt-2;
+    @apply grid w-full min-w-0 shrink-0 gap-2 pt-2;
   }
 
   /* The pill: message box on top, settings and send inside along the bottom. */
@@ -2581,7 +2653,9 @@
   }
 
   .kpi-grid {
-    @apply grid gap-3 sm:grid-cols-2 xl:grid-cols-4;
+    @apply grid gap-3;
+    @container (min-width: 32rem) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    @container (min-width: 60rem) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   }
 
   .kpi {
@@ -2657,7 +2731,16 @@
   }
 
   .monitor-grid {
-    @apply grid gap-3 lg:grid-cols-2;
+    @apply grid min-w-0 gap-3;
+    @container (min-width: 48rem) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
+  @container (min-width: 72rem) {
+    .monitor-grid, .kpi-grid { @apply gap-5; }
+    .monitor .chart-plot { height: clamp(15rem, 20cqi, 18rem); }
+    .projects-page :is(.repository-line, .session-line) { @apply gap-5 px-4; }
+    .projects-page .session-columns { grid-template-columns: minmax(0, 1fr) 30% 8rem; }
+    .projects-page .repository-line { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) 7rem 2rem; }
   }
 
   .chart-card {

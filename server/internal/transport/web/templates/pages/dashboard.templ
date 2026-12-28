@@ -49,12 +49,6 @@ func dashboardLink(path, status string, page int) string {
 	return path + "?" + q.Encode()
 }
 
-// welcoming reports whether the dashboard shows the pairing screen, which it
-// does until the first session starts.
-func welcoming(v DashboardView) bool {
-	return v.Available && len(v.Filters) > 0 && v.Filters[0].Count == 0
-}
-
 func greeting(name string) string {
 	if name == "" {
 		return "Welcome back"
@@ -72,85 +66,97 @@ templ Dashboard(v DashboardView) {
 				</div>
 				@DashboardContent(v)
 				@components.PairDevice("dashboard")
-				if welcoming(v) {
-					@welcomeShowcase()
-					@welcomeSteps()
-				}
 			</div>
 		</div>
-		<script src="/web/assets/gsap.min.js" defer></script>
 		<script src="/web/assets/dashboard.js" defer></script>
 	}
 }
 
 templ DashboardContent(v DashboardView) {
+	{{ hasSessions := len(v.Filters) > 0 && v.Filters[0].Count > 0 }}
 	<div id="dash-content" hx-get={ dashboardLink("/web/partials/dashboard", v.Status, v.Page) } hx-trigger="dashboard-refresh" hx-swap="outerHTML">
-		if welcoming(v) {
-			<div class="dash-welcome">
-				<h2>Connect your <span>first device</span></h2>
-				<p class="dash-scan">Scan with the Mobius app to pair your phone.</p>
-				<p class="dash-pair-error">Pairing code unavailable. <a href="/web/">Try again</a></p>
-			</div>
-		} else {
-			<section>
+		<section class="dash-sessions">
+			<header>
+				<h3>Recent sessions</h3>
+				if hasSessions {
+					<a href="/web/projects">View all →</a>
+				}
+			</header>
+			if hasSessions {
+				<nav class="dash-stats" aria-label="Filter sessions by sandbox status">
+					for _, f := range v.Filters {
+						<a
+							href={ dashboardLink("/web/", f.Key, 1) }
+							if f.Key == v.Status {
+								aria-current="page"
+							}
+						>
+							{ f.Label }
+							<strong>{ strconv.Itoa(f.Count) }</strong>
+						</a>
+					}
+				</nav>
+			}
+			if !v.Available {
+				<p>Session data is unavailable.</p>
+			} else if !hasSessions {
+				<div class="dash-empty">
+					<svg viewBox="0 0 48 40" aria-hidden="true">
+						<rect x="5" y="4" width="38" height="30" rx="5"></rect>
+						<path d="M5 12h38M11 8h.1M15 8h.1M19 8h.1"></path>
+						<path class="dash-empty-detail" d="m14 19 5 4-5 4m10 0h9"></path>
+					</svg>
+					<strong>No sessions yet</strong>
+					<p>Choose a project in the Mobius app to start a session.</p>
+				</div>
+			} else if len(v.Rows) == 0 {
+				<p>No matching sessions. <a href="/web/">Show all sessions</a></p>
+			}
+			for _, row := range v.Rows {
+				<a class="dash-row" href={ row.Href }>
+					<div class="min-w-0">
+						<strong class="block truncate">{ row.Title }</strong>
+						<div class="truncate text-xs text-muted-foreground">
+							{ row.Project }
+							if row.PRNumber > 0 {
+								{ fmt.Sprintf(" · PR #%d", row.PRNumber) }
+							}
+						</div>
+					</div>
+					<span data-state={ row.Status }><i></i>{ row.StatusLabel }</span>
+					<time datetime={ row.ActivityTime }>{ row.Activity }</time>
+				</a>
+			}
+			if hasSessions && (v.Page > 1 || v.More) {
+				<footer>
+					if v.Page > 1 {
+						<a href={ dashboardLink("/web/", v.Status, v.Page-1) }>← Newer</a>
+					}
+					if v.More {
+						<a class="ml-auto" href={ dashboardLink("/web/", v.Status, v.Page+1) }>Older →</a>
+					}
+				</footer>
+			}
+		</section>
+		if v.Available {
+			<section class="dash-projects">
 				<header>
-					<h3>Recent sessions</h3>
-					if v.Available {
-						<a href="/web/projects">View all →</a>
+					<h3>Projects</h3>
+					if len(v.Projects) > 0 {
+						<a href="/web/projects?view=projects">View all →</a>
 					}
 				</header>
-				if v.Available {
-					<nav class="dash-stats" aria-label="Filter sessions by sandbox status">
-						for _, f := range v.Filters {
-							<a
-								href={ dashboardLink("/web/", f.Key, 1) }
-								if f.Key == v.Status {
-									aria-current="page"
-								}
-							>
-								{ f.Label }
-								<strong>{ strconv.Itoa(f.Count) }</strong>
-							</a>
-						}
-					</nav>
-				}
-				if !v.Available {
-					<p>Session data is unavailable.</p>
-				} else if len(v.Rows) == 0 {
-					<p>No matching sessions. <a href="/web/">Show all sessions</a></p>
-				}
-				for _, row := range v.Rows {
-					<a class="dash-row" href={ row.Href }>
-						<div class="min-w-0">
-							<strong class="block truncate">{ row.Title }</strong>
-							<div class="truncate text-xs text-muted-foreground">
-								{ row.Project }
-								if row.PRNumber > 0 {
-									{ fmt.Sprintf(" · PR #%d", row.PRNumber) }
-								}
-							</div>
-						</div>
-						<span data-state={ row.Status }><i></i>{ row.StatusLabel }</span>
-						<time datetime={ row.ActivityTime }>{ row.Activity }</time>
-					</a>
-				}
-				if v.Page > 1 || v.More {
-					<footer>
-						if v.Page > 1 {
-							<a href={ dashboardLink("/web/", v.Status, v.Page-1) }>← Newer</a>
-						}
-						if v.More {
-							<a class="ml-auto" href={ dashboardLink("/web/", v.Status, v.Page+1) }>Older →</a>
-						}
-					</footer>
-				}
-			</section>
-			if v.Available {
-				<section class="dash-projects">
-					<header><h3>Projects</h3><a href="/web/projects?view=projects">View all →</a></header>
-					if len(v.Projects) == 0 {
-						<p>Create a project in the Mobius app to get started.</p>
-					}
+				if len(v.Projects) == 0 {
+					<div class="dash-empty">
+						<svg viewBox="0 0 48 40" aria-hidden="true">
+							<path d="M5 29V9a4 4 0 0 1 4-4h11l5 5h14a4 4 0 0 1 4 4v15"></path>
+							<rect x="5" y="15" width="38" height="20" rx="4"></rect>
+							<path class="dash-empty-detail" d="M12 22h10"></path>
+						</svg>
+						<strong>No projects yet</strong>
+						<p>Manage access to private repositories in <a href="/web/settings/git">Git providers</a>.</p>
+					</div>
+				} else {
 					<div>
 						for _, p := range v.Projects {
 							<a href={ p.Href }>
@@ -163,64 +169,8 @@ templ DashboardContent(v DashboardView) {
 							</a>
 						}
 					</div>
-				</section>
-			}
+				}
+			</section>
 		}
 	</div>
-}
-
-// welcomeShowcase shows the app in two phone frames. The screenshots are
-// decorative, so screen readers skip them.
-templ welcomeShowcase() {
-	<div class="dash-showcase" aria-hidden="true">
-		<div class="dash-stage">
-			<svg class="dash-orbit" viewBox="0 0 200 200">
-				<circle cx="100" cy="100" r="98"></circle>
-				<circle cx="100" cy="100" r="74"></circle>
-				<circle cx="100" cy="100" r="50"></circle>
-				<circle class="dash-orbit-dot" cx="100" cy="2" r="2.2"></circle>
-				<circle class="dash-orbit-dot" cx="26" cy="100" r="1.8"></circle>
-			</svg>
-			@phone("dash-phone-back", "/web/assets/images/app-tasks.webp")
-			@phone("dash-phone-front", "/web/assets/images/app-monitoring.webp")
-		</div>
-	</div>
-}
-
-templ phone(class, src string) {
-	<div class={ "dash-phone", class }>
-		<div class="dash-phone-frame">
-			<div class="dash-phone-screen">
-				<div class="dash-phone-status">
-					<span>9:41</span>
-					<svg viewBox="0 0 54 12">
-						<path d="M1 8.5h2.2v2.5H1zM5 6.5h2.2V11H5zM9 4.5h2.2V11H9zM13 2h2.2v9H13z"></path>
-						<path d="M27 3.2a9.6 9.6 0 0 1 6.6 2.6l-1.3 1.3a7.7 7.7 0 0 0-10.6 0l-1.3-1.3A9.6 9.6 0 0 1 27 3.2Zm0 3.4a5.8 5.8 0 0 1 4.1 1.7L27 12.4l-4.1-4.1A5.8 5.8 0 0 1 27 6.6Z"></path>
-						<rect x="38.5" y="2" width="13" height="8" rx="2.4" fill="none" stroke="currentColor" stroke-width="1" opacity=".5"></rect>
-						<rect x="40" y="3.5" width="10" height="5" rx="1.2"></rect>
-						<path d="M52.6 4.8v2.4a1.3 1.3 0 0 0 0-2.4Z" opacity=".5"></path>
-					</svg>
-				</div>
-				<img src={ src } alt="" width="660" height="1381" decoding="async"/>
-			</div>
-		</div>
-	</div>
-}
-
-templ welcomeSteps() {
-	<ol class="dash-steps">
-		<li>
-			<span class="dash-step-number">1</span>
-			<h3>Get the app</h3>
-			@components.StoreLinks()
-		</li>
-		<li>
-			<span class="dash-step-number">2</span>
-			<h3>Scan the code</h3>
-		</li>
-		<li>
-			<span class="dash-step-number">3</span>
-			<h3>Start a session</h3>
-		</li>
-	</ol>
 }

@@ -1,37 +1,54 @@
-@layer utilities {
-  main:has(> .page-content > .dashboard) > .page-gutters {
-    @apply px-3 md:px-4;
-  }
-}
-
 @layer components {
-  .page-content:has(> .dashboard) {
-    @apply max-w-none py-3 md:py-4;
-  }
-
   .dashboard {
-    @apply w-full min-w-0 text-sm;
+    @apply min-w-0 text-sm;
     container-type: inline-size;
   }
 
-  .dash-layout {
-    display: grid;
+  .dash-layout, #dash-content {
+    @apply grid min-w-0 gap-5;
     grid-template-columns: minmax(0, 1fr);
-    row-gap: 1.25rem;
   }
 
-  /* Keep the QR outside the refreshed content while sharing its grid. */
-  #dash-content { display: contents; }
-  .dashboard .device-pairing { @apply w-full max-w-[27rem] gap-4 p-3; }
+  .dash-intro { grid-column: 1 / -1; }
 
-  @container (min-width: 52rem) {
-    .dash-layout:has(.dash-projects):has(.device-pairing) {
-      grid-template-columns: minmax(0, 1fr) 27rem;
-      column-gap: 1.75rem;
+  /* The pairing panel stays outside the polling region so scans are uninterrupted. */
+  @container (min-width: 50rem) {
+    .dash-layout:has(.pair-panel) {
+      grid-template-columns: minmax(0, 1fr) 20rem;
       align-items: start;
     }
-    .dash-intro, #dash-content > section:first-child { grid-column: 1 / -1; }
   }
+
+  #dash-content > section, .dashboard .pair-panel {
+    @apply min-w-0 rounded-2xl border border-border bg-card p-5;
+  }
+
+  @container (min-width: 68rem) {
+    .dash-layout, #dash-content { @apply gap-6; }
+    .dash-layout:has(.pair-panel) { grid-template-columns: minmax(0, 1fr) 23rem; }
+    #dash-content > section, .dashboard .pair-panel { @apply p-6; }
+    .dashboard .pair-panel { @apply gap-5; }
+    .dashboard .dash-empty { @apply min-h-36; }
+  }
+
+  #dash-content > section { container-type: inline-size; }
+
+  .dash-empty {
+    @apply grid min-h-32 content-center justify-items-center gap-1 py-3 text-center;
+  }
+
+  .dash-empty svg {
+    @apply mb-2 h-10 w-12 fill-secondary stroke-muted-foreground;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .dash-empty .dash-empty-detail { @apply fill-none stroke-foreground; }
+  .dash-empty strong { @apply font-medium; }
+  .dashboard .dash-empty p { @apply max-w-sm p-0 text-[.8125rem] text-balance; }
+  .dash-empty a { @apply underline decoration-input underline-offset-4; }
+
 
   .dashboard a:focus-visible {
     outline: 2px solid var(--primary);
@@ -57,7 +74,7 @@
   }
 
   .dash-stats {
-    @apply mt-1 flex flex-wrap gap-x-6 border-b border-border;
+    @apply mt-1 flex flex-wrap gap-x-4 border-b border-border;
   }
 
   .dash-stats a {
@@ -84,7 +101,7 @@
   }
 
   .dash-row time { @apply text-right tabular-nums; }
-  .dash-row:hover strong, .dash-projects > div a:hover { @apply text-primary; }
+  .dash-row:hover strong, .dash-projects > div:not(.dash-empty) a:hover { @apply text-primary; }
   .dashboard i {
     @apply mr-2 inline-block size-1.5 rounded-full bg-muted-foreground align-[.1rem];
   }
@@ -95,20 +112,19 @@
   .dashboard footer { @apply mt-2; }
   .dashboard p { @apply py-3 text-muted-foreground; }
   .dashboard p a { @apply text-primary; }
-  .dash-projects { container-type: inline-size; }
-  .dash-projects > div { @apply mt-1; }
-  .dash-projects > div a {
+  .dash-projects > div:not(.dash-empty) { @apply mt-1; }
+  .dash-projects > div:not(.dash-empty) a {
     @apply grid items-center gap-3 py-2 font-medium;
     grid-template-columns: auto minmax(0, 1fr) 6rem 5rem;
   }
-  .dash-projects > div a + a { @apply border-t border-border/60; }
-  .dash-projects svg { @apply size-7 rounded-lg bg-secondary p-1.5 text-muted-foreground; }
+  .dash-projects > div:not(.dash-empty) a + a { @apply border-t border-border/60; }
+  .dash-projects a svg { @apply size-7 rounded-lg bg-secondary p-1.5 text-muted-foreground; }
   .dash-projects a:hover svg { @apply text-primary; }
   .dash-project-count, .dash-project-time { @apply text-xs font-normal text-muted-foreground tabular-nums; }
   .dash-project-time { @apply text-right; }
 
   @container (max-width: 22rem) {
-    .dash-projects > div a { grid-template-columns: auto minmax(0, 1fr) auto; }
+    .dash-projects > div:not(.dash-empty) a { grid-template-columns: auto minmax(0, 1fr) auto; }
     .dash-project-time { display: none; }
   }
 
@@ -117,17 +133,18 @@
     .dash-intro { @apply flex-col items-start; }
     .dash-intro h2 { @apply text-2xl; }
     .dash-stats { @apply justify-between gap-x-2; }
-    .dash-stats a { @apply flex-col gap-0.5 text-xs; }
     .dash-row { grid-template-columns: minmax(0,1fr) auto; gap: .25rem; }
     .dash-row > div { grid-row: span 2; }
     .dash-row time { grid-column: 2; }
   }
 
+  @container (max-width: 28rem) {
+    .dash-stats a { @apply flex-col gap-0.5 text-xs; }
+  }
+
   @media (prefers-reduced-motion: no-preference) {
-    .dashboard:not(:has(.dash-welcome)) { animation: dash-enter .3s ease-out; }
     .dashboard a, .dash-row strong { transition: color .15s; }
   }
-  @keyframes dash-enter { from { opacity: 0; transform: translateY(3px); } }
 }
 
 /* The dashboard's pairing panel shows only the QR code. Connect manually
@@ -137,14 +154,13 @@
     display: grid;
     justify-items: center;
     gap: .875rem;
-    padding: 1rem;
-    border: 1px solid var(--border);
-    border-radius: 1.25rem;
-    background: var(--card);
+    grid-template-columns: minmax(0, 1fr);
+    text-align: center;
   }
 
+  .dashboard .pair-intro p { @apply pt-1 pb-0 text-sm; }
   .pair-panel .admin-pair-qr-frame {
-    width: 10rem;
+    width: min(100%, 12rem);
     height: auto;
     aspect-ratio: 1;
     padding: .75rem;
@@ -227,233 +243,5 @@
     stroke-width: 2.2;
     stroke-linecap: round;
     stroke-linejoin: round;
-  }
-}
-
-/* The pairing view fills the workspace between the navigation bars. */
-@layer utilities {
-  main:has(.dash-welcome) > .page-content.page-gutters { padding: 0; }
-}
-
-@layer components {
-  .dash-pair-error, .dash-showcase, .dash-steps { display: none; }
-  .dash-layout:not(:has(.device-pairing)) .dash-pair-error { display: block; }
-  /* The setup steps link to the app stores, so the sidebar doesn't. */
-  .admin-shell:has(.dash-welcome) .admin-sidebar-footer .admin-pair-stores,
-  .dash-layout:has(.dash-welcome) .dash-intro { display: none; }
-
-  .dash-layout:has(.dash-welcome) {
-    min-height: calc(100dvh - 3rem);
-    isolation: isolate;
-    position: relative;
-    overflow: hidden;
-    grid-template-areas: "welcome" "pair" "steps";
-    align-content: center;
-    justify-items: center;
-    row-gap: 1.75rem;
-    padding: 2.5rem clamp(1rem, 4cqw, 3rem) 3rem;
-    text-align: center;
-    background: var(--background);
-  }
-  .dash-welcome { grid-area: welcome; max-width: 36rem; }
-  .dash-layout:has(.dash-welcome) .device-pairing { grid-area: pair; width: min(100%, 35rem); max-width: none; }
-  .dash-showcase { grid-area: showcase; }
-  .dash-steps { grid-area: steps; }
-
-  .dash-welcome h2 {
-    font-size: clamp(2.25rem, 5cqw, 4rem);
-    font-weight: 650;
-    letter-spacing: -.05em;
-    line-height: 1.02;
-    text-wrap: balance;
-  }
-
-  .dash-welcome h2 span {
-    color: var(--primary);
-    white-space: nowrap;
-  }
-
-  .dashboard .dash-welcome p {
-    padding: 1rem 0 0;
-    font-size: clamp(.9375rem, 1.4cqw, 1.0625rem);
-    line-height: 1.55;
-    color: var(--muted-foreground);
-    text-wrap: pretty;
-  }
-
-  /* On the pairing screen the panel sits on the page, without a card. */
-  .dash-layout:has(.dash-welcome) .pair-panel {
-    padding: 0;
-    border: 0;
-    background: none;
-  }
-  .dash-layout:has(.dash-welcome) .admin-pair-qr-frame {
-    width: clamp(10rem, 24dvh, 13rem);
-  }
-
-  /* Setup steps: a compact numbered row, no cards. */
-  .dash-layout:has(.dash-welcome) .dash-steps {
-    display: grid;
-    gap: 1rem;
-    width: min(100%, 35rem);
-    text-align: left;
-  }
-  .dash-steps li {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-content: start;
-    column-gap: .625rem;
-  }
-  .dash-steps li > :not(.dash-step-number) { grid-column: 2; }
-  .dash-step-number {
-    grid-row: span 2;
-    display: grid;
-    place-items: center;
-    width: 1.375rem;
-    height: 1.375rem;
-    margin-top: .0625rem;
-    border-radius: 999px;
-    font-size: .75rem;
-    font-weight: 700;
-    color: var(--primary-foreground);
-    background: var(--primary);
-  }
-  .dashboard .dash-steps h3 { font-size: .875rem; line-height: 1.5rem; }
-  .dashboard .dash-steps p { padding: 0; font-size: .8125rem; line-height: 1.45; }
-  .dash-steps .admin-pair-stores { width: min(100%, 14rem); margin-top: .375rem; }
-
-  /* App showcase: two phones over slow orbit rings. dashboard.js adds the
-     entrance, float and pointer tilt. */
-  .dash-showcase {
-    position: relative;
-    width: 28em;
-    height: 37em;
-    font-size: clamp(10px, min(1.2cqw, 1.5dvh), 16px);
-    perspective: 1400px;
-  }
-  .dash-stage { position: absolute; inset: 0; }
-  .dash-orbit {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 44em;
-    translate: -50% -50%;
-    overflow: visible;
-    fill: none;
-    stroke: color-mix(in srgb, var(--primary) 16%, transparent);
-    stroke-width: .3;
-    pointer-events: none;
-  }
-  .dash-orbit .dash-orbit-dot { fill: var(--primary); stroke: none; }
-
-  .dash-phone { position: absolute; top: 0; width: 17em; aspect-ratio: 9 / 19.5; }
-  .dash-phone-back { left: 0; top: 3em; rotate: -9deg; scale: .88; }
-  .dash-phone-front { right: 0; rotate: 3deg; }
-  .dash-phone-frame {
-    position: relative;
-    height: 100%;
-    padding: .55em;
-    border-radius: 2.7em;
-    background: #1d140e;
-    box-shadow:
-      inset 0 0 0 1px #4a3426,
-      inset 0 0 0 .3em #0b0907,
-      0 2.5em 5em -1.5em #000;
-  }
-  .dash-phone-back .dash-phone-frame { filter: brightness(.62) saturate(.9); }
-  /* Volume and power buttons */
-  .dash-phone-frame::before, .dash-phone-frame::after {
-    content: "";
-    position: absolute;
-    width: .2em;
-    border-radius: .2em;
-    background: #3a2a20;
-  }
-  .dash-phone-frame::before { left: -.18em; top: 7em; height: 2.6em; box-shadow: 0 3.6em #3a2a20; }
-  .dash-phone-frame::after { right: -.18em; top: 9em; height: 4em; }
-
-  .dash-phone-screen {
-    position: relative;
-    height: 100%;
-    overflow: hidden;
-    border-radius: 2.15em;
-    background: #0b0907;
-  }
-  /* Dynamic Island */
-  .dash-phone-screen::before {
-    content: "";
-    position: absolute;
-    z-index: 2;
-    top: .55em;
-    left: 50%;
-    width: 5.2em;
-    height: 1.5em;
-    translate: -50% 0;
-    border-radius: 1em;
-    background: #000;
-  }
-  .dash-phone-status {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    height: 2.6em;
-    padding: 0 1.5em 0 1.9em;
-    color: var(--foreground);
-  }
-  .dash-phone-status span { font-size: .8em; font-weight: 600; letter-spacing: -.01em; }
-  .dash-phone-status svg { width: 3.6em; fill: currentColor; }
-  .dash-phone-screen img {
-    display: block;
-    width: 100%;
-    height: calc(100% - 2.6em);
-    object-fit: cover;
-    object-position: top;
-  }
-
-  /* Wide: copy and pairing on the left, the app on the right, then steps. */
-  @container (min-width: 60rem) {
-    .dash-layout:has(.dash-welcome) {
-      grid-template-columns: minmax(0, 34rem) minmax(0, 30rem);
-      grid-template-areas: "welcome showcase" "pair showcase" "steps steps";
-      justify-content: center;
-      justify-items: stretch;
-      column-gap: clamp(2.5rem, 6cqw, 6rem);
-      row-gap: 1.5rem;
-      text-align: left;
-    }
-    .dash-welcome { align-self: end; }
-    .dash-layout:has(.dash-welcome) .device-pairing { align-self: start; justify-items: start; }
-    .dash-layout:has(.dash-welcome) .pair-manual { justify-items: start; }
-    .dash-layout:has(.dash-welcome) .dash-showcase { display: block; align-self: center; justify-self: center; }
-    .dash-layout:has(.dash-welcome) .dash-steps {
-      width: 100%;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 2rem;
-      padding-top: 1.5rem;
-      border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-    }
-  }
-
-  /* Short screens: tighter rhythm. */
-  @media (height < 56rem) {
-    .dash-layout:has(.dash-welcome) { row-gap: 1.125rem; padding-block: 1.5rem 1.75rem; }
-    .dash-welcome h2 { font-size: clamp(2rem, 4.2cqw, 3.25rem); }
-    .dashboard .dash-welcome p { padding-top: .625rem; }
-    .dash-layout:has(.dash-welcome) .dash-steps { padding-top: 1.125rem; }
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .pair-refresh button svg { transition: rotate .5s cubic-bezier(.3, 1.4, .5, 1); }
-    .pair-refresh button:hover svg { rotate: 180deg; }
-    .pair-manual summary { transition: border-color .2s; }
-    .pair-manual summary svg { transition: rotate .25s ease; }
-  }
-
-  @media (width < 48rem) {
-    .dash-layout:has(.dash-welcome) {
-      min-height: calc(100dvh - 9.5rem - env(safe-area-inset-bottom));
-      padding-block: 1.5rem 2.5rem;
-      row-gap: 1.25rem;
-    }
   }
 }

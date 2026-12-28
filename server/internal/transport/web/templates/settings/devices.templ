@@ -2,22 +2,19 @@ package settings
 
 import (
 	"fmt"
-	"strconv"
 
 	"github.com/soumajitgh/mobius/server/internal/transport/web/templates/components"
 )
 
-// DevicesView holds the connected devices page state, summary counts, and cards.
+// DevicesView holds the connected devices page state and cards.
 type DevicesView struct {
-	Filter      string
-	Notice      string
-	Error       string
-	PartialURL  string
-	TotalCount  int
-	ActiveCount int
-	MobileCount int
-	WebCount    int
-	Devices     []DeviceCard
+	Filter     string
+	Notice     string
+	Error      string
+	PartialURL string
+	ReturnURL  string
+	OpenDialog string
+	Devices    []DeviceCard
 }
 
 // DeviceCard represents one connected device or browser session card.
@@ -49,14 +46,26 @@ type DeviceCard struct {
 }
 
 templ DevicesPage(view DevicesView) {
-	@components.AdminHeaderLayout("Devices", "devices", deviceFilterTabs(view), nil) {
+	@components.AdminHeaderLayout("Connections", "devices", deviceFilterTabs(view), pairDeviceAction(view.Filter)) {
+		<script src="/web/assets/dialog.js" defer></script>
 		<script src="/web/assets/devices.js" defer></script>
-		<div class="settings-content">
+		@DevicesContent(view)
+		@components.SettingsDialog("pair-dialog", "Pair a device", view.ReturnURL, view.OpenDialog == "pair-dialog") {
 			@components.PairDevice("devices")
-			@DevicesContent(view)
-		</div>
+		}
 		@renameDeviceDialog(view.Filter)
 	}
+}
+
+func deviceDialogURL(filter, dialog string) string {
+	return "/web/devices?filter=" + filter + "&dialog=" + dialog
+}
+
+templ pairDeviceAction(filter string) {
+	<a class="btn" data-size="sm" href={ templ.SafeURL(deviceDialogURL(filter, "pair-dialog")) } aria-haspopup="dialog" data-dialog-open="pair-dialog">
+		<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 4v16M4 12h16"></path></svg>
+		Pair a device
+	</a>
 }
 
 templ deviceFilterTabs(view DevicesView) {
@@ -82,36 +91,17 @@ templ deviceFilterTabs(view DevicesView) {
 	</nav>
 }
 
-// DevicesContent is the live-polled region containing the summary line,
-// status notices, and connected device cards.
+// DevicesContent refreshes the filtered list independently of the pairing code.
 templ DevicesContent(view DevicesView) {
 	<section
 		id="devices-content"
-		class="settings-section"
+		class="grid min-w-0 gap-3"
 		aria-label="Connected devices"
 		hx-get={ view.PartialURL }
 		hx-trigger="every 10s"
 		hx-swap="outerHTML"
 		data-devices-poll
 	>
-		<dl class="monitor-meta" aria-label="Device summary">
-			<div>
-				<dt>Connected</dt>
-				<dd class="font-mono tabular-nums">{ strconv.Itoa(view.TotalCount) }</dd>
-			</div>
-			<div>
-				<dt>Active</dt>
-				<dd class="font-mono tabular-nums">{ strconv.Itoa(view.ActiveCount) }</dd>
-			</div>
-			<div>
-				<dt>Mobile</dt>
-				<dd class="font-mono tabular-nums">{ strconv.Itoa(view.MobileCount) }</dd>
-			</div>
-			<div>
-				<dt>Web</dt>
-				<dd class="font-mono tabular-nums">{ strconv.Itoa(view.WebCount) }</dd>
-			</div>
-		</dl>
 		if view.Error != "" {
 			<p class="rounded-md border border-destructive/50 px-4 py-3 text-sm text-destructive" role="alert">{ view.Error }</p>
 		}
@@ -122,7 +112,7 @@ templ DevicesContent(view DevicesView) {
 			<div class="settings-empty">
 				if view.Filter == "mobile" {
 					<h2 class="text-sm font-medium">No mobile devices paired</h2>
-					<p class="text-sm text-muted-foreground">Scan the pairing QR code from the Mobius mobile app to connect a phone.</p>
+					<p class="text-sm text-muted-foreground">Select Pair a device to show the QR code.</p>
 				} else if view.Filter == "web" {
 					<h2 class="text-sm font-medium">No web sessions</h2>
 					<p class="text-sm text-muted-foreground">Browser sessions signed in to this dashboard appear here.</p>
@@ -132,40 +122,74 @@ templ DevicesContent(view DevicesView) {
 				}
 			</div>
 		} else {
-			<ul class="grid gap-4" aria-label="Connected devices">
+			<ul class="device-grid" aria-label="Connected devices">
 				for _, d := range view.Devices {
-					@deviceCard(d, view.Filter)
+					@deviceCard(d, view)
 				}
 			</ul>
 		}
 	</section>
 }
 
-templ deviceCard(d DeviceCard, filter string) {
-	<li class="git-connection" data-device-id={ d.ID }>
-		<header class="git-connection-header">
-			<div class="flex min-w-0 items-center gap-3">
-				<span class="llm-logo llm-logo-tile" aria-hidden="true">
-					@deviceKindIcon(d.Kind)
+templ deviceCard(d DeviceCard, view DevicesView) {
+	{{ dialogID := "device-" + d.ID }}
+	<li class="min-w-0" data-device-id={ d.ID }>
+		<a class="device-card" href={ templ.SafeURL(deviceDialogURL(view.Filter, dialogID)) } aria-haspopup="dialog" data-dialog-open={ dialogID }>
+			<span class="flex items-center justify-between text-xs text-muted-foreground">
+				{ d.KindLabel }
+				if d.Current {
+					<span class="font-medium text-foreground">This device</span>
+				}
+			</span>
+			@deviceMockup(d.Kind)
+			<span class="flex items-center justify-between gap-3">
+				<span class="min-w-0">
+					<span class="block truncate text-sm font-semibold" title={ d.Name }>{ d.Name }</span>
+					<span class="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground" title={ d.LastSeenExact }>
+						<span class="device-status-dot" data-status={ d.Status } aria-hidden="true"></span>
+						{ d.LastSeen }
+					</span>
 				</span>
-				<div class="min-w-0">
-					<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-						<h3 class="truncate text-sm font-semibold">{ d.Name }</h3>
-						if d.Current {
-							<span class="badge" data-variant="outline">This device</span>
-						}
-						if d.ActiveStreams > 0 {
-							<span class="badge" data-variant="secondary">Live stream</span>
-						} else {
-							<span class="badge" data-variant="secondary">{ d.StatusLabel }</span>
-						}
-					</div>
-					<p class="mt-0.5 truncate text-xs text-muted-foreground" title={ d.UserAgent }>
-						{ d.KindLabel } · { d.ClientSummary }
-					</p>
+				<svg class="size-4 shrink-0 text-muted-foreground" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>
+			</span>
+		</a>
+		@components.SettingsDialog(dialogID, d.Name, view.ReturnURL, view.OpenDialog == dialogID) {
+			<dl class="device-facts">
+				<div>
+					<dt>Client</dt>
+					<dd title={ d.UserAgent }>{ d.KindLabel } · { d.ClientSummary }</dd>
 				</div>
-			</div>
-			<div class="flex flex-wrap items-center gap-2">
+				<div>
+					<dt>Status</dt>
+					<dd>{ d.StatusLabel }</dd>
+				</div>
+				<div>
+					<dt>IP address</dt>
+					<dd class="font-mono">{ d.IPAddress }</dd>
+				</div>
+				<div>
+					<dt>Last event</dt>
+					<dd class="font-mono">
+						{ d.LastAction }
+						if d.RequestCount > 0 {
+							<span class="font-sans text-xs text-muted-foreground">· { formatRequestCount(d.RequestCount) }</span>
+						}
+					</dd>
+				</div>
+				<div>
+					<dt>Connected</dt>
+					<dd title={ d.PairedExact }>{ d.PairedAgo }</dd>
+				</div>
+				<div>
+					<dt>Expires</dt>
+					<dd title={ d.ExpiresExact }>{ d.ExpiresIn }</dd>
+				</div>
+				<div>
+					<dt>Session</dt>
+					<dd class="font-mono text-muted-foreground" title={ d.ID }>{ d.ShortID }</dd>
+				</div>
+			</dl>
+			<div class="flex flex-wrap justify-end gap-2">
 				<button
 					type="button"
 					class="btn"
@@ -185,7 +209,7 @@ templ deviceCard(d DeviceCard, filter string) {
 					hx-swap="outerHTML"
 					data-confirm={ unpairConfirmText(d) }
 				>
-					<input type="hidden" name="filter" value={ filter }/>
+					<input type="hidden" name="filter" value={ view.Filter }/>
 					<button type="submit" class="btn danger-zone-button" data-variant="outline" data-size="sm">
 						if d.Current {
 							Sign out
@@ -195,62 +219,41 @@ templ deviceCard(d DeviceCard, filter string) {
 					</button>
 				</form>
 			</div>
-		</header>
-		<dl class="git-connection-details">
-			<div>
-				<dt>Activity</dt>
-				<dd class="flex items-center gap-1.5" title={ d.LastSeenExact }>
-					<span class="device-status-dot" data-status={ d.Status } aria-hidden="true"></span>
-					<span>{ d.LastSeen }</span>
-				</dd>
-			</div>
-			<div>
-				<dt>IP address</dt>
-				<dd class="font-mono">{ d.IPAddress }</dd>
-			</div>
-			<div>
-				<dt>Last event</dt>
-				<dd class="truncate font-mono" title={ d.LastAction }>
-					{ d.LastAction }
-					if d.RequestCount > 0 {
-						<span class="font-sans text-xs text-muted-foreground">· { formatRequestCount(d.RequestCount) }</span>
-					}
-				</dd>
-			</div>
-			<div>
-				<dt>Connected</dt>
-				<dd title={ d.PairedExact }>{ d.PairedAgo }</dd>
-			</div>
-			<div>
-				<dt>Expires</dt>
-				<dd title={ d.ExpiresExact }>{ d.ExpiresIn }</dd>
-			</div>
-			<div>
-				<dt>Session</dt>
-				<dd class="font-mono text-muted-foreground" title={ d.ID }>{ d.ShortID }</dd>
-			</div>
-		</dl>
+		}
 	</li>
 }
 
-templ deviceKindIcon(kind string) {
-	switch kind {
-		case "mobile":
-			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-				<rect x="7" y="2.5" width="10" height="19" rx="2.5"></rect>
-				<path d="M10.5 18h3"></path>
-			</svg>
-		case "web":
-			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-				<rect x="3" y="4" width="18" height="13" rx="2"></rect>
-				<path d="M8 20h8M12 17v3"></path>
-			</svg>
-		default:
-			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-				<rect x="3" y="4" width="18" height="16" rx="2.5"></rect>
-				<path d="m7.5 9.5 3 2.5-3 2.5M12.5 14.5h4"></path>
-			</svg>
-	}
+// Miniature screens are decorative. The card labels carry the device information.
+templ deviceMockup(kind string) {
+	<svg class="device-mockup" data-kind={ kind } viewBox="0 0 160 112" aria-hidden="true" fill="none" stroke-linejoin="round" stroke-linecap="round">
+		switch kind {
+			case "mobile":
+				<rect x="55" y="6" width="50" height="100" rx="11" fill="var(--accent)" stroke="currentColor"></rect>
+				<rect x="58" y="9" width="44" height="94" rx="8" fill="var(--background)"></rect>
+				<path d="M74 14h12M74 99h12" stroke="currentColor" stroke-width="2"></path>
+				<path d="M65 26h16" stroke="var(--primary)" stroke-width="3"></path>
+				<path d="M65 37h30M65 51h30M65 65h30" stroke="var(--accent)" stroke-width="8"></path>
+				<path d="M67 37h13M67 51h21M67 65h17" stroke="currentColor" stroke-width="2"></path>
+				<circle cx="91" cy="88" r="6" fill="var(--primary)"></circle>
+				<path d="M89 88h4m-2-2v4" stroke="var(--background)"></path>
+			case "web":
+				<rect x="17" y="14" width="126" height="80" rx="6" fill="var(--background)" stroke="currentColor"></rect>
+				<rect x="22" y="19" width="116" height="70" rx="2" fill="var(--card)"></rect>
+				<path d="M22 29h116M52 29v60" stroke="var(--border)"></path>
+				<path d="M28 24h.1m4 0h.1m4 0h.1" stroke="currentColor" stroke-width="2.5"></path>
+				<path d="M29 39h15M29 46h10M29 53h13" stroke="currentColor" stroke-width="2"></path>
+				<path d="M62 40h25" stroke="var(--foreground)" stroke-width="3"></path>
+				<path d="M62 55h65M62 67h65M62 79h65" stroke="var(--accent)" stroke-width="7"></path>
+				<path d="M64 55h35M64 67h22M64 79h31" stroke="currentColor" stroke-width="2"></path>
+				<path d="M6 94h148q-2 5-10 5H16q-8 0-10-5Z" fill="currentColor"></path>
+				<path d="M69 95h22" stroke="var(--border)" stroke-width="2"></path>
+			default:
+				<rect x="24" y="19" width="112" height="74" rx="7" fill="var(--background)" stroke="currentColor"></rect>
+				<path d="M24 33h112" stroke="var(--border)"></path>
+				<path d="M32 26h.1m5 0h.1m5 0h.1" stroke="currentColor" stroke-width="3"></path>
+				<path d="m40 49 9 8-9 8m16 0h14" stroke="var(--primary)" stroke-width="3"></path>
+		}
+	</svg>
 }
 
 templ renameDeviceDialog(filter string) {

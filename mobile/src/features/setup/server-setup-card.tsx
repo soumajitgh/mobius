@@ -31,10 +31,7 @@ import { themeColors } from "@/core/theme/tokens";
 const SERVER_SETUP_DOCS_URL = "https://mobius.soumajit.dev/docs/setup";
 
 const ink = themeColors.primaryForeground;
-const orange = themeColors.primary;
-// A deep ember surface, a step warmer than the page, lit by orange glows.
-const ember = "#2a1206";
-const amber = "#ffa133";
+const highlight = themeColors.primary;
 
 const steps = ["Set up the server", "Pair the account"];
 
@@ -63,15 +60,15 @@ export function ServerSetupCard() {
       onPress={() => void Linking.openURL(SERVER_SETUP_DOCS_URL)}
       className="overflow-hidden rounded-t-[28px] border-t active:opacity-90"
       style={{
-        backgroundColor: ember,
-        borderColor: `${orange}66`,
+        backgroundColor: themeColors.card,
+        borderColor: `${highlight}66`,
         paddingBottom: insets.bottom + 20,
       }}
     >
       <Blob
         drift={drift}
-        color={orange}
-        opacity={0.45}
+        color={highlight}
+        opacity={0.14}
         size={320}
         x={-120}
         y={-150}
@@ -80,8 +77,8 @@ export function ServerSetupCard() {
       />
       <Blob
         drift={drift}
-        color={amber}
-        opacity={0.22}
+        color={themeColors.mutedForeground}
+        opacity={0.1}
         size={360}
         x={170}
         y={40}
@@ -96,13 +93,13 @@ export function ServerSetupCard() {
             numberOfLines={1}
             adjustsFontSizeToFit
             className="flex-shrink font-sans-bold text-[34px] leading-[40px] tracking-tighter"
-            style={{ color: orange }}
+            style={{ color: highlight }}
           >
             New to Mobius?
           </Text>
           <HStack
             className="items-center gap-1 rounded-full px-4 py-2.5"
-            style={{ backgroundColor: orange }}
+            style={{ backgroundColor: highlight }}
           >
             <Text className="font-sans-bold text-base" style={{ color: ink }}>
               Guide
@@ -116,7 +113,7 @@ export function ServerSetupCard() {
             <HStack key={step} className="items-center gap-3">
               <View
                 className="h-9 w-9 items-center justify-center rounded-full"
-                style={{ backgroundColor: orange }}
+                style={{ backgroundColor: highlight }}
               >
                 <Text
                   className="font-mono-bold text-base"
@@ -205,12 +202,12 @@ function BackgroundIllustration() {
         <Path
           d="M27 34 C 27 12, 71 10, 71 26"
           fill="none"
-          stroke={orange}
+          stroke={highlight}
           strokeWidth={2}
           strokeDasharray="3 3"
           strokeLinecap="round"
         />
-        <Circle cx="49" cy="17" r="2.5" fill={orange} />
+        <Circle cx="49" cy="17" r="2.5" fill={highlight} />
         <Rect
           x="10"
           y="34"
@@ -218,11 +215,11 @@ function BackgroundIllustration() {
           height="40"
           rx="6"
           fill="none"
-          stroke={orange}
+          stroke={highlight}
           strokeWidth={2}
         />
-        <Rect x="16" y="42" width="22" height="8" rx="2" fill={orange} />
-        <Rect x="16" y="56" width="22" height="8" rx="2" fill={orange} />
+        <Rect x="16" y="42" width="22" height="8" rx="2" fill={highlight} />
+        <Rect x="16" y="56" width="22" height="8" rx="2" fill={highlight} />
         <Rect
           x="58"
           y="26"
@@ -230,20 +227,20 @@ function BackgroundIllustration() {
           height="50"
           rx="6"
           fill="none"
-          stroke={orange}
+          stroke={highlight}
           strokeWidth={2}
         />
-        <Rect x="63" y="40" width="8" height="8" rx="1.5" fill={orange} />
-        <Rect x="73" y="40" width="8" height="8" rx="1.5" fill={orange} />
-        <Rect x="63" y="50" width="8" height="8" rx="1.5" fill={orange} />
-        <Rect x="73" y="50" width="3.5" height="3.5" rx="0.8" fill={orange} />
+        <Rect x="63" y="40" width="8" height="8" rx="1.5" fill={highlight} />
+        <Rect x="73" y="40" width="8" height="8" rx="1.5" fill={highlight} />
+        <Rect x="63" y="50" width="8" height="8" rx="1.5" fill={highlight} />
+        <Rect x="73" y="50" width="3.5" height="3.5" rx="0.8" fill={highlight} />
         <Rect
           x="77.5"
           y="54.5"
           width="3.5"
           height="3.5"
           rx="0.8"
-          fill={orange}
+          fill={highlight}
         />
       </Svg>
     </View>

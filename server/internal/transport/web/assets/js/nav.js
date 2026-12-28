@@ -42,6 +42,16 @@
   // Fold the sidebar to a rail of icons on wide screens. The state goes in a
   // cookie, so the server renders the next page the same way.
   const sidebarCookie = 'mobius_sidebar';
+  // Only the icon rail needs tooltips. Expanded links already show their labels.
+  function syncSidebarTitles() {
+    const collapsed = document.querySelector('.admin-shell[data-sidebar="collapsed"]');
+    for (const link of document.querySelectorAll('.admin-nav-link')) {
+      if (collapsed) link.title = link.querySelector('.admin-nav-label').textContent;
+      else link.removeAttribute('title');
+    }
+  }
+  syncSidebarTitles();
+
   function toggleSidebar() {
     const shell = document.querySelector('.admin-shell');
     const toggle = document.querySelector('[data-sidebar-toggle]');
@@ -52,6 +62,7 @@
     } else {
       delete shell.dataset.sidebar;
     }
+    syncSidebarTitles();
     const label = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
     toggle.setAttribute('aria-expanded', String(!collapsed));
     toggle.setAttribute('aria-label', label);

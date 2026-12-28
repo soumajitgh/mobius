@@ -5,7 +5,7 @@ templ Layout(title string) {
 		@siteHeader()
 		<main>
 			@pageHeader(title)
-			<div class="page-gutters page-content">
+			<div class="page-content">
 				{ children... }
 			</div>
 		</main>
@@ -38,7 +38,7 @@ templ adminShell(title, section string, tabs, actions templ.Component) {
 			@adminSidebar(section)
 			<main id="main-content" tabindex="-1" class="min-w-0">
 				@adminHeader(title, tabs, actions)
-				<div class="page-gutters page-content">
+				<div class="page-content">
 					{ children... }
 				</div>
 			</main>
