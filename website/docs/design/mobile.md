@@ -30,16 +30,18 @@ Use the four main tabs for switching destinations. On detail screens, preserve a
 
 Use `BrandLogo` on the pairing screen. It renders the lowercase `mobius` wordmark in Geist ExtraBold with the same spacing as the [dashboard wordmark](web.md#wordmark-and-colors). Reserve the standalone **m** for the app icon.
 
-Use the semantic colors and Geist families in `mobile/src/core/theme/tokens.ts`. Keep native props and `mobile/global.css` aligned. The measurements below use React Native layout units and allow text to scale.
+The pairing screen fits one screen without scrolling. Keep the camera square, with **Connect manually** directly below it. The finder dims the camera outside its frame and snaps its corners onto a code once it reads one. Below the camera, an edge-to-edge panel links to the [server setup guide](../guides/set-up-server.md). The code lives in `features/setup/`.
+
+The app is dark-only, whatever the system appearance. Use the semantic colors and Geist families in `mobile/src/core/theme/tokens.ts`. Keep native props and `mobile/global.css` aligned. The measurements below use React Native layout units and allow text to scale.
 
 | Element | Starting point |
 | --- | --- |
-| Canvas | Graphite background with one faint `PageGradient` behind the header. Reserve the raised card surface for inputs and sheets. |
+| Canvas | Near-black background with one faint `PageGradient` behind the header. Reserve the raised card surface for inputs and sheets. |
 | Header | 16 horizontal inset, 60 minimum height, 23 semibold `PageTitle`. Keep actions aligned to the trailing edge. |
 | Section | 13 medium muted label, 20 space above, thin rule filling the remaining width. |
 | Row | 64 minimum height for two lines. Use 15 medium for the title, 13 regular for supporting text and 20 line height. Align dividers with text. |
 | Numbers and code | Geist Mono for paths, identifiers and values that benefit from aligned digits. Keep prose in Geist Sans. |
-| Accent | Coral for the primary action, selection or focus. Reserve destructive red for a destructive action or error. Pair status colors with words. |
+| Accent | Orange for the primary action, selection or focus. Tint surfaces, borders and muted text toward orange. Reserve destructive red for a destructive action or error. Pair status colors with words. |
 
 Prefer spacing and a single divider between neighbors. Repeated folder or chat glyphs add little when every row represents the same object. Use an icon when it distinguishes an action, a favorite or a change in state.
 
@@ -50,7 +52,7 @@ Prefer spacing and a single divider between neighbors. Repeated folder or chat g
 | Change a boolean immediately | One accessible switch. The row and switch share the same action and state. | Haptic feedback |
 | Select one of several modes | Show the value and a chevron. Open a sheet with short descriptions and one checked option. Apply on selection. | Data saver |
 | Inspect details | Show a compact summary. Make full values selectable in the detail view. | Server address |
-| Edit a short value | Show the value in use. Open a sheet with labeled fields, say what a blank field falls back to and save with one coral button. Keep the sheet open and mark the field the server rejects. | Commit author |
+| Edit a short value | Show the value in use. Open a sheet with labeled fields, say what a blank field falls back to and save with one orange button. Keep the sheet open and mark the field the server rejects. | Commit author |
 | Manage from the web | List what is connected and its status. Link to the web dashboard page that adds, replaces or removes it. | Git providers |
 | Disconnect or remove | Separate the action from routine controls. Explain the consequence and offer Cancel before committing. | Unpair device |
 

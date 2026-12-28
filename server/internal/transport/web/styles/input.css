@@ -31,29 +31,29 @@
 
 /* Keep shared colors aligned with mobile/src/core/theme/tokens.ts. */
 .dark {
-  --background: #131318;
-  --foreground: #fff8e8;
-  --card: #1e1e26;
+  --background: #0b0907;
+  --foreground: #fff3e6;
+  --card: #17100b;
   --card-foreground: var(--foreground);
   --popover: var(--card);
   --popover-foreground: var(--foreground);
-  --primary: #ff825f;
+  --primary: #ff6b1a;
   --primary-foreground: var(--background);
-  --secondary: #2c2c36;
+  --secondary: #231710;
   --secondary-foreground: var(--foreground);
   --muted: var(--secondary);
-  --muted-foreground: #b1afbc;
-  --accent: #34333e;
+  --muted-foreground: #c9ab93;
+  --accent: #2e1d12;
   --accent-foreground: var(--foreground);
   --destructive: #ff737e;
-  --border: #383741;
-  --input: #54525f;
+  --border: #36251a;
+  --input: #553a27;
   --ring: var(--primary);
-  --sidebar: #19191f;
+  --sidebar: #120c08;
   --sidebar-foreground: var(--foreground);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: #392821;
+  --sidebar-accent: #3d1f0c;
   --sidebar-accent-foreground: var(--primary);
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);

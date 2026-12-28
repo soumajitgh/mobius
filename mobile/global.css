@@ -3,69 +3,37 @@
 @import "tailwindcss/utilities.css";
 @import "nativewind/theme";
 
-/* ─── Theme: Mobius neutral and graphite palettes ───
-   1. :root                              — light defaults
-   2. @media (prefers-color-scheme: dark) — dark defaults; nativewind maps this
-                                           to Appearance.getColorScheme() on native. */
+/* ─── Theme: Mobius black and orange palette ───
+   The app is dark-only. Keep these values in sync with themeColors in
+   src/core/theme/tokens.ts. */
 @layer theme {
   :root {
-    --background: 255 255 255;
-    --foreground: 10 10 10;
-    --card: 255 255 255;
-    --card-foreground: 10 10 10;
-    --popover: 255 255 255;
-    --popover-foreground: 10 10 10;
-    --primary: 23 23 23;
-    --primary-foreground: 250 250 250;
-    --secondary: 245 245 245;
-    --secondary-foreground: 23 23 23;
-    --muted: 245 245 245;
-    --muted-foreground: 115 115 115;
-    --accent: 245 245 245;
-    --accent-foreground: 23 23 23;
-    --destructive: 231 0 11;
-    --border: 229 229 229;
-    --input: 229 229 229;
-    --ring: 161 161 161;
-    --sidebar: 250 250 250;
-    --sidebar-foreground: 10 10 10;
-    --sidebar-accent: 245 245 245;
-    --sidebar-accent-foreground: 23 23 23;
-    --sidebar-border: 229 229 229;
-    --status-ready: 22 163 74;
-    --status-building: 37 99 235;
-    --status-queued: 202 138 4;
-  }
-
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --background: 19 19 24;
-      --foreground: 255 248 232;
-      --card: 30 30 38;
-      --card-foreground: 255 248 232;
-      --popover: 30 30 38;
-      --popover-foreground: 255 248 232;
-      --primary: 255 130 95;
-      --primary-foreground: 19 19 24;
-      --secondary: 44 44 54;
-      --secondary-foreground: 255 248 232;
-      --muted: 44 44 54;
-      --muted-foreground: 177 175 188;
-      --accent: 52 51 62;
-      --accent-foreground: 255 248 232;
-      --destructive: 255 115 126;
-      --border: 56 55 65;
-      --input: 84 82 95;
-      --ring: 255 130 95;
-      --sidebar: 25 25 31;
-      --sidebar-foreground: 255 248 232;
-      --sidebar-accent: 57 40 33;
-      --sidebar-accent-foreground: 255 130 95;
-      --sidebar-border: 56 55 65;
-      --status-ready: 209 249 141;
-      --status-building: 158 223 255;
-      --status-queued: 196 179 255;
-    }
+    --background: 11 9 7;
+    --foreground: 255 243 230;
+    --card: 23 16 11;
+    --card-foreground: 255 243 230;
+    --popover: 23 16 11;
+    --popover-foreground: 255 243 230;
+    --primary: 255 107 26;
+    --primary-foreground: 11 9 7;
+    --secondary: 35 23 16;
+    --secondary-foreground: 255 243 230;
+    --muted: 35 23 16;
+    --muted-foreground: 201 171 147;
+    --accent: 46 29 18;
+    --accent-foreground: 255 243 230;
+    --destructive: 255 115 126;
+    --border: 54 37 26;
+    --input: 85 58 39;
+    --ring: 255 107 26;
+    --sidebar: 18 12 8;
+    --sidebar-foreground: 255 243 230;
+    --sidebar-accent: 61 31 12;
+    --sidebar-accent-foreground: 255 107 26;
+    --sidebar-border: 54 37 26;
+    --status-ready: 209 249 141;
+    --status-building: 158 223 255;
+    --status-queued: 196 179 255;
   }
 }
 

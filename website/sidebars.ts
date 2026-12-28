@@ -5,6 +5,7 @@ import apiReference from './docs/reference/sidebar'
 const sidebars: SidebarsConfig = {
   docs: [
     { type: 'doc', id: 'index', label: 'Introduction' },
+    { type: 'doc', id: 'guides/set-up-server', label: 'Set up a server' },
     {
       type: 'category',
       label: 'UI design guides',
