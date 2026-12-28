@@ -27,29 +27,29 @@
 
 /* Keep shared colors aligned with mobile/src/core/theme/tokens.ts. */
 .dark {
-  --background: #080b12;
-  --foreground: #e2e8f0;
-  --card: #131823;
+  --background: #131318;
+  --foreground: #f3f2f5;
+  --card: #1d1d24;
   --card-foreground: var(--foreground);
   --popover: var(--card);
   --popover-foreground: var(--foreground);
-  --primary: #f0f6ff;
+  --primary: #ff825f;
   --primary-foreground: var(--background);
-  --secondary: #1c2432;
+  --secondary: #282830;
   --secondary-foreground: var(--foreground);
   --muted: var(--secondary);
-  --muted-foreground: #94a3b8;
-  --accent: #263246;
+  --muted-foreground: #afafb9;
+  --accent: #32323c;
   --accent-foreground: var(--foreground);
   --destructive: #ff737e;
-  --border: #303d52;
-  --input: #63748d;
-  --ring: var(--primary);
-  --sidebar: #0e131e;
+  --border: #3c3c48;
+  --input: #747482;
+  --ring: #d1f98d;
+  --sidebar: #18181e;
   --sidebar-foreground: var(--foreground);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: #24334a;
+  --sidebar-accent: #392722;
   --sidebar-accent-foreground: var(--primary);
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
@@ -281,8 +281,8 @@
     @apply flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring;
   }
 
-  .settings-nav a[href="#account"] { --section-color: var(--status-building); }
-  .settings-nav a[href="#connections"] { --section-color: var(--status-queued); }
+  .settings-nav a[href="#account"] { --section-color: var(--primary); }
+  .settings-nav a[href="#connections"] { --section-color: var(--status-ready); }
   .settings-nav a[href="#danger-zone"] { --section-color: var(--destructive); }
 
   .settings-nav svg {

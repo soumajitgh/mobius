@@ -248,7 +248,7 @@ export function SetupScreen() {
               </PageTitle>
               <Text className="text-sm leading-5 text-muted-foreground">
                 {mode === "qr"
-                  ? "Find the QR code in your dashboard sidebar."
+                  ? "Find the QR code on your Mobius dashboard."
                   : "Connect to your server with a pairing code or sign in."}
               </Text>
             </VStack>

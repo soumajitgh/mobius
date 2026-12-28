@@ -9,7 +9,7 @@ description: Layout, interaction and accessibility patterns for the Mobius web d
 
 Use the lowercase `mobius` wordmark in the site header and dashboard sidebar. The shared `brandLink` template renders it as text in Geist ExtraBold with `-0.048em` letter spacing. Reserve the standalone **m** for the favicon.
 
-Use the Midnight theme in `server/internal/transport/web/styles/input.css`. Use soft white text on dark navy surfaces and near-black text on cool white buttons. Highlight the current destination with a lighter blue-gray background and use white for keyboard focus. Keep status labels visible alongside their colors so readers can distinguish ready, building and queued sessions without relying on color.
+Match the Mobius app icon in `server/internal/transport/web/styles/input.css`. Use charcoal (`#131318`) behind off-white text and coral (`#FF825F`) for primary actions and selected navigation. Use dark text on coral buttons and lime (`#D1F98D`) for focus rings and ready states. Keep status labels visible alongside their colors so readers can distinguish ready, building and queued sessions without relying on color.
 
 ## Page layout
 
@@ -28,7 +28,7 @@ Use 16 px of side padding, increasing to 24 px at the medium breakpoint and 32 p
 
 Use one dashboard layout from the first visit onward. Place the greeting and date above the session and project panels. Keep the pairing panel beside them on wide screens and below them on narrow screens. Give each empty panel an illustration, a label and one short hint. Hide session filters and links to empty lists until there is something to browse. Keep the server address and pairing code under **Connect manually**. Place the App Store and Google Play badges side by side below the manual pairing control. The dashboard refreshes expired codes without closing the manual instructions.
 
-On **Connections**, use **Pair a device** in the page header to open the QR code dialog. Arrange devices in a responsive grid. Each card shows a device illustration, client type, name, last activity and, for the current browser, **This device**. Select a card to open its details in a dialog and keep the grid in place. From there, rename the device, unpair it or sign out of the current browser. Pause polling while a dialog is open.
+On **Connections**, use **Pair a device** in the page header to open the QR code dialog. Arrange devices in a responsive grid. Each card shows a device illustration, client type, name, last activity and, for the current browser, **This device**. Show the device model when the app reports it. A custom name takes precedence, and clearing it restores the model. Select a card to open its details in a dialog and keep the grid in place. From there, rename the device, unpair it or sign out of the current browser. Pause polling while a dialog is open.
 
 ## Sidebar
 
@@ -40,6 +40,6 @@ Keep **Settings** at the bottom. Collapse the sidebar to hide both lists. On nar
 
 ## Settings
 
-On `/web/settings`, place a vertical navigation menu to the left of the settings groups. On narrow screens, place the links above the groups. Use blue for **Account**, violet for **Connections** and red for **Danger zone**. Mark the selected link with an inset bar and keep the labels visible. Each group is a `settings-list` container with one setting per row: its name and description on the left, and its control, or a summary and a link to its page, on the right. The Account row shows the saved name and sign-in email. **Edit account** opens a dialog for the display name and Git author settings. Keep the email read-only and reopen the dialog on validation errors.
+On `/web/settings`, place a vertical navigation menu to the left of the settings groups. On narrow screens, place the links above the groups. Use coral for **Account**, lime for **Connections** and red for **Danger zone**. Mark the selected link with an inset bar and keep the labels visible. Each group is a `settings-list` container with one setting per row: its name and description on the left, and its control, or a summary and a link to its page, on the right. The Account row shows the saved name and sign-in email. **Edit account** opens a dialog for the display name and Git author settings. Keep the email read-only and reopen the dialog on validation errors.
 
 Run `make -C server web-build` after changing the stylesheet. Check the sign-in form, the expanded and collapsed sidebar and the navigation on a narrow screen.

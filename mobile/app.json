@@ -6,7 +6,7 @@
     "version": "0.0.0",
     "userInterfaceStyle": "dark",
     "icon": "./assets/icon.png",
-    "backgroundColor": "#080b12",
+    "backgroundColor": "#131318",
     "platforms": ["android", "ios"],
     "ios": {
       "bundleIdentifier": "dev.soumajit.mobius"
@@ -15,7 +15,7 @@
       "package": "dev.soumajit.mobius",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#080b12"
+        "backgroundColor": "#131318"
       }
     },
     "plugins": [
