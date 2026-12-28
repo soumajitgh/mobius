@@ -2031,7 +2031,10 @@ export interface operations {
     getAccount: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional percent-encoded hardware model reported by the mobile app. The server uses it as the default label for this session. Invalid values or models longer than 80 characters are ignored. */
+                "X-Mobius-Device-Model"?: string;
+            };
             path?: never;
             cookie?: never;
         };

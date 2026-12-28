@@ -216,6 +216,10 @@ func (d devicesAdmin) render(w http.ResponseWriter, r *http.Request, status int,
 func buildDeviceCard(dev identity.Device, currentSession uuid.UUID, now time.Time) settingsview.DeviceCard {
 	kind := effectiveDeviceKind(dev.Kind, dev.UserAgent)
 	defaultName, clientSummary := describeUserAgent(dev.UserAgent, kind)
+	if dev.Model != "" {
+		defaultName = dev.Model
+		clientSummary = dev.Model
+	}
 	displayName := dev.Name
 	customName := true
 	if displayName == "" {
@@ -382,13 +386,13 @@ func describeUserAgent(ua, kind string) (defaultName, summary string) {
 		return client + " on " + osName, client + " · " + osName
 	case osName != "":
 		return osName + " device", osName
+	case kind == identity.DeviceKindMobile:
+		return "Mobile device", client
 	case client != "":
 		return client, client
 	}
 
 	switch kind {
-	case identity.DeviceKindMobile:
-		return "Mobile device", "Mobius mobile app"
 	case identity.DeviceKindWeb:
 		return "Web browser", "Web dashboard"
 	case identity.DeviceKindAPI:

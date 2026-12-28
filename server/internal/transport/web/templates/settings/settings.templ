@@ -24,49 +24,76 @@ type SettingsView struct {
 	GitSummary, LLMSummary string
 }
 
+templ settingsNavigation() {
+	<nav class="settings-nav" aria-label="Settings sections">
+		<a href="#account">
+			<svg viewBox="0 0 24 24" aria-hidden="true">
+				<circle cx="12" cy="8" r="4"></circle>
+				<path d="M4 21a8 7 0 0 1 16 0"></path>
+			</svg>
+			Account
+		</a>
+		<a href="#connections">
+			<svg viewBox="0 0 24 24" aria-hidden="true">
+				<path d="M9 15l6-6M10 7l2-2a5 5 0 0 1 7 7l-2 2m-3 3-2 2a5 5 0 0 1-7-7l2-2"></path>
+			</svg>
+			Connections
+		</a>
+		<a href="#danger-zone">
+			<svg viewBox="0 0 24 24" aria-hidden="true">
+				<path d="M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3zM12 9v4m0 4h.01"></path>
+			</svg>
+			Danger zone
+		</a>
+	</nav>
+}
+
 templ Settings(view SettingsView) {
 	@components.AdminLayout("Settings", "settings") {
-		<div class="settings-content">
-			<section id="account" class="settings-group" aria-labelledby="account-title" tabindex="-1">
-				<h2 id="account-title" class="settings-group-title">Account</h2>
-				<div class="settings-list">
-					<div class="settings-row flex-row items-center justify-between">
-						<div class="settings-row-text wrap-anywhere">
-							<span class="text-sm font-medium">{ view.SavedName }</span>
-							<span class="text-sm text-muted-foreground">{ view.Email }</span>
+		<div class="settings-layout">
+			@settingsNavigation()
+			<div class="settings-content">
+				<section id="account" class="settings-group" aria-labelledby="account-title" tabindex="-1">
+					<h2 id="account-title" class="settings-group-title">Account</h2>
+					<div class="settings-list">
+						<div class="settings-row flex-row items-center justify-between">
+							<div class="settings-row-text wrap-anywhere">
+								<span class="text-sm font-medium">{ view.SavedName }</span>
+								<span class="text-sm text-muted-foreground">{ view.Email }</span>
+							</div>
+							<a href="/web/settings?edit=account" class="btn" data-variant="outline" data-size="sm" data-dialog-open="account-dialog" aria-haspopup="dialog">Edit account</a>
 						</div>
-						<a href="/web/settings?edit=account" class="btn" data-variant="outline" data-size="sm" data-dialog-open="account-dialog" aria-haspopup="dialog">Edit account</a>
 					</div>
-				</div>
-				if view.Saved {
-					<p class="text-sm text-muted-foreground" role="status">Account and Git author settings saved.</p>
-				}
-			</section>
-			<section class="settings-group" aria-labelledby="connections-title">
-				<h2 id="connections-title" class="settings-group-title">Connections</h2>
-				<ul class="settings-list">
-					@settingLink("/web/settings/git", "Git providers", "Connect Git hosts to clone private repositories and open pull requests.", view.GitSummary)
-					@settingLink("/web/settings/llm", "LLM configuration", "Connect model providers and choose the default harness.", view.LLMSummary)
-					@settingLink("/web/devices", "Connections", "Pair a phone and manage the devices signed in to your account.", "Manage")
-				</ul>
-			</section>
-			<section class="settings-group" aria-labelledby="danger-zone-title">
-				<h2 id="danger-zone-title" class="settings-group-title">Danger zone</h2>
-				<ul class="danger-zone">
-					<li class="danger-zone-row">
-						<div class="min-w-0">
-							<h3 class="text-sm font-medium">Sign out</h3>
-							<p class="mt-0.5 text-sm text-muted-foreground">
-								if view.Email != "" {
-									Signed in as <span class="text-foreground wrap-anywhere">{ view.Email }</span>.
-								}
-								Signing out ends this browser session.
-							</p>
-						</div>
-						<form method="post" action="/web/logout"><button class="btn danger-zone-button" data-variant="outline" data-size="sm" type="submit">Sign out</button></form>
-					</li>
-				</ul>
-			</section>
+					if view.Saved {
+						<p class="text-sm text-muted-foreground" role="status">Account and Git author settings saved.</p>
+					}
+				</section>
+				<section id="connections" class="settings-group" aria-labelledby="connections-title" tabindex="-1">
+					<h2 id="connections-title" class="settings-group-title">Connections</h2>
+					<ul class="settings-list">
+						@settingLink("/web/settings/git", "Git providers", "Connect Git hosts to clone private repositories and open pull requests.", view.GitSummary)
+						@settingLink("/web/settings/llm", "LLM configuration", "Connect model providers and choose the default harness.", view.LLMSummary)
+						@settingLink("/web/devices", "Devices and browsers", "Pair a phone and manage the devices signed in to your account.", "Manage")
+					</ul>
+				</section>
+				<section id="danger-zone" class="settings-group" aria-labelledby="danger-zone-title" tabindex="-1">
+					<h2 id="danger-zone-title" class="settings-group-title">Danger zone</h2>
+					<ul class="danger-zone">
+						<li class="danger-zone-row">
+							<div class="min-w-0">
+								<h3 class="text-sm font-medium">Sign out</h3>
+								<p class="mt-0.5 text-sm text-muted-foreground">
+									if view.Email != "" {
+										Signed in as <span class="text-foreground wrap-anywhere">{ view.Email }</span>.
+									}
+									Signing out ends this browser session.
+								</p>
+							</div>
+							<form method="post" action="/web/logout"><button class="btn danger-zone-button" data-variant="outline" data-size="sm" type="submit">Sign out</button></form>
+						</li>
+					</ul>
+				</section>
+			</div>
 		</div>
 		@components.SettingsDialog("account-dialog", "Edit account", "/web/settings#account", view.EditAccount) {
 			<form method="post" action="/web/settings/account" id="account-form" class="grid gap-4">

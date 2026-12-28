@@ -33,6 +33,8 @@ Wrong credentials answer `401 invalid_credentials`. See [`POST /api/v1/auth/sign
 
 ### Pair a device
 
+When verifying a session with [Get account](/docs/reference/get-account), the mobile app sends its hardware model in the optional `X-Mobius-Device-Model` header. The value is percent-encoded. The server stores it with the session for display in **Connections**. It is a client-reported label and does not prove device identity.
+
 The mobile app pairs instead of asking for a password. Open **Dashboard** or select **Pair a device** on **Connections**. The QR code contains the pairing code and server URL. On the dashboard, select **Connect manually** to see both values.
 
 ```text

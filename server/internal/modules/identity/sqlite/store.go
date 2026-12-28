@@ -211,18 +211,19 @@ func (s *Store) Close(c context.Context, id uuid.UUID) error {
 func (s *Store) ListSessions(c context.Context, owner uuid.UUID) ([]identity.Device, error) {
 	now := time.Now().UTC().Format(database.SQLiteTimestamp)
 	var rows []struct {
-		ID         string
-		Name       string
-		Kind       string
-		UserAgent  string
-		IPAddress  string
-		CreatedAt  string
-		LastUsedAt string
-		ExpiresAt  string
+		ID          string
+		Name        string
+		Kind        string
+		DeviceModel string
+		UserAgent   string
+		IPAddress   string
+		CreatedAt   string
+		LastUsedAt  string
+		ExpiresAt   string
 	}
 	err := s.db.WithContext(c).
 		Table("sessions").
-		Select("id, coalesce(name,'') AS name, coalesce(kind,'unknown') AS kind, user_agent, coalesce(ip_address,'') AS ip_address, created_at, last_used_at, expires_at").
+		Select("id, coalesce(name,'') AS name, coalesce(kind,'unknown') AS kind, device_model, user_agent, coalesce(ip_address,'') AS ip_address, created_at, last_used_at, expires_at").
 		Where("user_id=? AND revoked_at IS NULL AND expires_at>?", owner.String(), now).
 		Order("last_used_at DESC, created_at DESC").
 		Scan(&rows).Error
@@ -239,6 +240,7 @@ func (s *Store) ListSessions(c context.Context, owner uuid.UUID) ([]identity.Dev
 			ID:         id,
 			Name:       row.Name,
 			Kind:       row.Kind,
+			Model:      row.DeviceModel,
 			UserAgent:  row.UserAgent,
 			IPAddress:  row.IPAddress,
 			CreatedAt:  parseTimestamp(row.CreatedAt),
@@ -247,6 +249,15 @@ func (s *Store) ListSessions(c context.Context, owner uuid.UUID) ([]identity.Dev
 		})
 	}
 	return out, nil
+}
+
+func (s *Store) SetDeviceModel(ctx context.Context, session uuid.UUID, model string) error {
+	// Password sign-in starts as an API session. A mobile report identifies
+	// the client for display without changing a browser session.
+	return s.db.WithContext(ctx).Exec(
+		"UPDATE sessions SET device_model=?, kind='mobile' WHERE id=? AND kind!='web' AND revoked_at IS NULL AND device_model!=?",
+		model, session.String(), model,
+	).Error
 }
 
 func (s *Store) RenameSession(c context.Context, owner, session uuid.UUID, name string) error {

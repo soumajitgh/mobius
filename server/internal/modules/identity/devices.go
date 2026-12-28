@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -24,6 +25,7 @@ const (
 type Device struct {
 	ID            uuid.UUID
 	Name          string
+	Model         string
 	Kind          string
 	UserAgent     string
 	IPAddress     string
@@ -91,6 +93,21 @@ func (s *Service) ListDevices(ctx context.Context, owner uuid.UUID) ([]Device, e
 		return strings.Compare(a.ID.String(), b.ID.String())
 	})
 	return devices, nil
+}
+
+// RecordDeviceModel is best-effort metadata for the authenticated session.
+// A missing or malformed report must not undo a previous model or a custom name.
+func (s *Service) RecordDeviceModel(ctx context.Context, session uuid.UUID, raw string) {
+	if raw == "" || !utf8.ValidString(raw) || session == uuid.Nil {
+		return
+	}
+	model, err := normalizeDeviceName(raw)
+	if err != nil || model == "" {
+		return
+	}
+	if err := s.repo.SetDeviceModel(ctx, session, model); err != nil && s.log != nil {
+		s.log.Warnw("record device model", "error", err)
+	}
 }
 
 // RenameDevice updates the user-defined label for a connected device session.

@@ -124,6 +124,8 @@ func TestDevicesPageLifecycle(t *testing.T) {
 		t.Fatalf("Authenticate mobile: %v", err)
 	}
 
+	ids.RecordDeviceModel(ctx, mobilePrincipal.Session, "iPhone 16 Pro")
+
 	// Simulate live API activity and an active stream on the mobile device.
 	ids.RecordActivity(ctx, mobilePrincipal.Session, "192.168.1.42", "GET /api/v1/sessions")
 	stopStream := ids.TrackStream(mobilePrincipal.Session)
@@ -138,6 +140,7 @@ func TestDevicesPageLifecycle(t *testing.T) {
 	for _, want := range []string{
 		`href="/web/devices"`,
 		`This device`,
+		`title="iPhone 16 Pro"`,
 		`class="admin-header-actions"><a class="btn"`,
 		`data-dialog-open="pair-dialog"`,
 		`data-dialog-open="device-` + mobilePrincipal.Session.String() + `"`,

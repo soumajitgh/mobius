@@ -1,4 +1,5 @@
 import Constants from "expo-constants";
+import { modelName } from "expo-device";
 import { Platform } from "react-native";
 import { URL } from "react-native-url-polyfill";
 
@@ -165,6 +166,9 @@ async function fetchAccount(
       headers: {
         Accept: "application/json",
         Authorization: `Bearer ${accessToken}`,
+        ...(modelName && {
+          "X-Mobius-Device-Model": encodeURIComponent(modelName),
+        }),
       },
     },
     signal,

@@ -40,6 +40,7 @@ type Repository interface {
 	Rotate(context.Context, string, string) (Principal, error)
 	Close(context.Context, uuid.UUID) error
 	ListSessions(context.Context, uuid.UUID) ([]Device, error)
+	SetDeviceModel(context.Context, uuid.UUID, string) error
 	RenameSession(context.Context, uuid.UUID, uuid.UUID, string) error
 	RevokeSession(context.Context, uuid.UUID, uuid.UUID) error
 	TouchSession(context.Context, uuid.UUID, time.Time, string) error

@@ -51,7 +51,7 @@
 
 
   .dashboard a:focus-visible {
-    outline: 2px solid var(--primary);
+    outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
 
@@ -184,7 +184,7 @@
   }
   .pair-manual summary::-webkit-details-marker { display: none; }
   .pair-manual summary:hover { border-color: color-mix(in srgb, var(--primary) 50%, var(--border)); }
-  .pair-manual summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .pair-manual summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
   .pair-manual summary svg {
     width: .875rem;
     height: .875rem;
@@ -234,7 +234,7 @@
     cursor: pointer;
   }
   .pair-refresh button:hover { text-decoration: underline; }
-  .pair-refresh button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .pair-refresh button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
   .pair-refresh button svg {
     width: .875rem;
     height: .875rem;

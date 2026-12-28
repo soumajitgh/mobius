@@ -312,6 +312,16 @@ paths:
       operationId: getAccount
       tags: [Identity]
       summary: Get account
+      parameters:
+        - name: X-Mobius-Device-Model
+          in: header
+          required: false
+          description: >-
+            Optional percent-encoded hardware model reported by the mobile app.
+            The server uses it as the default label for this session. Invalid
+            values or models longer than 80 characters are ignored.
+          schema:
+            type: string
       description: Returns the account of the access token. Clients call it after sign-in or pairing to verify the tokens.
       security: [{ Bearer: [] }]
       responses:

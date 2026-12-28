@@ -3,34 +3,34 @@
 @import "tailwindcss/utilities.css";
 @import "nativewind/theme";
 
-/* ─── Theme: Mobius Midnight palette ───
+/* ─── Theme: Mobius logo palette ───
    The app is dark-only. Keep these values in sync with themeColors in
    src/core/theme/tokens.ts. */
 @layer theme {
   :root {
-    --background: 8 11 18;
-    --foreground: 226 232 240;
-    --card: 19 24 35;
-    --card-foreground: 226 232 240;
-    --popover: 19 24 35;
-    --popover-foreground: 226 232 240;
-    --primary: 240 246 255;
-    --primary-foreground: 8 11 18;
-    --secondary: 28 36 50;
-    --secondary-foreground: 226 232 240;
-    --muted: 28 36 50;
-    --muted-foreground: 148 163 184;
-    --accent: 38 50 70;
-    --accent-foreground: 226 232 240;
+    --background: 19 19 24;
+    --foreground: 243 242 245;
+    --card: 29 29 36;
+    --card-foreground: 243 242 245;
+    --popover: 29 29 36;
+    --popover-foreground: 243 242 245;
+    --primary: 255 130 95;
+    --primary-foreground: 19 19 24;
+    --secondary: 40 40 48;
+    --secondary-foreground: 243 242 245;
+    --muted: 40 40 48;
+    --muted-foreground: 175 175 185;
+    --accent: 50 50 60;
+    --accent-foreground: 243 242 245;
     --destructive: 255 115 126;
-    --border: 48 61 82;
-    --input: 99 116 141;
-    --ring: 240 246 255;
-    --sidebar: 14 19 30;
-    --sidebar-foreground: 226 232 240;
-    --sidebar-accent: 36 51 74;
-    --sidebar-accent-foreground: 240 246 255;
-    --sidebar-border: 48 61 82;
+    --border: 60 60 72;
+    --input: 116 116 130;
+    --ring: 209 249 141;
+    --sidebar: 24 24 30;
+    --sidebar-foreground: 243 242 245;
+    --sidebar-accent: 57 39 34;
+    --sidebar-accent-foreground: 255 130 95;
+    --sidebar-border: 60 60 72;
     --status-ready: 209 249 141;
     --status-building: 158 223 255;
     --status-queued: 196 179 255;
