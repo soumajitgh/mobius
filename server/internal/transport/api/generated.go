@@ -1541,6 +1541,12 @@ type ProjectId = string
 // SessionId defines model for SessionId.
 type SessionId = string
 
+// GetAccountParams defines parameters for GetAccount.
+type GetAccountParams struct {
+	// XMobiusDeviceModel Optional percent-encoded hardware model reported by the mobile app. The server uses it as the default label for this session. Invalid values or models longer than 80 characters are ignored.
+	XMobiusDeviceModel *string `json:"X-Mobius-Device-Model,omitempty"`
+}
+
 // ListGitRepositoriesParams defines parameters for ListGitRepositories.
 type ListGitRepositoriesParams struct {
 	// Query Text to match against repository names.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -202,7 +203,13 @@ func (h identityHandlers) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h identityHandlers) getAccount(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, accountView(middleware.Principal(r).User))
+	principal := middleware.Principal(r)
+	if raw := r.Header.Get("X-Mobius-Device-Model"); raw != "" {
+		if model, err := url.PathUnescape(raw); err == nil {
+			h.service.RecordDeviceModel(r.Context(), principal.Session, model)
+		}
+	}
+	writeJSON(w, accountView(principal.User))
 }
 
 func (h identityHandlers) updateAccount(w http.ResponseWriter, r *http.Request) {

@@ -65,6 +65,9 @@ func (r *stubPairingRepo) RenameSession(context.Context, uuid.UUID, uuid.UUID, s
 func (r *stubPairingRepo) RevokeSession(context.Context, uuid.UUID, uuid.UUID) error {
 	return nil
 }
+func (r *stubPairingRepo) SetDeviceModel(context.Context, uuid.UUID, string) error {
+	return nil
+}
 func (r *stubPairingRepo) TouchSession(context.Context, uuid.UUID, time.Time, string) error {
 	return nil
 }
