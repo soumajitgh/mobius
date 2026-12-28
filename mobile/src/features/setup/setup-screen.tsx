@@ -28,6 +28,9 @@ import { useAuth } from "@/core/auth/auth-context";
 import { parsePairingPayload } from "@/core/auth/pairing";
 import { fontFamilies, themeColors } from "@/core/theme/tokens";
 
+import { ScannerFrame, SquareFit, type ScanTarget } from "./scanner-frame";
+import { ServerSetupCard } from "./server-setup-card";
+
 type SetupMode = "qr" | "manual";
 type ManualMethod = "code" | "credentials";
 
@@ -56,6 +59,7 @@ export function SetupScreen() {
 
   const [permission, requestPermission] = useCameraPermissions();
   const [scanLocked, setScanLocked] = useState(false);
+  const [scanTarget, setScanTarget] = useState<ScanTarget | null>(null);
 
   const [serverUrl, setServerUrl] = useState(
     () => process.env.EXPO_PUBLIC_API_URL?.trim() ?? "",
@@ -120,6 +124,13 @@ export function SetupScreen() {
         return;
       }
       setScanLocked(true);
+      const { origin, size } = result.bounds;
+      setScanTarget({
+        x: origin.x,
+        y: origin.y,
+        width: size.width,
+        height: size.height,
+      });
       setServerUrl(parsed.serverUrl);
       setPairingCode(parsed.code);
       void executePairing(parsed.serverUrl, parsed.code);
@@ -164,19 +175,37 @@ export function SetupScreen() {
     }
   }, []);
 
+  const connectManuallyButton = (
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => switchMode("manual")}
+      className="min-h-11 items-center justify-center active:opacity-75"
+    >
+      <Text className="font-sans-medium text-sm text-foreground">
+        Connect manually
+      </Text>
+    </Pressable>
+  );
+
   return (
-    <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
+    <SafeAreaView
+      className="flex-1 bg-background"
+      // The setup panel fills the bottom edge in QR mode and pads its own inset.
+      edges={mode === "qr" ? ["top"] : ["top", "bottom"]}
+    >
       <KeyboardAvoidingView
         className="flex-1"
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <ScrollView
           className="flex-1"
-          contentContainerClassName="flex-grow px-5 pt-3 pb-8"
+          contentContainerClassName={`flex-grow px-5 pt-3 ${mode === "qr" ? "pb-4" : "pb-8"}`}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
+          // The scanner fits one screen. Only the manual form scrolls, for the keyboard.
+          scrollEnabled={mode === "manual"}
         >
-          <VStack space="lg">
+          <VStack space="lg" className="flex-1">
             {/* Brand & short instruction */}
             <VStack space="sm" className="pt-2">
               <HStack className="items-center justify-between">
@@ -240,11 +269,13 @@ export function SetupScreen() {
 
             {/* Primary QR Scanner View */}
             {mode === "qr" ? (
-              <VStack space="md">
+              <VStack space="md" className="flex-1">
                 {!permission ? (
-                  <Box className="aspect-square w-full items-center justify-center rounded-xl border border-border bg-card">
-                    <ActivityIndicator color={themeColors.foreground} />
-                  </Box>
+                  <SquareFit footer={connectManuallyButton}>
+                    <Box className="flex-1 items-center justify-center rounded-xl border border-border bg-card">
+                      <ActivityIndicator color={themeColors.foreground} />
+                    </Box>
+                  </SquareFit>
                 ) : !permission.granted ? (
                   <VStack className="items-center justify-center gap-3 border-y border-border py-8">
                     <Box className="h-10 w-10 items-center justify-center">
@@ -272,10 +303,36 @@ export function SetupScreen() {
                           : "Open settings"}
                       </Text>
                     </Pressable>
+                    {connectManuallyButton}
                   </VStack>
                 ) : (
-                  <VStack space="md">
-                    <View className="relative aspect-square w-full overflow-hidden rounded-xl border border-border bg-card">
+                  <SquareFit
+                    footer={
+                      <VStack space="sm">
+                        {scanLocked && !submitting ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={() => {
+                              setErrorMessage(null);
+                              setScanLocked(false);
+                            }}
+                            className="flex-row items-center justify-center gap-2 rounded-xl border border-border bg-card py-3 active:opacity-80"
+                          >
+                            <RefreshCw
+                              color={themeColors.foreground}
+                              size={15}
+                              strokeWidth={2}
+                            />
+                            <Text className="font-sans-medium text-sm text-foreground">
+                              Scan again
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                        {connectManuallyButton}
+                      </VStack>
+                    }
+                  >
+                    <View className="relative flex-1 overflow-hidden rounded-xl border border-border bg-card">
                       <CameraView
                         style={{ flex: 1 }}
                         facing="back"
@@ -285,61 +342,25 @@ export function SetupScreen() {
                         }
                       />
 
-                      <View
-                        pointerEvents="none"
-                        className="absolute inset-0 items-center justify-center"
-                      >
-                        <View className="h-56 w-56">
-                          <View className="absolute top-0 left-0 h-7 w-7 rounded-tl-xl border-t-[3px] border-l-[3px] border-primary/90" />
-                          <View className="absolute top-0 right-0 h-7 w-7 rounded-tr-xl border-t-[3px] border-r-[3px] border-primary/90" />
-                          <View className="absolute bottom-0 left-0 h-7 w-7 rounded-bl-xl border-b-[3px] border-l-[3px] border-primary/90" />
-                          <View className="absolute right-0 bottom-0 h-7 w-7 rounded-br-xl border-r-[3px] border-b-[3px] border-primary/90" />
-                        </View>
-                      </View>
+                      <ScannerFrame
+                        locked={scanLocked}
+                        target={scanLocked ? scanTarget : null}
+                      />
 
                       {submitting ? (
-                        <View className="absolute inset-0 items-center justify-center gap-3 bg-black/75">
+                        <View className="absolute bottom-4 flex-row items-center gap-2 self-center rounded-full bg-black/75 px-4 py-2">
                           <ActivityIndicator
-                            size="large"
+                            size="small"
                             color={themeColors.foreground}
                           />
-                          <Text className="font-sans-medium text-sm text-foreground">
+                          <Text className="font-sans-semibold text-sm text-foreground">
                             Pairing...
                           </Text>
                         </View>
                       ) : null}
                     </View>
-
-                    {scanLocked && !submitting ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => {
-                          setErrorMessage(null);
-                          setScanLocked(false);
-                        }}
-                        className="flex-row items-center justify-center gap-2 rounded-xl border border-border bg-card py-3 active:opacity-80"
-                      >
-                        <RefreshCw
-                          color={themeColors.foreground}
-                          size={15}
-                          strokeWidth={2}
-                        />
-                        <Text className="font-sans-medium text-sm text-foreground">
-                          Scan again
-                        </Text>
-                      </Pressable>
-                    ) : null}
-                  </VStack>
+                  </SquareFit>
                 )}
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => switchMode("manual")}
-                  className="min-h-11 items-center justify-center active:opacity-75"
-                >
-                  <Text className="font-sans-medium text-sm text-foreground">
-                    Connect manually
-                  </Text>
-                </Pressable>
               </VStack>
             ) : (
               <VStack space="md">
@@ -499,6 +520,7 @@ export function SetupScreen() {
             )}
           </VStack>
         </ScrollView>
+        {mode === "qr" ? <ServerSetupCard /> : null}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
