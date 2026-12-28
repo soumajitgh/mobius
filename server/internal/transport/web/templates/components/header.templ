@@ -77,23 +77,14 @@ templ adminSidebar(section string) {
 			@navLink("/web/devices", "Devices", "admin-nav-link", section == "devices") {
 				<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"></rect><path d="M10.5 18h3"></path></svg>
 			}
-			<section class="admin-nav-section" aria-labelledby="admin-nav-settings-title">
-				<h2 id="admin-nav-settings-title" class="admin-nav-section-title">Settings</h2>
-				@navLink("/web/settings/git", "Git providers", "admin-nav-link", section == "settings/git") {
-					<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5.5" r="2.25"></circle><circle cx="6" cy="18.5" r="2.25"></circle><circle cx="18" cy="8.5" r="2.25"></circle><path d="M6 7.75v8.5"></path><path d="M18 10.75c0 3.5-3 4.25-6 4.75-2.6.45-4.5 1.1-5.4 2.4"></path></svg>
-				}
-				@navLink("/web/settings/llm", "LLM configuration", "admin-nav-link", section == "settings/llm") {
-					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l1.6 4.4a2 2 0 0 0 1.2 1.2l4.4 1.6-4.4 1.6a2 2 0 0 0-1.2 1.2L12 17.9l-1.6-4.4a2 2 0 0 0-1.2-1.2L4.8 10.7l4.4-1.6a2 2 0 0 0 1.2-1.2z"></path><path d="M18.5 16v4M16.5 18h4"></path></svg>
-				}
-				@navLink("/web/settings", "More settings", "admin-nav-link", section == "settings") {
+			@sidebarSessions(section, sidebarNavigation(ctx))
+			<div class="admin-sidebar-footer">
+				@StoreLinks()
+				@navLink("/web/settings", "Settings", "admin-nav-link admin-nav-settings-link", strings.HasPrefix(section, "settings")) {
 					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 3h3.4l.6 2.4 1.6.9 2.4-.7 1.7 2.9-1.8 1.7v1.8l1.8 1.7-1.7 2.9-2.4-.7-1.6.9-.6 2.5h-3.4l-.6-2.5-1.6-.9-2.4.7L4 13.7 5.8 12v-1.8L4 8.5l1.7-2.9 2.4.7 1.6-.9z" transform="translate(0 .9)"></path><circle cx="12" cy="12" r="2.7"></circle></svg>
 				}
-			</section>
-			@sidebarSessions(section, sidebarNavigation(ctx))
+			</div>
 		</nav>
-		<div class="admin-sidebar-footer">
-			@storeLinks()
-		</div>
 	</aside>
 }
 
@@ -113,7 +104,8 @@ templ navLink(href, label, class string, current bool) {
 	</a>
 }
 
-templ storeLinks() {
+// StoreLinks are the App Store and Google Play badges.
+templ StoreLinks() {
 	<div class="admin-pair-stores" aria-label="Download mobile app">
 		<a href="#app-store" class="admin-pair-store-badge" aria-label="Download on the App Store" title="App Store (coming soon)">
 			<svg viewBox="0 0 135 40" aria-hidden="true" class="admin-pair-store-svg">
@@ -147,6 +139,36 @@ templ storeLinks() {
 // own area, so the links above them stay in place.
 templ sidebarSessions(section string, nav Navigation) {
 	<div class="admin-nav-scroll">
+		if len(nav.Projects) > 0 {
+			<section class="admin-nav-group admin-nav-projects" aria-labelledby="admin-nav-projects-title">
+				<div class="admin-nav-heading">
+					<h2 id="admin-nav-projects-title">Projects</h2>
+					<a class="admin-nav-heading-link" href="/web/projects?view=projects">
+						if nav.MoreProjects {
+							View all
+						} else {
+							Manage
+						}
+					</a>
+				</div>
+				<ul class="admin-nav-sessions" aria-labelledby="admin-nav-projects-title">
+					for _, project := range nav.Projects {
+						<li>
+							<a
+								href={ templ.SafeURL(project.Href) }
+								class="admin-nav-project"
+								if returnPath(ctx) == project.Href {
+									aria-current="page"
+								}
+							>
+								@folderIcon()
+								<span class="truncate">{ project.Name }</span>
+							</a>
+						</li>
+					}
+				</ul>
+			</section>
+		}
 		<section class="admin-nav-group" aria-labelledby="admin-nav-pinned-title" data-nav-pinned hidden?={ len(nav.Pinned) == 0 }>
 			<div class="admin-nav-heading">
 				<h2 id="admin-nav-pinned-title">Pinned</h2>
@@ -159,7 +181,7 @@ templ sidebarSessions(section string, nav Navigation) {
 		</section>
 		<section class="admin-nav-group" aria-labelledby="admin-nav-recent-title">
 			<div class="admin-nav-heading">
-				<h2 id="admin-nav-recent-title">Recent</h2>
+				<h2 id="admin-nav-recent-title">Recents</h2>
 			</div>
 			if len(nav.Pinned) == 0 && len(nav.Recent) == 0 {
 				<p class="admin-nav-empty">

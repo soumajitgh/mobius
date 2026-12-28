@@ -101,6 +101,11 @@ var geistMono []byte
 //go:embed assets/logos/*.svg
 var logos embed.FS
 
+// images are app screenshots for the dashboard's pairing screen.
+//
+//go:embed assets/images/*.webp
+var images embed.FS
+
 func init() {
 	files, _ := fs.Glob(logos, "assets/logos/*.svg")
 	for _, file := range files {
@@ -112,6 +117,17 @@ func init() {
 			contentType string
 			body        []byte
 		}{"image/svg+xml", body}
+	}
+	files, _ = fs.Glob(images, "assets/images/*.webp")
+	for _, file := range files {
+		body, err := images.ReadFile(file)
+		if err != nil {
+			panic(err)
+		}
+		assets[strings.TrimPrefix(file, "assets/")] = struct {
+			contentType string
+			body        []byte
+		}{"image/webp", body}
 	}
 }
 
@@ -166,7 +182,7 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 	}
 	// Git providers and LLM configuration have pages of their own; the rest
 	// is here.
-	r.Get("/settings", settings.moreSettings)
+	r.Get("/settings", settings.settingsPage)
 	r.With(limit).Post("/settings/account", settings.updateAccountSettings)
 	if gitService != nil {
 		settings.gitRoutes(r, limit)

@@ -41,11 +41,22 @@ type NavSession struct {
 	StarAction string
 }
 
-// Navigation is what the sidebar lists: the pinned sessions and the first
-// page of the other sessions, most recently active first.
+// NavProject is a project listed in the sidebar. Its link filters the
+// projects page to its sessions.
+type NavProject struct {
+	Name string
+	Href string
+}
+
+// Navigation is what the sidebar lists: the most recently active projects,
+// the pinned sessions and the first page of the other sessions, most
+// recently active first.
 type Navigation struct {
-	Pinned []NavSession
-	Recent []NavSession
+	Projects []NavProject
+	// MoreProjects reports whether projects beyond Projects exist.
+	MoreProjects bool
+	Pinned       []NavSession
+	Recent       []NavSession
 	// More is the address of the next page of recent sessions; empty when
 	// there is none.
 	More string

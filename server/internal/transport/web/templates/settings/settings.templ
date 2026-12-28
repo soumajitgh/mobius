@@ -2,8 +2,9 @@ package settings
 
 import "github.com/soumajitgh/mobius/server/internal/transport/web/templates/components"
 
-// MoreSettingsView is the settings that have no page of their own.
-type MoreSettingsView struct {
+// SettingsView is the settings page: the account settings, which have no page
+// of their own, and a summary of each settings page it links to.
+type SettingsView struct {
 	// Name and Email are the signed-in account's profile and login identifier.
 	Name  string
 	Email string
@@ -16,115 +17,140 @@ type MoreSettingsView struct {
 	NameError      string
 	GitNameError   string
 	GitEmailError  string
+	// GitSummary and LLMSummary say how many providers are connected, such
+	// as "2 connected".
+	GitSummary, LLMSummary string
 }
 
 templ accountActions() {
 	<button class="btn" data-size="sm" type="submit" form="account-form">Save changes</button>
 }
 
-templ MoreSettings(view MoreSettingsView) {
-	@components.AdminHeaderLayout("More settings", "settings", nil, accountActions()) {
+// Settings lists every setting in groups. Account settings are edited in
+// place; the rest link to their own pages.
+templ Settings(view SettingsView) {
+	@components.AdminHeaderLayout("Settings", "settings", nil, accountActions()) {
 		<div class="settings-content">
-			<section id="account" class="settings-section" aria-labelledby="account-title" tabindex="-1">
-				<header class="settings-section-header">
-					<div>
-						<h2 id="account-title" class="text-base font-semibold tracking-tight">Account and Git author identity</h2>
-						<p class="mt-1 text-sm text-muted-foreground">Commits created inside session sandboxes default to your account name and email. Set an override below if you want commits to use a different Git identity.</p>
-					</div>
-				</header>
-				<form method="post" action="/web/settings/account" id="account-form" class="grid gap-4">
-					@fieldError("account-error", view.Error)
-					if view.Saved {
-						<p class="text-sm text-muted-foreground" role="status">Account and Git author settings saved.</p>
+			<section id="account" class="settings-group" aria-labelledby="account-title" tabindex="-1">
+				<h2 id="account-title" class="settings-group-title">Account</h2>
+				@fieldError("account-error", view.Error)
+				if view.Saved {
+					<p class="text-sm text-muted-foreground" role="status">Account and Git author settings saved.</p>
+				}
+				<form method="post" action="/web/settings/account" id="account-form" class="settings-list">
+					@settingRow("account-name", "Name", "Shown across Mobius and used for commits unless you set a Git author.") {
+						<input
+							id="account-name"
+							class="input w-full min-w-0"
+							type="text"
+							name="name"
+							value={ view.Name }
+							required
+							minlength="2"
+							maxlength="100"
+							autocomplete="name"
+							if view.NameError != "" {
+								aria-invalid="true"
+								aria-describedby="account-name-error"
+							}
+						/>
+						@fieldError("account-name-error", view.NameError)
 					}
-					<div class="grid gap-4 sm:grid-cols-2">
-						<label class="grid min-w-0 content-start gap-2">
-							<span class="text-sm font-medium">Name</span>
-							<input
-								class="input w-full min-w-0"
-								type="text"
-								name="name"
-								value={ view.Name }
-								required
-								minlength="2"
-								maxlength="100"
-								autocomplete="name"
-								if view.NameError != "" {
-									aria-invalid="true"
-									aria-describedby="account-name-error"
-								}
-							/>
-							@fieldError("account-name-error", view.NameError)
-						</label>
-						<label class="grid min-w-0 content-start gap-2">
-							<span class="text-sm font-medium">Email (user ID)</span>
-							<input
-								class="input w-full min-w-0 opacity-75"
-								type="email"
-								value={ view.Email }
-								readonly
-								disabled
-							/>
-						</label>
-						<label class="grid min-w-0 content-start gap-2">
-							<span class="text-sm font-medium">Git author name</span>
-							<input
-								class="input w-full min-w-0"
-								type="text"
-								name="git_author_name"
-								value={ view.GitAuthorName }
-								maxlength="100"
-								autocomplete="off"
-								placeholder={ view.Name }
-								if view.GitNameError != "" {
-									aria-invalid="true"
-									aria-describedby="git-author-name-error"
-								}
-							/>
-							@fieldError("git-author-name-error", view.GitNameError)
-							<span class="text-xs text-muted-foreground">Leave blank to use your account name.</span>
-						</label>
-						<label class="grid min-w-0 content-start gap-2">
-							<span class="text-sm font-medium">Git author email</span>
-							<input
-								class="input w-full min-w-0 font-mono"
-								type="email"
-								name="git_author_email"
-								value={ view.GitAuthorEmail }
-								maxlength="254"
-								autocomplete="off"
-								spellcheck="false"
-								placeholder={ view.Email }
-								if view.GitEmailError != "" {
-									aria-invalid="true"
-									aria-describedby="git-author-email-error"
-								}
-							/>
-							@fieldError("git-author-email-error", view.GitEmailError)
-							<span class="text-xs text-muted-foreground">Leave blank to use your account email (or enter a provider noreply address).</span>
-						</label>
-					</div>
+					@settingRow("account-email", "Email", "Your sign-in ID. It can't be changed.") {
+						<input id="account-email" class="input w-full min-w-0 opacity-75" type="email" value={ view.Email } readonly disabled/>
+					}
+					@settingRow("git-author-name", "Git author name", "Name on commits made in session sandboxes. Leave blank to use your name.") {
+						<input
+							id="git-author-name"
+							class="input w-full min-w-0"
+							type="text"
+							name="git_author_name"
+							value={ view.GitAuthorName }
+							maxlength="100"
+							autocomplete="off"
+							placeholder={ view.Name }
+							if view.GitNameError != "" {
+								aria-invalid="true"
+								aria-describedby="git-author-name-error"
+							}
+						/>
+						@fieldError("git-author-name-error", view.GitNameError)
+					}
+					@settingRow("git-author-email", "Git author email", "Leave blank to use your email, or enter a provider noreply address.") {
+						<input
+							id="git-author-email"
+							class="input w-full min-w-0 font-mono"
+							type="email"
+							name="git_author_email"
+							value={ view.GitAuthorEmail }
+							maxlength="254"
+							autocomplete="off"
+							spellcheck="false"
+							placeholder={ view.Email }
+							if view.GitEmailError != "" {
+								aria-invalid="true"
+								aria-describedby="git-author-email-error"
+							}
+						/>
+						@fieldError("git-author-email-error", view.GitEmailError)
+					}
 				</form>
 			</section>
-			<section class="settings-section" aria-labelledby="danger-zone-title">
-				<h2 id="danger-zone-title" class="text-base font-semibold tracking-tight">Danger zone</h2>
+			<section class="settings-group" aria-labelledby="connections-title">
+				<h2 id="connections-title" class="settings-group-title">Connections</h2>
+				<ul class="settings-list">
+					@settingLink("/web/settings/git", "Git providers", "Connect Git hosts to clone private repositories and open pull requests.", view.GitSummary)
+					@settingLink("/web/settings/llm", "LLM configuration", "Connect model providers and choose the default harness.", view.LLMSummary)
+					@settingLink("/web/devices", "Devices", "Pair a phone and manage the devices signed in to your account.", "Manage")
+				</ul>
+			</section>
+			<section class="settings-group" aria-labelledby="danger-zone-title">
+				<h2 id="danger-zone-title" class="settings-group-title">Danger zone</h2>
 				<ul class="danger-zone">
 					<li class="danger-zone-row">
 						<div class="min-w-0">
-							<h3 class="text-sm font-semibold">Sign out</h3>
-							<p class="mt-1 text-sm text-muted-foreground">
+							<h3 class="text-sm font-medium">Sign out</h3>
+							<p class="mt-0.5 text-sm text-muted-foreground">
 								if view.Email != "" {
-									You are signed in as <span class="font-medium text-foreground wrap-anywhere">{ view.Email }</span>.
+									Signed in as <span class="text-foreground wrap-anywhere">{ view.Email }</span>.
 								}
 								Signing out ends this browser session.
 							</p>
 						</div>
-						<form method="post" action="/web/logout">
-							<button class="btn danger-zone-button" data-variant="outline" type="submit">Sign out</button>
-						</form>
+						<form method="post" action="/web/logout"><button class="btn danger-zone-button" data-variant="outline" data-size="sm" type="submit">Sign out</button></form>
 					</li>
 				</ul>
 			</section>
 		</div>
 	}
+}
+
+// settingRow is a setting edited in place: its name and what it does on the
+// left, its control on the right.
+templ settingRow(id, title, description string) {
+	<div class="settings-row">
+		<div class="settings-row-text">
+			<label for={ id } class="text-sm font-medium">{ title }</label>
+			<p class="text-sm text-muted-foreground">{ description }</p>
+		</div>
+		<div class="settings-row-control">
+			{ children... }
+		</div>
+	</div>
+}
+
+// settingLink is a settings page in the list, with a short summary of it.
+templ settingLink(href, title, description, summary string) {
+	<li>
+		<a class="settings-row settings-row-link" href={ templ.SafeURL(href) }>
+			<span class="settings-row-text">
+				<span class="text-sm font-medium">{ title }</span>
+				<span class="text-sm text-muted-foreground">{ description }</span>
+			</span>
+			<span class="settings-row-summary">
+				{ summary }
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>
+			</span>
+		</a>
+	</li>
 }

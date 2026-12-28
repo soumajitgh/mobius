@@ -17,9 +17,7 @@ func TestDashboardAndSidebar(t *testing.T) {
 	for _, want := range []string{
 		`href="/web/" class="admin-nav-link" title="Dashboard" aria-current="page"`,
 		`href="/web/monitoring" class="admin-nav-link" title="Monitoring"`,
-		`href="/web/settings/git" class="admin-nav-link" title="Git providers"`,
-		`href="/web/settings/llm" class="admin-nav-link" title="LLM configuration"`,
-		`href="/web/settings" class="admin-nav-link" title="More settings"`,
+		`href="/web/settings" class="admin-nav-link admin-nav-settings-link" title="Settings"`,
 		`aria-expanded="true" aria-label="Collapse sidebar"`,
 		`id="device-pairing"`,
 	} {
@@ -34,9 +32,13 @@ func TestDashboardAndSidebar(t *testing.T) {
 	expect(t, f.request("GET", "/web/monitoring", f.first, nil, false), 200, `href="/web/monitoring" class="admin-nav-link" title="Monitoring" aria-current="page"`)
 
 	more := f.request("GET", "/web/settings", f.first, nil, false)
-	expect(t, more, 200, "<title>Mobius · More settings</title>")
-	expect(t, more, 200, `href="/web/settings" class="admin-nav-link" title="More settings" aria-current="page"`)
-	expect(t, more, 200, "Account and Git author identity")
+	expect(t, more, 200, "<title>Mobius · Settings</title>")
+	expect(t, more, 200, `href="/web/settings" class="admin-nav-link admin-nav-settings-link" title="Settings" aria-current="page"`)
+	for _, link := range []string{"/web/settings/git", "/web/settings/llm", "/web/devices"} {
+		expect(t, more, 200, `<a class="settings-row settings-row-link" href="`+link+`"`)
+	}
+	expect(t, f.request("GET", "/web/settings/llm", f.first, nil, false), 200, `title="Settings" aria-current="page"`)
+	expect(t, more, 200, `<h2 id="account-title" class="settings-group-title">Account</h2>`)
 	expect(t, more, 200, `value="First Admin"`)
 	expect(t, more, 200, "Danger zone")
 	expect(t, more, 200, `<form method="post" action="/web/logout"><button class="btn danger-zone-button"`)
@@ -61,7 +63,7 @@ func TestDashboardAndSidebar(t *testing.T) {
 	}, false)
 	expect(t, bad, http.StatusUnprocessableEntity, "Enter a valid email address or leave blank.")
 	if w := f.request("GET", "/settings", f.first, nil, false); w.Code != 307 || w.Header().Get("Location") != "/web/settings" {
-		t.Fatal("settings shortcut did not redirect to More settings")
+		t.Fatal("settings shortcut did not redirect to Settings")
 	}
 
 	collapsed := func(value string) *httptest.ResponseRecorder {
@@ -83,8 +85,15 @@ func TestDashboardAndSidebar(t *testing.T) {
 func TestDashboardWorkspace(t *testing.T) {
 	f := newFixture(t, nil, withProjects)
 	home := f.request("GET", "/web/", f.first, nil, false)
-	for _, want := range []string{"Connect your", "first device", `class="dash-welcome"`, `id="device-pairing"`, `src="/web/assets/gsap.min.js"`, `class="dash-glow"`, `src="/web/assets/dashboard.js"`, `hx-get="/web/partials/dashboard"`} {
+	for _, want := range []string{"Connect your", "first device", `class="dash-welcome"`, `id="device-pairing"`, `src="/web/assets/gsap.min.js"`, `src="/web/assets/dashboard.js"`, `hx-get="/web/partials/dashboard"`,
+		`data-expires-in="`, "data-pair-manual", "Connect manually", `class="dash-steps"`, `href="#app-store"`, `src="/web/assets/images/app-monitoring.webp"`} {
 		expect(t, home, 200, want)
+	}
+	for _, image := range []string{"app-monitoring.webp", "app-tasks.webp"} {
+		w := f.request("GET", "/web/assets/images/"+image, f.first, nil, false)
+		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/webp" {
+			t.Fatalf("GET %s = %d %q", image, w.Code, w.Header().Get("Content-Type"))
+		}
 	}
 	for _, unwanted := range []string{"Recent sessions", "dash-health", "Server ready", "Host metrics"} {
 		if strings.Contains(home.Body.String(), unwanted) {
@@ -99,7 +108,9 @@ func TestDashboardWorkspace(t *testing.T) {
 	location := newSession(t, f, p.ID)
 	populated := f.request("GET", "/web/", f.first, nil, false)
 	expect(t, populated, 200, "Recent sessions")
-	if strings.Contains(populated.Body.String(), "dash-welcome") || strings.Contains(populated.Body.String(), "dash-health") {
+	expect(t, populated, 200, `<a href="/web/projects?project=`+p.ID+`" class="admin-nav-project">`)
+	expect(t, populated, 200, `<h2 id="admin-nav-recent-title">Recents</h2>`)
+	if strings.Contains(populated.Body.String(), "dash-welcome") || strings.Contains(populated.Body.String(), "dash-health") || strings.Contains(populated.Body.String(), "dash-showcase") {
 		t.Fatal("unexpected welcome screen or metrics for populated dashboard")
 	}
 	fragment := f.request("GET", "/web/partials/dashboard", f.first, nil, false)

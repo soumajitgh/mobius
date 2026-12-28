@@ -1,12 +1,17 @@
 package components
 
-import "context"
+import (
+	"context"
+	"strconv"
+)
 
 // Pairing is the QR and manual fallback for the current web session.
 type Pairing struct {
 	Code      string
 	ServerURL string
 	QRSVG     string
+	// ExpiresIn is how many seconds the code has left.
+	ExpiresIn int
 }
 
 type pairingKey struct{}
@@ -25,19 +30,68 @@ templ PairDevice(page string) {
 }
 
 templ PairingCard(pairing Pairing, page string) {
-	<section id="device-pairing" class="device-pairing" aria-labelledby="pair-device-title">
+	if page == "dashboard" {
+		@dashboardPairing(pairing)
+	} else {
+		<section id="device-pairing" class="device-pairing" aria-labelledby="pair-device-title">
+			<div class="admin-pair-qr-frame">
+				@templ.Raw(pairing.QRSVG)
+			</div>
+			<div class="min-w-0 flex-1 basis-56">
+				<h2 id="pair-device-title" class="text-base font-semibold tracking-tight">Pair a device</h2>
+				<div class="pair-instructions mt-1 text-sm text-muted-foreground">Scan with the Mobius app or enter the code manually.</div>
+				<div class="pair-address mt-3 font-mono text-xs wrap-anywhere text-muted-foreground select-all">{ pairing.ServerURL }</div>
+				@refreshForm(page, "mt-1 flex flex-wrap items-center gap-x-4 gap-y-1") {
+					<code class="font-mono text-base tracking-widest select-all" aria-live="polite">{ pairing.Code }</code>
+					<button type="submit" class="cursor-pointer py-2 text-xs text-primary hover:underline focus-visible:outline-primary">Refresh code</button>
+				}
+			</div>
+		</section>
+	}
+}
+
+templ refreshForm(page, class string) {
+	<form method="post" action="/web/pairing/refresh" hx-post="/web/pairing/refresh" hx-target="#device-pairing" hx-swap="outerHTML" class={ class }>
+		<input type="hidden" name="page" value={ page }/>
+		{ children... }
+	</form>
+}
+
+// dashboardPairing shows only the QR code. Connect manually reveals the
+// server and code for typing into the app. dashboard.js swaps in a new code
+// when this one expires.
+templ dashboardPairing(pairing Pairing) {
+	<section
+		id="device-pairing"
+		class="device-pairing pair-panel"
+		aria-labelledby="pair-device-title"
+		data-expires-in={ strconv.Itoa(pairing.ExpiresIn) }
+	>
+		<h2 id="pair-device-title" class="sr-only">Pair a device</h2>
 		<div class="admin-pair-qr-frame">
 			@templ.Raw(pairing.QRSVG)
 		</div>
-		<div class="min-w-0 flex-1 basis-56">
-			<h2 id="pair-device-title" class="text-base font-semibold tracking-tight">Pair a device</h2>
-			<div class="pair-instructions mt-1 text-sm text-muted-foreground">Scan with the Mobius app or enter the code manually.</div>
-			<div class="pair-address mt-3 font-mono text-xs wrap-anywhere text-muted-foreground select-all">{ pairing.ServerURL }</div>
-			<form method="post" action="/web/pairing/refresh" hx-post="/web/pairing/refresh" hx-target="#device-pairing" hx-swap="outerHTML" class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
-				<input type="hidden" name="page" value={ page }/>
-				<code class="font-mono text-base tracking-widest select-all" aria-live="polite">{ pairing.Code }</code>
-				<button type="submit" class="cursor-pointer py-2 text-xs text-primary hover:underline focus-visible:outline-primary">Refresh code</button>
-			</form>
-		</div>
+		<details class="pair-manual" data-pair-manual>
+			<summary>
+				Connect manually
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+			</summary>
+			<div class="pair-manual-body">
+				<div class="pair-field">
+					<span>Server</span>
+					<code class="pair-address select-all">{ pairing.ServerURL }</code>
+				</div>
+				<div class="pair-field">
+					<span>Code</span>
+					<code class="pair-code select-all" aria-live="polite">{ pairing.Code }</code>
+				</div>
+				@refreshForm("dashboard", "pair-refresh") {
+					<button type="submit">
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"></path></svg>
+						New code
+					</button>
+				}
+			</div>
+		</details>
 	</section>
 }
