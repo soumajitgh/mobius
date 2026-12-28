@@ -101,6 +101,11 @@ var geistMono []byte
 //go:embed assets/logos/*.svg
 var logos embed.FS
 
+// images are app screenshots for the dashboard's pairing screen.
+//
+//go:embed assets/images/*.webp
+var images embed.FS
+
 func init() {
 	files, _ := fs.Glob(logos, "assets/logos/*.svg")
 	for _, file := range files {
@@ -112,6 +117,17 @@ func init() {
 			contentType string
 			body        []byte
 		}{"image/svg+xml", body}
+	}
+	files, _ = fs.Glob(images, "assets/images/*.webp")
+	for _, file := range files {
+		body, err := images.ReadFile(file)
+		if err != nil {
+			panic(err)
+		}
+		assets[strings.TrimPrefix(file, "assets/")] = struct {
+			contentType string
+			body        []byte
+		}{"image/webp", body}
 	}
 }
 

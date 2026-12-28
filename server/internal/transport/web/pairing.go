@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	qrcode "github.com/skip2/go-qrcode"
@@ -84,6 +85,7 @@ func (p pairingAdmin) buildView(r *http.Request, principal identity.Principal, r
 		Code:      issued.Code,
 		ServerURL: serverURL,
 		QRSVG:     svg,
+		ExpiresIn: max(0, int(time.Until(issued.ExpiresAt)/time.Second)),
 	}, nil
 }
 

@@ -92,7 +92,7 @@ templ adminSidebar(section string) {
 			@sidebarSessions(section, sidebarNavigation(ctx))
 		</nav>
 		<div class="admin-sidebar-footer">
-			@storeLinks()
+			@StoreLinks()
 		</div>
 	</aside>
 }
@@ -113,7 +113,8 @@ templ navLink(href, label, class string, current bool) {
 	</a>
 }
 
-templ storeLinks() {
+// StoreLinks are the App Store and Google Play badges.
+templ StoreLinks() {
 	<div class="admin-pair-stores" aria-label="Download mobile app">
 		<a href="#app-store" class="admin-pair-store-badge" aria-label="Download on the App Store" title="App Store (coming soon)">
 			<svg viewBox="0 0 135 40" aria-hidden="true" class="admin-pair-store-svg">

@@ -49,6 +49,12 @@ func dashboardLink(path, status string, page int) string {
 	return path + "?" + q.Encode()
 }
 
+// welcoming reports whether the dashboard shows the pairing screen, which it
+// does until the first session starts.
+func welcoming(v DashboardView) bool {
+	return v.Available && len(v.Filters) > 0 && v.Filters[0].Count == 0
+}
+
 func greeting(name string) string {
 	if name == "" {
 		return "Welcome back"
@@ -60,36 +66,16 @@ templ Dashboard(v DashboardView) {
 	@components.AdminLayout("Dashboard", "dashboard") {
 		<div class="dashboard">
 			<div class="dash-layout">
-				<div class="dash-glow" aria-hidden="true"></div>
-				<div class="dash-sparks" aria-hidden="true">
-					<div class="dash-sparks-left">
-						@welcomeSpark("star")
-						@welcomeSpark("ring")
-						@welcomeSpark("dot")
-						@welcomeSpark("plus")
-						@welcomeSpark("dash")
-						@welcomeSpark("star")
-						@welcomeSpark("dot")
-						@welcomeSpark("ring")
-					</div>
-					<div class="dash-sparks-right">
-						@welcomeSpark("plus")
-						@welcomeSpark("star")
-						@welcomeSpark("dot")
-						@welcomeSpark("ring")
-						@welcomeSpark("star")
-						@welcomeSpark("dash")
-						@welcomeSpark("dot")
-						@welcomeSpark("dot")
-					</div>
-				</div>
 				<div class="dash-intro">
 					<h2 id="dash-greeting" data-name={ v.Name }>{ greeting(v.Name) }</h2>
 					<span class="dash-date"></span>
 				</div>
 				@DashboardContent(v)
 				@components.PairDevice("dashboard")
-				<div class="dash-next">Already connected? Start a session in the Mobius app.</div>
+				if welcoming(v) {
+					@welcomeShowcase()
+					@welcomeSteps()
+				}
 			</div>
 		</div>
 		<script src="/web/assets/gsap.min.js" defer></script>
@@ -99,10 +85,10 @@ templ Dashboard(v DashboardView) {
 
 templ DashboardContent(v DashboardView) {
 	<div id="dash-content" hx-get={ dashboardLink("/web/partials/dashboard", v.Status, v.Page) } hx-trigger="dashboard-refresh" hx-swap="outerHTML">
-		if v.Available && len(v.Filters) > 0 && v.Filters[0].Count == 0 {
+		if welcoming(v) {
 			<div class="dash-welcome">
 				<h2>Connect your <span>first device</span></h2>
-				<p class="dash-scan">Scan this code with the Mobius app to pair your phone.</p>
+				<p class="dash-scan">Scan with the Mobius app to pair your phone.</p>
 				<p class="dash-pair-error">Pairing code unavailable. <a href="/web/">Try again</a></p>
 			</div>
 		} else {
@@ -183,19 +169,58 @@ templ DashboardContent(v DashboardView) {
 	</div>
 }
 
-templ welcomeSpark(shape string) {
-	<svg viewBox="0 0 24 24">
-		switch shape {
-			case "star":
-				<path d="M12 0Q13 11 24 12Q13 13 12 24Q11 13 0 12Q11 11 12 0Z"></path>
-			case "ring":
-				<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="4"></circle>
-			case "plus":
-				<path d="M10 1h4v9h9v4h-9v9h-4v-9H1v-4h9Z"></path>
-			case "dash":
-				<rect x="8" y="1" width="8" height="22" rx="4"></rect>
-			case "dot":
-				<circle cx="12" cy="12" r="11"></circle>
-		}
-	</svg>
+// welcomeShowcase shows the app in two phone frames. The screenshots are
+// decorative, so screen readers skip them.
+templ welcomeShowcase() {
+	<div class="dash-showcase" aria-hidden="true">
+		<div class="dash-stage">
+			<svg class="dash-orbit" viewBox="0 0 200 200">
+				<circle cx="100" cy="100" r="98"></circle>
+				<circle cx="100" cy="100" r="74"></circle>
+				<circle cx="100" cy="100" r="50"></circle>
+				<circle class="dash-orbit-dot" cx="100" cy="2" r="2.2"></circle>
+				<circle class="dash-orbit-dot" cx="26" cy="100" r="1.8"></circle>
+			</svg>
+			@phone("dash-phone-back", "/web/assets/images/app-tasks.webp")
+			@phone("dash-phone-front", "/web/assets/images/app-monitoring.webp")
+		</div>
+	</div>
+}
+
+templ phone(class, src string) {
+	<div class={ "dash-phone", class }>
+		<div class="dash-phone-frame">
+			<div class="dash-phone-screen">
+				<div class="dash-phone-status">
+					<span>9:41</span>
+					<svg viewBox="0 0 54 12">
+						<path d="M1 8.5h2.2v2.5H1zM5 6.5h2.2V11H5zM9 4.5h2.2V11H9zM13 2h2.2v9H13z"></path>
+						<path d="M27 3.2a9.6 9.6 0 0 1 6.6 2.6l-1.3 1.3a7.7 7.7 0 0 0-10.6 0l-1.3-1.3A9.6 9.6 0 0 1 27 3.2Zm0 3.4a5.8 5.8 0 0 1 4.1 1.7L27 12.4l-4.1-4.1A5.8 5.8 0 0 1 27 6.6Z"></path>
+						<rect x="38.5" y="2" width="13" height="8" rx="2.4" fill="none" stroke="currentColor" stroke-width="1" opacity=".5"></rect>
+						<rect x="40" y="3.5" width="10" height="5" rx="1.2"></rect>
+						<path d="M52.6 4.8v2.4a1.3 1.3 0 0 0 0-2.4Z" opacity=".5"></path>
+					</svg>
+				</div>
+				<img src={ src } alt="" width="660" height="1381" decoding="async"/>
+			</div>
+		</div>
+	</div>
+}
+
+templ welcomeSteps() {
+	<ol class="dash-steps">
+		<li>
+			<span class="dash-step-number">1</span>
+			<h3>Get the app</h3>
+			@components.StoreLinks()
+		</li>
+		<li>
+			<span class="dash-step-number">2</span>
+			<h3>Scan the code</h3>
+		</li>
+		<li>
+			<span class="dash-step-number">3</span>
+			<h3>Start a session</h3>
+		</li>
+	</ol>
 }

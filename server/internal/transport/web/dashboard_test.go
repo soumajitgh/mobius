@@ -83,8 +83,15 @@ func TestDashboardAndSidebar(t *testing.T) {
 func TestDashboardWorkspace(t *testing.T) {
 	f := newFixture(t, nil, withProjects)
 	home := f.request("GET", "/web/", f.first, nil, false)
-	for _, want := range []string{"Connect your", "first device", `class="dash-welcome"`, `id="device-pairing"`, `src="/web/assets/gsap.min.js"`, `class="dash-glow"`, `src="/web/assets/dashboard.js"`, `hx-get="/web/partials/dashboard"`} {
+	for _, want := range []string{"Connect your", "first device", `class="dash-welcome"`, `id="device-pairing"`, `src="/web/assets/gsap.min.js"`, `src="/web/assets/dashboard.js"`, `hx-get="/web/partials/dashboard"`,
+		`data-expires-in="`, "data-pair-manual", "Connect manually", `class="dash-steps"`, `href="#app-store"`, `src="/web/assets/images/app-monitoring.webp"`} {
 		expect(t, home, 200, want)
+	}
+	for _, image := range []string{"app-monitoring.webp", "app-tasks.webp"} {
+		w := f.request("GET", "/web/assets/images/"+image, f.first, nil, false)
+		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/webp" {
+			t.Fatalf("GET %s = %d %q", image, w.Code, w.Header().Get("Content-Type"))
+		}
 	}
 	for _, unwanted := range []string{"Recent sessions", "dash-health", "Server ready", "Host metrics"} {
 		if strings.Contains(home.Body.String(), unwanted) {
@@ -99,7 +106,7 @@ func TestDashboardWorkspace(t *testing.T) {
 	location := newSession(t, f, p.ID)
 	populated := f.request("GET", "/web/", f.first, nil, false)
 	expect(t, populated, 200, "Recent sessions")
-	if strings.Contains(populated.Body.String(), "dash-welcome") || strings.Contains(populated.Body.String(), "dash-health") {
+	if strings.Contains(populated.Body.String(), "dash-welcome") || strings.Contains(populated.Body.String(), "dash-health") || strings.Contains(populated.Body.String(), "dash-showcase") {
 		t.Fatal("unexpected welcome screen or metrics for populated dashboard")
 	}
 	fragment := f.request("GET", "/web/partials/dashboard", f.first, nil, false)
