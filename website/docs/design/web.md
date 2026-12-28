@@ -38,6 +38,8 @@ Show **No projects yet** and **No sessions yet** in matching dashed boxes when t
 
 Keep **Settings** at the bottom. Collapse the sidebar to hide both lists. On narrow screens, keep Projects in the bottom bar so the project list remains accessible.
 
-**Settings** opens `/web/settings`, which lists every setting in titled groups. Each group is a `settings-list` container with one setting per row: its name and description on the left, and its control, or a summary and a link to its page, on the right. The Account row shows the saved name and sign-in email. **Edit account** opens a dialog for the display name and Git author settings. Keep the email read-only and reopen the dialog on validation errors.
+## Settings
+
+On `/web/settings`, place a vertical navigation menu to the left of the settings groups. On narrow screens, place the links above the groups. Use blue for **Account**, violet for **Connections** and red for **Danger zone**. Mark the selected link with an inset bar and keep the labels visible. Each group is a `settings-list` container with one setting per row: its name and description on the left, and its control, or a summary and a link to its page, on the right. The Account row shows the saved name and sign-in email. **Edit account** opens a dialog for the display name and Git author settings. Keep the email read-only and reopen the dialog on validation errors.
 
 Run `make -C server web-build` after changing the stylesheet. Check the sign-in form, the expanded and collapsed sidebar and the navigation on a narrow screen.

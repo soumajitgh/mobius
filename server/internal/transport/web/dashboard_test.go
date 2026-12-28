@@ -38,6 +38,11 @@ func TestDashboardAndSidebar(t *testing.T) {
 		expect(t, more, 200, `<a class="settings-row settings-row-link" href="`+link+`"`)
 	}
 	expect(t, f.request("GET", "/web/settings/llm", f.first, nil, false), 200, `title="Settings" aria-current="page"`)
+	expect(t, more, 200, `<nav class="settings-nav" aria-label="Settings sections">`)
+	for _, id := range []string{"account", "connections", "danger-zone"} {
+		expect(t, more, 200, `href="#`+id+`"`)
+		expect(t, more, 200, `<section id="`+id+`" class="settings-group" aria-labelledby="`+id+`-title" tabindex="-1">`)
+	}
 	expect(t, more, 200, `<h2 id="account-title" class="settings-group-title">Account</h2>`)
 	expect(t, more, 200, `value="First Admin"`)
 	expect(t, more, 200, `data-dialog-open="account-dialog"`)

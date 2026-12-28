@@ -269,25 +269,61 @@
     @apply grid min-w-0 scroll-mt-4 gap-3 border-t border-border pt-5;
   }
 
-  /* The settings page lists every setting in titled groups. Each group is a
-     settings list: a setting per row, its name and description on the left
-     and its control or summary on the right. */
+  .settings-layout {
+    @apply grid min-w-0 grid-cols-1 items-start gap-6;
+  }
+
+  .settings-nav {
+    @apply flex min-w-0 gap-1 overflow-x-auto border-b border-border pb-3;
+  }
+
+  .settings-nav a {
+    @apply flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring;
+  }
+
+  .settings-nav a[href="#account"] { --section-color: var(--status-building); }
+  .settings-nav a[href="#connections"] { --section-color: var(--status-queued); }
+  .settings-nav a[href="#danger-zone"] { --section-color: var(--destructive); }
+
+  .settings-nav svg {
+    @apply size-4 shrink-0 fill-none;
+    stroke: var(--section-color);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .settings-layout:not(:has(#connections:target, #danger-zone:target)) .settings-nav a[href="#account"],
+  .settings-layout:has(#connections:target) .settings-nav a[href="#connections"],
+  .settings-layout:has(#danger-zone:target) .settings-nav a[href="#danger-zone"] {
+    color: var(--section-color);
+    background: color-mix(in srgb, var(--section-color) 10%, var(--background));
+    box-shadow: inset 3px 0 var(--section-color);
+  }
+
   .settings-group {
-    @apply grid min-w-0 scroll-mt-4 content-start gap-2;
+    @apply grid min-w-0 scroll-mt-4 content-start gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring;
   }
 
   .settings-group-title {
-    @apply px-1 text-sm font-medium text-muted-foreground;
+    @apply text-base font-semibold tracking-tight;
   }
 
-  @container (min-width: 54rem) {
-    .settings-group {
-      grid-template-columns: 10rem minmax(0, 1fr);
-      column-gap: 1.5rem;
+  @container (min-width: 48rem) {
+    .settings-layout {
+      grid-template-columns: 13rem minmax(0, 1fr);
+      column-gap: 2rem;
     }
 
-    .settings-group-title { @apply px-0 pt-4 text-foreground; }
-    .settings-group > :not(.settings-group-title) { grid-column: 2; }
+    .settings-nav {
+      @apply sticky top-6 flex-col border-r border-b-0 pr-5 pb-0;
+    }
+
+    .settings-layout .settings-content { @apply gap-8; }
+  }
+
+  @container (max-width: 26rem) {
+    .settings-nav a { @apply flex-1 flex-col gap-1 px-1 text-xs; }
   }
 
   .settings-row-text {
