@@ -49,6 +49,7 @@ func (d devicesAdmin) page(w http.ResponseWriter, r *http.Request) {
 		Error(w, r, http.StatusServiceUnavailable)
 		return
 	}
+	view.OpenDialog = r.URL.Query().Get("dialog")
 	d.render(w, r, http.StatusOK, settingsview.DevicesPage(view))
 }
 
@@ -184,20 +185,11 @@ func (d devicesAdmin) buildView(r *http.Request, filter, notice, errMsg string) 
 		Notice:     notice,
 		Error:      errMsg,
 		PartialURL: devicesPartialURL(filter),
-		TotalCount: len(all),
+		ReturnURL:  devicesRedirectURL(filter, ""),
 	}
 
 	for _, dev := range all {
 		card := buildDeviceCard(dev, principal.Session, now)
-		if card.Status == "active" {
-			view.ActiveCount++
-		}
-		switch card.Kind {
-		case identity.DeviceKindMobile:
-			view.MobileCount++
-		case identity.DeviceKindWeb:
-			view.WebCount++
-		}
 		if matchesDeviceFilter(card.Kind, filter) {
 			view.Devices = append(view.Devices, card)
 		}

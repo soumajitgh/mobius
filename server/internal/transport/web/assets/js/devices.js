@@ -35,11 +35,11 @@
     });
   }
 
-  // Pause background activity polling when the tab is hidden or a modal dialog is open.
+  // Pause background activity polling while someone is inspecting or editing a device.
   document.addEventListener('htmx:beforeRequest', event => {
     const elt = event.detail?.elt;
     if (!(elt instanceof HTMLElement) || !elt.hasAttribute('data-devices-poll')) return;
-    if (document.hidden || renameDialog?.open) {
+    if (document.hidden || document.querySelector("dialog[open]") || elt.matches(":focus-within")) {
       event.preventDefault();
     }
   });

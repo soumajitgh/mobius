@@ -41,7 +41,7 @@ The app is dark-only, whatever the system appearance. Use the semantic colors an
 | Section | 13 medium muted label, 20 space above, thin rule filling the remaining width. |
 | Row | 64 minimum height for two lines. Use 15 medium for the title, 13 regular for supporting text and 20 line height. Align dividers with text. |
 | Numbers and code | Geist Mono for paths, identifiers and values that benefit from aligned digits. Keep prose in Geist Sans. |
-| Accent | Orange for the primary action, selection or focus. Tint surfaces, borders and muted text toward orange. Reserve destructive red for a destructive action or error. Pair status colors with words. |
+| Accent | Use the Midnight palette. Use cool white for primary actions and focus, with dark text on buttons. Use lighter blue-gray surfaces for selected rows and sheets. Reserve destructive red for a destructive action or error. Pair status colors with words. |
 
 Prefer spacing and a single divider between neighbors. Repeated folder or chat glyphs add little when every row represents the same object. Use an icon when it distinguishes an action, a favorite or a change in state.
 
@@ -52,7 +52,7 @@ Prefer spacing and a single divider between neighbors. Repeated folder or chat g
 | Change a boolean immediately | One accessible switch. The row and switch share the same action and state. | Haptic feedback |
 | Select one of several modes | Show the value and a chevron. Open a sheet with short descriptions and one checked option. Apply on selection. | Data saver |
 | Inspect details | Show a compact summary. Make full values selectable in the detail view. | Server address |
-| Edit a short value | Show the value in use. Open a sheet with labeled fields, say what a blank field falls back to and save with one orange button. Keep the sheet open and mark the field the server rejects. | Commit author |
+| Edit a short value | Show the value in use. Open a sheet with labeled fields, say what a blank field falls back to and save with one primary button. Keep the sheet open and mark the field the server rejects. | Commit author |
 | Manage from the web | List what is connected and its status. Link to the web dashboard page that adds, replaces or removes it. | Git providers |
 | Disconnect or remove | Separate the action from routine controls. Explain the consequence and offer Cancel before committing. | Unpair device |
 

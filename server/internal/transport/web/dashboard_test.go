@@ -40,6 +40,12 @@ func TestDashboardAndSidebar(t *testing.T) {
 	expect(t, f.request("GET", "/web/settings/llm", f.first, nil, false), 200, `title="Settings" aria-current="page"`)
 	expect(t, more, 200, `<h2 id="account-title" class="settings-group-title">Account</h2>`)
 	expect(t, more, 200, `value="First Admin"`)
+	expect(t, more, 200, `data-dialog-open="account-dialog"`)
+	const openAccount = `data-dialog-return="/web/settings#account" open`
+	if strings.Contains(more.Body.String(), openAccount) {
+		t.Fatal("account dialog opened on initial settings load")
+	}
+	expect(t, f.request("GET", "/web/settings?edit=account", f.first, nil, false), 200, openAccount)
 	expect(t, more, 200, "Danger zone")
 	expect(t, more, 200, `<form method="post" action="/web/logout"><button class="btn danger-zone-button"`)
 
@@ -62,6 +68,7 @@ func TestDashboardAndSidebar(t *testing.T) {
 		"git_author_email": {"not-an-email"},
 	}, false)
 	expect(t, bad, http.StatusUnprocessableEntity, "Enter a valid email address or leave blank.")
+	expect(t, bad, http.StatusUnprocessableEntity, openAccount)
 	if w := f.request("GET", "/settings", f.first, nil, false); w.Code != 307 || w.Header().Get("Location") != "/web/settings" {
 		t.Fatal("settings shortcut did not redirect to Settings")
 	}
@@ -85,8 +92,9 @@ func TestDashboardAndSidebar(t *testing.T) {
 func TestDashboardWorkspace(t *testing.T) {
 	f := newFixture(t, nil, withProjects)
 	home := f.request("GET", "/web/", f.first, nil, false)
-	for _, want := range []string{"Connect your", "first device", `class="dash-welcome"`, `id="device-pairing"`, `src="/web/assets/gsap.min.js"`, `src="/web/assets/dashboard.js"`, `hx-get="/web/partials/dashboard"`,
-		`data-expires-in="`, "data-pair-manual", "Connect manually", `class="dash-steps"`, `href="#app-store"`, `src="/web/assets/images/app-monitoring.webp"`} {
+	for _, want := range []string{`id="dash-greeting"`, "Connect your phone", `class="dash-sessions"`, `class="dash-projects"`, `class="dash-empty"`, `id="device-pairing"`, `src="/web/assets/dashboard.js"`, `hx-get="/web/partials/dashboard"`,
+		`data-expires-in="`, "data-pair-manual", "Connect manually", `href="#app-store"`, `class="admin-nav-history"`,
+		`<li class="admin-nav-empty">No projects yet</li>`, `<p class="admin-nav-empty">No sessions yet</p>`} {
 		expect(t, home, 200, want)
 	}
 	for _, image := range []string{"app-monitoring.webp", "app-tasks.webp"} {
@@ -95,7 +103,7 @@ func TestDashboardWorkspace(t *testing.T) {
 			t.Fatalf("GET %s = %d %q", image, w.Code, w.Header().Get("Content-Type"))
 		}
 	}
-	for _, unwanted := range []string{"Recent sessions", "dash-health", "Server ready", "Host metrics"} {
+	for _, unwanted := range []string{"dash-stats", "dash-welcome", "dash-steps", "dash-showcase", "gsap.min.js", "dash-health", "Server ready", "Host metrics"} {
 		if strings.Contains(home.Body.String(), unwanted) {
 			t.Errorf("empty dashboard includes %q", unwanted)
 		}
@@ -105,11 +113,22 @@ func TestDashboardWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	projectOnly := f.request("GET", "/web/", f.first, nil, false)
+	expect(t, projectOnly, 200, `<p class="admin-nav-empty">No sessions yet</p>`)
+	if strings.Contains(projectOnly.Body.String(), "No projects yet") {
+		t.Fatal("project placeholder still visible after creating a project")
+	}
 	location := newSession(t, f, p.ID)
 	populated := f.request("GET", "/web/", f.first, nil, false)
-	expect(t, populated, 200, "Recent sessions")
+	expect(t, populated, 200, `class="dash-stats"`)
+	if strings.Contains(populated.Body.String(), "dash-empty") || strings.Contains(populated.Body.String(), "admin-nav-empty") {
+		t.Fatal("populated sidebar still contains a placeholder")
+	}
+	for _, want := range []string{`id="dash-greeting"`, "Connect your phone", `class="dash-sessions"`, `class="dash-projects"`} {
+		expect(t, populated, 200, want)
+	}
 	expect(t, populated, 200, `<a href="/web/projects?project=`+p.ID+`" class="admin-nav-project">`)
-	expect(t, populated, 200, `<h2 id="admin-nav-recent-title">Recents</h2>`)
+	expect(t, populated, 200, `<h2 id="admin-nav-recent-title">Recent sessions</h2>`)
 	if strings.Contains(populated.Body.String(), "dash-welcome") || strings.Contains(populated.Body.String(), "dash-health") || strings.Contains(populated.Body.String(), "dash-showcase") {
 		t.Fatal("unexpected welcome screen or metrics for populated dashboard")
 	}

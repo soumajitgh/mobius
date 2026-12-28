@@ -42,6 +42,8 @@ func connectedSummary(n int) string {
 func (a llmAdmin) settingsPage(w http.ResponseWriter, r *http.Request) {
 	user := middleware.Principal(r).User
 	a.renderSettings(w, r, http.StatusOK, settingsview.SettingsView{
+		SavedName:      user.Name,
+		EditAccount:    r.URL.Query().Get("edit") == "account",
 		Name:           user.Name,
 		Email:          user.Email,
 		GitAuthorName:  user.GitAuthorName,
@@ -60,6 +62,8 @@ func (a llmAdmin) updateAccountSettings(w http.ResponseWriter, r *http.Request) 
 	gitEmail := strings.TrimSpace(r.PostForm.Get("git_author_email"))
 
 	view := settingsview.SettingsView{
+		SavedName:      user.Name,
+		EditAccount:    true,
 		Name:           name,
 		Email:          user.Email,
 		GitAuthorName:  gitName,

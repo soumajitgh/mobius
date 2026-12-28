@@ -33,7 +33,7 @@ Wrong credentials answer `401 invalid_credentials`. See [`POST /api/v1/auth/sign
 
 ### Pair a device
 
-The mobile app pairs instead of asking for a password. Open **Dashboard** or **Devices** to see a short pairing code and a QR code that encodes it with the server URL:
+The mobile app pairs instead of asking for a password. Open **Dashboard** or select **Pair a device** on **Connections**. The QR code contains the pairing code and server URL. On the dashboard, select **Connect manually** to see both values.
 
 ```text
 mobius://pair?url=http%3A%2F%2F192.168.1.10%3A8080&code=ABCD-EFGH
