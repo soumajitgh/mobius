@@ -161,11 +161,11 @@
     inset: -10%;
     pointer-events: none;
     background:
-      radial-gradient(ellipse 37% 54% at 10% 75%, #ff825f38, transparent),
-      radial-gradient(ellipse 44% 56% at 31% 96%, #fd659128, transparent),
-      radial-gradient(ellipse 42% 60% at 91% 66%, #8c73ff40, transparent),
-      radial-gradient(ellipse 38% 50% at 75% 14%, #44dcca21, transparent),
-      radial-gradient(ellipse 28% 42% at 49% 50%, #c4b3ff0d, transparent);
+      radial-gradient(ellipse 37% 54% at 10% 75%, #ff6b1a38, transparent),
+      radial-gradient(ellipse 44% 56% at 31% 96%, #ff8a3d28, transparent),
+      radial-gradient(ellipse 42% 60% at 91% 66%, #c2410c40, transparent),
+      radial-gradient(ellipse 38% 50% at 75% 14%, #ffb06621, transparent),
+      radial-gradient(ellipse 28% 42% at 49% 50%, #ffd0a00d, transparent);
   }
 
   .dash-layout:has(.dash-welcome) .dash-sparks {
@@ -181,23 +181,23 @@
   /* Reserve the center for the QR, including its white border. */
   .dash-sparks > div { position: relative; width: calc(50% - min(34cqw, 8.5rem)); }
   .dash-sparks svg { position: absolute; fill: currentColor; }
-  .dash-sparks-left svg:nth-child(1) { right: 24%; top: 13%; width: 24px; color: #ffac88; }
-  .dash-sparks-left svg:nth-child(2) { right: 44%; bottom: 20%; width: 13px; color: #fb8bb5; }
-  .dash-sparks-left svg:nth-child(3) { right: 8%; top: 49%; width: 6px; color: #80e5cf; }
-  .dash-sparks-left svg:nth-child(4) { left: 7%; top: 38%; width: 14px; color: #c4b3ff; rotate: -18deg; }
+  .dash-sparks-left svg:nth-child(1) { right: 24%; top: 13%; width: 24px; color: #ffb066; }
+  .dash-sparks-left svg:nth-child(2) { right: 44%; bottom: 20%; width: 13px; color: #ff8a3d; }
+  .dash-sparks-left svg:nth-child(3) { right: 8%; top: 49%; width: 6px; color: #ffd0a0; }
+  .dash-sparks-left svg:nth-child(4) { left: 7%; top: 38%; width: 14px; color: #ff6b1a; rotate: -18deg; }
   .dash-sparks-left svg:nth-child(5) { right: 9%; bottom: 6%; width: 12px; color: #ffca86; rotate: 36deg; }
-  .dash-sparks-left svg:nth-child(6) { left: 17%; bottom: 5%; width: 9px; color: #ffac88; }
-  .dash-sparks-left svg:nth-child(7) { left: 32%; top: 5%; width: 4px; color: #fb8bb5; }
+  .dash-sparks-left svg:nth-child(6) { left: 17%; bottom: 5%; width: 9px; color: #ffb066; }
+  .dash-sparks-left svg:nth-child(7) { left: 32%; top: 5%; width: 4px; color: #ff8a3d; }
   .dash-sparks-left svg:nth-child(8) { left: 40%; top: 47%; width: 7px; color: #ffca86; }
 
-  .dash-sparks-right svg:nth-child(1) { left: 36%; top: 17%; width: 17px; color: #80e5cf; rotate: 20deg; }
-  .dash-sparks-right svg:nth-child(2) { left: 18%; bottom: 12%; width: 21px; color: #c4b3ff; }
-  .dash-sparks-right svg:nth-child(3) { left: 6%; top: 38%; width: 7px; color: #ffac88; }
-  .dash-sparks-right svg:nth-child(4) { right: 14%; top: 55%; width: 12px; color: #fb8bb5; }
+  .dash-sparks-right svg:nth-child(1) { left: 36%; top: 17%; width: 17px; color: #ffd0a0; rotate: 20deg; }
+  .dash-sparks-right svg:nth-child(2) { left: 18%; bottom: 12%; width: 21px; color: #ff6b1a; }
+  .dash-sparks-right svg:nth-child(3) { left: 6%; top: 38%; width: 7px; color: #ffb066; }
+  .dash-sparks-right svg:nth-child(4) { right: 14%; top: 55%; width: 12px; color: #ff8a3d; }
   .dash-sparks-right svg:nth-child(5) { right: 6%; top: 8%; width: 10px; color: #ffca86; }
-  .dash-sparks-right svg:nth-child(6) { left: 45%; top: 53%; width: 15px; color: #ffac88; rotate: -32deg; }
-  .dash-sparks-right svg:nth-child(7) { left: 13%; top: 5%; width: 4px; color: #c4b3ff; }
-  .dash-sparks-right svg:nth-child(8) { right: 33%; bottom: 6%; width: 5px; color: #80e5cf; }
+  .dash-sparks-right svg:nth-child(6) { left: 45%; top: 53%; width: 15px; color: #ffb066; rotate: -32deg; }
+  .dash-sparks-right svg:nth-child(7) { left: 13%; top: 5%; width: 4px; color: #ff6b1a; }
+  .dash-sparks-right svg:nth-child(8) { right: 33%; bottom: 6%; width: 5px; color: #ffd0a0; }
 
   @container (max-width: 38rem) {
     .dash-sparks svg:nth-child(n+5) { display: none; }
@@ -216,7 +216,7 @@
     }
     .dash-layout:has(.dash-welcome) .admin-pair-qr-frame { transition: box-shadow .4s ease; }
     .dash-layout:has(.dash-welcome) .admin-pair-qr-frame:hover {
-      box-shadow: -18px 0 64px #ff825f36, 18px 0 64px #9984ff42;
+      box-shadow: -18px 0 64px #ff6b1a36, 18px 0 64px #c2410c42;
     }
     .dash-welcome h2 span { transition: background-position .65s ease; }
     .dash-welcome h2:hover span { background-position: 100% 50%; }
@@ -237,7 +237,7 @@
 
   .dash-welcome h2 span {
     color: transparent;
-    background: linear-gradient(110deg, var(--primary), #ffa2ae 32%, #c4b3ff 58%, #80e5cf) 0 50% / 180% 100%;
+    background: linear-gradient(110deg, var(--primary), #ff8a3d 32%, #ffb066 58%, #ffd0a0) 0 50% / 180% 100%;
     background-clip: text;
     white-space: nowrap;
   }
