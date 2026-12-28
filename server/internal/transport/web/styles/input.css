@@ -92,8 +92,7 @@
 
       .admin-brand,
       .admin-nav-group,
-      .admin-nav-section-title,
-      .admin-sidebar-footer {
+      .admin-sidebar-footer .admin-pair-stores {
         display: none;
       }
 
@@ -105,9 +104,13 @@
         @apply justify-center px-0;
       }
 
-      .admin-nav-section {
-        @apply mt-2 border-t pt-2;
-        border-color: var(--sidebar-border);
+      .admin-sidebar-footer {
+        @apply px-0;
+      }
+
+      /* The rail has no project list, so it keeps the projects link. */
+      .admin-navigation .admin-nav-projects-link {
+        display: flex;
       }
     }
   }
@@ -169,18 +172,21 @@
     @apply sr-only truncate md:not-sr-only;
   }
 
-  /* Settings pages group under a heading on wide screens and join the bottom
-     bar on narrow ones. */
-  .admin-nav-section {
-    @apply contents md:mt-4 md:grid md:gap-0.5;
-  }
-
-  .admin-nav-section-title {
-    @apply hidden h-7 items-center px-2 text-xs font-medium text-muted-foreground md:flex;
-  }
-
+  /* Settings sits at the bottom of the sidebar, below the app store links.
+     On narrow screens it joins the bottom bar. */
   .admin-sidebar-footer {
-    @apply hidden shrink-0 border-t border-sidebar-border p-3 md:block;
+    @apply contents md:-mx-2 md:grid md:shrink-0 md:gap-2 md:border-t md:px-2 md:pt-2;
+    border-color: var(--sidebar-border);
+  }
+
+  .admin-sidebar-footer .admin-pair-stores {
+    @apply hidden md:grid;
+  }
+
+  /* The expanded sidebar lists projects, so its projects link would repeat
+     them. */
+  .admin-navigation:has(.admin-nav-projects) .admin-nav-projects-link {
+    @apply md:hidden;
   }
 
   .admin-nav-link svg,
@@ -237,6 +243,44 @@
 
   .settings-section {
     @apply grid min-w-0 scroll-mt-4 gap-3 border-t border-border pt-5;
+  }
+
+  /* The settings page lists every setting in titled groups. Each group is a
+     settings list: a setting per row, its name and description on the left
+     and its control or summary on the right. */
+  .settings-group {
+    @apply grid min-w-0 scroll-mt-4 content-start gap-2;
+  }
+
+  .settings-group-title {
+    @apply px-1 text-sm font-medium text-muted-foreground;
+  }
+
+  .settings-row-text {
+    @apply grid min-w-0 gap-0.5;
+  }
+
+  .settings-row-control {
+    @apply grid w-full gap-1.5 lg:w-80 lg:shrink-0;
+  }
+
+  .settings-list:has(.settings-row-link) {
+    @apply overflow-hidden;
+  }
+
+  .settings-row.settings-row-link {
+    @apply flex-row items-center justify-between rounded-none transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary;
+  }
+
+  .settings-row-summary {
+    @apply flex shrink-0 items-center gap-1 text-sm text-muted-foreground;
+  }
+
+  .settings-row-summary svg {
+    @apply size-4 fill-none stroke-current;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   .settings-section:first-child {
@@ -391,7 +435,7 @@
   }
 
   .danger-zone-row {
-    @apply flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between;
+    @apply flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between lg:px-5;
   }
 
   .btn.danger-zone-button {
@@ -451,6 +495,28 @@
 
   .admin-nav-heading h2 {
     @apply text-xs font-medium text-muted-foreground;
+  }
+
+  .admin-nav-heading-link {
+    @apply rounded-sm px-1 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2;
+    outline-color: var(--sidebar-ring);
+  }
+
+  .admin-nav-project {
+    @apply flex min-h-8 min-w-0 items-center gap-2 rounded-md px-2 py-1 text-sm text-muted-foreground transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2;
+    outline-color: var(--sidebar-ring);
+  }
+
+  .admin-nav-project svg {
+    @apply size-4 shrink-0 fill-none stroke-current;
+    stroke-width: 1.65;
+    stroke-linejoin: round;
+  }
+
+  .admin-nav-project:hover,
+  .admin-nav-project[aria-current="page"] {
+    background: var(--sidebar-accent);
+    color: var(--sidebar-accent-foreground);
   }
 
   .admin-nav-action {

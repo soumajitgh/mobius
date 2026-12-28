@@ -40,7 +40,7 @@ Codex runs in its full access mode, without its own sandbox, because that sandbo
 
 ## Choosing a model
 
-Connect a provider with an API key under **LLM configuration** in the web dashboard. In the mobile session, tap the model name and search by model or provider. You can choose a model without creating a profile first.
+Connect a provider with an API key under **Settings** > **LLM configuration** in the web dashboard. In the mobile session, tap the model name and search by model or provider. You can choose a model without creating a profile first.
 
 [`GET /api/v1/llm-profiles`](/docs/reference/list-llm-profiles) returns discovered models and saved presets. Each entry lists the harnesses that can run it in `harnesses`. Group entries by `provider`. Use `connection_name` or `connection_id` to distinguish accounts on the same provider. Pass the entry's `id` as `profile_id` when you create or update a session. Mobius saves the selection so the session can use it after a restart. If a provider fails to list models, Mobius can still show cached results and saved presets.
 

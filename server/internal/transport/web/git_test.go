@@ -51,7 +51,7 @@ func TestAdminGitProviders(t *testing.T) {
 
 	page := f.request("GET", settings, f.first, nil, false)
 	expect(t, page, 200, "<title>Mobius · Git providers</title>")
-	expect(t, page, 200, `href="/web/settings/git" class="admin-nav-link" title="Git providers" aria-current="page"`)
+	expect(t, page, 200, `href="/web/settings" class="admin-nav-link admin-nav-settings-link" title="Settings" aria-current="page"`)
 	expect(t, page, 200, "No Git providers connected")
 	expect(t, page, 200, `data-dialog-open="git-provider-dialog"`)
 	expect(t, page, 200, `<dialog id="git-provider-dialog" class="dialog"`)

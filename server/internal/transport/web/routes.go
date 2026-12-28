@@ -182,7 +182,7 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 	}
 	// Git providers and LLM configuration have pages of their own; the rest
 	// is here.
-	r.Get("/settings", settings.moreSettings)
+	r.Get("/settings", settings.settingsPage)
 	r.With(limit).Post("/settings/account", settings.updateAccountSettings)
 	if gitService != nil {
 		settings.gitRoutes(r, limit)

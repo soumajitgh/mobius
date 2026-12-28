@@ -2,6 +2,7 @@ package web
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -10,13 +11,37 @@ import (
 	settingsview "github.com/soumajitgh/mobius/server/internal/transport/web/templates/settings"
 )
 
-func (a llmAdmin) renderMoreSettings(w http.ResponseWriter, r *http.Request, status int, view settingsview.MoreSettingsView) {
-	a.render(w, r, status, settingsview.MoreSettings(view))
+func (a llmAdmin) renderSettings(w http.ResponseWriter, r *http.Request, status int, view settingsview.SettingsView) {
+	owner := middleware.Principal(r).User.ID
+	view.GitSummary, view.LLMSummary = "Unavailable", "Unavailable"
+	if a.git != nil {
+		if connections, err := a.git.Connections(r.Context(), owner); err == nil {
+			view.GitSummary = connectedSummary(len(connections))
+		} else if a.logger != nil {
+			a.logger.Warnw("count Git providers for settings", "error", err)
+		}
+	}
+	if a.llm != nil {
+		if connections, err := a.llm.ListConnections(r.Context(), owner); err == nil {
+			view.LLMSummary = connectedSummary(len(connections))
+		} else if a.logger != nil {
+			a.logger.Warnw("count LLM providers for settings", "error", err)
+		}
+	}
+	a.render(w, r, status, settingsview.Settings(view))
 }
 
-func (a llmAdmin) moreSettings(w http.ResponseWriter, r *http.Request) {
+// connectedSummary is what the settings list shows beside a provider page.
+func connectedSummary(n int) string {
+	if n == 0 {
+		return "Not connected"
+	}
+	return fmt.Sprintf("%d connected", n)
+}
+
+func (a llmAdmin) settingsPage(w http.ResponseWriter, r *http.Request) {
 	user := middleware.Principal(r).User
-	a.renderMoreSettings(w, r, http.StatusOK, settingsview.MoreSettingsView{
+	a.renderSettings(w, r, http.StatusOK, settingsview.SettingsView{
 		Name:           user.Name,
 		Email:          user.Email,
 		GitAuthorName:  user.GitAuthorName,
@@ -34,7 +59,7 @@ func (a llmAdmin) updateAccountSettings(w http.ResponseWriter, r *http.Request) 
 	gitName := strings.TrimSpace(r.PostForm.Get("git_author_name"))
 	gitEmail := strings.TrimSpace(r.PostForm.Get("git_author_email"))
 
-	view := settingsview.MoreSettingsView{
+	view := settingsview.SettingsView{
 		Name:           name,
 		Email:          user.Email,
 		GitAuthorName:  gitName,
@@ -42,7 +67,7 @@ func (a llmAdmin) updateAccountSettings(w http.ResponseWriter, r *http.Request) 
 	}
 	if a.identity == nil {
 		view.Error = "Account updates are unavailable on this server."
-		a.renderMoreSettings(w, r, http.StatusServiceUnavailable, view)
+		a.renderSettings(w, r, http.StatusServiceUnavailable, view)
 		return
 	}
 
@@ -70,10 +95,10 @@ func (a llmAdmin) updateAccountSettings(w http.ResponseWriter, r *http.Request) 
 		if view.NameError == "" && view.GitNameError == "" && view.GitEmailError == "" {
 			view.Error = "Check the highlighted fields."
 		}
-		a.renderMoreSettings(w, r, http.StatusUnprocessableEntity, view)
+		a.renderSettings(w, r, http.StatusUnprocessableEntity, view)
 		return
 	}
 	a.logger.Errorw("update account settings", "error", err)
 	view.Error = "Could not save account settings. Try again."
-	a.renderMoreSettings(w, r, http.StatusServiceUnavailable, view)
+	a.renderSettings(w, r, http.StatusServiceUnavailable, view)
 }

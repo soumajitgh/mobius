@@ -107,8 +107,13 @@ func (a projectAdmin) navigation(ctx context.Context, owner uuid.UUID) component
 	return a.navigationFor(entries, names)
 }
 
+// sidebarProjectLimit is how many projects the sidebar lists before it links
+// to the projects page for the rest.
+const sidebarProjectLimit = 5
+
 func (a projectAdmin) navigationFor(entries []sessionEntry, names map[string]string) components.Navigation {
 	var nav components.Navigation
+	nav.Projects, nav.MoreProjects = navProjects(entries, names)
 	now := time.Now()
 	pinned, recent := splitPinned(entries)
 	for _, e := range pinned {
@@ -120,6 +125,37 @@ func (a projectAdmin) navigationFor(entries []sessionEntry, names map[string]str
 	}
 	nav.More = more
 	return nav
+}
+
+// navProjects orders projects by their latest session, then by name, and
+// keeps the first few.
+func navProjects(entries []sessionEntry, names map[string]string) ([]components.NavProject, bool) {
+	latest := make(map[string]time.Time, len(names))
+	for _, e := range entries {
+		if _, ok := names[e.ProjectID]; ok && e.Activity.After(latest[e.ProjectID]) {
+			latest[e.ProjectID] = e.Activity
+		}
+	}
+	ids := make([]string, 0, len(names))
+	for id := range names {
+		ids = append(ids, id)
+	}
+	slices.SortFunc(ids, func(x, y string) int {
+		if c := latest[y].Compare(latest[x]); c != 0 {
+			return c
+		}
+		if c := compareFold(names[x], names[y]); c != 0 {
+			return c
+		}
+		return strings.Compare(x, y)
+	})
+	more := len(ids) > sidebarProjectLimit
+	ids = ids[:min(len(ids), sidebarProjectLimit)]
+	projects := make([]components.NavProject, len(ids))
+	for i, id := range ids {
+		projects[i] = components.NavProject{Name: names[id], Href: projectsPath + "?project=" + url.QueryEscape(id)}
+	}
+	return projects, more
 }
 
 // splitPinned separates starred sessions from the rest, keeping their order.

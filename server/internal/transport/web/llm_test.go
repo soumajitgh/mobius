@@ -203,7 +203,7 @@ func TestAdminProviderForms(t *testing.T) {
 	const providers, connect, profiles = "/web/settings/providers", "/web/settings/providers/connect", "/web/settings/llm-profiles"
 	page := f.request("GET", settings, f.first, nil, false)
 	expect(t, page, 200, "<title>Mobius · LLM configuration</title>")
-	expect(t, page, 200, `href="/web/settings/llm" class="admin-nav-link" title="LLM configuration" aria-current="page"`)
+	expect(t, page, 200, `href="/web/settings" class="admin-nav-link admin-nav-settings-link" title="Settings" aria-current="page"`)
 	expect(t, page, 200, `<h2 id="providers-title" class="text-base font-semibold tracking-tight">Providers</h2>`)
 	expect(t, page, 200, `href="/web/settings/providers/connect?provider=anthropic"`)
 	expect(t, page, 200, `<img src="/web/assets/logos/openai.svg" alt="" class="llm-logo-mono"`)
