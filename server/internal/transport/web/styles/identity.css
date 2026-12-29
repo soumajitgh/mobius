@@ -1,0 +1,123 @@
+.identity {
+  display: grid;
+  min-height: 100dvh;
+  grid-template-rows: minmax(5rem, 1fr) auto minmax(5rem, 1fr);
+  justify-items: center;
+  padding-inline: var(--workspace-padding);
+  --color-primary: var(--foreground);
+  --color-ring: var(--foreground);
+  --ring: var(--foreground);
+}
+
+.identity .admin-brand {
+  place-self: start;
+  margin-top: 1.5rem;
+  font-size: 1.75rem;
+  color: inherit;
+  outline-color: currentColor;
+}
+
+.identity-form {
+  width: min(100%, 27rem);
+}
+
+.identity-form h1 {
+  text-align: center;
+  font-size: 1.5rem;
+}
+
+.identity-form p {
+  text-align: center;
+}
+
+.identity-form :is(.input, .btn) {
+  height: 2.75rem;
+  border-radius: .65rem;
+  font-size: 1rem;
+}
+
+.identity-form .btn {
+  background: var(--foreground);
+  color: var(--background);
+}
+
+.identity-form .btn:hover {
+  background: #dadade;
+}
+
+.identity-form a {
+  color: var(--foreground);
+}
+
+.identity-form .input {
+  height: 2.5rem;
+  background: var(--card);
+  border-color: var(--border);
+  padding: .375rem .5rem;
+}
+
+.identity-form .input:has(+ .password-toggle) {
+  padding-right: 2.75rem;
+}
+
+.password-toggle:not([hidden]) {
+  position: absolute;
+  inset: -2px 0 -2px auto;
+  width: 2.75rem;
+  display: grid;
+  place-items: center;
+  color: var(--muted-foreground);
+  border-radius: .5rem;
+  cursor: pointer;
+}
+
+.password-toggle:hover,
+.password-toggle[aria-pressed=true] {
+  color: var(--foreground);
+}
+
+.password-toggle:focus-visible {
+  outline: 2px solid var(--ring);
+}
+
+.password-toggle[aria-pressed=false] .eye-slash {
+  display: none;
+}
+
+.password-strength,
+.strength-bars {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  font-size: .75rem;
+  color: var(--muted-foreground);
+}
+
+.strength-bars {
+  gap: 3px;
+}
+
+.strength-bars i {
+  width: 1rem;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+.password-strength[data-level="Low"] { color: var(--destructive); }
+.password-strength[data-level="Medium"] { color: #ffcf67; }
+.password-strength[data-level="High"] { color: #d1f98d; }
+
+.password-strength[data-level="Low"] i:first-child,
+.password-strength[data-level="Medium"] i:not(:last-child),
+.password-strength[data-level="High"] i {
+  background: currentColor;
+}
+
+.password-strength .strength-bars {
+  color: inherit;
+}
+
+.identity-form [role=alert] {
+  color: var(--destructive);
+}

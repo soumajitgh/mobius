@@ -32,3 +32,13 @@ Release builds stamp their version, such as `0.1.0+beta.1`, which `GET /api/v1/s
 During initial setup, restrict access to the server until the first administrator is created. Open `/web/onboarding`, enter your name, email (used as your login ID), and password, and confirm your password. The first account receives the admin role and uses your name and email as the default Git commit author identity (configurable under Settings). Once setup completes, sign in at `/web/signin`. Administrator pages require a current administrator session.
 
 API clients exchange credentials for an access token and an opaque refresh token at `/api/v1/auth/signin`. Serialize refresh requests per session and replace both tokens after each successful refresh. Reusing a previous refresh token revokes that session. [Authentication](https://mobius.soumajit.dev/docs/api/authentication)
+
+## Reset the admin password
+
+1. Open your Mobius server over HTTPS and select **Forgot password?** on the sign-in page. For local development, you can also use HTTP on localhost.
+2. Check the server address. Paste the value of `MOBIUS_SECRET_TOKEN` from the server environment or `.env` file into the masked field and select **Verify token**. Keep this secret private. Anyone with it can reset the admin password.
+3. Enter and confirm a new password of 8 to 128 characters. Select **Reset password**, then sign in again. This signs out all devices and clears pending pairing codes.
+
+Verification lasts five minutes and works once in the same browser. Verifying again replaces the previous reset request. Restarting Mobius clears pending requests. The server token itself stays the same.
+
+In development, if you configured `MOBIUS_DEV_ROOT_EMAIL` and `MOBIUS_DEV_ROOT_PASSWORD`, update the configured password too. Mobius syncs it at startup.

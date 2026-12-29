@@ -20,7 +20,9 @@ Keep the sidebar at the left edge. Let the page header span the workspace, with 
 | Dashboard and general pages | 80rem |
 | Monitoring, projects, connections, diffs and terminals | 92rem |
 | Settings, providers and session chat | 68rem |
-| Sign-in and account setup | 52rem |
+| Sign-in, account setup and password recovery | 27rem |
+
+Place the wordmark at the top left. Center the form directly on the full-page background without a card. Use a neutral background and an off-white submit button. Give each password field its own eye button to show or hide its value. For new passwords, display a three-segment meter with a Low, Medium or High label. The browser estimates strength locally without changing the password requirements.
 
 Use 16 px of side padding, increasing to 24 px at the medium breakpoint and 32 px at the extra-large breakpoint. Size chart and device grids by the space available inside the page so they adapt when the sidebar collapses.
 

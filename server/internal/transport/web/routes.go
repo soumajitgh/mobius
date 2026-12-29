@@ -50,6 +50,9 @@ func Security(next http.Handler) http.Handler {
 	})
 }
 
+//go:embed assets/vendor/zxcvbn.js
+var strengthJS []byte
+
 //go:embed assets/js/form.js
 var formJS []byte
 
@@ -135,6 +138,7 @@ var assets = map[string]struct {
 	contentType string
 	body        []byte
 }{
+	"zxcvbn.js":          {"application/javascript", strengthJS},
 	"form.js":            {"application/javascript", formJS},
 	"dialog.js":          {"application/javascript", dialogJS},
 	"session-list.js":    {"application/javascript", sessionListJS},

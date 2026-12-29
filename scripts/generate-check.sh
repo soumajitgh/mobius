@@ -5,6 +5,7 @@ scope=$1
 shift
 web=server/internal/transport/web
 outputs=(server/internal/transport/api/generated.go "$web"/assets/css/app.css
+  "$web"/assets/vendor/zxcvbn.js "$web"/assets/zxcvbn.LICENSE
   "$web"/assets/vendor/{htmx,alpine,uplot,gsap}.min.js "$web"/assets/fonts/{geist,geist-mono}.woff2
   "$web"/assets/{htmx,alpine,uplot,tailwind,basecoat,geist,geist-mono}.LICENSE "$web"/assets/logos/*.svg)
 while IFS= read -r -d '' file; do
