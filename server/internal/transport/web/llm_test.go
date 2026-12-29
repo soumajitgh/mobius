@@ -135,6 +135,9 @@ func newFixtureWithOptions(t *testing.T, oauth llm.ChatGPTAuthenticator, project
 	if _, err := ids.Bootstrap(ctx, identity.BootstrapInput{Name: "First Admin", Email: first, Password: password, Confirmation: password}); err != nil {
 		t.Fatal(err)
 	}
+	if err := ids.CompleteOnboarding(ctx); err != nil {
+		t.Fatal(err)
+	}
 	login := func(email string) adminSession {
 		t.Helper()
 		pair, err := ids.Login(ctx, identity.LoginInput{Email: email, Password: password}, "", "", true)

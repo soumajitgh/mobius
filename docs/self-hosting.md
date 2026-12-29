@@ -29,7 +29,15 @@ Release builds stamp their version, such as `0.1.0+beta.1`, which `GET /api/v1/s
 
 ## Create the administrator
 
-During initial setup, restrict access to the server until the first administrator is created. Open `/web/onboarding`, enter your name, email (used as your login ID), and password, and confirm your password. The first account receives the admin role and uses your name and email as the default Git commit author identity (configurable under Settings). Once setup completes, sign in at `/web/signin`. Administrator pages require a current administrator session.
+During initial setup, restrict access to the server until the first administrator is created. Open `/web/onboarding`, enter your name, email (used as your login ID), and password, and confirm your password. The first account receives the admin role and uses your name and email as the default Git commit author identity (configurable under Settings). Mobius then signs you in and opens the Git step.
+
+On **Set up a Git connection**, select a provider, paste its access token and select **Verify and connect**. Connect as many providers as you need, then select **Continue**.
+
+On **Set up an LLM connection**, connect an API key or, on a native server on the same computer, a ChatGPT account. Then select **Finish setup**.
+
+Select **Skip for now** on either step to connect providers later under Settings. The dashboard opens after you finish or skip the last step, and later sign-ins at `/web/signin` go straight to it. If you create the account through the API, these steps appear the first time you sign in to the dashboard. Development root accounts and installations that already had an account skip them.
+
+Administrator pages require a current administrator session.
 
 API clients exchange credentials for an access token and an opaque refresh token at `/api/v1/auth/signin`. Serialize refresh requests per session and replace both tokens after each successful refresh. Reusing a previous refresh token revokes that session. [Authentication](https://mobius.soumajit.dev/docs/api/authentication)
 

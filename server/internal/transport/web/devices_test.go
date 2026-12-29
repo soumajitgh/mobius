@@ -48,6 +48,9 @@ func setupDevicesTest(t *testing.T) (http.Handler, *identity.Service, []*http.Co
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if err := ids.CompleteOnboarding(ctx); err != nil {
+		t.Fatal(err)
+	}
 
 	journal := event.New(16)
 	svc := system.New(journal, time.Now)

@@ -1,0 +1,25 @@
+package components
+
+// OnboardingSteps is a progress bar along the top edge of the page. Steps count
+// from one, and their names are for screen readers.
+templ OnboardingSteps(current int) {
+	<ol class="onboarding-steps" aria-label="Setup progress">
+		for i, name := range []string{"Account", "Git", "LLM"} {
+			<li
+				if i+1 < current {
+					data-done
+				}
+				if i+1 == current {
+					aria-current="step"
+				}
+			>
+				<span class="sr-only">
+					{ name }
+					if i+1 < current {
+						(completed)
+					}
+				</span>
+			</li>
+		}
+	</ol>
+}

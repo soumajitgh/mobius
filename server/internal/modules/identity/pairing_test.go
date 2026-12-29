@@ -20,6 +20,10 @@ type stubPairingRepo struct {
 }
 
 func (r *stubPairingRepo) Initialized(context.Context) (bool, error) { return true, nil }
+func (r *stubPairingRepo) OnboardingCompleted(context.Context) (bool, error) {
+	return true, nil
+}
+func (r *stubPairingRepo) CompleteOnboarding(context.Context) error { return nil }
 func (r *stubPairingRepo) Bootstrap(context.Context, Credentials) error {
 	return nil
 }

@@ -20,6 +20,8 @@ const sidebars: SidebarsConfig = {
       label: 'How-to guides',
       collapsible: false,
       items: [
+        { type: 'doc', id: 'guides/connect-git-provider', label: 'Connect a Git provider' },
+        { type: 'doc', id: 'guides/connect-llm-provider', label: 'Connect an LLM provider' },
         { type: 'doc', id: 'guides/toolchain', label: 'Install a toolchain' },
         { type: 'doc', id: 'guides/sandbox-image', label: 'Use a project sandbox image' },
       ],

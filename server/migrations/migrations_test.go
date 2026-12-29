@@ -59,3 +59,37 @@ func TestRejectPrelaunchHistory(t *testing.T) {
 		t.Fatalf("legacy database: %v", err)
 	}
 }
+
+func TestOnboardingCompletedBackfill(t *testing.T) {
+	for _, initialized := range []bool{false, true} {
+		ctx := t.Context()
+		db, err := database.OpenSQLite(ctx, filepath.Join(t.TempDir(), "onboarding.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Pool.Close()
+		provider, err := migrations.Provider(db.Pool, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := provider.UpTo(ctx, 20261228153500); err != nil {
+			t.Fatal(err)
+		}
+		if initialized {
+			if _, err := db.Pool.ExecContext(ctx, "UPDATE instance_state SET initialized=1, initialized_at='2026-12-01 00:00:00'"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		const version = 20261229120000
+		if _, err := provider.UpTo(ctx, version); err != nil {
+			t.Fatal(err)
+		}
+		var completed bool
+		if err := db.Pool.QueryRowContext(ctx, "SELECT onboarding_completed FROM instance_state").Scan(&completed); err != nil || completed != initialized {
+			t.Fatalf("completed %t, want %t (%v)", completed, initialized, err)
+		}
+		if _, err := provider.DownTo(ctx, 20261228153500); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
