@@ -40,7 +40,7 @@ func ValidConnection(c Connection) bool {
 	if c.Metadata.Provider == ProviderChatGPT {
 		return c.Metadata.AuthType == AuthOAuth && c.APIKey == "" && validChatGPTSession(c.OAuth)
 	}
-	if c.Metadata.Provider == ProviderClaude {
+	if _, ok := cliProviders[c.Metadata.Provider]; ok {
 		return c.Metadata.AuthType == AuthCLI && c.APIKey == "" && c.OAuth == nil
 	}
 	switch c.Metadata.AuthType {

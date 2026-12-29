@@ -1,11 +1,11 @@
 ---
 title: Update a harness
-description: Install the newest version of OpenCode, Codex or Claude Code on the server, turn automatic updates off, or switch back to the version before.
+description: Install the newest version of OpenCode, Codex, Claude Code or Antigravity on the server, turn automatic updates off, or switch back to the version before.
 ---
 
 # Update a harness
 
-Mobius keeps the harnesses OpenCode, Codex and Claude Code current on its own. Follow these steps to install a version at once, to stop automatic updates or to switch back from a version that causes problems.
+Mobius keeps the harnesses OpenCode, Codex, Claude Code and Antigravity current on its own. Follow these steps to install a version at once, to stop automatic updates or to switch back from a version that causes problems.
 
 ## Before you begin
 

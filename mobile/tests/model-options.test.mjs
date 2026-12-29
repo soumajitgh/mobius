@@ -58,6 +58,13 @@ test("subscriptions come before API keys and never share a section", () => {
       ["Anthropic API", ["key"]],
     ],
   );
+  assert.deepEqual(
+    modelSections(
+      [model("key", "gemini"), model("plan", "antigravity-subscription")],
+      "",
+    ).map((s) => s.title),
+    ["Antigravity subscription", "Google Gemini API"],
+  );
 });
 test("model search combines provider, account, preset and model terms", () => {
   assert.deepEqual(

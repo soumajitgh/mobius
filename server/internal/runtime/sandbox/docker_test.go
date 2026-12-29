@@ -401,7 +401,7 @@ func TestDockerLogin(t *testing.T) {
 	login := filepath.Join(root, "personal")
 	check(t, os.MkdirAll(login, 0o700))
 	current := login
-	m.UseLogins(sandbox.Logins{Root: root, ForProfile: func(context.Context, uuid.UUID, string) (string, error) { return current, nil }})
+	m.UseLogins(sandbox.Logins{Roots: []string{root}, ForProfile: func(context.Context, uuid.UUID, string) (string, error) { return current, nil }})
 
 	const credentials = `{"claudeAiOauth":{"accessToken":"fake","refreshToken":"fake","expiresAt":4102444800000,"scopes":["user:inference"],"subscriptionType":"max"}}`
 	check(t, m.RunLogin(ctx, login, func(exec func(context.Context, []string, io.Reader, io.Writer) (int, error), target string) error {

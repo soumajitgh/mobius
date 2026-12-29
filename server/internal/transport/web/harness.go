@@ -11,9 +11,10 @@ import (
 // harnessDescriptions say what each harness can run, for the default harness
 // setting.
 var harnessDescriptions = map[string]string{
-	session.HarnessOpenCode: "Runs API key profiles from every supported provider, and can ask before shell commands and edits.",
-	session.HarnessCodex:    "Runs OpenAI API key profiles that use the model's default temperature and output limit. Runs commands and edits without asking.",
-	session.HarnessClaude:   "Runs Claude subscription and Anthropic API key profiles that use the model's default temperature and output limit, and can ask before shell commands and edits.",
+	session.HarnessOpenCode:    "Runs API key profiles from every supported provider, and can ask before shell commands and edits.",
+	session.HarnessCodex:       "Runs OpenAI API key profiles that use the model's default temperature and output limit. Runs commands and edits without asking.",
+	session.HarnessClaude:      "Runs Claude subscription and Anthropic API key profiles that use the model's default temperature and output limit, and can ask before shell commands and edits.",
+	session.HarnessAntigravity: "Runs Antigravity subscription profiles, and Gemini API key profiles for the models Antigravity offers, that use the model's default temperature and output limit. It can ask before it acts.",
 }
 
 // harnessSavedPath is where saving the default harness returns to.

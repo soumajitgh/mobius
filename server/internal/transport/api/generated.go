@@ -323,14 +323,17 @@ func (e SessionFileReferenceKind) Valid() bool {
 
 // Defines values for SessionHarness.
 const (
-	Claude   SessionHarness = "claude"
-	Codex    SessionHarness = "codex"
-	Opencode SessionHarness = "opencode"
+	Antigravity SessionHarness = "antigravity"
+	Claude      SessionHarness = "claude"
+	Codex       SessionHarness = "codex"
+	Opencode    SessionHarness = "opencode"
 )
 
 // Valid indicates whether the value is a known member of the SessionHarness enum.
 func (e SessionHarness) Valid() bool {
 	switch e {
+	case Antigravity:
+		return true
 	case Claude:
 		return true
 	case Codex:
@@ -584,7 +587,7 @@ type AccountPreferences struct {
 	// DefaultGitProvider Connected default Git provider ID (such as github, gitlab or gitea), or null when none is connected.
 	DefaultGitProvider *string `json:"default_git_provider"`
 
-	// DefaultHarness Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key and Claude subscription profiles without a temperature or output limit, and supports both auto and ask approval policies.
+	// DefaultHarness Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key and Claude subscription profiles without a temperature or output limit, and supports both auto and ask approval policies. antigravity runs only on Antigravity subscription profiles, and on Gemini API key profiles for the models Antigravity offers, without a temperature or output limit, and supports both approval policies.
 	DefaultHarness SessionHarness `json:"default_harness"`
 
 	// DefaultProfileId Account's default LLM profile ID, or null when none is selected.
@@ -594,13 +597,13 @@ type AccountPreferences struct {
 
 // AgentCredential defines model for AgentCredential.
 type AgentCredential struct {
-	// AuthType cli credentials are held by the provider's own command-line tool, such as a Claude subscription, and are connected in the dashboard.
+	// AuthType cli credentials are held by the provider's own command-line tool, such as a Claude or Antigravity subscription, and are connected in the dashboard.
 	AuthType AgentCredentialAuthType `json:"auth_type"`
 	Id       string                  `json:"id"`
 	Provider string                  `json:"provider"`
 }
 
-// AgentCredentialAuthType cli credentials are held by the provider's own command-line tool, such as a Claude subscription, and are connected in the dashboard.
+// AgentCredentialAuthType cli credentials are held by the provider's own command-line tool, such as a Claude or Antigravity subscription, and are connected in the dashboard.
 type AgentCredentialAuthType string
 
 // AgentCredentialList defines model for AgentCredentialList.
@@ -613,7 +616,7 @@ type AgentTask struct {
 	CreatedAt time.Time `json:"created_at"`
 	Detail    string    `json:"detail"`
 
-	// Harness Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key and Claude subscription profiles without a temperature or output limit, and supports both auto and ask approval policies.
+	// Harness Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key and Claude subscription profiles without a temperature or output limit, and supports both auto and ask approval policies. antigravity runs only on Antigravity subscription profiles, and on Gemini API key profiles for the models Antigravity offers, without a temperature or output limit, and supports both approval policies.
 	Harness      SessionHarness  `json:"harness"`
 	Id           string          `json:"id"`
 	ProjectName  string          `json:"project_name"`
@@ -1053,7 +1056,7 @@ type Session struct {
 	BrowserRunning bool      `json:"browser_running"`
 	CreatedAt      time.Time `json:"created_at"`
 
-	// Harness Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key and Claude subscription profiles without a temperature or output limit, and supports both auto and ask approval policies.
+	// Harness Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key and Claude subscription profiles without a temperature or output limit, and supports both auto and ask approval policies. antigravity runs only on Antigravity subscription profiles, and on Gemini API key profiles for the models Antigravity offers, without a temperature or output limit, and supports both approval policies.
 	Harness SessionHarness `json:"harness"`
 
 	// HarnessVersion Harness build that last started, such as "OpenCode 2.4.5"; empty if none has.
@@ -1234,7 +1237,7 @@ type SessionGitCommit struct {
 	Subject      string `json:"subject"`
 }
 
-// SessionHarness Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key and Claude subscription profiles without a temperature or output limit, and supports both auto and ask approval policies.
+// SessionHarness Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key and Claude subscription profiles without a temperature or output limit, and supports both auto and ask approval policies. antigravity runs only on Antigravity subscription profiles, and on Gemini API key profiles for the models Antigravity offers, without a temperature or output limit, and supports both approval policies.
 type SessionHarness string
 
 // SessionLifecycle Authoritative session lifecycle state: starting while provisioning, working while an agent turn runs, live when the harness is warm and ready, idle when ready with a stopped container, failed when the last start failed.
@@ -1501,7 +1504,7 @@ type UpdateAccountInput struct {
 type UpdateAccountPreferencesInput struct {
 	DefaultGitProvider *string `json:"default_git_provider,omitempty"`
 
-	// DefaultHarness Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key and Claude subscription profiles without a temperature or output limit, and supports both auto and ask approval policies.
+	// DefaultHarness Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key and Claude subscription profiles without a temperature or output limit, and supports both auto and ask approval policies. antigravity runs only on Antigravity subscription profiles, and on Gemini API key profiles for the models Antigravity offers, without a temperature or output limit, and supports both approval policies.
 	DefaultHarness   *SessionHarness `json:"default_harness,omitempty"`
 	DefaultProfileId *string         `json:"default_profile_id,omitempty"`
 	TaskMode         *TaskMode       `json:"task_mode,omitempty"`

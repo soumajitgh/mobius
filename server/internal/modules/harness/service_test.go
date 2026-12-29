@@ -34,7 +34,7 @@ func (f *fakeSandbox) BaseHarnesses(context.Context) (string, map[string]string,
 	if f.bundled == "" {
 		return "amd64", nil, nil
 	}
-	return "amd64", map[string]string{protocol.HarnessOpenCode: f.bundled, protocol.HarnessCodex: f.bundled, protocol.HarnessClaude: f.bundled}, nil
+	return "amd64", map[string]string{protocol.HarnessOpenCode: f.bundled, protocol.HarnessCodex: f.bundled, protocol.HarnessClaude: f.bundled, protocol.HarnessAntigravity: f.bundled}, nil
 }
 
 func (f *fakeSandbox) RunHarness(_ context.Context, dir string, use func(Exec, string) error) error {

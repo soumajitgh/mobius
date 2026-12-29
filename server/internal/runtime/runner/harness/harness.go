@@ -16,7 +16,7 @@ const defaultPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bi
 // run, and how to hand it the configuration and the credential. Everything
 // after the start is plain ACP and the same for every harness.
 //
-// To add a harness such as Claude Code, implement this, register it in
+// To add a harness, implement this, register it in
 // adapters, install the program in the sandbox base image, and add the
 // matching server-side adapter that builds its StartRequest.
 type Adapter interface {
@@ -30,10 +30,37 @@ type Adapter interface {
 	Cleanup(home string)
 }
 
+// Session is what a harness needs over ACP besides the common session start.
+// The zero value adds nothing.
+type Session struct {
+	// AuthMethod is the ACP method to authenticate with before a session opens.
+	AuthMethod string
+	// AuthError replaces the harness's own reason when authentication fails.
+	AuthError error
+	// Meta is sent as _meta when a session is created or loaded.
+	Meta map[string]any
+	// Thinking selects a level of the session's thought_level option.
+	Thinking string
+}
+
+// SessionFor returns what adapter needs over ACP to run req.
+func SessionFor(adapter Adapter, req protocol.StartRequest) (Session, error) {
+	if a, ok := adapter.(interface {
+		Session(req protocol.StartRequest) (Session, error)
+	}); ok {
+		return a.Session(req)
+	}
+	return Session{}, nil
+}
+
+// BrowserServer is the MCP server that gives a harness the session's browser.
+const BrowserServer = "browser"
+
 var adapters = map[string]Adapter{
-	protocol.HarnessOpenCode: openCode{},
-	protocol.HarnessCodex:    codex{},
-	protocol.HarnessClaude:   claude{},
+	protocol.HarnessOpenCode:    openCode{},
+	protocol.HarnessCodex:       codex{},
+	protocol.HarnessClaude:      claude{},
+	protocol.HarnessAntigravity: antigravity{},
 }
 
 // For returns the adapter for a harness name, defaulting to OpenCode when empty.

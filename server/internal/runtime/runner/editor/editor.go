@@ -275,8 +275,8 @@ func startOpenVSCode(ctx context.Context, req protocol.EditorRequest, opts Optio
 
 // defaultEditorSettings configures OpenVSCode Server with dark mode, no
 // workspace trust / welcome popups, and one-click terminal profiles for every
-// Mobius harness (OpenCode, Claude Code, and Codex). The profiles run the links
-// linkHarnesses keeps in protocol.EditorDataDir.
+// Mobius harness (OpenCode, Claude Code, Codex, and Antigravity). The profiles
+// run the links linkHarnesses keeps in protocol.EditorDataDir.
 const defaultEditorSettings = `{
   "workbench.colorTheme": "Default Dark Modern",
   "security.workspace.trust.enabled": false,
@@ -298,6 +298,10 @@ const defaultEditorSettings = `{
     "Codex": {
       "path": "/tmp/mobius-editor/bin/codex",
       "icon": "sparkle"
+    },
+    "Antigravity": {
+      "path": "/tmp/mobius-editor/bin/antigravity",
+      "icon": "sparkle"
     }
   }
 }
@@ -305,10 +309,16 @@ const defaultEditorSettings = `{
 
 // editorPrograms are the harness commands terminals offer, by harness.
 var editorPrograms = map[string]string{
-	protocol.HarnessOpenCode: "opencode",
-	protocol.HarnessClaude:   "claude",
-	protocol.HarnessCodex:    "codex",
+	protocol.HarnessOpenCode:    "opencode",
+	protocol.HarnessClaude:      "claude",
+	protocol.HarnessCodex:       "codex",
+	protocol.HarnessAntigravity: "antigravity",
 }
+
+// antigravityHomeEnv names the home the editor's Antigravity CLI uses. The CLI
+// has no setting for its state directory, and the session's own harness uses
+// the one in HOME.
+const antigravityHomeEnv = "MOBIUS_ANTIGRAVITY_HOME"
 
 // linkHarnesses points a link in dir at the version of each harness that
 // terminals run. The settings file outlives an editor launch, so it names the
@@ -330,6 +340,13 @@ func linkHarnesses(h *protocol.EditorHarnessEnv, dir string) error {
 		if err := os.Remove(link); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("replace editor harness link: %w", err)
 		}
+		if kind == protocol.HarnessAntigravity {
+			script := "#!/bin/sh\n[ -z \"$" + antigravityHomeEnv + "\" ] || export HOME=\"$" + antigravityHomeEnv + "\"\nexec " + target + " \"$@\"\n"
+			if err := os.WriteFile(link, []byte(script), 0o700); err != nil {
+				return fmt.Errorf("write editor harness command: %w", err)
+			}
+			continue
+		}
 		if err := os.Symlink(target, link); err != nil {
 			return fmt.Errorf("link editor harness: %w", err)
 		}
@@ -339,8 +356,8 @@ func linkHarnesses(h *protocol.EditorHarnessEnv, dir string) error {
 
 // prepareHarnessEnv writes ephemeral harness configs into harnessDir (outside
 // /workspace and /var/lib/mobius-session) and returns the environment variables
-// to inject into OpenVSCode Server so OpenCode, Claude Code, Codex, and Git
-// are pre-authenticated in integrated terminals and extensions.
+// to inject into OpenVSCode Server so OpenCode, Claude Code, Codex,
+// Antigravity, and Git are pre-authenticated in integrated terminals and extensions.
 func prepareHarnessEnv(h *protocol.EditorHarnessEnv, harnessDir string) ([]string, error) {
 	if h == nil {
 		return nil, nil
@@ -368,9 +385,10 @@ func prepareHarnessEnv(h *protocol.EditorHarnessEnv, harnessDir string) ([]strin
 
 	// Claude Code: isolated CLAUDE_CONFIG_DIR + ANTHROPIC_API_KEY or the mounted
 	// CLI sign-in + onboarding skipped.
-	if h.Provider == "anthropic" && h.Key != "" || h.Login != "" {
+	claudeLogin := h.Login != "" && h.LoginHarness == protocol.HarnessClaude
+	if h.Provider == "anthropic" && h.Key != "" || claudeLogin {
 		credential := "ANTHROPIC_API_KEY=" + h.Key
-		if h.Login != "" {
+		if claudeLogin {
 			credential = "CLAUDE_SECURESTORAGE_CONFIG_DIR=" + protocol.LoginPath
 		}
 		claudeDir := filepath.Join(harnessDir, "claude")
@@ -427,6 +445,29 @@ func prepareHarnessEnv(h *protocol.EditorHarnessEnv, harnessDir string) ([]strin
 			env = append(env, "CODEX_CONFIG="+string(h.CodexConfig))
 		}
 	}
+
+	// Antigravity: its own home + GEMINI_API_KEY, added below, or the mounted CLI
+	// sign-in.
+	antigravityLogin := h.Login != "" && h.LoginHarness == protocol.HarnessAntigravity
+	if h.Provider == "gemini" && h.Key != "" || antigravityLogin {
+		home := filepath.Join(harnessDir, "antigravity")
+		// A crashed editor may have left links behind.
+		if err := os.RemoveAll(home); err != nil {
+			return nil, fmt.Errorf("clear editor antigravity dir: %w", err)
+		}
+		dir, err := harness.PrepareAntigravity(home, antigravityLogin)
+		if err != nil {
+			return nil, err
+		}
+		if !antigravityLogin {
+			// The interactive CLI ignores the key unless its settings ask for it.
+			if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte("{\"modelProvider\":\"gemini\"}\n"), 0o600); err != nil {
+				return nil, fmt.Errorf("write editor antigravity settings: %w", err)
+			}
+		}
+		env = append(env, antigravityHomeEnv+"="+home)
+	}
+	env = append(env, protocol.AntigravityEnv()...)
 
 	// Additional provider keys for CLI tools in the integrated terminal.
 	if h.Key != "" {

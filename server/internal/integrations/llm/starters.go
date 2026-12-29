@@ -45,6 +45,11 @@ var starterRoles = map[string][]starterRole{
 		{[]string{"claude-haiku-4-5"}},
 		{[]string{"claude-opus-5-5"}},
 	},
+	ProviderAntigravity: {
+		{[]string{"gemini-4-neon"}},
+		{[]string{"gemini-3.8-flash"}},
+		{[]string{"gemini-4-hydrogen"}},
+	},
 	ProviderChatGPT: {
 		{[]string{"gpt-5.4"}},
 		{[]string{"gpt-5.5"}},

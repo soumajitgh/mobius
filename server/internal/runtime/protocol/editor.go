@@ -24,8 +24,8 @@ type EditorRequest struct {
 	// Token is the per-launch connection token required by OpenVSCode Server.
 	Token string `json:"token"`
 	// Env carries optional pre-authenticated harness credentials, configs, and
-	// Git identity/auth so OpenCode, Codex, Claude Code, and Git work out of
-	// the box inside the web editor.
+	// Git identity/auth so OpenCode, Codex, Claude Code, Antigravity, and
+	// Git work out of the box inside the web editor.
 	Env *EditorHarnessEnv `json:"env,omitempty"`
 }
 
@@ -33,7 +33,8 @@ type EditorRequest struct {
 // OpenVSCode Server's process environment (and therefore into all integrated
 // terminals and extension hosts).
 type EditorHarnessEnv struct {
-	// Harness is the session's primary harness ("opencode", "codex", "claude").
+	// Harness is the session's primary harness ("opencode", "codex", "claude",
+	// "antigravity").
 	Harness string `json:"harness,omitempty"`
 	// Versions holds the version of each harness installed under HarnessRoot
 	// that terminals run. The image's own copy runs for a harness without one.
@@ -45,9 +46,10 @@ type EditorHarnessEnv struct {
 	Model string `json:"model,omitempty"`
 	// Key is the resolved API key for the session's LLM profile.
 	Key string `json:"key,omitempty"`
-	// Login identifies the CLI sign-in mounted at LoginPath, which Claude Code
+	// Login identifies the CLI sign-in mounted at LoginPath, which LoginHarness
 	// uses instead of Key.
-	Login string `json:"login,omitempty"`
+	Login        string `json:"login,omitempty"`
+	LoginHarness string `json:"login_harness,omitempty"`
 	// OpenCodeConfig is the generated opencode.json payload when the profile
 	// can run on OpenCode.
 	OpenCodeConfig json.RawMessage `json:"opencode_config,omitempty"`

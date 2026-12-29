@@ -19,6 +19,7 @@ import (
 var providerOptions = []settingsview.ProviderOption{
 	{ID: llm.ProviderChatGPT, Name: "ChatGPT subscription", Method: "Subscription", Logo: providerLogo(llm.ProviderChatGPT), SignIn: "ChatGPT", LocalOnly: true},
 	{ID: llm.ProviderClaude, Name: "Claude subscription", Method: "Subscription", Logo: providerLogo(llm.ProviderClaude), SignIn: "Claude"},
+	{ID: llm.ProviderAntigravity, Name: "Antigravity subscription", Method: "Subscription", Logo: providerLogo(llm.ProviderAntigravity), SignIn: "Google"},
 	{ID: providers.OpenAI, Name: "OpenAI API", Method: "API key", Logo: providerLogo(providers.OpenAI), KeyURL: "https://platform.openai.com/api-keys"},
 	{ID: providers.Anthropic, Name: "Anthropic API", Method: "API key", Logo: providerLogo(providers.Anthropic), KeyURL: "https://console.anthropic.com/settings/keys"},
 	{ID: providers.Gemini, Name: "Google Gemini API", Method: "API key", Logo: providerLogo(providers.Gemini), KeyURL: "https://aistudio.google.com/apikey"},

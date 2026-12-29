@@ -146,8 +146,8 @@ func (m *Manager) harnessLaunch(ctx context.Context, s Session) (protocol.StartR
 		if errors.Is(err, llm.ErrNotFound) {
 			return protocol.StartRequest{}, nil, "This model is unavailable. Choose another model."
 		}
-		if errors.Is(err, llm.ErrClaudeSignInRequired) {
-			return protocol.StartRequest{}, &ProfileRef{ID: s.ProfileID}, "Claude is signed out. Reconnect it in Settings, or choose another model."
+		if signedOut, ok := errors.AsType[llm.SignInRequiredError](err); ok {
+			return protocol.StartRequest{}, &ProfileRef{ID: s.ProfileID}, signedOut.Name() + " is signed out. Reconnect it in Settings, or choose another model."
 		}
 		m.logger.Warnw("resolve session profile", "session", s.ID, "error", err)
 		return protocol.StartRequest{}, &ProfileRef{ID: s.ProfileID}, "This model is unavailable. Choose another model."

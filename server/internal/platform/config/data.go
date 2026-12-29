@@ -8,11 +8,12 @@ import (
 
 // DataDir holds the absolute paths of the stores under an instance data directory.
 type DataDir struct {
-	databasePath string
-	llmStorePath string
-	projectsPath string
-	claudePath   string
-	harnessPath  string
+	databasePath    string
+	llmStorePath    string
+	projectsPath    string
+	claudePath      string
+	antigravityPath string
+	harnessPath     string
 }
 
 // NewDataDir resolves the store paths under root without creating anything on disk.
@@ -21,11 +22,12 @@ func NewDataDir(root string) (DataDir, error) {
 		return DataDir{}, fmt.Errorf("MOBIUS_DATA_DIR must be an absolute path, got %q", root)
 	}
 	return DataDir{
-		databasePath: filepath.Join(root, "db", "mobius.db"),
-		llmStorePath: filepath.Join(root, "credentials", "providers.json"),
-		projectsPath: filepath.Join(root, "projects"),
-		claudePath:   filepath.Join(root, "credentials", "claude"),
-		harnessPath:  filepath.Join(root, "harnesses"),
+		databasePath:    filepath.Join(root, "db", "mobius.db"),
+		llmStorePath:    filepath.Join(root, "credentials", "providers.json"),
+		projectsPath:    filepath.Join(root, "projects"),
+		claudePath:      filepath.Join(root, "credentials", "claude"),
+		antigravityPath: filepath.Join(root, "credentials", "antigravity"),
+		harnessPath:     filepath.Join(root, "harnesses"),
 	}, nil
 }
 
@@ -53,6 +55,10 @@ func (d DataDir) ProjectsPath() string { return d.projectsPath }
 // ClaudeLoginsPath returns the directory where the Claude Code CLI keeps the
 // sign-in of each Claude subscription connection.
 func (d DataDir) ClaudeLoginsPath() string { return d.claudePath }
+
+// AntigravityLoginsPath returns the directory that holds the Google sign-in of
+// each Antigravity subscription connection.
+func (d DataDir) AntigravityLoginsPath() string { return d.antigravityPath }
 
 // HarnessesPath returns the directory of the harness versions the server
 // installs. It can be deleted: sessions then run the versions in the image.

@@ -1,6 +1,6 @@
 ---
 title: Connect an LLM provider
-description: Connect an API key, a Claude subscription or a ChatGPT account to a Mobius server so that sessions can use its models.
+description: Connect an API key, a Claude or Antigravity subscription, or a ChatGPT account to a Mobius server so that sessions can use its models.
 ---
 
 # Connect an LLM provider
@@ -28,6 +28,14 @@ Only Claude Code sessions can use the subscription. Session titles and pull requ
 
 The CLI keeps the credentials in `credentials/claude` under the data directory of the server. Mobius does not read them. They are not encrypted, and the sessions that use the connection can read them, so connect a subscription only on a server you control and run only repositories you trust with it.
 
+### Antigravity subscription {#antigravity-subscription}
+
+Sign in with a Google account that can use Google Antigravity instead of a key. Mobius runs the sign-in of the Antigravity CLI in a temporary container on the server, so it works from any browser that reaches the dashboard. The server needs Docker and the sandbox base image.
+
+Only Antigravity sessions can use the subscription. Session titles and pull request drafts need another connection, such as an API key.
+
+The server keeps the credentials that the CLI writes in `credentials/antigravity` under its data directory. Mobius does not read them. They are not encrypted, and the sessions that use the connection can read them, so connect a subscription only on a server you control and run only repositories you trust with it.
+
 ### OpenAI API {#openai}
 
 [Create an API key](https://platform.openai.com/api-keys).
@@ -38,7 +46,7 @@ The CLI keeps the credentials in `credentials/claude` under the data directory o
 
 ### Google Gemini API {#gemini}
 
-[Create an API key](https://aistudio.google.com/apikey).
+[Create an API key](https://aistudio.google.com/apikey). OpenCode runs every model of the key. Antigravity runs the ones its CLI offers.
 
 ### OpenRouter API {#openrouter}
 
@@ -47,12 +55,12 @@ The CLI keeps the credentials in `credentials/claude` under the data directory o
 ## Connect the provider
 
 1. During onboarding, select the provider. Later, open **Settings**, then **LLM configuration**, and select **Connect provider**.
-2. Paste the API key. For ChatGPT, select **Continue with ChatGPT**, finish in the new tab and return to Mobius. For a Claude subscription, select **Continue with Claude** twice, sign in on the new tab, then paste the code it shows into **Sign-in code**.
-3. Select **Verify and connect** during onboarding, or **Save connection** in Settings. Mobius checks the key with the provider and stores it encrypted. A Claude sign-in expires after five minutes.
+2. Paste the API key. For ChatGPT, select **Continue with ChatGPT**, finish in the new tab and return to Mobius. For a Claude subscription, select **Continue with Claude** twice, sign in on the new tab, then paste the code it shows into **Sign-in code**. For an Antigravity subscription, do the same with **Continue with Google**.
+3. Select **Verify and connect** during onboarding, or **Save connection** in Settings. Mobius checks the key with the provider and stores it encrypted. A sign-in expires after five minutes.
 
 ## Check the result
 
-The provider shows **Saved**, or **Connected** for ChatGPT and Claude subscriptions.
+The provider shows **Saved**, or **Connected** for subscriptions.
 
 ## Troubleshooting
 
@@ -60,7 +68,8 @@ The provider shows **Saved**, or **Connected** for ChatGPT and Claude subscripti
 | --- | --- | --- |
 | The provider rejected the key. | The key was revoked or copied incompletely. | Create another key and paste it again. |
 | The provider could not verify the key. | The server could not reach the provider. | Check the network access of the server, then try again. |
-| Claude did not accept the sign-in. | The code was copied incompletely, or it belongs to an earlier sign-in. | Start the sign-in again and paste the code it shows. |
-| A session reports that Claude is signed out. | You signed out of the connection. | Open the actions of the connection in **LLM configuration** and select **Reconnect**. |
+| Claude or Google did not accept the sign-in. | The code was copied incompletely, or it belongs to an earlier sign-in. | Start the sign-in again and paste the code it shows. |
+| A session reports that Claude or Antigravity is signed out. | You signed out of the connection. | Open the actions of the connection in **LLM configuration** and select **Reconnect**. |
+| A session reports that Antigravity could not use its Google sign-in. | Google ended the sign-in, for example because you removed the access of Antigravity from your account. | Open the actions of the connection in **LLM configuration**, select **Sign out of Google**, then **Reconnect**. |
 | ChatGPT shows **Local server only**. | The server does not run on this computer, or a proxy forwards the request. | Connect an API key instead. |
 | The provider shows **Managed by environment**. | The server sets `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `OPENROUTER_API_KEY`. | Change the variable and restart the server. |

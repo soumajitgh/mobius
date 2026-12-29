@@ -70,7 +70,14 @@ func checkHarness(ctx context.Context, stdin io.Reader) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, harnessCheckTimeout)
 	defer cancel()
-	session, _, err := openHarnessSession(ctx, process.conn, paths, []any{}, false)
+	setup, err := harness.SessionFor(adapter, req)
+	if err != nil {
+		return "", err
+	}
+	if err := authenticate(ctx, process.conn, setup); err != nil {
+		return "", err
+	}
+	session, _, err := openHarnessSession(ctx, process.conn, paths, []any{}, setup.Meta, false)
 	if err != nil {
 		return "", err
 	}

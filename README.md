@@ -24,7 +24,7 @@ Mobius is a self-hosted home for coding agents. Start a session from your phone 
 ## Features
 
 - **Your hardware, your keys.** Each project gets a persistent workspace and a sandbox container on your server. Provider credentials are stored encrypted on that server.
-- **Pick your agent.** Each session runs OpenCode, Codex or Claude Code.
+- **Pick your agent.** Each session runs OpenCode, Codex, Claude Code or Antigravity.
 - **Work from anywhere.** The mobile app pairs with your server by scanning a QR code, and the web dashboard runs on the same server.
 - **Queue work.** The task board starts follow-ups when the host has capacity.
 - **Agents can browse.** Sessions get headless Chromium tools for testing web apps.

@@ -26,7 +26,7 @@ Sessions live at `/api/v1/sessions`. Send [`PATCH /api/v1/sessions/{sessionId}`]
 
 ## Choosing a harness
 
-A session runs one harness, the coding agent inside its sandbox, for its whole life: `opencode`, `codex` or `claude`. Each harness keeps its own conversation memory, which the other cannot load, so the harness cannot change after the session starts.
+A session runs one harness, the coding agent inside its sandbox, for its whole life: `opencode`, `codex`, `claude` or `antigravity`. Each harness keeps its own conversation memory, which the others cannot load, so the harness cannot change after the session starts.
 
 Pass `harness` to [`POST /api/v1/sessions`](/docs/reference/create-session) to choose the harness. Without it, the session runs the account's default harness. Choose the default under **Default harness** on the **LLM configuration** settings page of the web dashboard, or with [`PATCH /api/v1/account/preferences`](/docs/reference/update-account-preferences) (`{"default_harness": "codex"}`). It starts as `opencode`, and [`GET /api/v1/account/preferences`](/docs/reference/get-account-preferences) returns it alongside the account's default model profile, default Git provider and task execution mode. Changing it does not affect existing sessions. [`PATCH /api/v1/sessions/{sessionId}`](/docs/reference/update-session) does not accept `harness`.
 
@@ -35,6 +35,7 @@ Pass `harness` to [`POST /api/v1/sessions`](/docs/reference/create-session) to c
 | `opencode` | API key profiles from every supported provider | `auto`, `ask` |
 | `codex` | OpenAI API key profiles without a temperature or an output limit | `auto` |
 | `claude` | Anthropic API key and Claude subscription profiles without a temperature or an output limit | `auto`, `ask` |
+| `antigravity` | Antigravity subscription profiles, and Gemini API key profiles for the models Antigravity offers, without a temperature or an output limit | `auto`, `ask` |
 
 Codex runs in its full access mode, without its own sandbox, because that sandbox cannot start inside the session container. The session container isolates it instead. For the same reason a Codex session cannot ask before it acts.
 
@@ -48,9 +49,9 @@ To star a model, send `{"starred":true}` to [`PATCH /api/v1/llm-profiles/{profil
 
 When you delete a saved profile or a complete catalog refresh confirms that the provider removed a model, affected sessions return `profile_id: null`. Choose another model with `PATCH /api/v1/sessions/{sessionId}` before sending a message. The server caches successful catalogs for one minute.
 
-Session titles and pull request drafts use the default connection, or another connection when the default is a Claude subscription. Mobius prefers a lightweight model from the provider's curated list, such as OpenAI's `gpt-5-nano`, Anthropic's `claude-haiku-4-5` or Google's `gemini-2.5-flash`. If none of the curated models are available, it uses the account default when available.
+Session titles and pull request drafts use the default connection, or another connection when the default is a Claude or Antigravity subscription. Mobius prefers a lightweight model from the provider's curated list, such as OpenAI's `gpt-5-nano`, Anthropic's `claude-haiku-4-5` or Google's `gemini-2.5-flash`. If none of the curated models are available, it uses the account default when available.
 
-A new session without `profile_id` uses the account's default profile when its harness can run it, else the first profile it can run. Set the default profile with [`PATCH /api/v1/account/preferences`](/docs/reference/update-account-preferences) (`{"default_profile_id": "<id>"}`); an `id` that is not one of the account's profiles fails with `404 not_found`. Choosing a profile or an approval policy that the harness cannot run fails with `400 invalid_input`, naming `profile_id` or `approval` in `fields`. A session's `harness` reports its harness (`opencode`, `codex` or `claude`), and `harness_version` names the harness build that last started, such as `Codex 2.14.1`.
+A new session without `profile_id` uses the account's default profile when its harness can run it, else the first profile it can run. Set the default profile with [`PATCH /api/v1/account/preferences`](/docs/reference/update-account-preferences) (`{"default_profile_id": "<id>"}`); an `id` that is not one of the account's profiles fails with `404 not_found`. Choosing a profile or an approval policy that the harness cannot run fails with `400 invalid_input`, naming `profile_id` or `approval` in `fields`. A session's `harness` reports its harness (`opencode`, `codex`, `claude` or `antigravity`), and `harness_version` names the harness build that last started, such as `Codex 2.14.1`.
 
 ## Listing a project's sessions
 

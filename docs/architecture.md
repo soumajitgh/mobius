@@ -26,7 +26,7 @@ The task service owns queue persistence, scheduling and admission. Its runtime i
 
 Session files that share manager state remain one Go package. The agent package builds harness configuration and embeds the system prompt. The workspace package parses file listings and validates paths. Title and pull request generation use interfaces implemented by the LLM session agent. The application selects the implementations.
 
-The harness module decides which installed version of OpenCode, Codex or Claude Code a session starts. It owns the catalogue, the update schedule and the switch back from a broken version. Sessions, the editor and Claude sign-ins ask it for a version and hold that version until they end, so an update never removes files in use. It installs through an interface that the sandbox lifecycle implements, and the application passes it the start request that sessions build. [Harness versions](../infra/README.md#harness-versions)
+The harness module decides which installed version of OpenCode, Codex, Claude Code or Antigravity a session starts. It owns the catalogue, the update schedule and the switch back from a broken version. Sessions, the editor and CLI sign-ins ask it for a version and hold that version until they end, so an update never removes files in use. It installs through an interface that the sandbox lifecycle implements, and the application passes it the start request that sessions build. [Harness versions](../infra/README.md#harness-versions)
 
 ## Mobile
 

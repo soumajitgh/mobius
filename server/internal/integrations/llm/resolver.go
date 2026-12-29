@@ -48,8 +48,8 @@ func (s *Service) ResolveProfile(ctx context.Context, owner uuid.UUID, id string
 			}
 		}
 	}
-	if connection.Metadata.Provider == ProviderClaude && connection.Metadata.NeedsSignIn {
-		return ResolvedProfile{}, ErrClaudeSignInRequired
+	if connection.Metadata.AuthType == AuthCLI && connection.Metadata.NeedsSignIn {
+		return ResolvedProfile{}, SignInRequiredError{connection.Metadata.Provider}
 	}
 	if connection.Metadata.Provider == ProviderChatGPT {
 		resolved.Connection, err = s.ChatGPTConnection(ctx, owner, connection.Metadata.ID)

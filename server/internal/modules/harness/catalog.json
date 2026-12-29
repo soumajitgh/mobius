@@ -23,5 +23,14 @@
     },
     "bundled": "0.120.1",
     "blocked": []
+  },
+  "antigravity": {
+    "source": {
+      "type": "github",
+      "repository": "google-antigravity/antigravity-cli",
+      "asset": "agy_cli_linux_{arch}.tar.gz"
+    },
+    "bundled": "1.6.4",
+    "blocked": []
   }
 }

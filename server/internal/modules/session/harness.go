@@ -15,13 +15,14 @@ import (
 // and keeps it: each harness keeps its own conversation memory, which the
 // other cannot load.
 const (
-	HarnessOpenCode = protocol.HarnessOpenCode
-	HarnessCodex    = protocol.HarnessCodex
-	HarnessClaude   = protocol.HarnessClaude
+	HarnessOpenCode    = protocol.HarnessOpenCode
+	HarnessCodex       = protocol.HarnessCodex
+	HarnessClaude      = protocol.HarnessClaude
+	HarnessAntigravity = protocol.HarnessAntigravity
 )
 
 // HarnessKinds lists every harness kind, in the order pickers show them.
-var HarnessKinds = []string{HarnessOpenCode, HarnessCodex, HarnessClaude}
+var HarnessKinds = []string{HarnessOpenCode, HarnessCodex, HarnessClaude, HarnessAntigravity}
 
 // DefaultHarness is the harness of an account that has not chosen one.
 const DefaultHarness = HarnessOpenCode
@@ -38,6 +39,8 @@ func HarnessLabel(kind string) string {
 		return "Codex"
 	case HarnessClaude:
 		return "Claude Code"
+	case HarnessAntigravity:
+		return "Antigravity"
 	}
 	return kind
 }
@@ -66,9 +69,10 @@ type LaunchOptions struct {
 // Harnesses returns the built-in harnesses by kind.
 func Harnesses() map[string]Harness {
 	return map[string]Harness{
-		HarnessOpenCode: OpenCode{},
-		HarnessCodex:    Codex{},
-		HarnessClaude:   Claude{},
+		HarnessOpenCode:    OpenCode{},
+		HarnessCodex:       Codex{},
+		HarnessClaude:      Claude{},
+		HarnessAntigravity: Antigravity{},
 	}
 }
 
@@ -273,6 +277,55 @@ func ClaudeConfig(p llm.Profile, mode string) ([]byte, error) {
 	return data, nil
 }
 
+// Antigravity runs sessions with the Antigravity CLI's own ACP server on a
+// Google account the CLI is signed in to or a Gemini API key.
+type Antigravity struct{}
+
+// antigravityMode is the CLI's mode that asks before acting. Auto approval
+// keeps it and starts the CLI with permission prompts off, because the CLI's
+// own automatic mode needs an OS sandbox the session container does not allow.
+const antigravityMode = "default"
+
+func (Antigravity) Supports(c llm.ConnectionMetadata, p llm.Profile) error {
+	switch {
+	case c.Provider == llm.ProviderAntigravity:
+	case c.Provider == "gemini" && c.AuthType == llm.AuthAPIKey:
+		if !slices.Contains(llm.AntigravityModels(), p.Model) {
+			return errors.New("Antigravity does not offer this Gemini model")
+		}
+	default:
+		return errors.New("Antigravity runs on Antigravity subscription and Gemini API key connections only")
+	}
+	if p.Temperature != nil || p.MaxOutputTokens != 0 {
+		return errors.New("Antigravity uses the model's default temperature and output limit; clear them in the profile")
+	}
+	return nil
+}
+
+func (Antigravity) Approves(Approval) error { return nil }
+
+func (a Antigravity) Launch(profile llm.ResolvedProfile, opts LaunchOptions) (protocol.StartRequest, error) {
+	if err := a.Supports(profile.Connection.Metadata, profile.Profile); err != nil {
+		return protocol.StartRequest{}, err
+	}
+	config, err := json.Marshal(protocol.AntigravityConfig{
+		Instructions:    agent.SystemPrompt(),
+		Thinking:        profile.Profile.Thinking,
+		SkipPermissions: opts.Approval != ApprovalAsk,
+	})
+	if err != nil {
+		return protocol.StartRequest{}, fmt.Errorf("encode Antigravity configuration: %w", err)
+	}
+	launch := protocol.StartRequest{
+		Harness: protocol.HarnessAntigravity, Model: profile.Profile.Model, Agent: antigravityMode,
+		Config: config, Key: profile.Connection.APIKey,
+	}
+	if profile.Connection.Metadata.AuthType == llm.AuthCLI {
+		launch.Login = profile.Connection.Metadata.ID
+	}
+	return launch, nil
+}
+
 // CheckRequest returns the start request that checks a new version of a
 // harness: the one a session in auto approval mode sends, for a sample profile
 // and a key that is not valid. The check sends no prompt.
@@ -282,8 +335,11 @@ func CheckRequest(kind string) (protocol.StartRequest, error) {
 		return protocol.StartRequest{}, fmt.Errorf("unknown harness %q", kind)
 	}
 	provider, model := "openai", "gpt-5"
-	if kind == HarnessClaude {
+	switch kind {
+	case HarnessClaude:
 		provider, model = "anthropic", "claude-sonnet-5-6"
+	case HarnessAntigravity:
+		provider, model = "gemini", "gemini-3.8-flash"
 	}
 	return h.Launch(llm.ResolvedProfile{
 		Profile:    llm.Profile{Model: model},

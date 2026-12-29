@@ -132,7 +132,7 @@ func TestSeedDefaultSettings(t *testing.T) {
 		if !strings.Contains(string(data), `"workbench.colorTheme": "Default Dark Modern"`) {
 			t.Fatalf("unexpected settings in %s: %q", d, data)
 		}
-		for _, want := range []string{`"security.workspace.trust.enabled": false`, `"OpenCode"`, `"Claude Code"`, `"Codex"`} {
+		for _, want := range []string{`"security.workspace.trust.enabled": false`, `"OpenCode"`, `"Claude Code"`, `"Codex"`, `"Antigravity"`} {
 			if !strings.Contains(string(data), want) {
 				t.Fatalf("settings in %s missing %q", d, want)
 			}
@@ -239,13 +239,45 @@ func envMap(entries []string) map[string]string {
 }
 
 func TestPrepareHarnessEnvClaudeLogin(t *testing.T) {
-	env, err := prepareHarnessEnv(&protocol.EditorHarnessEnv{Provider: "claude-subscription", Login: "personal"}, t.TempDir())
+	env, err := prepareHarnessEnv(&protocol.EditorHarnessEnv{Provider: "claude-subscription", Login: "personal", LoginHarness: protocol.HarnessClaude}, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := envMap(env)
 	if _, key := got["ANTHROPIC_API_KEY"]; key || got["CLAUDE_SECURESTORAGE_CONFIG_DIR"] != protocol.LoginPath {
 		t.Fatalf("environment = %v", env)
+	}
+}
+
+func TestPrepareHarnessEnvAntigravity(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		env  *protocol.EditorHarnessEnv
+	}{
+		{"key", &protocol.EditorHarnessEnv{Provider: "gemini", Key: "example"}},
+		{"login", &protocol.EditorHarnessEnv{Provider: "antigravity-subscription", Login: "personal", LoginHarness: protocol.HarnessAntigravity}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			harnessDir := t.TempDir()
+			var got map[string]string
+			for range 2 { // A second editor starts over what a crashed one left.
+				env, err := prepareHarnessEnv(tc.env, harnessDir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got = envMap(env)
+			}
+			dir := filepath.Join(got[antigravityHomeEnv], protocol.AntigravityStateDir)
+			settings, _ := os.ReadFile(filepath.Join(dir, "settings.json"))
+			token, _ := os.Readlink(filepath.Join(dir, protocol.AntigravityLoginFiles()[0]))
+			if tc.env.Key != "" {
+				if got["GEMINI_API_KEY"] != "example" || !strings.Contains(string(settings), `"gemini"`) || token != "" {
+					t.Errorf("environment = %v, settings %q, sign-in %q", got, settings, token)
+				}
+			} else if token != filepath.Join(protocol.LoginPath, protocol.AntigravityLoginFiles()[0]) || len(settings) != 0 || got["CLAUDE_CONFIG_DIR"] != "" {
+				t.Errorf("environment = %v, settings %q, sign-in %q", got, settings, token)
+			}
+		})
 	}
 }
 
@@ -267,7 +299,11 @@ func TestLinkHarnesses(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"claude", "codex", "opencode"} {
+	script, err := os.ReadFile(filepath.Join(dir, "antigravity"))
+	if err != nil || !strings.Contains(string(script), "\nexec /usr/local/bin/antigravity \"$@\"\n") {
+		t.Errorf("antigravity command = %q, %v", script, err)
+	}
+	for _, name := range []string{"claude", "codex", "opencode", "antigravity"} {
 		if path := filepath.Join(protocol.EditorDataDir, "bin", name); !strings.Contains(defaultEditorSettings, `"path": "`+path+`"`) {
 			t.Errorf("no terminal profile runs %s", path)
 		}

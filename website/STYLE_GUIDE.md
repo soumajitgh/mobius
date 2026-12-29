@@ -72,7 +72,7 @@ Mobius terms:
 | account | The single user of an installation. |
 | project | A Git repository and the setup instructions its sessions follow. |
 | session | A coding agent's work in a project, on its own branch, in its own sandbox. |
-| harness | The coding agent program a session runs: OpenCode, Codex or Claude Code. |
+| harness | The coding agent program a session runs: OpenCode, Codex, Claude Code or Antigravity. |
 | sandbox | The Docker container a session runs in. |
 | sandbox image | The Docker image a sandbox starts from: the Mobius base image `mobius/base:v1`, or an image built from it that a project chooses. |
 | toolchain | The language runtimes and tools a repository pins in a mise configuration file, which each session installs in its sandbox. |

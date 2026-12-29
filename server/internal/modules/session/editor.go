@@ -378,9 +378,10 @@ func (m *Manager) closeEditor(sessionID string) {
 }
 
 // editorHarnessEnv resolves the session's LLM profile, harness configs, runtime
-// secrets, and Git auth so OpenCode, Codex, Claude Code, and Git are ready to
-// use inside the web editor without extra login prompts. Call release when the
-// editor ends: its terminals run the harness versions in Versions until then.
+// secrets, and Git auth so OpenCode, Codex, Claude Code, Antigravity, and Git
+// are ready to use inside the web editor without extra login prompts. Call
+// release when the editor ends: its terminals run the harness versions in
+// Versions until then.
 func (m *Manager) editorHarnessEnv(ctx context.Context, s Session) (env *protocol.EditorHarnessEnv, release func()) {
 	env = &protocol.EditorHarnessEnv{Harness: s.Harness, Versions: map[string]string{}}
 	var releases []func()
@@ -421,8 +422,12 @@ func (m *Manager) editorHarnessEnv(ctx context.Context, s Session) (env *protoco
 			}
 			if profile.Connection.Metadata.AuthType == llm.AuthCLI {
 				env.Login = profile.Connection.Metadata.ID
+				env.LoginHarness = HarnessClaude
+				if profile.Connection.Metadata.Provider == llm.ProviderAntigravity {
+					env.LoginHarness = HarnessAntigravity
+				}
 			}
-			if env.Login != "" || profile.Connection.Metadata.Provider == "anthropic" && profile.Connection.APIKey != "" {
+			if profile.Connection.Metadata.Provider == llm.ProviderClaude || profile.Connection.Metadata.Provider == "anthropic" && profile.Connection.APIKey != "" {
 				if cfg, err := ClaudeConfig(profile.Profile, claudeMode(s.Approval)); err == nil {
 					env.ClaudeConfig = cfg
 				}

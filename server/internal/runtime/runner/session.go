@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"maps"
 	"net/url"
 	"os"
 	"path"
@@ -60,6 +61,7 @@ const maxPromptImageBytes = 12 << 20
 type harnessSession struct {
 	process       *acpProcess
 	session       string
+	thinking      string
 	attachmentDir string
 	ready         protocol.Event
 	close         func()
@@ -184,9 +186,9 @@ func (h *harnessSession) cancel(ctx context.Context) {
 	_ = h.process.conn.SendNotification(ctx, acp.AgentMethodSessionCancel, map[string]string{"sessionId": h.session})
 }
 
-// setModel switches the session's model.
+// setModel switches the session's model and keeps its thinking level.
 func (h *harnessSession) setModel(ctx context.Context, model string) error {
-	return selectModel(ctx, h.process.conn, h.session, model)
+	return selectModelAndThinking(ctx, h.process.conn, h.session, model, h.thinking)
 }
 
 // gone returns why the harness can no longer be used once it exits or closes
@@ -269,12 +271,19 @@ func openHarness(ctx context.Context, req protocol.StartRequest, hooks harnessHo
 	}
 	cleanup = append(cleanup, process.stop)
 
-	sessionID, resumed, err := openHarnessSession(ctx, process.conn, paths, mcpServers, req.KeepConversation)
+	setup, err := harness.SessionFor(adapter, req)
+	if err != nil {
+		return nil, err
+	}
+	if err := authenticate(ctx, process.conn, setup); err != nil {
+		return nil, err
+	}
+	sessionID, resumed, err := openHarnessSession(ctx, process.conn, paths, mcpServers, setup.Meta, req.KeepConversation)
 	if err != nil {
 		return nil, err
 	}
 	// A resumed session does not keep its model; select it every time.
-	if err := selectModel(ctx, process.conn, sessionID, req.Model); err != nil {
+	if err := selectModelAndThinking(ctx, process.conn, sessionID, req.Model, setup.Thinking); err != nil {
 		return nil, err
 	}
 	if req.Agent != "" {
@@ -284,7 +293,7 @@ func openHarness(ctx context.Context, req protocol.StartRequest, hooks harnessHo
 	}
 	caps := process.capabilities
 	return &harnessSession{
-		process: process, session: sessionID, attachmentDir: filepath.Join(paths.State, protocol.AttachmentDir), close: closeAll,
+		process: process, session: sessionID, thinking: setup.Thinking, attachmentDir: filepath.Join(paths.State, protocol.AttachmentDir), close: closeAll,
 		ready: protocol.Event{
 			Type: protocol.EventReady, Workspace: paths.Workspace, Branch: protocol.Branch(paths.ID),
 			Harness: process.agent, HarnessSession: sessionID, Resumed: resumed,
@@ -295,12 +304,16 @@ func openHarness(ctx context.Context, req protocol.StartRequest, hooks harnessHo
 
 // openHarnessSession resumes the session's harness conversation, or starts a
 // new one when there is none or it cannot be loaded.
-func openHarnessSession(ctx context.Context, conn *acp.Connection, paths sessionPaths, mcpServers []any, keep bool) (string, bool, error) {
+func openHarnessSession(ctx context.Context, conn *acp.Connection, paths sessionPaths, mcpServers []any, meta map[string]any, keep bool) (string, bool, error) {
+	request := map[string]any{"cwd": paths.Workspace, "mcpServers": mcpServers}
+	if meta != nil {
+		request["_meta"] = meta
+	}
 	if saved, err := os.ReadFile(paths.harnessID()); err == nil && len(saved) > 0 {
 		id := strings.TrimSpace(string(saved))
-		_, err := acp.SendRequest[json.RawMessage](conn, ctx, acp.AgentMethodSessionLoad, map[string]any{
-			"sessionId": id, "cwd": paths.Workspace, "mcpServers": mcpServers,
-		})
+		load := maps.Clone(request)
+		load["sessionId"] = id
+		_, err := acp.SendRequest[json.RawMessage](conn, ctx, acp.AgentMethodSessionLoad, load)
 		if err == nil {
 			return id, true, nil
 		}
@@ -315,7 +328,7 @@ func openHarnessSession(ctx context.Context, conn *acp.Connection, paths session
 	}
 	created, err := acp.SendRequest[struct {
 		SessionID string `json:"sessionId"`
-	}](conn, ctx, acp.AgentMethodSessionNew, map[string]any{"cwd": paths.Workspace, "mcpServers": mcpServers})
+	}](conn, ctx, acp.AgentMethodSessionNew, request)
 	if err != nil {
 		return "", false, fmt.Errorf("start harness session: %w", describe(err))
 	}
@@ -352,7 +365,7 @@ func (p sessionPaths) harnessID() string { return filepath.Join(p.State, "harnes
 // session's browser.
 func browserMCPServer() map[string]any {
 	return map[string]any{
-		"name":    "browser",
+		"name":    harness.BrowserServer,
 		"command": "/mobius-runner",
 		"args":    []string{protocol.BrowserMCPCommand},
 		"env":     []any{},
