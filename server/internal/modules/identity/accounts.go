@@ -81,6 +81,7 @@ func (s *Service) Update(c context.Context, id uuid.UUID, i UpdateAccountInput) 
 	if e == nil {
 		if changes.PasswordHash != nil {
 			s.pairing.clear()
+			s.recovery.clear()
 			s.activity.clear()
 		}
 		s.log.Infow("account updated", "user", id, "sessions_revoked", changes.PasswordHash != nil)

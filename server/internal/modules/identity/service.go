@@ -46,6 +46,7 @@ type Repository interface {
 	TouchSession(context.Context, uuid.UUID, time.Time, string) error
 }
 type Service struct {
+	recovery       passwordRecovery
 	repo           Repository
 	passwords      *passwordHasher
 	tokens         tokens

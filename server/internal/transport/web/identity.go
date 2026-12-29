@@ -88,14 +88,14 @@ func forms(r chi.Router, s *identity.Service, limit func(http.Handler) http.Hand
 				return
 			}
 			if p.User.Role != "admin" {
-				if path == "/web/signin" {
+				if path == "/web/signin" || path == "/web/forgot-password" {
 					next.ServeHTTP(w, r)
 				} else {
 					redirect(w, r, "signin")
 				}
 				return
 			}
-			if path == "/web/signin" {
+			if path == "/web/signin" || path == "/web/forgot-password" {
 				redirect(w, r, "")
 				return
 			}
@@ -105,6 +105,7 @@ func forms(r chi.Router, s *identity.Service, limit func(http.Handler) http.Hand
 			next.ServeHTTP(w, middleware.With(r, p))
 		})
 	})
+	recoveryRoutes(r, s, limit)
 	for _, page := range []string{"onboarding", "signin"} {
 		handler := func(w http.ResponseWriter, r *http.Request) {
 			fields := identity.Fields{}

@@ -1,4 +1,5 @@
 @import "tailwindcss" source(none);
+@import "./identity.css";
 @import "./dashboard.css";
 @import "basecoat-css/vega.css";
 @import "uplot/dist/uPlot.min.css" layer(components);
@@ -82,10 +83,6 @@
 
   main:has(.settings-content, .chat-workspace) {
     --workspace-width: 68rem;
-  }
-
-  main:has(> .page-content > form) {
-    --workspace-width: 52rem;
   }
 
   .page-gutters,

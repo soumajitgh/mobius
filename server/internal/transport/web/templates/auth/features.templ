@@ -1,0 +1,100 @@
+package auth
+
+templ features() {
+	<section class="features" aria-label="Mobius features" aria-roledescription="carousel">
+		<div class="feature-stack">
+			<article>
+				@illustration("computer")
+				<h2>Code on your own machines</h2>
+				<p>Run AI coding sessions where your projects live.</p>
+			</article>
+			<article aria-hidden="true">
+				@illustration("phone")
+				<h2>Pick up on your phone</h2>
+				<p>Pair your phone to follow sessions and reply on the go.</p>
+			</article>
+			<article aria-hidden="true">
+				@illustration("diff")
+				<h2>Review every change</h2>
+				<p>Inspect file diffs alongside your coding session.</p>
+			</article>
+		</div>
+	</section>
+}
+
+templ illustration(subject string) {
+	<div class="feature-stage">
+		<svg class="feature-orbit" viewBox="0 0 520 350" aria-hidden="true" fill="none" stroke="#17161e" stroke-width="2">
+			<g transform="rotate(-17 260 175)">
+				<ellipse cx="260" cy="175" rx="248" ry="108" opacity=".45" stroke-dasharray="5 7"></ellipse>
+				<circle cx="12" cy="175" r="7" fill="#ff835f"></circle>
+				<circle cx="508" cy="175" r="6" fill="#fff7da"></circle>
+			</g>
+		</svg>
+		if subject!="computer" {
+			<div class="feature-iphone">
+				<span class="phone-island" aria-hidden="true"></span>
+				if subject=="phone" {
+					<img src="/web/assets/images/session-answer.webp" alt="Mobius showing a completed coding session" width="540" height="1200"/>
+				} else {
+					<img src="/web/assets/images/session-code.webp" alt="A file diff in the Mobius app" width="540" height="1200"/>
+				}
+			</div>
+		}
+		<svg class="feature-art" viewBox="0 0 520 350" aria-hidden="true" fill="#fff7da" stroke="#17161e" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+			if subject=="computer" {
+				<ellipse cx="260" cy="306" rx="169" ry="13" fill="#17161e"></ellipse>
+			}
+			<path class="feature-star" fill="#ffeb56" d="M107 35Q110 68 140 72Q110 75 107 109Q103 75 74 72Q104 68 107 35Z"></path>
+			<path class="feature-star" d="M430 189Q433 214 455 217Q433 220 430 246Q427 220 405 217Q427 214 430 189Z"></path>
+			<path d="M145 31v14m-7-7h14M463 155v16m-8-8h16"></path>
+			if subject=="computer" {
+				<path fill="none" stroke-width="6" d="M339 252C455 229 385 319 448 280S358 269 392 300"></path>
+				<rect x="159" y="51" width="227" height="215" rx="23" fill="#ff986d"></rect>
+				<path d="M368 175v49m-9-49v49m-9-49v49"></path>
+				<rect x="131" y="51" width="209" height="215" rx="21"></rect>
+				<rect x="148" y="69" width="175" height="140" rx="18" fill="#c3b99e"></rect>
+				<rect x="155" y="77" width="161" height="125" rx="19" fill="#24232c"></rect>
+				@face()
+				<circle cx="162" cy="236" r="7" fill="#c4ff75"></circle>
+				<path stroke-width="8" d="M245 236h64"></path>
+				<path d="M135 269h198l28 27v10H108v-10z" fill="#ff986d"></path>
+				<path d="M135 269h198l28 27H108z"></path>
+				<path stroke-width="5" stroke-dasharray="10 7" d="M146 277h181m-191 10h47m103 0h47"></path>
+				<path stroke-width="5" d="M199 287h73"></path>
+				<path d="M369 304q0-28 27-28t27 28Z"></path>
+				<path d="M396 276v10"></path>
+			}
+			<g class="feature-badge" transform="translate(355 43) rotate(12)">
+				<rect x="4" y="5" width="108" height="72" rx="18" fill="#17161e"></rect>
+				<rect width="108" height="72" rx="18" fill="#ff835f"></rect>
+				if subject=="phone" {
+					<path d="M29 17h50v33H53L39 61V50H29Z"></path>
+					<path stroke-width="5" d="M43 33l7 7 15-15" fill="none"></path>
+				} else if subject=="diff" {
+					<path stroke-width="6" d="M18 36h23m-12-12v24m37-12h23"></path>
+				} else {
+					<path fill="none" stroke-width="6" d="M33 24 19 36l14 12m42-24 14 12-14 12M61 16 47 56"></path>
+				}
+			</g>
+			<g class="feature-pointer" transform="translate(62 201) rotate(-15)">
+				<path fill="#17161e" d="M4 5v80l23-21 16 32 20-10-17-31 29-4Z"></path>
+				<path fill="#d1f98d" d="M0 0v80l23-21 16 32 20-10-17-31 29-4Z"></path>
+			</g>
+			<g class="feature-branch" transform="translate(74 148) rotate(-12)">
+				<rect x="-29" y="-29" width="64" height="64" rx="19" fill="#17161e"></rect>
+				<rect x="-32" y="-32" width="64" height="64" rx="19" fill="#fff7da"></rect>
+				<path d="M-11-8v17m0-8q23 0 23-9" fill="none"></path>
+				<circle cx="-11" cy="-14" r="5" fill="#ff835f"></circle>
+				<circle cx="12" cy="-13" r="5" fill="#aa9bff"></circle>
+				<circle cx="-11" cy="14" r="5" fill="#d1f98d"></circle>
+			</g>
+		</svg>
+	</div>
+}
+
+templ face() {
+	<path stroke="#d1f98d" stroke-width="11" d="M213 116v16m45-16v16"></path>
+	<path fill="none" stroke="#d1f98d" stroke-width="6" d="M213 151q23 29 45 0"></path>
+	<path stroke="#ff825f" stroke-width="7" d="M189 143h10m73 0h10"></path>
+}

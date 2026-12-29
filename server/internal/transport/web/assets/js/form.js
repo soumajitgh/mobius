@@ -1,11 +1,16 @@
 const form = document.querySelector('form');
-document.querySelector('#show-password').addEventListener('change', event => {
-  for (const field of form.querySelectorAll('[name^="password"]')) {
-    field.type = event.target.checked ? 'text' : 'password';
-  }
-});
+for (const toggle of form.querySelectorAll('.password-toggle')) {
+  const field = document.getElementById(toggle.getAttribute('aria-controls'));
+  toggle.hidden = false;
+  toggle.addEventListener('click', () => {
+    const reveal = field.type === 'password';
+    field.type = reveal ? 'text' : 'password';
+    toggle.setAttribute('aria-pressed', String(reveal));
+  });
+}
+
 form.addEventListener('submit', () => {
-  const button = form.querySelector('button');
+  const button = form.querySelector('button[type=submit]');
   button.disabled = true;
   button.textContent = 'Submitting…';
 });
@@ -19,4 +24,29 @@ function validatePasswords() {
     confirmation.setCustomValidity(confirmation.value === password.value ? '' : 'Passwords must match.');
   }
 }
-form.addEventListener('input', validatePasswords);
+if (form.elements.namedItem('password')) form.addEventListener('input', validatePasswords);
+
+const strength = form.querySelector('.password-strength');
+if (strength && window.zxcvbn) {
+  const password = form.elements.namedItem('password');
+  const label = strength.querySelector('.strength-label');
+  let pending;
+  function updateStrength() {
+    // Bound the estimator's work on long pastes. Validate the full value separately.
+    const value = password.value.slice(0, 100);
+    let level = '';
+    if (value) {
+      const score = window.zxcvbn(value).score;
+      level = Array.from(value).length < 8 || score < 2 ? 'Low' : score < 4 ? 'Medium' : 'High';
+    }
+    if (label.textContent !== level) {
+      label.textContent = level;
+      strength.dataset.level = level;
+    }
+  }
+  password.addEventListener('input', () => {
+    clearTimeout(pending);
+    pending = setTimeout(updateStrength, 150);
+  });
+  updateStrength();
+}

@@ -66,3 +66,12 @@ templ document(title string) {
 		</body>
 	</html>
 }
+
+templ IdentityLayout(title string) {
+	@document(title) {
+		<main class="identity">
+			@brandLink()
+			{ children... }
+		</main>
+	}
+}
