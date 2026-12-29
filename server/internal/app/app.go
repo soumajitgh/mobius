@@ -18,6 +18,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/integrations/llm/providers/claude"
 	"github.com/soumajitgh/mobius/server/internal/integrations/llm/sessionagent"
 	"github.com/soumajitgh/mobius/server/internal/integrations/push"
+	"github.com/soumajitgh/mobius/server/internal/modules/harness"
 	"github.com/soumajitgh/mobius/server/internal/modules/identity"
 	identitysqlite "github.com/soumajitgh/mobius/server/internal/modules/identity/sqlite"
 	"github.com/soumajitgh/mobius/server/internal/modules/monitoring"
@@ -28,6 +29,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/server/internal/platform/event"
 	"github.com/soumajitgh/mobius/server/internal/platform/secretstore"
+	"github.com/soumajitgh/mobius/server/internal/runtime/protocol"
 	"github.com/soumajitgh/mobius/server/internal/runtime/runner"
 	"github.com/soumajitgh/mobius/server/internal/runtime/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/runtime/sandbox/docker"
@@ -118,7 +120,9 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if err != nil {
 		return err
 	}
-	llmService.Claude = claude.New(cfg.DataDir.ClaudeLoginsPath(), sandboxes)
+	claudeCLI := claude.New(cfg.DataDir.ClaudeLoginsPath(), sandboxes)
+	llmService.Claude = claudeCLI
+	sandboxes.UseHarnesses(cfg.DataDir.HarnessesPath())
 	sandboxes.UseLogins(sandbox.Logins{Root: cfg.DataDir.ClaudeLoginsPath(), ForProfile: llmService.ProfileLogin})
 	// Stop every running session container owned by this server on shutdown,
 	// after sessions.Close finishes active turns and before engine.Close.
@@ -135,6 +139,17 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if err != nil {
 		logger.Warnw("remove orphan session containers", "error", err)
 	}
+	harnesses, err := harness.New(ctx, harness.Options{
+		DB: db.DB, Root: cfg.DataDir.HarnessesPath(), Sandbox: sandboxes, CheckRequest: session.CheckRequest, Logger: logger,
+	})
+	if err != nil {
+		return fmt.Errorf("initialize harness versions: %w", err)
+	}
+	claudeCLI.Program = func() (string, func()) {
+		version, release := harnesses.Acquire(session.HarnessClaude)
+		return protocol.HarnessBinary(session.HarnessClaude, version, "claude"), release
+	}
+	projectServices.Harnesses = harnesses
 	devices := push.NewDevices(db.DB)
 	var notifier session.Notifier
 	if cfg.ExpoPush {
@@ -151,7 +166,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 		TaskHost: &session.TaskHost{Latest: collector.Latest, Cores: runtime.GOMAXPROCS(0), SandboxCPUs: cfg.SandboxLimits.CPUs, SandboxBytes: cfg.SandboxLimits.MemoryBytes},
 		Runtime:  sandboxes, Workspace: workspace, Projects: projects, Git: gitService,
 		GitIdentity: identityStore.GitIdentity,
-		Secrets:     secretRegistry, Profiles: llmService,
+		Secrets:     secretRegistry, Profiles: llmService, Versions: harnesses,
 		TitleGenerator:   sessionagent.NewEinoTitleGenerator(llmService, llmService.WorkflowDefaults()),
 		PRDraftGenerator: sessionagent.NewEinoPRDraftGenerator(llmService, llmService.WorkflowDefaults()),
 		Notifier:         notifier, Logger: logger,
@@ -182,6 +197,17 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	defer func() {
 		stopCollecting()
 		<-collected
+	}()
+	updating, stopUpdating := context.WithCancel(ctx)
+	updated := make(chan struct{})
+	go func() {
+		defer close(updated)
+		harnesses.Run(updating)
+	}()
+	// Stop before the database and the Docker client close.
+	defer func() {
+		stopUpdating()
+		<-updated
 	}()
 	var hooks []StartupHook
 	if !cfg.Production && cfg.DevRootUser != nil {

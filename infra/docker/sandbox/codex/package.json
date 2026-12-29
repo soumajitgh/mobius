@@ -3,6 +3,6 @@
   "private": true,
   "description": "Pins the Codex ACP adapter and the Codex release it bundles for the Mobius sandbox image.",
   "dependencies": {
-    "@agentclientprotocol/codex-acp": "2.14.1"
+    "@agentclientprotocol/codex-acp": "2.18.0"
   }
 }

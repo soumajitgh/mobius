@@ -9,7 +9,7 @@ A single Go module builds the server, sandbox runner and migration CLI. The serv
 | Public API and versioned event shapes | `contract/openapi.yaml` |
 | Process entry points and CLI flags | `server/cmd/{mobius,runner,migrate}` |
 | Construction, startup, recovery and shutdown | `server/internal/app` |
-| Accounts, projects, sessions, tasks, monitoring and system status | `server/internal/modules` |
+| Accounts, projects, sessions, harness versions, tasks, monitoring and system status | `server/internal/modules` |
 | HTTP routing, middleware, JSON, streams and the embedded dashboard | `server/internal/transport` |
 | Sandbox lifecycle, runner and host communication | `server/internal/runtime` |
 | Git providers, LLM profiles, generation and notifications | `server/internal/integrations` |
@@ -25,6 +25,8 @@ A session request enters through the REST API or web dashboard. Each transport p
 The task service owns queue persistence, scheduling and admission. Its runtime interface lets the session manager validate ownership in the enqueue transaction. The final claim runs under the same lock as manual sends. A turn completion trigger records the task outcome in the event transaction. Keep the lock and transaction boundaries intact when changing either module.
 
 Session files that share manager state remain one Go package. The agent package builds harness configuration and embeds the system prompt. The workspace package parses file listings and validates paths. Title and pull request generation use interfaces implemented by the LLM session agent. The application selects the implementations.
+
+The harness module decides which installed version of OpenCode, Codex or Claude Code a session starts. It owns the catalogue, the update schedule and the switch back from a broken version. Sessions, the editor and Claude sign-ins ask it for a version and hold that version until they end, so an update never removes files in use. It installs through an interface that the sandbox lifecycle implements, and the application passes it the start request that sessions build. [Harness versions](../infra/README.md#harness-versions)
 
 ## Mobile
 

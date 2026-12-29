@@ -1,0 +1,75 @@
+name: Update bundled harnesses
+
+# Servers install newer harness versions on their own. This keeps the versions in
+# the sandbox image, which new servers start with and every server falls back to,
+# from going stale. It opens or updates one pull request; the image publishes once
+# that merges. See website/docs/guides/harness-versions.md.
+#
+# GITHUB_TOKEN can open the pull request only when the repository allows GitHub
+# Actions to create pull requests. The app that opens release pull requests, when
+# it is configured, needs no such setting.
+on:
+  schedule:
+    - cron: '37 4 * * 1' # Mondays at 04:37 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: harness-catalog
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ${{ vars.RUNNER_X64 || 'sengi-basic-2-ubuntu-2404' }}
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      BRANCH: chore/harness-catalog
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - id: catalog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/harness-catalog.mjs | tee "$RUNNER_TEMP/changes"
+          if git diff --quiet; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+      - id: app-token
+        if: steps.catalog.outputs.changed == 'true' && vars.RELEASE_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+      - name: Open or update the pull request
+        if: steps.catalog.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git config credential.helper '!gh auth git-credential'
+          git switch -c "$BRANCH"
+          git commit -am 'chore(sandbox): update bundled harnesses'
+          git push --force origin "$BRANCH"
+          {
+            printf '## Summary\n\nUpdates the harnesses in the sandbox image:\n\n'
+            sed 's/^/- /' "$RUNNER_TEMP/changes"
+            printf '\n## Verification\n\nNot tested. Run `make test-sandbox` before merging.\n'
+          } > "$RUNNER_TEMP/body.md"
+          number=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')
+          if [[ -n "$number" ]]; then
+            gh pr edit "$number" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --head "$BRANCH" --title 'chore(sandbox): update bundled harnesses' --body-file "$RUNNER_TEMP/body.md"
+          fi

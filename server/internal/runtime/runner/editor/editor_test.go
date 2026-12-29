@@ -248,3 +248,31 @@ func TestPrepareHarnessEnvClaudeLogin(t *testing.T) {
 		t.Fatalf("environment = %v", env)
 	}
 }
+
+func TestLinkHarnesses(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "bin")
+	for _, tc := range []struct {
+		env    *protocol.EditorHarnessEnv
+		claude string
+	}{
+		{&protocol.EditorHarnessEnv{Versions: map[string]string{"claude": "1.2.3"}}, "/var/lib/mobius-harnesses/claude/1.2.3/bin/claude"},
+		{nil, "/usr/local/bin/claude"}, // The next editor replaces the links.
+	} {
+		if err := linkHarnesses(tc.env, dir); err != nil {
+			t.Fatal(err)
+		}
+		for name, want := range map[string]string{"claude": tc.claude, "codex": "/usr/local/bin/codex", "opencode": "/usr/local/bin/opencode"} {
+			if got, err := os.Readlink(filepath.Join(dir, name)); err != nil || got != want {
+				t.Errorf("%s links to %q, %v; want %q", name, got, err, want)
+			}
+		}
+	}
+	for _, name := range []string{"claude", "codex", "opencode"} {
+		if path := filepath.Join(protocol.EditorDataDir, "bin", name); !strings.Contains(defaultEditorSettings, `"path": "`+path+`"`) {
+			t.Errorf("no terminal profile runs %s", path)
+		}
+	}
+	if err := linkHarnesses(&protocol.EditorHarnessEnv{Versions: map[string]string{"codex": "../../x"}}, dir); err == nil {
+		t.Error("linked a version outside the harness directory")
+	}
+}

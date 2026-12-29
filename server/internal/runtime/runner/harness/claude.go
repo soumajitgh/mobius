@@ -19,7 +19,7 @@ import (
 // container restarts.
 type claude struct{}
 
-const claudeBinary = "/usr/local/bin/claude-acp"
+const claudeProgram = "claude-acp"
 
 type claudeConfig struct {
 	Settings     json.RawMessage `json:"settings"`
@@ -29,6 +29,10 @@ type claudeConfig struct {
 func claudeConfigDir(home string) string { return filepath.Join(home, ".claude") }
 
 func (claude) Launch(req protocol.StartRequest, home, scratch string) ([]string, []string, error) {
+	binary, err := Binary(protocol.HarnessClaude, req.HarnessVersion, claudeProgram)
+	if err != nil {
+		return nil, nil, err
+	}
 	var cfg claudeConfig
 	if err := json.Unmarshal(req.Config, &cfg); err != nil {
 		return nil, nil, fmt.Errorf("decode Claude configuration: %w", err)
@@ -85,7 +89,7 @@ func (claude) Launch(req protocol.StartRequest, home, scratch string) ([]string,
 		})
 	}
 	env = append(env, extra...)
-	return []string{claudeBinary}, env, nil
+	return []string{binary}, env, nil
 }
 
 // Cleanup removes ephemeral settings, instructions, and any credentials file

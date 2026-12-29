@@ -203,6 +203,7 @@ func (m *Manager) startEditor(ctx context.Context, s Session, basePath string) (
 		return nil, err
 	}
 
+	env, release := m.editorHarnessEnv(ctx, s)
 	runCtx, cancel := context.WithCancel(m.ctx)
 	stdinR, stdinW := io.Pipe()
 	stdoutR, stdoutW := io.Pipe()
@@ -215,6 +216,7 @@ func (m *Manager) startEditor(ctx context.Context, s Session, basePath string) (
 	go func() {
 		defer m.wg.Done()
 		defer stdoutW.Close()
+		defer release()
 		_, execErr := m.runtime.ExecSession(runCtx, s.ProjectID, s.ID, []string{"/mobius-runner", protocol.EditorCommand}, stdinR, stdoutW, stderr)
 		execDone <- execErr
 		close(execDone)
@@ -229,7 +231,7 @@ func (m *Manager) startEditor(ctx context.Context, s Session, basePath string) (
 	reqLine, err := json.Marshal(protocol.EditorRequest{
 		BasePath: basePath,
 		Token:    token,
-		Env:      m.editorHarnessEnv(ctx, s),
+		Env:      env,
 	})
 	if err != nil {
 		cleanup()
@@ -377,9 +379,23 @@ func (m *Manager) closeEditor(sessionID string) {
 
 // editorHarnessEnv resolves the session's LLM profile, harness configs, runtime
 // secrets, and Git auth so OpenCode, Codex, Claude Code, and Git are ready to
-// use inside the web editor without extra login prompts.
-func (m *Manager) editorHarnessEnv(ctx context.Context, s Session) *protocol.EditorHarnessEnv {
-	env := &protocol.EditorHarnessEnv{Harness: s.Harness}
+// use inside the web editor without extra login prompts. Call release when the
+// editor ends: its terminals run the harness versions in Versions until then.
+func (m *Manager) editorHarnessEnv(ctx context.Context, s Session) (env *protocol.EditorHarnessEnv, release func()) {
+	env = &protocol.EditorHarnessEnv{Harness: s.Harness, Versions: map[string]string{}}
+	var releases []func()
+	for _, kind := range HarnessKinds {
+		version, release := m.versions.Acquire(kind)
+		releases = append(releases, release)
+		if version != "" {
+			env.Versions[kind] = version
+		}
+	}
+	release = func() {
+		for _, f := range releases {
+			f()
+		}
+	}
 	if m.profiles != nil && s.ProfileID != "" {
 		profile, err := m.profiles.ResolveProfile(ctx, s.OwnerID, s.ProfileID)
 		if err != nil {
@@ -420,10 +436,10 @@ func (m *Manager) editorHarnessEnv(ctx context.Context, s Session) *protocol.Edi
 	env.GitUser = secretReq.GitUser
 	env.GitAuth = secretReq.GitAuth
 
-	if env.Key == "" && len(env.OpenCodeConfig) == 0 && len(env.Secrets) == 0 && env.GitUser == nil && env.GitAuth == nil {
-		return nil
+	if env.Key == "" && len(env.OpenCodeConfig) == 0 && len(env.Secrets) == 0 && env.GitUser == nil && env.GitAuth == nil && len(env.Versions) == 0 {
+		return nil, release
 	}
-	return env
+	return env, release
 }
 
 func newEditorToken() (string, error) {

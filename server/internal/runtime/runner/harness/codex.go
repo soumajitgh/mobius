@@ -14,7 +14,7 @@ import (
 // resume the conversation after the container restarts.
 type codex struct{}
 
-const codexBinary = "/usr/local/bin/codex-acp"
+const codexProgram = "codex-acp"
 
 // codexAuthRequest selects the adapter's API key login without a prompt.
 const codexAuthRequest = `{"methodId":"api-key"}`
@@ -22,6 +22,10 @@ const codexAuthRequest = `{"methodId":"api-key"}`
 func codexHome(home string) string { return filepath.Join(home, ".codex") }
 
 func (codex) Launch(req protocol.StartRequest, home, scratch string) ([]string, []string, error) {
+	binary, err := Binary(protocol.HarnessCodex, req.HarnessVersion, codexProgram)
+	if err != nil {
+		return nil, nil, err
+	}
 	if err := os.MkdirAll(codexHome(home), 0o700); err != nil {
 		return nil, nil, fmt.Errorf("prepare Codex state: %w", err)
 	}
@@ -48,7 +52,7 @@ func (codex) Launch(req protocol.StartRequest, home, scratch string) ([]string, 
 		return nil, nil, err
 	}
 	env = append(env, extra...)
-	return []string{codexBinary}, env, nil
+	return []string{binary}, env, nil
 }
 
 // Cleanup removes the login Codex saves in CODEX_HOME: it holds the model key,

@@ -35,6 +35,9 @@ type EditorRequest struct {
 type EditorHarnessEnv struct {
 	// Harness is the session's primary harness ("opencode", "codex", "claude").
 	Harness string `json:"harness,omitempty"`
+	// Versions holds the version of each harness installed under HarnessRoot
+	// that terminals run. The image's own copy runs for a harness without one.
+	Versions map[string]string `json:"versions,omitempty"`
 	// Provider is the session LLM profile's provider (for example, "openai",
 	// "anthropic", "openrouter", "gemini", "openai-compatible", "ollama").
 	Provider string `json:"provider,omitempty"`

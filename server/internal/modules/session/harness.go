@@ -273,6 +273,24 @@ func ClaudeConfig(p llm.Profile, mode string) ([]byte, error) {
 	return data, nil
 }
 
+// CheckRequest returns the start request that checks a new version of a
+// harness: the one a session in auto approval mode sends, for a sample profile
+// and a key that is not valid. The check sends no prompt.
+func CheckRequest(kind string) (protocol.StartRequest, error) {
+	h, ok := Harnesses()[kind]
+	if !ok {
+		return protocol.StartRequest{}, fmt.Errorf("unknown harness %q", kind)
+	}
+	provider, model := "openai", "gpt-5"
+	if kind == HarnessClaude {
+		provider, model = "anthropic", "claude-sonnet-5-6"
+	}
+	return h.Launch(llm.ResolvedProfile{
+		Profile:    llm.Profile{Model: model},
+		Connection: llm.Connection{Metadata: llm.ConnectionMetadata{Provider: provider, AuthType: llm.AuthAPIKey}, APIKey: "mobius-harness-check"},
+	}, LaunchOptions{Approval: ApprovalAuto})
+}
+
 // liveSwitch reports whether a running harness started with from can move to
 // to by switching its model, without starting again.
 func liveSwitch(from, to protocol.StartRequest) bool {

@@ -11,9 +11,13 @@ import (
 // the environment.
 type openCode struct{}
 
-const openCodeBinary = "/usr/local/bin/opencode"
+const openCodeProgram = "opencode"
 
 func (openCode) Launch(req protocol.StartRequest, home, scratch string) ([]string, []string, error) {
+	binary, err := Binary(protocol.HarnessOpenCode, req.HarnessVersion, openCodeProgram)
+	if err != nil {
+		return nil, nil, err
+	}
 	configPath := filepath.Join(scratch, "opencode.json")
 	if err := os.WriteFile(configPath, req.Config, 0o600); err != nil {
 		return nil, nil, err
@@ -31,20 +35,20 @@ func (openCode) Launch(req protocol.StartRequest, home, scratch string) ([]strin
 		return nil, nil, err
 	}
 	env = append(env, extra...)
-	return openCodeCommand(), env, nil
+	return openCodeCommand(binary), env, nil
 }
 
 // OpenCodeProbe returns the argv and environment that start OpenCode with no
 // configuration, model or key, as the health mode does. state holds its home
 // and temporary files.
 func OpenCodeProbe(state string) (argv, env []string) {
-	return openCodeCommand(), openCodeEnv(state, state, probePath)
+	return openCodeCommand(protocol.HarnessBinary(protocol.HarnessOpenCode, "", openCodeProgram)), openCodeEnv(state, state, probePath)
 }
 
 // probePath is the PATH of the OpenCode the health mode starts.
 const probePath = "/usr/local/bin:/usr/bin:/bin"
 
-func openCodeCommand() []string { return []string{openCodeBinary, "acp"} }
+func openCodeCommand(binary string) []string { return []string{binary, "acp"} }
 
 // openCodeEnv is the environment every OpenCode run gets.
 func openCodeEnv(home, tmp, path string) []string {

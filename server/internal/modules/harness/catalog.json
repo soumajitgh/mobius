@@ -1,0 +1,27 @@
+{
+  "opencode": {
+    "source": {
+      "type": "github",
+      "repository": "anomalyco/opencode",
+      "asset": "opencode-linux-{arch}.tar.gz"
+    },
+    "bundled": "2.6.7",
+    "blocked": []
+  },
+  "codex": {
+    "source": {
+      "type": "npm",
+      "package": "@agentclientprotocol/codex-acp"
+    },
+    "bundled": "2.18.0",
+    "blocked": []
+  },
+  "claude": {
+    "source": {
+      "type": "npm",
+      "package": "@agentclientprotocol/claude-agent-acp"
+    },
+    "bundled": "0.120.1",
+    "blocked": []
+  }
+}

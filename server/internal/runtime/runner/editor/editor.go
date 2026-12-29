@@ -205,11 +205,16 @@ func startOpenVSCode(ctx context.Context, req protocol.EditorRequest, opts Optio
 		return "", nil, nil, fmt.Errorf("write connection token: %w", err)
 	}
 
+	binDir := filepath.Join(dataDir, "bin")
+	if err := linkHarnesses(req.Env, binDir); err != nil {
+		return "", nil, nil, err
+	}
 	harnessDir := filepath.Join(dataDir, "harness")
 	extraEnv, err := prepareHarnessEnv(req.Env, harnessDir)
 	if err != nil {
 		return "", nil, nil, err
 	}
+	extraEnv = append(extraEnv, "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	port, err := pickLoopbackPort()
 	if err != nil {
@@ -270,7 +275,8 @@ func startOpenVSCode(ctx context.Context, req protocol.EditorRequest, opts Optio
 
 // defaultEditorSettings configures OpenVSCode Server with dark mode, no
 // workspace trust / welcome popups, and one-click terminal profiles for every
-// Mobius harness (OpenCode, Claude Code, and Codex).
+// Mobius harness (OpenCode, Claude Code, and Codex). The profiles run the links
+// linkHarnesses keeps in protocol.EditorDataDir.
 const defaultEditorSettings = `{
   "workbench.colorTheme": "Default Dark Modern",
   "security.workspace.trust.enabled": false,
@@ -282,20 +288,54 @@ const defaultEditorSettings = `{
       "args": ["-l"]
     },
     "OpenCode": {
-      "path": "/usr/local/bin/opencode",
+      "path": "/tmp/mobius-editor/bin/opencode",
       "icon": "sparkle"
     },
     "Claude Code": {
-      "path": "/usr/local/bin/claude",
+      "path": "/tmp/mobius-editor/bin/claude",
       "icon": "sparkle"
     },
     "Codex": {
-      "path": "/usr/local/bin/codex",
+      "path": "/tmp/mobius-editor/bin/codex",
       "icon": "sparkle"
     }
   }
 }
 `
+
+// editorPrograms are the harness commands terminals offer, by harness.
+var editorPrograms = map[string]string{
+	protocol.HarnessOpenCode: "opencode",
+	protocol.HarnessClaude:   "claude",
+	protocol.HarnessCodex:    "codex",
+}
+
+// linkHarnesses points a link in dir at the version of each harness that
+// terminals run. The settings file outlives an editor launch, so it names the
+// links instead of a version.
+func linkHarnesses(h *protocol.EditorHarnessEnv, dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("create editor bin dir: %w", err)
+	}
+	for kind, name := range editorPrograms {
+		version := ""
+		if h != nil {
+			version = h.Versions[kind]
+		}
+		target, err := harness.Binary(kind, version, name)
+		if err != nil {
+			return err
+		}
+		link := filepath.Join(dir, name)
+		if err := os.Remove(link); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("replace editor harness link: %w", err)
+		}
+		if err := os.Symlink(target, link); err != nil {
+			return fmt.Errorf("link editor harness: %w", err)
+		}
+	}
+	return nil
+}
 
 // prepareHarnessEnv writes ephemeral harness configs into harnessDir (outside
 // /workspace and /var/lib/mobius-session) and returns the environment variables

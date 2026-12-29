@@ -170,7 +170,7 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 	if identityService != nil {
 		r.Use(pairing.withPairing)
 	}
-	settings := llmAdmin{llm: llmService, git: gitService, identity: identityService, logger: logger}
+	settings := llmAdmin{llm: llmService, git: gitService, identity: identityService, versions: projects.Harnesses, logger: logger}
 	if prefs, ok := projects.Sessions.(HarnessPreferences); ok {
 		settings.harness = prefs
 	}
@@ -204,6 +204,9 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 		// The default harness is set on the LLM configuration page.
 		if settings.harness != nil {
 			r.With(limit).Post("/settings/harness", settings.setDefaultHarness)
+		}
+		if settings.versions != nil {
+			settings.harnessVersionRoutes(r, limit)
 		}
 	} else {
 		r.Get("/settings/llm", func(w http.ResponseWriter, r *http.Request) {

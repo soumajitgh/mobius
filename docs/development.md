@@ -30,6 +30,7 @@ The Docusaurus site in `website/` generates the API reference from `contract/ope
 | Dashboard | `make generate && make test` |
 | Documentation | `make docs-build` |
 | Repository | `make check` |
+| Bundled harness versions | `make harness-catalog`, then `make test-sandbox` |
 | Docker integration | `make test-sandbox` and `make test-browser` on a development Docker host |
 
 ## Commits and CI
