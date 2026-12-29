@@ -11,12 +11,10 @@ templ IdentityForm(onboarding bool, message string, values, fields map[string]st
 	}}
 	@components.IdentityLayout(title) {
 		<form class="identity-form grid gap-5" method="post">
-			<div class="grid gap-2">
-				<h1 class="text-3xl font-semibold tracking-tight text-balance">{ title }</h1>
-				if onboarding {
-					<p class="text-sm text-muted-foreground">Use this account to manage your Mobius server.</p>
-				}
-			</div>
+			if onboarding {
+				@components.OnboardingSteps(1)
+			}
+			<h1 class="text-3xl font-semibold tracking-tight text-balance">{ title }</h1>
 			if message!="" {
 				<p role="alert">{ message }</p>
 			}
@@ -34,16 +32,14 @@ templ IdentityForm(onboarding bool, message string, values, fields map[string]st
 			</div>
 			<button class="btn" type="submit">
 				if onboarding {
-					Create account
+					Create account and continue
 				} else {
 					Sign in
 				}
 				<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"></path></svg>
 			</button>
 			if onboarding {
-				<p class="text-center text-sm text-muted-foreground">
-					Need help? <a class="text-primary underline underline-offset-4" href="https://github.com/soumajitgh/mobius/blob/main/docs/self-hosting.md#create-the-administrator" target="_blank" rel="noopener noreferrer">Read the setup guide</a>
-				</p>
+				<a class="justify-self-center text-sm underline underline-offset-4" href="https://github.com/soumajitgh/mobius/blob/main/docs/self-hosting.md#create-the-administrator" target="_blank" rel="noopener noreferrer">Read the docs</a>
 			}
 		</form>
 		<script src="/web/assets/form.js" defer></script>

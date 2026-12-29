@@ -28,26 +28,21 @@ var gitProviderCatalog = []settingsview.GitProviderOption{
 	{
 		ID: string(gitprovider.GitHub), Name: "GitHub", DefaultHost: "github.com", TokenLabel: "Classic personal access token", TokenPlaceholder: "ghp_…",
 		// Opens GitHub's classic token form with the required scope selected.
-		TokenURL:  "https://github.com/settings/tokens/new?description=Mobius&scopes=" + strings.Join(gitprovider.GitHubRequiredScopes, ","),
-		TokenHelp: "Use a classic token with the repo scope, which lets Mobius clone now and push branches and open pull requests later. Add the workflow scope only if agents should edit GitHub Actions workflows. Fine-grained tokens are not supported.",
+		TokenURL: "https://github.com/settings/tokens/new?description=Mobius&scopes=" + strings.Join(gitprovider.GitHubRequiredScopes, ","),
 	},
 	{
 		ID: string(gitprovider.GitLab), Name: "GitLab", DefaultHost: "gitlab.com",
 		HostPlaceholder:  "gitlab.com",
-		HostHelp:         "Leave blank for gitlab.com, or enter your self-hosted GitLab hostname (for example, gitlab.example.com).",
 		TokenLabel:       "Personal access token",
 		TokenPlaceholder: "glpat-…",
 		TokenURL:         "https://gitlab.com/-/user_settings/personal_access_tokens?name=Mobius&scopes=" + strings.Join(gitprovider.GitLabRequiredScopes, ","),
-		TokenHelp:        "Use a personal access token with the api scope so Mobius can browse repositories, clone, push branches, and sync merge requests.",
 	},
 	{
 		ID: string(gitprovider.Gitea), Name: "Gitea", DefaultHost: "gitea.com",
 		HostPlaceholder:  "gitea.com",
-		HostHelp:         "Leave blank for gitea.com, or enter your self-hosted Gitea or Forgejo hostname (for example, git.example.com).",
 		TokenLabel:       "Access token",
 		TokenPlaceholder: "Personal access token",
 		TokenURL:         "https://gitea.com/user/settings/applications",
-		TokenHelp:        "Create an access token with repository read/write and user read permissions so Mobius can browse repositories, clone, push branches, and sync pull requests.",
 	},
 	{ID: "bitbucket", Name: "Bitbucket"},
 	{ID: "azure_devops", Name: "Azure DevOps"},
@@ -320,18 +315,26 @@ func (a llmAdmin) connectGit(w http.ResponseWriter, r *http.Request) {
 			form = replaceForm(option, c)
 		}
 	}
-	host := strings.TrimSpace(r.PostForm.Get("host"))
+	if a.saveGitConnection(r, owner, option, &form) {
+		redirectAdmin(w, r, gitProvidersPath+"?git="+option.ID)
+		return
+	}
+	a.renderGitDialog(w, r, http.StatusUnprocessableEntity, form)
+}
+
+// saveGitConnection verifies and stores the submitted token. When it cannot, it
+// explains why on form and returns false.
+func (a llmAdmin) saveGitConnection(r *http.Request, owner uuid.UUID, option settingsview.GitProviderOption, form *settingsview.GitProviderSetup) bool {
+	host := ""
 	if option.SupportsCustomHost {
+		host = strings.TrimSpace(r.PostForm.Get("host"))
 		form.Host = host
-	} else {
-		host = ""
 	}
 	token := strings.TrimSpace(r.PostForm.Get("token"))
 	_, err := a.git.ConnectWithHost(r.Context(), owner, gitprovider.Kind(option.ID), token, host)
 	switch {
 	case err == nil:
-		redirectAdmin(w, r, gitProvidersPath+"?git="+option.ID)
-		return
+		return true
 	case errors.Is(err, gitprovider.ErrManaged):
 		form.Error = option.Name + " is managed by " + gitprovider.EnvironmentVariable(gitprovider.Kind(option.ID)) + ". Change it in the server environment and restart."
 	case errors.Is(err, gitprovider.ErrInvalidHost):
@@ -344,7 +347,7 @@ func (a llmAdmin) connectGit(w http.ResponseWriter, r *http.Request) {
 		a.logger.Errorw("save Git provider token", "provider", option.ID, "error", err)
 		form.Error = "The token could not be saved."
 	}
-	a.renderGitDialog(w, r, http.StatusUnprocessableEntity, form)
+	return false
 }
 
 // renderGitDialog returns the dialog form to HTMX, or the full Git providers

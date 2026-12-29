@@ -5,6 +5,8 @@ type OAuthStatus struct {
 	Revision string
 	URL      string
 	Error    string
+	// Back lists the providers again after an error.
+	Back string
 }
 
 templ OAuthEditor(status OAuthStatus) {
@@ -26,7 +28,7 @@ templ OAuthProgress(status OAuthStatus) {
 	>
 		if status.Error!="" {
 			@fieldError("oauth-error", status.Error)
-			<a class="btn w-fit" data-variant="outline" href="/web/settings/llm#providers">Back to providers</a>
+			<a class="btn w-fit" data-variant="outline" href={ templ.SafeURL(status.Back) }>Back to providers</a>
 		} else {
 			if status.URL=="" {
 				<p role="status">Preparing ChatGPT sign-in…</p>

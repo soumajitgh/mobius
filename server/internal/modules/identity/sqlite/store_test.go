@@ -99,6 +99,20 @@ func TestIdentityLifecycle(t *testing.T) {
 	if ok, e := s.Initialized(c); !ok || e != nil {
 		t.Fatal(ok, e)
 	}
+	if w := request("GET", "/web/onboarding", "", "", nil); w.Code != 303 || w.Header().Get("Location") != "/web/signin" {
+		t.Fatal(w.Code)
+	}
+	if done, e := s.OnboardingCompleted(c); done || e != nil {
+		t.Fatal(done, e)
+	}
+	for range 2 {
+		if e := s.CompleteOnboarding(c); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if done, e := repo.OnboardingCompleted(c); !done || e != nil {
+		t.Fatal(done, e)
+	}
 	if w := request("GET", "/web/onboarding", "", "", nil); w.Code != 404 {
 		t.Fatal(w.Code)
 	}

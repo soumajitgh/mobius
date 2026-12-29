@@ -210,6 +210,10 @@ func Routes(ctx context.Context, service *system.Service, identityService *ident
 			settings.render(w, r, http.StatusOK, settingsview.LLMUnavailable())
 		})
 	}
+	// These share the OAuth attempts created above.
+	if identityService != nil {
+		settings.onboardingRoutes(r, limit)
+	}
 	monitorPages := monitoring{service: service, monitor: monitor, projects: projects, logger: logger}
 	monitorPages.routes(r)
 	r.Get("/partials/dashboard", projectPages.refreshDashboard)

@@ -21,6 +21,22 @@ func (s *Store) Initialized(c context.Context) (bool, error) {
 	e := s.db.WithContext(c).Table("instance_state").Where("id=1").Take(&state).Error
 	return state.Initialized, e
 }
+
+func (s *Store) OnboardingCompleted(c context.Context) (bool, error) {
+	var state struct{ OnboardingCompleted bool }
+	e := s.db.WithContext(c).Table("instance_state").Where("id=1").Take(&state).Error
+	return state.OnboardingCompleted, e
+}
+
+func (s *Store) CompleteOnboarding(c context.Context) error {
+	now := time.Now().UTC().Format(database.SQLiteTimestamp)
+	r := s.db.WithContext(c).Exec("UPDATE instance_state SET onboarding_completed=true,updated_at=? WHERE id=1 AND initialized", now)
+	if r.Error == nil && r.RowsAffected != 1 {
+		return identity.ErrMissing
+	}
+	return r.Error
+}
+
 func insert(tx *gorm.DB, u identity.Credentials) error {
 	return dbError(tx.Exec("INSERT INTO users(id,name,email,password_hash,role) VALUES(?,?,?,?,?)", u.ID, u.Name, u.Email, u.PasswordHash, u.Role).Error)
 }
@@ -55,7 +71,7 @@ func (s *Store) SyncRoot(c context.Context, email, name string, hash func() stri
 	var action identity.SyncAction
 	err := s.db.WithContext(c).Transaction(func(tx *gorm.DB) error {
 		now := time.Now().UTC().Format(database.SQLiteTimestamp)
-		if e := tx.Exec("UPDATE instance_state SET initialized=true,initialized_at=coalesce(initialized_at,?),updated_at=? WHERE id=1 AND NOT initialized", now, now).Error; e != nil {
+		if e := tx.Exec("UPDATE instance_state SET initialized=true,onboarding_completed=true,initialized_at=coalesce(initialized_at,?),updated_at=? WHERE id=1 AND NOT initialized", now, now).Error; e != nil {
 			return e
 		}
 		var existing struct {

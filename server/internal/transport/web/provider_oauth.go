@@ -140,7 +140,8 @@ func localOAuth(r *http.Request) bool {
 	return strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback()
 }
 
-func (a llmAdmin) beginOAuth(w http.ResponseWriter, r *http.Request, connection, name string) error {
+// beginOAuth starts a sign-in and redirects to its status page under base.
+func (a llmAdmin) beginOAuth(w http.ResponseWriter, r *http.Request, connection, name, base string) error {
 	p := middleware.Principal(r)
 	id, err := a.oauth.start(p, connection, func(ctx context.Context, open llm.BrowserOpener) error {
 		_, err := a.llm.ConnectChatGPTWithOptions(ctx, p.User.ID, llm.ChatGPTConnectInput{
@@ -152,7 +153,7 @@ func (a llmAdmin) beginOAuth(w http.ResponseWriter, r *http.Request, connection,
 		return err
 	})
 	if err == nil {
-		redirectAdmin(w, r, providersPath+"/oauth/"+id)
+		redirectAdmin(w, r, base+"/oauth/"+id)
 	}
 	return err
 }
@@ -172,7 +173,7 @@ func (a llmAdmin) reconnect(w http.ResponseWriter, r *http.Request) {
 		Error(w, r, http.StatusNotFound)
 		return
 	}
-	if err := a.beginOAuth(w, r, id, ""); err != nil {
+	if err := a.beginOAuth(w, r, id, "", providersPath); err != nil {
 		a.renderProviders(w, r, http.StatusConflict, oauthMessage(err))
 	}
 }
@@ -189,6 +190,20 @@ func (a llmAdmin) signOutChatGPT(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// duringOnboarding reports whether r belongs to first-time setup, which cannot
+// reach Settings yet.
+func duringOnboarding(r *http.Request) bool {
+	return strings.HasPrefix(r.URL.Path, onboardingPath+"/")
+}
+
+// oauthFinished is where a completed sign-in returns.
+func oauthFinished(r *http.Request, attempt oauthAttempt) string {
+	if duringOnboarding(r) {
+		return onboardingLLMPath
+	}
+	return savedPath("connection", attempt.connection)
+}
+
 func (a llmAdmin) oauthStatus(w http.ResponseWriter, r *http.Request) {
 	attempt, ok := a.oauth.read(middleware.Principal(r), chi.URLParam(r, "attempt"), false)
 	if !ok || !localOAuth(r) {
@@ -197,7 +212,7 @@ func (a llmAdmin) oauthStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	if !attempt.finished.IsZero() && attempt.err == nil {
-		redirectAdmin(w, r, savedPath("connection", attempt.connection))
+		redirectAdmin(w, r, oauthFinished(r, attempt))
 		return
 	}
 	if isHTMX(r) && r.URL.Query().Get("revision") == strconv.Itoa(attempt.revision) {
@@ -208,7 +223,18 @@ func (a llmAdmin) oauthStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	view := settingsview.OAuthStatus{
 		Path: providersPath + "/oauth/" + attempt.id, Revision: strconv.Itoa(attempt.revision),
-		URL: attempt.url, Error: oauthMessage(attempt.err),
+		URL: attempt.url, Error: oauthMessage(attempt.err), Back: llmPagePath + "#providers",
+	}
+	if duringOnboarding(r) {
+		view.Path, view.Back = onboardingLLMPath+"/oauth/"+attempt.id, onboardingLLMPath
+		w.Header().Add("Vary", "HX-Request")
+		if isHTMX(r) {
+			a.render(w, r, http.StatusOK, settingsview.OAuthProgress(view))
+			return
+		}
+		option, _ := providerOption(llm.ProviderChatGPT)
+		a.render(w, r, http.StatusOK, settingsview.LLMOnboardingOAuth(option, view))
+		return
 	}
 	a.renderLLM(w, r, http.StatusOK, settingsview.LLMView{ProviderEditor: settingsview.OAuthEditor(view)}, settingsview.OAuthProgress(view))
 }
@@ -220,7 +246,11 @@ func (a llmAdmin) cancelOAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !attempt.finished.IsZero() && attempt.err == nil {
-		redirectAdmin(w, r, savedPath("connection", attempt.connection))
+		redirectAdmin(w, r, oauthFinished(r, attempt))
+		return
+	}
+	if duringOnboarding(r) {
+		redirectAdmin(w, r, onboardingLLMPath)
 		return
 	}
 	redirectAdmin(w, r, llmPagePath)

@@ -23,6 +23,13 @@ func cookies(w http.ResponseWriter, r *http.Request, p identity.Pair) {
 		http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/web", HttpOnly: true, Secure: middleware.Secure(r), SameSite: http.SameSiteStrictMode, MaxAge: age})
 	}
 }
+
+const (
+	onboardingPath    = "/web/onboarding"
+	onboardingGitPath = onboardingPath + "/git"
+	onboardingLLMPath = onboardingPath + "/llm"
+)
+
 func browser(w http.ResponseWriter, r *http.Request, s *identity.Service) (identity.Principal, error) {
 	if c, e := r.Cookie("mobius_access"); e == nil {
 		if p, e := s.Authenticate(r.Context(), c.Value); e == nil {
@@ -63,16 +70,21 @@ func forms(r chi.Router, s *identity.Service, limit func(http.Handler) http.Hand
 				Error(w, r, 503)
 				return
 			}
-			if !ok && path != "/web/onboarding" {
-				redirect(w, r, "onboarding")
-				return
-			}
-			if path == "/web/onboarding" {
-				if ok {
-					Error(w, r, 404)
+			if !ok {
+				if path != onboardingPath {
+					redirectAdmin(w, r, onboardingPath)
 					return
 				}
 				next.ServeHTTP(w, r)
+				return
+			}
+			completed, e := s.OnboardingCompleted(r.Context())
+			if e != nil {
+				Error(w, r, 503)
+				return
+			}
+			if completed && path == onboardingPath {
+				Error(w, r, 404)
 				return
 			}
 			p, e := browser(w, r, s)
@@ -97,6 +109,15 @@ func forms(r chi.Router, s *identity.Service, limit func(http.Handler) http.Hand
 			}
 			if path == "/web/signin" || path == "/web/forgot-password" {
 				redirect(w, r, "")
+				return
+			}
+			// The account exists, but the owner has not finished or skipped the
+			// remaining steps.
+			if step := strings.HasPrefix(path, onboardingPath+"/"); completed && step {
+				redirect(w, r, "")
+				return
+			} else if !completed && !step {
+				redirectAdmin(w, r, onboardingGitPath)
 				return
 			}
 			if !strings.HasPrefix(path, "/web/partials/") && !strings.HasSuffix(path, "/series") {
@@ -130,7 +151,14 @@ func forms(r chi.Router, s *identity.Service, limit func(http.Handler) http.Hand
 						Confirmation: v.Get("password_confirmation"),
 					})
 					if e == nil {
-						redirect(w, r, "signin")
+						// Continue to the next step without asking for the password again.
+						pair, err := s.Login(r.Context(), identity.LoginInput{Email: v.Get("email"), Password: v.Get("password")}, r.UserAgent(), middleware.IP(r), true)
+						if err != nil {
+							redirect(w, r, "signin")
+							return
+						}
+						cookies(w, r, pair)
+						redirectAdmin(w, r, onboardingGitPath)
 						return
 					}
 				} else {

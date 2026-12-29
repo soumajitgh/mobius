@@ -6,6 +6,31 @@ import (
 )
 
 func (s *Service) Initialized(ctx context.Context) (bool, error) { return s.repo.Initialized(ctx) }
+
+// OnboardingCompleted reports whether the owner finished or skipped the setup
+// steps that follow account creation.
+func (s *Service) OnboardingCompleted(ctx context.Context) (bool, error) {
+	if s.onboarded.Load() {
+		return true, nil
+	}
+	completed, err := s.repo.OnboardingCompleted(ctx)
+	if err == nil && completed {
+		s.onboarded.Store(true)
+	}
+	return completed, err
+}
+
+// CompleteOnboarding opens the dashboard to the owner. Repeating it is harmless.
+func (s *Service) CompleteOnboarding(ctx context.Context) error {
+	if err := s.repo.CompleteOnboarding(ctx); err != nil {
+		return err
+	}
+	s.onboarded.Store(true)
+	s.log.Info("onboarding completed")
+	return nil
+}
+
+// Bootstrap creates the installation's account, the first onboarding step.
 func (s *Service) Bootstrap(c context.Context, i BootstrapInput) (Account, error) {
 	initialized, e := s.Initialized(c)
 	if e != nil {
@@ -23,7 +48,7 @@ func (s *Service) Bootstrap(c context.Context, i BootstrapInput) (Account, error
 	if e = s.repo.Bootstrap(c, creds); e != nil {
 		return Account{}, e
 	}
-	s.log.Info("onboarding completed")
+	s.log.Info("administrator account created")
 	if e = s.afterBootstrap(c); e != nil {
 		return Account{}, e
 	}

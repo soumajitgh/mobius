@@ -12,11 +12,9 @@ type GitProviderOption struct {
 	Connected          bool
 	SupportsCustomHost bool
 	HostPlaceholder    string
-	HostHelp           string
 	TokenLabel         string
 	TokenPlaceholder   string
 	TokenURL           string
-	TokenHelp          string
 }
 
 type GitProviderRow struct {
@@ -60,6 +58,9 @@ type GitSettings struct {
 	Form        GitProviderSetup
 	DialogOpen  bool
 }
+
+// GitGuideURL has a section named after each supported provider.
+const GitGuideURL = "https://mobius.soumajit.dev/docs/guides/connect-git-provider"
 
 const gitDialogID = "git-provider-dialog"
 
@@ -283,62 +284,7 @@ templ GitProviderForm(form GitProviderSetup) {
 			} else {
 				@gitProviderPicker(form)
 			}
-			<label class="grid gap-2">
-				<span class="text-sm font-medium">{ form.Provider.TokenLabel }</span>
-				<input
-					class="input w-full font-mono"
-					type="password"
-					name="token"
-					required
-					maxlength="1024"
-					autocomplete="off"
-					spellcheck="false"
-					placeholder={ form.Provider.TokenPlaceholder }
-					if form.TokenError!="" {
-						aria-invalid="true"
-						aria-describedby="git-provider-token-error git-provider-token-help"
-					} else {
-						aria-describedby="git-provider-token-help"
-					}
-				/>
-				@fieldError("git-provider-token-error", form.TokenError)
-				<span id="git-provider-token-help" class="text-sm text-muted-foreground">
-					{ form.Provider.TokenHelp }
-					if form.Provider.TokenURL != "" {
-						<a class="font-medium text-foreground underline underline-offset-4" href={ templ.SafeURL(form.Provider.TokenURL) } target="_blank" rel="noopener noreferrer">Create a token</a>
-					}
-				</span>
-			</label>
-			if form.Provider.SupportsCustomHost {
-				<details class="project-advanced" open?={ form.Host != "" || form.HostError != "" }>
-					<summary>Advanced settings</summary>
-					<div class="grid gap-2 pt-3">
-						<label class="grid gap-2">
-							<span class="text-sm font-medium">Self-hosted host <span class="font-normal text-muted-foreground">(optional)</span></span>
-							<input
-								class="input w-full font-mono"
-								type="text"
-								name="host"
-								value={ form.Host }
-								maxlength="255"
-								autocomplete="off"
-								spellcheck="false"
-								placeholder={ form.Provider.HostPlaceholder }
-								if form.HostError != "" {
-									aria-invalid="true"
-									aria-describedby="git-provider-host-error git-provider-host-help"
-								} else {
-									aria-describedby="git-provider-host-help"
-								}
-							/>
-							@fieldError("git-provider-host-error", form.HostError)
-							if form.Provider.HostHelp != "" {
-								<span id="git-provider-host-help" class="text-sm text-muted-foreground">{ form.Provider.HostHelp }</span>
-							}
-						</label>
-					</div>
-				</details>
-			}
+			@gitTokenFields(form)
 		</section>
 		<footer>
 			<a class="btn" data-variant="outline" href="/web/settings/git" data-dialog-close>Cancel</a>
@@ -348,6 +294,60 @@ templ GitProviderForm(form GitProviderSetup) {
 			<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
 		</button>
 	</form>
+}
+
+// gitTokenFields are the token and self-hosted host inputs for the selected
+// provider.
+templ gitTokenFields(form GitProviderSetup) {
+	<label class="grid gap-2">
+		<span class="text-sm font-medium">{ form.Provider.TokenLabel }</span>
+		<input
+			class="input w-full font-mono"
+			type="password"
+			name="token"
+			required
+			maxlength="1024"
+			autocomplete="off"
+			spellcheck="false"
+			placeholder={ form.Provider.TokenPlaceholder }
+			if form.TokenError!="" {
+				aria-invalid="true"
+				aria-describedby="git-provider-token-error"
+			}
+		/>
+		@fieldError("git-provider-token-error", form.TokenError)
+	</label>
+	<div class="flex flex-wrap justify-between gap-x-4 gap-y-2 text-sm">
+		if form.Provider.TokenURL != "" {
+			<a class="font-medium text-foreground underline underline-offset-4" href={ templ.SafeURL(form.Provider.TokenURL) } target="_blank" rel="noopener noreferrer">Create a token</a>
+		}
+		<a class="text-foreground underline underline-offset-4" href={ templ.SafeURL(GitGuideURL + "#" + form.Provider.ID) } target="_blank" rel="noopener noreferrer">Read the docs</a>
+	</div>
+	if form.Provider.SupportsCustomHost {
+		<details class="project-advanced" open?={ form.Host != "" || form.HostError != "" }>
+			<summary>Advanced settings</summary>
+			<div class="grid gap-2 pt-3">
+				<label class="grid gap-2">
+					<span class="text-sm font-medium">Self-hosted host <span class="font-normal text-muted-foreground">(optional)</span></span>
+					<input
+						class="input w-full font-mono"
+						type="text"
+						name="host"
+						value={ form.Host }
+						maxlength="255"
+						autocomplete="off"
+						spellcheck="false"
+						placeholder={ form.Provider.HostPlaceholder }
+						if form.HostError != "" {
+							aria-invalid="true"
+							aria-describedby="git-provider-host-error"
+						}
+					/>
+					@fieldError("git-provider-host-error", form.HostError)
+				</label>
+			</div>
+		</details>
+	}
 }
 
 templ gitProviderPicker(form GitProviderSetup) {

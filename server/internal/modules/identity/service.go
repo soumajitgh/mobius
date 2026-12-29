@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-playground/validator/v10"
@@ -30,6 +31,8 @@ const (
 
 type Repository interface {
 	Initialized(context.Context) (bool, error)
+	OnboardingCompleted(context.Context) (bool, error)
+	CompleteOnboarding(context.Context) error
 	Bootstrap(context.Context, Credentials) error
 	SyncRoot(context.Context, string, string, func() string, func(string) (bool, bool)) (SyncAction, error)
 	Update(context.Context, uuid.UUID, Changes) error
@@ -56,6 +59,8 @@ type Service struct {
 	pairing        *pairingStore
 	activity       *activityTracker
 	afterBootstrap func(context.Context) error
+	// onboarded caches the completed state, which never reverts.
+	onboarded atomic.Bool
 }
 
 func New(r Repository, key []byte, log *zap.SugaredLogger, afterBootstrap ...func(context.Context) error) *Service {
