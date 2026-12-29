@@ -1,28 +1,24 @@
 .identity {
   display: grid;
   min-height: 100dvh;
-  align-content: center;
+  grid-template-rows: minmax(5rem, 1fr) auto minmax(5rem, 1fr);
   justify-items: center;
-  gap: 1.75rem;
-  padding: 2rem 1rem;
+  padding-inline: var(--workspace-padding);
   --color-primary: var(--foreground);
   --color-ring: var(--foreground);
   --ring: var(--foreground);
 }
 
 .identity .admin-brand {
-  font-size: 1.875rem;
+  place-self: start;
+  margin-top: 1.5rem;
+  font-size: 1.75rem;
   color: inherit;
   outline-color: currentColor;
 }
 
 .identity-form {
   width: min(100%, 27rem);
-  padding: clamp(1.25rem, 4vw, 2rem);
-  border: 1px solid var(--border);
-  border-radius: 1rem;
-  background: var(--card);
-  box-shadow: 0 12px 40px #0002;
 }
 
 .identity-form h1 {
@@ -55,7 +51,7 @@
 
 .identity-form .input {
   height: 2.5rem;
-  background: var(--background);
+  background: var(--card);
   border-color: var(--border);
   padding: .375rem .5rem;
 }
