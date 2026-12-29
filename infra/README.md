@@ -36,6 +36,8 @@ Compose mounts the `mobius_data` volume at `/var/lib/mobius`. SQLite stores `db/
 
 The same data directory holds `credentials/providers.json`. Mobius creates the encrypted file when an account first saves a provider connection. The file also holds LLM profiles that reference those connections. Keep the corresponding `MOBIUS_SECRET_TOKEN` available when restoring the file from a backup.
 
+`credentials/claude` holds the Claude Code sign-in of each Claude subscription connection, one directory per connection. The CLI writes these credentials unencrypted, so protect backups of the data directory. Mobius mounts a directory only into the sessions that use its connection.
+
 Mobius applies pending migrations before listening. To manage the schema explicitly, stop the server with `docker compose stop server`, then run `make migrate-status`, `make migrate-up`, or `make migrate-down`. For a native server, stop the process and run `CGO_ENABLED=1 go run -mod=readonly ./cmd/migrate status` from `server/` with the same `MOBIUS_DATA_DIR`. [Writing SQL migrations](../server/migrations/README.md)
 
 ### Switching an existing installation

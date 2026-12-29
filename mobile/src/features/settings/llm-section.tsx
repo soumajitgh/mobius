@@ -16,6 +16,7 @@ import {
 import { settingsErrorMessage } from "./use-account-settings";
 import {
   harnessOptions,
+  isSubscription,
   providerName,
   useAgentCredentials,
   useDefaultHarness,
@@ -45,13 +46,25 @@ const webLLMPath = "/web/settings/llm";
 
 function ProvidersSetting({ credentials }: { credentials: AgentCredential[] }) {
   const [open, setOpen] = useState(false);
+  const groups = [
+    {
+      title: "Subscriptions",
+      data: credentials.filter((c) => isSubscription(c.provider)),
+    },
+    {
+      title: "API keys",
+      data: credentials.filter((c) => !isSubscription(c.provider)),
+    },
+  ].filter((group) => group.data.length > 0);
   const names = [...new Set(credentials.map((c) => providerName(c.provider)))];
   return (
     <>
       <SettingRow
         title="Providers"
         description={
-          names.length ? names.join(", ") : "Add an API key on the web"
+          names.length
+            ? names.join(", ")
+            : "Add a subscription or API key on the web"
         }
         value={`${credentials.length} connected`}
         onPress={() => setOpen(true)}
@@ -63,29 +76,36 @@ function ProvidersSetting({ credentials }: { credentials: AgentCredential[] }) {
               No providers are connected yet.
             </Text>
           )}
-          {credentials.map((credential) => (
-            <View
-              key={credential.id}
-              accessible
-              className="min-h-16 justify-center gap-0.5 border-b border-border py-3"
-            >
-              <Text className="font-sans-medium text-[15px] text-foreground">
-                {providerName(credential.provider)}
-              </Text>
-              <Text className="text-[13px] leading-5 text-muted-foreground">
-                {credential.auth_type === "oauth" ? "Signed in" : "API key"}
-              </Text>
+          {groups.map((group) => (
+            <View key={group.title} className="pt-3">
               <Text
-                selectable
-                className="font-mono text-[13px] leading-5 text-muted-foreground"
+                accessibilityRole="header"
+                className="font-sans-medium text-[13px] text-muted-foreground"
               >
-                {credential.id}
+                {group.title}
               </Text>
+              {group.data.map((credential) => (
+                <View
+                  key={credential.id}
+                  accessible
+                  className="min-h-16 justify-center gap-0.5 border-b border-border py-3"
+                >
+                  <Text className="font-sans-medium text-[15px] text-foreground">
+                    {providerName(credential.provider)}
+                  </Text>
+                  <Text
+                    selectable
+                    className="font-mono text-[13px] leading-5 text-muted-foreground"
+                  >
+                    {credential.id}
+                  </Text>
+                </View>
+              ))}
             </View>
           ))}
           <Text className="pt-3 text-[13px] leading-5 text-muted-foreground">
-            Add, replace or remove API keys, sign in to ChatGPT and manage
-            presets in the web dashboard.
+            Connect subscriptions, change API keys and manage presets in the web
+            dashboard.
           </Text>
           <WebSettingsLink
             path={webLLMPath}
@@ -208,7 +228,7 @@ export function LLMSection() {
         <ListNotice
           inline
           title="No models available"
-          message="Connect a compatible API key provider in the web dashboard."
+          message="Connect a compatible subscription or API key in the web dashboard."
         />
       )}
       {!usable && profiles.isPending && <Loading label="Loading models…" />}

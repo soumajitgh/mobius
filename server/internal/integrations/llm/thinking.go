@@ -26,7 +26,7 @@ func ThinkingLevels(provider, model string) []string {
 		if strings.HasPrefix(model, "gpt-5") || strings.HasPrefix(model, "o3") || strings.HasPrefix(model, "o4-mini") {
 			return []string{"low", "medium", "high"}
 		}
-	case "anthropic":
+	case "anthropic", ProviderClaude:
 		if strings.HasPrefix(model, "claude-sonnet-4-6") || strings.HasPrefix(model, "claude-opus-4-6") || strings.HasPrefix(model, "claude-opus-4-7") || strings.HasPrefix(model, "claude-opus-4-8") || strings.HasPrefix(model, "claude-opus-5") || strings.HasPrefix(model, "claude-sonnet-5") {
 			return []string{"low", "medium", "high"}
 		}

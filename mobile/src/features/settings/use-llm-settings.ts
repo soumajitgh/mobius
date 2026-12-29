@@ -13,7 +13,7 @@ export const llmSettingsKeys = {
   harness: ["harness", "default"] as const,
 };
 
-export { providerName } from "@/features/models";
+export { isSubscription, providerName } from "@/features/models";
 
 /** Harness names and what each runs, as the web dashboard describes them. */
 export const harnessOptions: Record<

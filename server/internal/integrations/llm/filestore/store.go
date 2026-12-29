@@ -91,6 +91,7 @@ func (s *Store) saveConnection(ctx context.Context, owner uuid.UUID, c llm.Conne
 		all.Connections[owner][c.Metadata.ID] = savedConnection{
 			Name: name, Provider: c.Metadata.Provider, AuthType: c.Metadata.AuthType,
 			BaseURL: c.BaseURL, APIKey: c.APIKey, OAuth: c.OAuth,
+			SignedOut: c.Metadata.AuthType == llm.AuthCLI && c.Metadata.NeedsSignIn,
 		}
 		if !exists && len(starters) > 0 {
 			created, err = insertStarterProfiles(&all, owner, c.Metadata.ID, starters)
@@ -194,7 +195,8 @@ func (s *Store) DeleteConnection(ctx context.Context, owner uuid.UUID, id string
 		if all.usesConnection(owner, id) {
 			return llm.ErrConnectionInUse
 		}
-		if c.Provider == llm.ProviderChatGPT && c.OAuth != nil && c.OAuth.RefreshToken != "" {
+		if c.Provider == llm.ProviderChatGPT && c.OAuth != nil && c.OAuth.RefreshToken != "" ||
+			c.AuthType == llm.AuthCLI && !c.SignedOut {
 			return llm.ErrConnectionActive
 		}
 		delete(all.Connections[owner], id)

@@ -13,6 +13,10 @@ type ProviderOption struct {
 	Logo   Logo
 	// KeyURL is where the provider creates API keys.
 	KeyURL string
+	// SignIn names the account a provider signs in to instead of taking a key.
+	SignIn string
+	// LocalOnly sign-ins need the browser and the server on one computer.
+	LocalOnly bool
 }
 
 // Logo is a provider or model lab logo under /web/assets/logos. Mono logos
@@ -22,6 +26,30 @@ type Logo struct {
 	Src  string
 	Name string
 	Mono bool
+}
+
+const (
+	subscriptionsTitle = "Subscriptions"
+	apiKeysTitle       = "API keys"
+	subscriptionsHelp  = "Sign in with a plan you already pay for."
+	apiKeysHelp        = "Pay the provider for what you use."
+)
+
+// bySubscription splits items into subscriptions and API keys, which every
+// list keeps apart.
+func bySubscription[T any](items []T, subscription func(T) bool) (subscriptions, apiKeys []T) {
+	for _, item := range items {
+		if subscription(item) {
+			subscriptions = append(subscriptions, item)
+		} else {
+			apiKeys = append(apiKeys, item)
+		}
+	}
+	return subscriptions, apiKeys
+}
+
+func optionsBySubscription(options []ProviderOption) (subscriptions, apiKeys []ProviderOption) {
+	return bySubscription(options, func(o ProviderOption) bool { return o.SignIn != "" })
 }
 
 type ProviderConnection struct {
@@ -34,7 +62,8 @@ type ProviderConnection struct {
 	Status             string
 	Warning            bool
 	Disabled           bool
-	ChatGPT            bool
+	SignIn             string
+	LocalOnly          bool
 	Logo               Logo
 }
 
@@ -42,7 +71,6 @@ type ProviderSetup struct {
 	Provider   ProviderOption
 	Action     string
 	Name       string
-	ChatGPT    bool
 	LocalOAuth bool
 	Replace    bool
 	Error      string
@@ -128,7 +156,7 @@ templ providersSection(view LLMView) {
 		<header class="settings-section-header">
 			<div>
 				<h2 id="providers-title" class="text-base font-semibold tracking-tight">Providers</h2>
-				<p class="mt-1 text-sm text-muted-foreground">Connect an API key to choose compatible models directly in a session.</p>
+				<p class="mt-1 text-sm text-muted-foreground">Connect a subscription or an API key to choose compatible models directly in a session.</p>
 			</div>
 		</header>
 		if view.ProviderMessage != "" {
@@ -137,13 +165,24 @@ templ providersSection(view LLMView) {
 		if len(view.Connections) == 0 {
 			@llmEmpty(view.ProviderOptions)
 		} else {
-			<ul class="item-list" aria-label="Provider connections">
-				for _, c := range view.Connections {
+			{{ subscriptions, apiKeys := bySubscription(view.Connections, func(c ProviderConnection) bool { return c.SignIn != "" }) }}
+			@connectionGroup(subscriptionsTitle, subscriptions, view)
+			@connectionGroup(apiKeysTitle, apiKeys, view)
+		}
+	</section>
+}
+
+templ connectionGroup(title string, connections []ProviderConnection, view LLMView) {
+	if len(connections) > 0 {
+		<div class="grid gap-2">
+			<h3 class="text-sm font-medium text-muted-foreground">{ title }</h3>
+			<ul class="item-list" aria-label={ title }>
+				for _, c := range connections {
 					@providerRow(c, view)
 				}
 			</ul>
-		}
-	</section>
+		</div>
+	}
 }
 
 templ harnessSection(h HarnessSettings) {
@@ -182,7 +221,7 @@ templ providerRow(c ProviderConnection, view LLMView) {
 		@logoMark(c.Logo, c.Provider, "llm-logo-tile")
 		<div class="item-text">
 			<div class="item-title">
-				<h3 class="truncate text-sm font-medium">{ c.Name }</h3>
+				<h4 class="truncate text-sm font-medium">{ c.Name }</h4>
 				if c.Warning {
 					<span class="badge shrink-0" data-variant="destructive">{ c.Status }</span>
 				} else {
@@ -212,8 +251,8 @@ templ providerMenu(c ProviderConnection, localOAuth bool) {
 		</span>
 	} else {
 		@rowMenu("connection-menu-"+c.ID, "Actions for "+c.Name) {
-			if c.ChatGPT {
-				if localOAuth {
+			if c.SignIn != "" {
+				if localOAuth || !c.LocalOnly {
 					@menuForm(path+"/reconnect", "", false) {
 						@refreshIcon()
 						Reconnect
@@ -222,7 +261,7 @@ templ providerMenu(c ProviderConnection, localOAuth bool) {
 				if c.Status=="Connected" {
 					@menuForm(path+"/signout", "", false) {
 						@signOutIcon()
-						Sign out of ChatGPT
+						Sign out of { c.SignIn }
 					}
 				}
 			} else {
@@ -231,7 +270,7 @@ templ providerMenu(c ProviderConnection, localOAuth bool) {
 					Replace key
 				</a>
 			}
-			if !c.ChatGPT || c.Status!="Connected" {
+			if c.SignIn=="" || c.Status!="Connected" {
 				@menuForm(path+"/remove", "Remove “"+c.Name+"”?", true) {
 					@components.TrashIcon()
 					Remove connection
@@ -277,19 +316,28 @@ templ menuForm(action, confirm string, destructive bool) {
 
 // llmEmpty offers every provider when nothing is connected yet.
 templ llmEmpty(options []ProviderOption) {
-	<ul class="llm-provider-options" aria-label="Providers you can connect">
-		for _, option := range options {
-			<li>
-				<a class="llm-provider-option" href={ templ.SafeURL("/web/settings/providers/connect?provider=" + option.ID) }>
-					@logoMark(option.Logo, option.Name, "llm-logo-tile")
-					<span class="min-w-0">
-						<span class="block truncate text-sm font-medium">{ option.Name }</span>
-						<span class="block text-xs text-muted-foreground">{ option.Method }</span>
-					</span>
-				</a>
-			</li>
-		}
-	</ul>
+	{{ subscriptions, apiKeys := optionsBySubscription(options) }}
+	@llmEmptyGroup(subscriptionsTitle, subscriptionsHelp, subscriptions)
+	@llmEmptyGroup(apiKeysTitle, apiKeysHelp, apiKeys)
+}
+
+templ llmEmptyGroup(title, help string, options []ProviderOption) {
+	<div class="grid gap-2">
+		<h3 class="text-sm font-medium">{ title } <span class="font-normal text-muted-foreground">· { help }</span></h3>
+		<ul class="llm-provider-options" aria-label={ title }>
+			for _, option := range options {
+				<li>
+					<a class="llm-provider-option" href={ templ.SafeURL("/web/settings/providers/connect?provider=" + option.ID) }>
+						@logoMark(option.Logo, option.Name, "llm-logo-tile")
+						<span class="min-w-0">
+							<span class="block truncate text-sm font-medium">{ option.Name }</span>
+							<span class="block text-xs text-muted-foreground">{ option.Method }</span>
+						</span>
+					</a>
+				</li>
+			}
+		</ul>
+	</div>
 }
 
 // logoMark draws a provider or model lab logo, or a generic chip icon when
@@ -331,20 +379,25 @@ templ ProviderPicker(options []ProviderOption) {
 			@backLink("/web/settings/llm#providers", "Cancel")
 		</div>
 		<form method="get" action="/web/settings/providers/connect#providers" class="grid gap-4">
-			<fieldset class="grid gap-2">
-				<legend class="sr-only">Provider</legend>
-				for _, option := range options {
-					<label class="flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 hover:border-primary has-checked:border-primary">
-						<input type="radio" name="provider" value={ option.ID } required class="size-4 shrink-0 accent-primary"/>
-						@logoMark(option.Logo, option.Name, "llm-logo-sm")
-						<span class="flex-1 text-sm font-medium">{ option.Name }</span>
-						<span class="text-sm text-muted-foreground">{ option.Method }</span>
-					</label>
-				}
-			</fieldset>
+			{{ subscriptions, apiKeys := optionsBySubscription(options) }}
+			@pickerGroup(subscriptionsTitle, subscriptionsHelp, subscriptions)
+			@pickerGroup(apiKeysTitle, apiKeysHelp, apiKeys)
 			<button type="submit" class="btn w-fit">Continue</button>
 		</form>
 	</div>
+}
+
+templ pickerGroup(title, help string, options []ProviderOption) {
+	<fieldset class="grid gap-2">
+		<legend class="mb-2 text-sm font-medium">{ title } <span class="font-normal text-muted-foreground">· { help }</span></legend>
+		for _, option := range options {
+			<label class="flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 hover:border-primary has-checked:border-primary">
+				<input type="radio" name="provider" value={ option.ID } required class="size-4 shrink-0 accent-primary"/>
+				@logoMark(option.Logo, option.Name, "llm-logo-sm")
+				<span class="flex-1 text-sm font-medium">{ option.Name }</span>
+			</label>
+		}
+	</fieldset>
 }
 
 templ ProviderSetupEditor(form ProviderSetup) {
@@ -363,9 +416,9 @@ templ ProviderSetupEditor(form ProviderSetup) {
 }
 
 templ ProviderSetupForm(form ProviderSetup) {
-	if form.ChatGPT && !form.LocalOAuth {
+	if form.Provider.LocalOnly && !form.LocalOAuth {
 		<div id="provider-form" class="card gap-4 p-5">
-			<p>ChatGPT sign-in requires a native Mobius server on this computer.</p>
+			<p>{ form.Provider.SignIn } sign-in requires a native Mobius server on this computer.</p>
 			<a class="btn w-fit" data-variant="outline" href="/web/settings/providers/connect#providers">Choose another provider</a>
 		</div>
 	} else {
@@ -402,8 +455,8 @@ templ ProviderSetupForm(form ProviderSetup) {
 					@fieldError("provider-name-error", form.NameError)
 				</label>
 			}
-			if form.ChatGPT {
-				<button class="btn w-fit" type="submit">Continue with ChatGPT</button>
+			if form.Provider.SignIn != "" {
+				<button class="btn w-fit" type="submit">Continue with { form.Provider.SignIn }</button>
 			} else {
 				<label class="grid gap-2">
 					<span class="text-sm font-medium">API key</span>

@@ -17,14 +17,18 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/integrations/llm/providers/chatgpt"
 	"github.com/soumajitgh/mobius/server/internal/modules/identity"
 	"github.com/soumajitgh/mobius/server/internal/platform/nanoid"
+	"github.com/soumajitgh/mobius/server/internal/runtime/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/transport/middleware"
 	settingsview "github.com/soumajitgh/mobius/server/internal/transport/web/templates/settings"
 )
 
-var errOAuthBusy = errors.New("ChatGPT sign-in already pending")
+var errOAuthBusy = errors.New("too many provider sign-ins are pending")
 
+// oauthAttempt is one provider sign-in. A provider that hands the browser a
+// code reads it from codes; codeWanted and codeSent track that exchange.
 type oauthAttempt struct {
 	id         string
+	provider   settingsview.ProviderOption
 	connection string
 	owner      uuid.UUID
 	session    uuid.UUID
@@ -33,6 +37,9 @@ type oauthAttempt struct {
 	revision   int
 	finished   time.Time
 	err        error
+	codes      chan string
+	codeWanted bool
+	codeSent   bool
 }
 
 type oauthAttempts struct {
@@ -45,7 +52,36 @@ func newOAuthAttempts(ctx context.Context) *oauthAttempts {
 	return &oauthAttempts{ctx: ctx, all: make(map[string]*oauthAttempt)}
 }
 
-func (a *oauthAttempts) start(p identity.Principal, connection string, run func(context.Context, llm.BrowserOpener) error) (string, error) {
+// show publishes the provider's sign-in page to the attempt's status page.
+func (a *oauthAttempts) show(ctx context.Context, attempt *oauthAttempt, address string, wantCode bool) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	attempt.url = address
+	attempt.codeWanted = wantCode
+	attempt.revision++
+	return nil
+}
+
+// submitCode hands the attempt its one-time code. Only the first code counts.
+func (a *oauthAttempts) submitCode(p identity.Principal, id, code string) (found bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	attempt, ok := a.all[id]
+	if !ok || attempt.owner != p.User.ID || attempt.session != p.Session {
+		return false
+	}
+	if attempt.codeWanted && !attempt.codeSent && attempt.finished.IsZero() {
+		attempt.codeSent = true
+		attempt.revision++
+		attempt.codes <- code
+	}
+	return true
+}
+
+func (a *oauthAttempts) start(p identity.Principal, provider settingsview.ProviderOption, connection string, run func(context.Context, *oauthAttempt) error) (string, error) {
 	a.mu.Lock()
 	now := time.Now()
 	for id, attempt := range a.all {
@@ -53,7 +89,7 @@ func (a *oauthAttempts) start(p identity.Principal, connection string, run func(
 			delete(a.all, id)
 			continue
 		}
-		if attempt.session == p.Session && attempt.finished.IsZero() {
+		if attempt.session == p.Session && attempt.provider.ID == provider.ID && attempt.finished.IsZero() {
 			a.mu.Unlock()
 			return id, nil
 		}
@@ -63,27 +99,13 @@ func (a *oauthAttempts) start(p identity.Principal, connection string, run func(
 		return "", errOAuthBusy
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, 5*time.Minute)
-	attempt := &oauthAttempt{id: nanoid.New(), connection: connection, owner: p.User.ID, session: p.Session, cancel: cancel}
+	attempt := &oauthAttempt{id: nanoid.New(), provider: provider, codes: make(chan string, 1), connection: connection, owner: p.User.ID, session: p.Session, cancel: cancel}
 	a.all[attempt.id] = attempt
 	a.mu.Unlock()
 
 	go func() {
 		defer cancel()
-		err := run(ctx, func(ctx context.Context, address string) error {
-			url, err := url.Parse(address)
-			if err != nil || url.Scheme != "https" || url.Host != "auth.openai.com" || url.User != nil ||
-				url.Path != "/api/accounts/authorize" || url.Fragment != "" {
-				return llm.ErrProviderUnavailable
-			}
-			a.mu.Lock()
-			defer a.mu.Unlock()
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			attempt.url = address
-			attempt.revision++
-			return nil
-		})
+		err := run(ctx, attempt)
 		a.mu.Lock()
 		attempt.url = ""
 		attempt.err = err
@@ -140,14 +162,44 @@ func localOAuth(r *http.Request) bool {
 	return strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback()
 }
 
-// beginOAuth starts a sign-in and redirects to its status page under base.
-func (a llmAdmin) beginOAuth(w http.ResponseWriter, r *http.Request, connection, name, base string) error {
+func validChatGPTPage(address string) bool {
+	url, err := url.Parse(address)
+	return err == nil && url.Scheme == "https" && url.Host == "auth.openai.com" && url.User == nil &&
+		url.Path == "/api/accounts/authorize" && url.Fragment == ""
+}
+
+// beginSignIn starts a sign-in and redirects to its status page under base.
+func (a llmAdmin) beginSignIn(w http.ResponseWriter, r *http.Request, provider settingsview.ProviderOption, connection, name, base string) error {
 	p := middleware.Principal(r)
-	id, err := a.oauth.start(p, connection, func(ctx context.Context, open llm.BrowserOpener) error {
+	checkSession := func(ctx context.Context) error { return a.identity.CheckSession(ctx, p) }
+	id, err := a.oauth.start(p, provider, connection, func(ctx context.Context, attempt *oauthAttempt) error {
+		if provider.ID == llm.ProviderClaude {
+			_, err := a.llm.ConnectClaude(ctx, p.User.ID, llm.ClaudeConnectInput{
+				ID: connection, Name: name, BeforeSave: checkSession,
+				Prompt: func(ctx context.Context, address string) (string, error) {
+					if err := a.oauth.show(ctx, attempt, address, true); err != nil {
+						return "", err
+					}
+					select {
+					case code := <-attempt.codes:
+						return code, nil
+					case <-ctx.Done():
+						return "", ctx.Err()
+					}
+				},
+			})
+			if err != nil && !errors.Is(err, context.Canceled) {
+				a.logger.Warnw("connect Claude subscription", "error", err)
+			}
+			return err
+		}
 		_, err := a.llm.ConnectChatGPTWithOptions(ctx, p.User.ID, llm.ChatGPTConnectInput{
-			ID: connection, Name: name, Open: open,
-			BeforeSave: func(ctx context.Context) error {
-				return a.identity.CheckSession(ctx, p)
+			ID: connection, Name: name, BeforeSave: checkSession,
+			Open: func(ctx context.Context, address string) error {
+				if !validChatGPTPage(address) {
+					return llm.ErrProviderUnavailable
+				}
+				return a.oauth.show(ctx, attempt, address, false)
 			},
 		})
 		return err
@@ -159,27 +211,43 @@ func (a llmAdmin) beginOAuth(w http.ResponseWriter, r *http.Request, connection,
 }
 
 func (a llmAdmin) reconnect(w http.ResponseWriter, r *http.Request) {
-	if !localOAuth(r) {
-		Error(w, r, http.StatusForbidden)
-		return
-	}
 	id := chi.URLParam(r, "id")
 	connection, err := a.findConnection(r.Context(), middleware.Principal(r).User.ID, id)
 	if err != nil {
 		renderLookupError(w, r, err)
 		return
 	}
-	if connection.Provider != llm.ProviderChatGPT {
+	option, ok := providerOption(connection.Provider)
+	if !ok || option.SignIn == "" {
 		Error(w, r, http.StatusNotFound)
 		return
 	}
-	if err := a.beginOAuth(w, r, id, "", providersPath); err != nil {
-		a.renderProviders(w, r, http.StatusConflict, oauthMessage(err))
+	if option.LocalOnly && !localOAuth(r) {
+		Error(w, r, http.StatusForbidden)
+		return
+	}
+	if err := a.beginSignIn(w, r, option, id, "", providersPath); err != nil {
+		a.renderProviders(w, r, http.StatusConflict, oauthMessage(option, err))
 	}
 }
 
-func (a llmAdmin) signOutChatGPT(w http.ResponseWriter, r *http.Request) {
-	err := a.llm.SignOutChatGPT(r.Context(), middleware.Principal(r).User.ID, chi.URLParam(r, "id"))
+func (a llmAdmin) signOutProvider(w http.ResponseWriter, r *http.Request) {
+	owner, id := middleware.Principal(r).User.ID, chi.URLParam(r, "id")
+	connection, err := a.findConnection(r.Context(), owner, id)
+	if err != nil {
+		renderLookupError(w, r, err)
+		return
+	}
+	if connection.Provider == llm.ProviderClaude {
+		if err := a.llm.SignOutClaude(r.Context(), owner, id); err != nil {
+			a.logger.Errorw("sign out of Claude", "error", err)
+			a.renderProviders(w, r, http.StatusBadGateway, "Claude sign-out could not finish. Check that Docker is running, then try again.")
+			return
+		}
+		redirectAdmin(w, r, llmPagePath)
+		return
+	}
+	err = a.llm.SignOutChatGPT(r.Context(), owner, id)
 	switch {
 	case err == nil:
 		redirectAdmin(w, r, llmPagePath)
@@ -188,6 +256,23 @@ func (a llmAdmin) signOutChatGPT(w http.ResponseWriter, r *http.Request) {
 	default:
 		renderLookupError(w, r, err)
 	}
+}
+
+// submitSignInCode passes the pasted one-time code to the waiting sign-in.
+func (a llmAdmin) submitSignInCode(w http.ResponseWriter, r *http.Request) {
+	if !parseForm(w, r) {
+		return
+	}
+	id := chi.URLParam(r, "attempt")
+	if !a.oauth.submitCode(middleware.Principal(r), id, strings.TrimSpace(r.PostForm.Get("code"))) {
+		Error(w, r, http.StatusNotFound)
+		return
+	}
+	base := providersPath
+	if duringOnboarding(r) {
+		base = onboardingLLMPath
+	}
+	redirectAdmin(w, r, base+"/oauth/"+id)
 }
 
 // duringOnboarding reports whether r belongs to first-time setup, which cannot
@@ -206,11 +291,10 @@ func oauthFinished(r *http.Request, attempt oauthAttempt) string {
 
 func (a llmAdmin) oauthStatus(w http.ResponseWriter, r *http.Request) {
 	attempt, ok := a.oauth.read(middleware.Principal(r), chi.URLParam(r, "attempt"), false)
-	if !ok || !localOAuth(r) {
+	if !ok || attempt.provider.LocalOnly && !localOAuth(r) {
 		Error(w, r, http.StatusNotFound)
 		return
 	}
-	w.Header().Set("Referrer-Policy", "no-referrer")
 	if !attempt.finished.IsZero() && attempt.err == nil {
 		redirectAdmin(w, r, oauthFinished(r, attempt))
 		return
@@ -223,7 +307,8 @@ func (a llmAdmin) oauthStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	view := settingsview.OAuthStatus{
 		Path: providersPath + "/oauth/" + attempt.id, Revision: strconv.Itoa(attempt.revision),
-		URL: attempt.url, Error: oauthMessage(attempt.err), Back: llmPagePath + "#providers",
+		Provider: attempt.provider.SignIn, URL: attempt.url, WantsCode: attempt.codeWanted, CodeSent: attempt.codeSent,
+		Error: oauthMessage(attempt.provider, attempt.err), Back: llmPagePath + "#providers",
 	}
 	if duringOnboarding(r) {
 		view.Path, view.Back = onboardingLLMPath+"/oauth/"+attempt.id, onboardingLLMPath
@@ -232,8 +317,7 @@ func (a llmAdmin) oauthStatus(w http.ResponseWriter, r *http.Request) {
 			a.render(w, r, http.StatusOK, settingsview.OAuthProgress(view))
 			return
 		}
-		option, _ := providerOption(llm.ProviderChatGPT)
-		a.render(w, r, http.StatusOK, settingsview.LLMOnboardingOAuth(option, view))
+		a.render(w, r, http.StatusOK, settingsview.LLMOnboardingOAuth(attempt.provider, view))
 		return
 	}
 	a.renderLLM(w, r, http.StatusOK, settingsview.LLMView{ProviderEditor: settingsview.OAuthEditor(view)}, settingsview.OAuthProgress(view))
@@ -256,23 +340,28 @@ func (a llmAdmin) cancelOAuth(w http.ResponseWriter, r *http.Request) {
 	redirectAdmin(w, r, llmPagePath)
 }
 
-func oauthMessage(err error) string {
+func oauthMessage(provider settingsview.ProviderOption, err error) string {
+	name := provider.SignIn
 	switch {
 	case err == nil:
 		return ""
 	case errors.Is(err, errOAuthBusy):
-		return "ChatGPT sign-in is busy. Try again shortly."
+		return name + " sign-in is busy. Try again shortly."
 	case errors.Is(err, context.DeadlineExceeded):
 		return "Sign-in expired. Start again."
 	case errors.Is(err, context.Canceled), errors.Is(err, chatgpt.ErrDenied):
-		return "ChatGPT sign-in was cancelled."
+		return name + " sign-in was cancelled."
 	case errors.Is(err, llm.ErrChatGPTPlanPermission):
 		return "ChatGPT plan access was declined."
 	case errors.Is(err, identity.ErrDenied):
 		return "Your Mobius session ended. Sign in and try again."
 	case errors.Is(err, llm.ErrConnectionConflict):
-		return "This connection changed or belongs to another ChatGPT account."
+		return "This connection changed or belongs to another " + name + " account."
+	case errors.Is(err, sandbox.ErrNoBaseImage):
+		return "The sandbox image " + sandbox.BaseImageTag + " is missing. Build or pull it, then start again."
+	case errors.Is(err, llm.ErrClaudeSignInFailed):
+		return "Claude did not accept the sign-in. The code may be incomplete or expired. Start again to get a new one."
 	default:
-		return "ChatGPT sign-in could not finish. Try again."
+		return name + " sign-in could not finish. Try again."
 	}
 }

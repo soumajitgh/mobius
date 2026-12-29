@@ -26,6 +26,8 @@ type OnboardingProvider struct {
 	Warning bool
 	// Unavailable says why the provider cannot be connected.
 	Unavailable string
+	// Subscription providers sign in to a plan instead of taking an API key.
+	Subscription bool
 }
 
 const (
@@ -43,13 +45,13 @@ templ OnboardingStepPage(step OnboardingStep) {
 			if len(step.Providers) == 0 {
 				<p class="text-sm">Providers are unavailable on this server.</p>
 			} else {
-				<ul class="grid gap-3" aria-label="Providers">
-					for _, p := range step.Providers {
-						<li>
-							@onboardingProvider(p)
-						</li>
-					}
-				</ul>
+				{{ subscriptions, others := bySubscription(step.Providers, func(p OnboardingProvider) bool { return p.Subscription }) }}
+				if len(subscriptions) > 0 {
+					@onboardingProviders(subscriptionsTitle, true, subscriptions)
+					@onboardingProviders(apiKeysTitle, true, others)
+				} else {
+					@onboardingProviders("Providers", false, others)
+				}
 			}
 			if step.Next != "" {
 				if step.Connected {
@@ -69,6 +71,21 @@ templ OnboardingStepPage(step OnboardingStep) {
 			@onboardingDocs(step.DocsURL)
 		</div>
 	}
+}
+
+templ onboardingProviders(title string, heading bool, providers []OnboardingProvider) {
+	<div class="grid gap-3">
+		if heading {
+			<h2 class="text-sm font-medium text-muted-foreground">{ title }</h2>
+		}
+		<ul class="grid gap-3" aria-label={ title }>
+			for _, p := range providers {
+				<li>
+					@onboardingProvider(p)
+				</li>
+			}
+		</ul>
+	</div>
 }
 
 templ onboardingProvider(p OnboardingProvider) {
@@ -152,8 +169,8 @@ templ LLMOnboardingForm(form ProviderSetup) {
 		<form class="grid gap-5" method="post" action={ templ.SafeURL(llmOnboardingPath) }>
 			@fieldError("provider-error", form.Error)
 			<input type="hidden" name="provider" value={ form.Provider.ID }/>
-			if form.ChatGPT {
-				<button class="btn" type="submit">Continue with ChatGPT</button>
+			if form.Provider.SignIn != "" {
+				<button class="btn" type="submit">Continue with { form.Provider.SignIn }</button>
 				@onboardingDocs(LLMGuideURL + "#" + form.Provider.ID)
 			} else {
 				<label class="grid gap-2">
@@ -186,7 +203,7 @@ templ LLMOnboardingForm(form ProviderSetup) {
 	}
 }
 
-// LLMOnboardingOAuth follows a ChatGPT sign-in started during setup.
+// LLMOnboardingOAuth follows a provider sign-in started during setup.
 templ LLMOnboardingOAuth(provider ProviderOption, status OAuthStatus) {
 	@onboardingConnect(3, provider.Name, llmOnboardingPath, logoMark(provider.Logo, provider.Name, "size-7")) {
 		@OAuthProgress(status)

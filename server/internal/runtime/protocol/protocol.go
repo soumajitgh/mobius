@@ -28,7 +28,9 @@ const (
 	WorkspaceRoot    = "/workspace"
 	SessionStatePath = "/var/lib/mobius-session"
 	AttachmentDir    = "attachments"
-	BranchPrefix     = "mobius/session/"
+	// LoginPath holds a provider CLI's own sign-in, for sessions that use one.
+	LoginPath    = "/var/lib/mobius-login"
+	BranchPrefix = "mobius/session/"
 )
 
 // Harnesses the runner can start.
@@ -72,6 +74,9 @@ type StartRequest struct {
 	Config json.RawMessage `json:"config"`
 	// Key is the model credential, passed only to the harness process.
 	Key string `json:"key,omitempty"`
+	// Login identifies the CLI sign-in mounted at LoginPath, which the harness
+	// uses instead of Key.
+	Login string `json:"login,omitempty"`
 	// Secrets holds resolved environment variables (such as GITHUB_TOKEN)
 	// passed only to the harness process and masked from emitted events.
 	Secrets map[string]string `json:"secrets,omitempty"`

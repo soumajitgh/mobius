@@ -33,10 +33,12 @@ type APIKeyInput struct {
 type Service struct {
 	// ClearSessionModel detaches a removed model from sessions owned by this account.
 	ClearSessionModel func(context.Context, uuid.UUID, string) error
-	catalogs          sync.Map // modelCacheKey -> *modelCacheEntry
-	store             Store
-	validator         APIKeyValidator
-	chatGPT           ChatGPTAuthenticator
+	// Claude signs in to Claude subscriptions; nil makes them unavailable.
+	Claude    ClaudeCLI
+	catalogs  sync.Map // modelCacheKey -> *modelCacheEntry
+	store     Store
+	validator APIKeyValidator
+	chatGPT   ChatGPTAuthenticator
 }
 
 var (
@@ -81,11 +83,14 @@ func (s *Service) ListConnections(ctx context.Context, owner uuid.UUID) ([]Conne
 }
 
 func (s *Service) DeleteConnection(ctx context.Context, owner uuid.UUID, id string) error {
-	err := s.store.DeleteConnection(ctx, owner, id)
-	if err == nil {
-		s.catalogs.Delete(modelCacheKey{owner, id})
+	if err := s.store.DeleteConnection(ctx, owner, id); err != nil {
+		return err
 	}
-	return err
+	s.catalogs.Delete(modelCacheKey{owner, id})
+	if s.Claude != nil {
+		return s.Claude.Remove(owner, id)
+	}
+	return nil
 }
 
 func (s *Service) SaveProfile(ctx context.Context, owner uuid.UUID, profile Profile) error {

@@ -266,3 +266,29 @@ func TestSecretEnvCustomProviderGitAskPass(t *testing.T) {
 		t.Fatalf("askpass password = %q, want token", string(passOut))
 	}
 }
+
+func TestClaudeLaunchWithLogin(t *testing.T) {
+	adapter, err := For(protocol.HarnessClaude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, env, err := adapter.Launch(protocol.StartRequest{
+		Harness: protocol.HarnessClaude, Model: "claude-opus-5-5", Config: []byte(`{}`), Login: "personal",
+		Secrets: map[string]string{"ANTHROPIC_AUTH_TOKEN": "other", "CLAUDE_CODE_OAUTH_TOKEN": "other", "GITHUB_TOKEN": "ghp_test"},
+	}, filepath.Join(t.TempDir(), "home"), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"CLAUDE_SECURESTORAGE_CONFIG_DIR=" + protocol.LoginPath, "GITHUB_TOKEN=ghp_test"} {
+		if !slices.Contains(env, want) {
+			t.Errorf("environment lacks %s", want)
+		}
+	}
+	// Claude Code prefers any of these over its own sign-in.
+	for _, entry := range env {
+		name, _, _ := strings.Cut(entry, "=")
+		if name == "ANTHROPIC_API_KEY" || name == "ANTHROPIC_AUTH_TOKEN" || name == "CLAUDE_CODE_OAUTH_TOKEN" {
+			t.Errorf("environment sets %s", name)
+		}
+	}
+}

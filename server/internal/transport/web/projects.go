@@ -152,7 +152,7 @@ func (a projectAdmin) profiles(ctx context.Context, owner uuid.UUID, harness str
 			continue
 		}
 		c := connections[i]
-		if c.AuthType != llm.AuthAPIKey || c.Disabled || c.NeedsSignIn || !session.SupportsProfile(harness, c, p) {
+		if !c.RunsSessions() || !session.SupportsProfile(harness, c, p) {
 			continue
 		}
 		label := p.Model
@@ -162,11 +162,15 @@ func (a projectAdmin) profiles(ctx context.Context, owner uuid.UUID, harness str
 		if p.Thinking != "" {
 			label += " · " + p.Thinking
 		}
-		provider := c.Provider
+		option, known := providerOption(c.Provider)
+		provider := option.Name
+		if !known {
+			provider = c.Provider
+		}
 		if c.Name != "" {
 			provider += " · " + c.Name
 		}
-		out = append(out, sessionsview.ProfileOption{ID: p.ID, Label: label, Provider: provider})
+		out = append(out, sessionsview.ProfileOption{ID: p.ID, Label: label, Provider: provider, Subscription: option.SignIn != ""})
 	}
 	slices.SortStableFunc(out, func(x, y sessionsview.ProfileOption) int { return strings.Compare(x.Label, y.Label) })
 	return out, nil

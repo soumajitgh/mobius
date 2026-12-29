@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/yamux"
+	"github.com/soumajitgh/mobius/server/internal/integrations/llm"
 	"github.com/soumajitgh/mobius/server/internal/modules/session/agent"
 	"github.com/soumajitgh/mobius/server/internal/runtime/protocol"
 )
@@ -402,7 +403,10 @@ func (m *Manager) editorHarnessEnv(ctx context.Context, s Session) *protocol.Edi
 					env.CodexConfig = cfg
 				}
 			}
-			if profile.Connection.Metadata.Provider == "anthropic" && profile.Connection.APIKey != "" {
+			if profile.Connection.Metadata.AuthType == llm.AuthCLI {
+				env.Login = profile.Connection.Metadata.ID
+			}
+			if env.Login != "" || profile.Connection.Metadata.Provider == "anthropic" && profile.Connection.APIKey != "" {
 				if cfg, err := ClaudeConfig(profile.Profile, claudeMode(s.Approval)); err == nil {
 					env.ClaudeConfig = cfg
 				}

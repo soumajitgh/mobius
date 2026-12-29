@@ -14,12 +14,15 @@ import (
 	settingsview "github.com/soumajitgh/mobius/server/internal/transport/web/templates/settings"
 )
 
+// providerOptions names every provider by how it bills, because a lab can offer
+// both a subscription and an API. Options with SignIn are subscriptions.
 var providerOptions = []settingsview.ProviderOption{
-	{ID: llm.ProviderChatGPT, Name: "ChatGPT", Method: "OAuth", Logo: providerLogo(llm.ProviderChatGPT)},
-	{ID: providers.OpenAI, Name: "OpenAI Platform", Method: "API key", Logo: providerLogo(providers.OpenAI), KeyURL: "https://platform.openai.com/api-keys"},
-	{ID: providers.Anthropic, Name: "Anthropic", Method: "API key", Logo: providerLogo(providers.Anthropic), KeyURL: "https://console.anthropic.com/settings/keys"},
-	{ID: providers.Gemini, Name: "Google Gemini", Method: "API key", Logo: providerLogo(providers.Gemini), KeyURL: "https://aistudio.google.com/apikey"},
-	{ID: providers.OpenRouter, Name: "OpenRouter", Method: "API key", Logo: providerLogo(providers.OpenRouter), KeyURL: "https://openrouter.ai/keys"},
+	{ID: llm.ProviderChatGPT, Name: "ChatGPT subscription", Method: "Subscription", Logo: providerLogo(llm.ProviderChatGPT), SignIn: "ChatGPT", LocalOnly: true},
+	{ID: llm.ProviderClaude, Name: "Claude subscription", Method: "Subscription", Logo: providerLogo(llm.ProviderClaude), SignIn: "Claude"},
+	{ID: providers.OpenAI, Name: "OpenAI API", Method: "API key", Logo: providerLogo(providers.OpenAI), KeyURL: "https://platform.openai.com/api-keys"},
+	{ID: providers.Anthropic, Name: "Anthropic API", Method: "API key", Logo: providerLogo(providers.Anthropic), KeyURL: "https://console.anthropic.com/settings/keys"},
+	{ID: providers.Gemini, Name: "Google Gemini API", Method: "API key", Logo: providerLogo(providers.Gemini), KeyURL: "https://aistudio.google.com/apikey"},
+	{ID: providers.OpenRouter, Name: "OpenRouter API", Method: "API key", Logo: providerLogo(providers.OpenRouter), KeyURL: "https://openrouter.ai/keys"},
 }
 
 func providerOption(id string) (settingsview.ProviderOption, bool) {
@@ -35,16 +38,17 @@ func connectionRows(connections []llm.ConnectionMetadata) []settingsview.Provide
 	rows := make([]settingsview.ProviderConnection, 0, len(connections))
 	for _, c := range connections {
 		name, method, status, warning := c.Provider, "", "Saved", false
-		if option, ok := providerOption(c.Provider); ok {
+		option, ok := providerOption(c.Provider)
+		if ok {
 			name = option.Name
 		}
 		switch c.AuthType {
 		case llm.AuthAPIKey:
 			method = "API key"
-		case llm.AuthOAuth:
-			method = "OAuth sign-in"
+		case llm.AuthOAuth, llm.AuthCLI:
+			method = "Subscription"
 		}
-		if c.Provider == llm.ProviderChatGPT {
+		if option.SignIn != "" {
 			status = "Connected"
 			if c.NeedsSignIn {
 				status, warning = "Reconnect required", true
@@ -58,7 +62,7 @@ func connectionRows(connections []llm.ConnectionMetadata) []settingsview.Provide
 		}
 		rows = append(rows, settingsview.ProviderConnection{
 			ProviderID: c.Provider, EnvironmentManaged: c.EnvironmentManaged, ID: c.ID, Name: connectionLabel(c), Provider: name, Method: method,
-			Status: status, Warning: warning, Disabled: c.Disabled, ChatGPT: c.Provider == llm.ProviderChatGPT, Logo: providerLogo(c.Provider),
+			Status: status, Warning: warning, Disabled: c.Disabled, SignIn: option.SignIn, LocalOnly: option.LocalOnly, Logo: providerLogo(c.Provider),
 		})
 	}
 	slices.SortStableFunc(rows, func(a, b settingsview.ProviderConnection) int {
@@ -84,7 +88,7 @@ func (a llmAdmin) connect(w http.ResponseWriter, r *http.Request) {
 		Error(w, r, http.StatusBadRequest)
 		return
 	}
-	form := settingsview.ProviderSetup{Provider: option, Action: connectPath, ChatGPT: id == llm.ProviderChatGPT, LocalOAuth: localOAuth(r)}
+	form := settingsview.ProviderSetup{Provider: option, Action: connectPath, LocalOAuth: localOAuth(r)}
 	if r.Method == http.MethodGet {
 		a.renderProviderSetup(w, r, http.StatusOK, form)
 		return
@@ -96,13 +100,13 @@ func (a llmAdmin) connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	connectionID := nanoid.New()
-	if form.ChatGPT {
-		if !form.LocalOAuth {
+	if option.SignIn != "" {
+		if option.LocalOnly && !form.LocalOAuth {
 			Error(w, r, http.StatusForbidden)
 			return
 		}
-		if err := a.beginOAuth(w, r, connectionID, form.Name, providersPath); err != nil {
-			form.Error = oauthMessage(err)
+		if err := a.beginSignIn(w, r, option, connectionID, form.Name, providersPath); err != nil {
+			form.Error = oauthMessage(option, err)
 			a.renderProviderSetup(w, r, http.StatusConflict, form)
 		}
 		return
@@ -185,7 +189,7 @@ func (a llmAdmin) removeProvider(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, llm.ErrConnectionManaged):
 		a.renderProviders(w, r, http.StatusConflict, "Remove this key from the server environment and restart.")
 	case errors.Is(err, llm.ErrConnectionActive):
-		a.renderProviders(w, r, http.StatusConflict, "Sign out of ChatGPT before removing this connection.")
+		a.renderProviders(w, r, http.StatusConflict, "Sign out of this provider before removing this connection.")
 	default:
 		renderLookupError(w, r, err)
 	}

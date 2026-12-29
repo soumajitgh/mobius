@@ -237,3 +237,14 @@ func envMap(entries []string) map[string]string {
 	}
 	return out
 }
+
+func TestPrepareHarnessEnvClaudeLogin(t *testing.T) {
+	env, err := prepareHarnessEnv(&protocol.EditorHarnessEnv{Provider: "claude-subscription", Login: "personal"}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := envMap(env)
+	if _, key := got["ANTHROPIC_API_KEY"]; key || got["CLAUDE_SECURESTORAGE_CONFIG_DIR"] != protocol.LoginPath {
+		t.Fatalf("environment = %v", env)
+	}
+}

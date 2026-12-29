@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/soumajitgh/mobius/server/internal/transport/web/templates/components"
@@ -339,10 +340,22 @@ templ profileSelect(p SessionPage, id string) {
 		if !hasProfile(p.Profiles, p.ProfileID) {
 			<option value="" selected disabled>Unavailable model</option>
 		}
-		for _, o := range p.Profiles {
-			<option value={ o.ID } selected?={ o.ID == p.ProfileID }>{ o.Provider + " · " + o.Label }</option>
-		}
+		@profileGroup("Subscriptions", p, true)
+		@profileGroup("API keys", p, false)
 	</select>
+}
+
+// profileGroup lists the models of one kind of connection, if there are any.
+templ profileGroup(title string, p SessionPage, subscription bool) {
+	if slices.ContainsFunc(p.Profiles, func(o ProfileOption) bool { return o.Subscription == subscription }) {
+		<optgroup label={ title }>
+			for _, o := range p.Profiles {
+				if o.Subscription == subscription {
+					<option value={ o.ID } selected?={ o.ID == p.ProfileID }>{ o.Provider + " · " + o.Label }</option>
+				}
+			}
+		</optgroup>
+	}
 }
 
 func hasProfile(options []ProfileOption, id string) bool {

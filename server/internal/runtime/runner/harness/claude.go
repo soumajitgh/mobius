@@ -5,13 +5,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/soumajitgh/mobius/server/internal/runtime/protocol"
 )
 
 // claude runs the Claude Code ACP adapter. The adapter reads user settings
 // and instructions from CLAUDE_CONFIG_DIR and authenticates with
-// ANTHROPIC_API_KEY. CLAUDE_CONFIG_DIR lives in the session's persistent home
+// ANTHROPIC_API_KEY, or with the CLI sign-in mounted at protocol.LoginPath,
+// which sessions of one account share. CLAUDE_CONFIG_DIR lives in the session's persistent home
 // so session/load can resume conversations stored under projects/ after the
 // container restarts.
 type claude struct{}
@@ -60,7 +63,6 @@ func (claude) Launch(req protocol.StartRequest, home, scratch string) ([]string,
 		"PATH=" + path,
 		"CLAUDE_CONFIG_DIR=" + dir,
 		"CLAUDE_AGENT_ACP_PROTOCOL=v1",
-		"ANTHROPIC_API_KEY=" + req.Key,
 		"ANTHROPIC_MODEL=" + req.Model,
 		// Hide browser login and keep the sandbox quiet.
 		"NO_BROWSER=1",
@@ -71,6 +73,16 @@ func (claude) Launch(req protocol.StartRequest, home, scratch string) ([]string,
 	extra, err := secretEnv(req, scratch)
 	if err != nil {
 		return nil, nil, err
+	}
+	if req.Login == "" {
+		env = append(env, "ANTHROPIC_API_KEY="+req.Key)
+	} else {
+		env = append(env, "CLAUDE_SECURESTORAGE_CONFIG_DIR="+protocol.LoginPath)
+		// Claude Code prefers these over its sign-in.
+		extra = slices.DeleteFunc(extra, func(entry string) bool {
+			name, _, _ := strings.Cut(entry, "=")
+			return name == "ANTHROPIC_AUTH_TOKEN" || name == "CLAUDE_CODE_OAUTH_TOKEN"
+		})
 	}
 	env = append(env, extra...)
 	return []string{claudeBinary}, env, nil
