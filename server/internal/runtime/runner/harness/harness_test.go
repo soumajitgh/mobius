@@ -26,7 +26,7 @@ func TestCodexLaunch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(argv, []string{codexBinary}) {
+	if !slices.Equal(argv, []string{"/usr/local/bin/codex-acp"}) {
 		t.Fatalf("argv = %v", argv)
 	}
 	got := map[string][]string{}
@@ -88,7 +88,7 @@ func TestClaudeLaunch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(argv, []string{claudeBinary}) {
+	if !slices.Equal(argv, []string{"/usr/local/bin/claude-acp"}) {
 		t.Fatalf("argv = %v", argv)
 	}
 	got := map[string][]string{}
@@ -289,6 +289,31 @@ func TestClaudeLaunchWithLogin(t *testing.T) {
 		name, _, _ := strings.Cut(entry, "=")
 		if name == "ANTHROPIC_API_KEY" || name == "ANTHROPIC_AUTH_TOKEN" || name == "CLAUDE_CODE_OAUTH_TOKEN" {
 			t.Errorf("environment sets %s", name)
+		}
+	}
+}
+
+func TestBinary(t *testing.T) {
+	for _, tc := range []struct{ kind, version, name, want string }{
+		{protocol.HarnessCodex, "", "codex-acp", "/usr/local/bin/codex-acp"},
+		{protocol.HarnessCodex, "2.18.0", "codex-acp", "/var/lib/mobius-harnesses/codex/2.18.0/bin/codex-acp"},
+		{protocol.HarnessCodex, "../claude", "codex-acp", ""},
+		{protocol.HarnessCodex, "2..18", "codex-acp", ""},
+		{"../codex", "2.18.0", "codex-acp", ""},
+	} {
+		got, err := Binary(tc.kind, tc.version, tc.name)
+		if got != tc.want || (err == nil) != (tc.want != "") {
+			t.Errorf("Binary(%q, %q, %q) = %q, %v; want %q", tc.kind, tc.version, tc.name, got, err, tc.want)
+		}
+	}
+	for _, kind := range []string{protocol.HarnessOpenCode, protocol.HarnessCodex, protocol.HarnessClaude} {
+		adapter, err := For(kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		argv, _, err := adapter.Launch(protocol.StartRequest{Harness: kind, HarnessVersion: "1.2.3", Config: []byte(`{}`)}, t.TempDir(), t.TempDir())
+		if err != nil || !strings.HasPrefix(argv[0], "/var/lib/mobius-harnesses/"+kind+"/1.2.3/bin/") {
+			t.Errorf("%s launches %v, %v", kind, argv, err)
 		}
 	}
 }

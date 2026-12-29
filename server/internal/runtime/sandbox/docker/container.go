@@ -16,6 +16,7 @@ import (
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/client"
+	"github.com/soumajitgh/mobius/server/internal/runtime/protocol"
 )
 
 const (
@@ -24,7 +25,7 @@ const (
 	// with. A container of another layout is replaced, not repaired: Docker
 	// fixes both when it creates a container.
 	LayoutLabel = "mobius.sandbox.layout"
-	Layout      = "2"
+	Layout      = "3"
 	// LoginLabel records the host directory of the CLI sign-in a container
 	// mounts. Containers without one do not have the label.
 	LoginLabel = "mobius.sandbox.login"
@@ -57,8 +58,11 @@ type ContainerSpec struct {
 	Tools string
 	// Login is the CLI sign-in the session's harness uses, mounted at
 	// /var/lib/mobius-login. It is optional.
-	Login  string
-	Labels map[string]string
+	Login string
+	// Harnesses holds the harness versions the server installed, mounted
+	// read-only at protocol.HarnessRoot. It is optional.
+	Harnesses string
+	Labels    map[string]string
 	// NanoCPUs and MemoryBytes cap the container's CPU and memory; 0 leaves
 	// the resource uncapped. PIDs must be positive.
 	NanoCPUs    int64
@@ -104,7 +108,7 @@ func (b *Backend) Create(ctx context.Context, spec ContainerSpec) error {
 	mounts := make([]mount.Mount, 0, len(binds))
 	for _, bind := range binds {
 		mounts = append(mounts, mount.Mount{
-			Type: mount.TypeBind, Source: bind.source, Target: bind.target,
+			Type: mount.TypeBind, Source: bind.source, Target: bind.target, ReadOnly: bind.readOnly,
 			BindOptions: &mount.BindOptions{NonRecursive: true},
 		})
 	}
@@ -202,7 +206,7 @@ func (b *Backend) Verify(ctx context.Context, id string, spec ContainerSpec) err
 	for _, want := range wantMounts {
 		matchedHost := false
 		for _, m := range h.Mounts {
-			if m.Type == mount.TypeBind && m.Source == want.source && m.Target == want.target && !m.ReadOnly &&
+			if m.Type == mount.TypeBind && m.Source == want.source && m.Target == want.target && m.ReadOnly == want.readOnly &&
 				m.BindOptions != nil && m.BindOptions.NonRecursive {
 				matchedHost = true
 				break
@@ -210,7 +214,7 @@ func (b *Backend) Verify(ctx context.Context, id string, spec ContainerSpec) err
 		}
 		matchedActive := false
 		for _, active := range cur.Mounts {
-			if active.Type == mount.TypeBind && active.Source == want.source && active.Destination == want.target && active.RW {
+			if active.Type == mount.TypeBind && active.Source == want.source && active.Destination == want.target && active.RW != want.readOnly {
 				matchedActive = true
 				break
 			}
@@ -223,13 +227,17 @@ func (b *Backend) Verify(ctx context.Context, id string, spec ContainerSpec) err
 }
 
 // bind is a host directory mounted into a session container.
-type bind struct{ source, target string }
+type bind struct {
+	source, target string
+	readOnly       bool
+}
 
 // binds resolves the directories a container mounts: the workspace, then the
-// session state, tool cache and CLI sign-in when the spec has them. Each must belong to
-// the workspace's owner, who runs the container.
+// session state, tool cache and CLI sign-in when the spec has them. Each must
+// belong to the workspace's owner, who runs the container. The harness versions
+// come last: they are read-only, so their owner does not matter.
 func (b *Backend) binds(spec ContainerSpec, workspace, user string) ([]bind, error) {
-	out := []bind{{workspace, workspaceTarget}}
+	out := []bind{{source: workspace, target: workspaceTarget}}
 	for _, extra := range []struct{ path, target, label string }{
 		{spec.SessionState, sessionStateTarget, "session state"},
 		{spec.Tools, toolsTarget, "tool cache"},
@@ -245,7 +253,14 @@ func (b *Backend) binds(spec ContainerSpec, workspace, user string) ([]bind, err
 		if owner != user {
 			return nil, fmt.Errorf("%s owner %s differs from workspace owner %s", extra.label, owner, user)
 		}
-		out = append(out, bind{dir, extra.target})
+		out = append(out, bind{source: dir, target: extra.target})
+	}
+	if spec.Harnesses != "" {
+		dir, _, err := b.workspace(spec.Harnesses)
+		if err != nil {
+			return nil, fmt.Errorf("harness versions: %w", err)
+		}
+		out = append(out, bind{source: dir, target: protocol.HarnessRoot, readOnly: true})
 	}
 	return out, nil
 }

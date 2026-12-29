@@ -89,6 +89,8 @@ type LLMView struct {
 	ProviderEditor  templ.Component
 	// Harness is nil when the server runs no sessions.
 	Harness *HarnessSettings
+	// HarnessVersions is empty when the server does not manage them.
+	HarnessVersions []HarnessVersion
 }
 
 // HarnessSettings is the default harness setting: the coding agent the
@@ -138,6 +140,9 @@ templ LLMSettings(view LLMView) {
 			@providersSection(view)
 			if view.Harness != nil {
 				@harnessSection(*view.Harness)
+			}
+			if len(view.HarnessVersions) != 0 {
+				@HarnessVersions(view.HarnessVersions)
 			}
 		</div>
 	}

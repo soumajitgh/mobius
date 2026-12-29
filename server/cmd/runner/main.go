@@ -33,6 +33,9 @@ func run(ctx context.Context, args []string) error {
 	if len(args) == 1 && args[0] == protocol.HostCommand {
 		return runner.SessionHost(ctx, os.Stdin, os.Stdout)
 	}
+	if len(args) == 1 && args[0] == protocol.HarnessCheckCommand {
+		return runner.HarnessCheck(ctx, os.Stdin, os.Stdout)
+	}
 	if len(args) == 1 && args[0] == protocol.TerminalCommand {
 		code, err := terminal.Run(ctx, os.Stdin, os.Stdout, terminal.Options{
 			Dir: protocol.WorkspaceRoot, Shell: []string{"bash", "-l"},
@@ -56,8 +59,8 @@ func run(ctx context.Context, args []string) error {
 		return editor.Run(ctx, os.Stdin, os.Stdout, editor.Options{})
 	}
 	if len(args) != 0 {
-		return fmt.Errorf("usage: mobius-runner [healthcheck | %s | %s | %s | %s | %s]",
-			protocol.HostCommand, protocol.TerminalCommand, protocol.BrowserMCPCommand, protocol.BrowserViewCommand, protocol.EditorCommand)
+		return fmt.Errorf("usage: mobius-runner [healthcheck | %s | %s | %s | %s | %s | %s]",
+			protocol.HostCommand, protocol.HarnessCheckCommand, protocol.TerminalCommand, protocol.BrowserMCPCommand, protocol.BrowserViewCommand, protocol.EditorCommand)
 	}
 	return runner.Run(ctx)
 }

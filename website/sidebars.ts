@@ -22,6 +22,7 @@ const sidebars: SidebarsConfig = {
       items: [
         { type: 'doc', id: 'guides/connect-git-provider', label: 'Connect a Git provider' },
         { type: 'doc', id: 'guides/connect-llm-provider', label: 'Connect an LLM provider' },
+        { type: 'doc', id: 'guides/harness-versions', label: 'Update a harness' },
         { type: 'doc', id: 'guides/toolchain', label: 'Install a toolchain' },
         { type: 'doc', id: 'guides/sandbox-image', label: 'Use a project sandbox image' },
       ],

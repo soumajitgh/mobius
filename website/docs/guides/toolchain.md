@@ -49,7 +49,7 @@ Pin the runtimes your repository needs, such as Node.js, Python, Go or Rust, in 
 4. Start a session in the project. Before the agent starts, the session host does the following:
 
    1. It runs `mise install` in `/workspace` at every start. mise skips tools that are already installed, so a version that the agent pins during the session installs at the next start.
-   2. It runs `.mobius/setup.sh` once per sandbox container. A stopped container keeps what the script set up. A replaced container runs the script again. Mobius replaces a container when the project's image is rebuilt or changed, or when the server's CPU or memory limit changes.
+   2. It runs `.mobius/setup.sh` once per sandbox container. A stopped container keeps what the script set up. A replaced container runs the script again. Mobius replaces a container when the project's image is rebuilt or changed, or when the server's CPU or memory limit changes. An update of the Mobius server can also replace it.
 
    Sessions of one project run `mise install` one at a time, because they share the tool cache. The whole session start, including both steps, must finish within 3 minutes.
 

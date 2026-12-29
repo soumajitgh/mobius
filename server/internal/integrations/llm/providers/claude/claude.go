@@ -44,6 +44,9 @@ type Sandbox interface {
 type CLI struct {
 	root    string
 	sandbox Sandbox
+	// Program returns the path of the CLI in the container, which stays
+	// installed until release is called. Nil means the one on PATH.
+	Program func() (path string, release func())
 }
 
 var _ llm.ClaudeCLI = (*CLI)(nil)
@@ -126,11 +129,17 @@ func (c *CLI) run(ctx context.Context, owner uuid.UUID, id string, use func(comm
 		return err
 	}
 	return c.sandbox.RunLogin(ctx, dir, func(exec Exec, target string) error {
+		program := "claude"
+		if c.Program != nil {
+			path, release := c.Program()
+			defer release()
+			program = path
+		}
 		// Only the credentials go in the login directory; the CLI's other
 		// state is lost with the container.
 		env := []string{
 			"env", "HOME=/tmp", "CLAUDE_CONFIG_DIR=/tmp/claude", "CLAUDE_SECURESTORAGE_CONFIG_DIR=" + target,
-			"BROWSER=true", "DISABLE_AUTOUPDATER=1", "DISABLE_TELEMETRY=1", "claude",
+			"BROWSER=true", "DISABLE_AUTOUPDATER=1", "DISABLE_TELEMETRY=1", program,
 		}
 		return use(func(ctx context.Context, stdin io.Reader, stdout io.Writer, args ...string) (int, error) {
 			return exec(ctx, append(env[:len(env):len(env)], args...), stdin, stdout)

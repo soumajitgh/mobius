@@ -83,7 +83,7 @@ psql (PostgreSQL) 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)
 
 ## Update the image
 
-Rebuild the image with the same tag. Each session of the project replaces its container at its next start, because the image's ID changed. Rebuild project images after you rebuild `mobius/base:v1`, so that they carry the Mobius runner and harnesses that the server expects.
+Rebuild the image with the same tag. Each session of the project replaces its container at its next start, because the image's ID changed. Rebuild project images after you rebuild `mobius/base:v1`, so that they carry the Mobius runner that the server expects. Sessions run the [harness versions the server installed](./harness-versions.md) in a project image too, and the ones in the image otherwise.
 
 ## Troubleshooting
 

@@ -46,6 +46,9 @@ type Projects struct {
 	// Images is optional; without it projects can choose no sandbox image
 	// but the base image.
 	Images sandbox.Catalog
+	// Harnesses is optional; without it the LLM configuration page shows no
+	// harness versions.
+	Harnesses HarnessVersions
 }
 
 const projectsPath = "/web/projects"

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
@@ -31,8 +32,10 @@ type llmAdmin struct {
 	identity *identity.Service
 	// harness is nil when the server runs no sessions.
 	harness HarnessPreferences
-	oauth   *oauthAttempts
-	logger  *zap.SugaredLogger
+	// versions is nil when the server does not manage harness versions.
+	versions HarnessVersions
+	oauth    *oauthAttempts
+	logger   *zap.SugaredLogger
 }
 
 func (a llmAdmin) routes(r chi.Router, limit func(http.Handler) http.Handler) {
@@ -98,6 +101,9 @@ func (a llmAdmin) renderLLM(w http.ResponseWriter, r *http.Request, status int, 
 			Error(w, r, http.StatusServiceUnavailable)
 			return
 		}
+	}
+	if a.versions != nil {
+		view.HarnessVersions = a.harnessVersions(time.Now())
 	}
 	view.LocalOAuth = localOAuth(r)
 	view.Saved = highlightID(r)

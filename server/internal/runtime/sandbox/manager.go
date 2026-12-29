@@ -40,6 +40,8 @@ type Lifecycle struct {
 	limits    Limits
 	images    Images
 	logins    Logins
+	// harnesses is the directory of installed harness versions, or "".
+	harnesses string
 }
 
 // New uses the migrated database from database.OpenSQLite. Its immediate
@@ -184,8 +186,8 @@ func (m *Lifecycle) SessionContainer(ctx context.Context, projectID, sessionID s
 }
 
 // ownedContainers returns every Mobius-managed container whose workspace lies
-// in this server's projects or CLI sign-in directory, so servers sharing a Docker engine
-// leave each other's containers alone.
+// in this server's projects, CLI sign-in or harness directory, so servers
+// sharing a Docker engine leave each other's containers alone.
 func (m *Lifecycle) ownedContainers(ctx context.Context) ([]docker.Container, error) {
 	root, err := filepath.EvalSymlinks(m.workspace.Root())
 	if err != nil {
@@ -196,9 +198,11 @@ func (m *Lifecycle) ownedContainers(ctx context.Context) ([]docker.Container, er
 		return nil, err
 	}
 	roots := []string{root}
-	// The sign-in directory does not exist before the first sign-in.
-	if logins, err := filepath.EvalSymlinks(m.logins.Root); m.logins.Root != "" && err == nil {
-		roots = append(roots, logins)
+	for _, extra := range []string{m.logins.Root, m.harnesses} {
+		// The sign-in directory does not exist before the first sign-in.
+		if dir, err := filepath.EvalSymlinks(extra); extra != "" && err == nil {
+			roots = append(roots, dir)
+		}
 	}
 	var owned []docker.Container
 	for _, c := range found {
@@ -245,7 +249,7 @@ func (m *Lifecycle) StopAll(ctx context.Context) error {
 
 // Recover removes every Mobius container of this server that is not a live
 // session's container: those of deleted sessions or projects, of interrupted
-// CLI sign-ins, and any left by older versions. Servers sharing a Docker
+// CLI sign-ins and harness installs, and any left by older versions. Servers sharing a Docker
 // engine leave each other's containers alone. It runs on server startup and never
 // starts a container.
 func (m *Lifecycle) Recover(ctx context.Context) error {
@@ -314,6 +318,7 @@ func (m *Lifecycle) sessionSpec(ctx context.Context, projectID, sessionID, image
 		Workspace:    ws,
 		SessionState: state,
 		Tools:        tools,
+		Harnesses:    m.harnesses,
 		Labels:       sessionLabels(projectID, sessionID),
 		NanoCPUs:     int64(math.Round(m.limits.CPUs * 1e9)),
 		MemoryBytes:  m.limits.MemoryBytes,

@@ -5,7 +5,7 @@ SHELL := /bin/sh
 
 .PHONY: help doctor setup hooks clean \
 	dev-backend dev-compose dev-mobile dev-android dev-ios web-watch \
-	build build-backend build-mobile backend-image sandbox-base sandbox-base-pull sandbox-base-version \
+	build build-backend build-mobile backend-image sandbox-base sandbox-base-pull sandbox-base-version harness-catalog \
 	docs-setup docs docs-build docs-preview \
 	fmt fmt-check lint typecheck generate generate-check check server-check \
 	migrate-up migrate-status migrate-down
@@ -78,6 +78,9 @@ sandbox-base-pull: ## Pull the published sandbox base image and tag it for the s
 sandbox-base-version: ## Print the sandbox base image version
 	@echo $(SANDBOX_BASE_VERSION)
 
+harness-catalog: ## Update the harness versions the sandbox image bundles
+	node scripts/harness-catalog.mjs
+
 docs-setup: ## Install locked website dependencies
 	npm --prefix website ci
 
@@ -147,8 +150,8 @@ test: ## Run Go tests with the race detector
 test-integration: ## Run the SQLite identity integration tests
 	cd server && CGO_ENABLED=1 go test -race -count=1 ./migrations ./internal/platform/database ./internal/modules/identity/sqlite ./internal/app
 
-test-sandbox: sandbox-base ## Run sandbox lifecycle tests against Docker
-	cd server && MOBIUS_TEST_DOCKER=1 go test -race -count=1 -v ./internal/runtime/sandbox
+test-sandbox: sandbox-base ## Run sandbox lifecycle and harness install tests against Docker
+	cd server && MOBIUS_TEST_DOCKER=1 go test -race -count=1 -v ./internal/runtime/sandbox ./internal/modules/harness
 
 test-browser: sandbox-base ## Run the session browser tests inside the sandbox image
 	mkdir -p server/bin/browser-test/state && chmod 0777 server/bin/browser-test/state

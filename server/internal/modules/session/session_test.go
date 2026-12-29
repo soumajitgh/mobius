@@ -527,3 +527,135 @@ func TestClearSessionModel(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// versions is a HarnessVersions with one installed version over the bundled one.
+type versions struct {
+	mu       sync.Mutex
+	current  string
+	leases   int
+	rejected []string
+}
+
+func (v *versions) lease() func() {
+	v.leases++
+	return func() { v.mu.Lock(); v.leases--; v.mu.Unlock() }
+}
+
+func (v *versions) Acquire(string) (string, func()) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.current, v.lease()
+}
+
+func (v *versions) Fallback(_, failed string) (string, func(), bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if failed == "" {
+		return "", nil, false
+	}
+	return "", v.lease(), true
+}
+
+func (v *versions) Reject(_ context.Context, kind, failed, reason string) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.rejected = append(v.rejected, kind+" "+failed+": "+reason)
+	v.current = ""
+	return nil
+}
+
+func TestHarnessVersionFallback(t *testing.T) {
+	fails := func(broken ...string) func(protocol.StartRequest, *json.Encoder) (int, error) {
+		return func(req protocol.StartRequest, out *json.Encoder) (int, error) {
+			if slices.Contains(broken, req.HarnessVersion) {
+				_ = out.Encode(protocol.Event{Type: protocol.EventError, Error: "version " + req.HarnessVersion + " is broken"})
+				return 1, nil
+			}
+			return ready(req, out)
+		}
+	}
+	for _, tc := range []struct {
+		name, current string
+		broken        []string
+		status        session.Status
+		lastError     string
+		started       []string
+		rejected      []string
+	}{
+		{name: "installed version works", current: "2.0.0", status: session.Ready, started: []string{"2.0.0"}},
+		{
+			name: "installed version fails", current: "2.0.0", broken: []string{"2.0.0"}, status: session.Ready, started: []string{"2.0.0", ""},
+			rejected: []string{"opencode 2.0.0: The harness could not start: version 2.0.0 is broken"},
+		},
+		{
+			name: "every version fails", current: "2.0.0", broken: []string{"2.0.0", ""}, status: session.Failed, started: []string{"2.0.0", ""},
+			lastError: "The harness could not start: version 2.0.0 is broken",
+		},
+		{name: "bundled version fails", broken: []string{""}, status: session.Failed, started: []string{""}, lastError: "The harness could not start: version  is broken"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rt, v := &fakeRuntime{script: fails(tc.broken...)}, &versions{current: tc.current}
+			m, _, projectID := setupWith(t, rt, func(o *session.Options) { o.Versions = v })
+			got := settled(t, m, create(t, m, projectID).ID)
+			if got.Status != tc.status || got.LastError != tc.lastError {
+				t.Errorf("session = %s %q, want %s %q", got.Status, got.LastError, tc.status, tc.lastError)
+			}
+			m.Close()
+			var started []string
+			for _, req := range rt.requests {
+				started = append(started, req.HarnessVersion)
+			}
+			if !slices.Equal(started, tc.started) || !slices.Equal(v.rejected, tc.rejected) || v.leases != 0 {
+				t.Errorf("started %q, rejected %q with %d leases left; want %q, %q", started, v.rejected, v.leases, tc.started, tc.rejected)
+			}
+		})
+	}
+}
+
+// TestHarnessVersionConversation checks that an installed version that cannot
+// load a conversation is switched back only when the version before it can.
+func TestHarnessVersionConversation(t *testing.T) {
+	for name, readable := range map[string]bool{"older version loads it": true, "damaged": false} {
+		t.Run(name, func(t *testing.T) {
+			started := false
+			rt := &fakeRuntime{script: func(req protocol.StartRequest, out *json.Encoder) (int, error) {
+				if !started {
+					started = true
+					return ready(req, out)
+				}
+				if req.KeepConversation {
+					_ = out.Encode(protocol.Event{Type: protocol.EventError, Error: "load the conversation: unknown format"})
+					return 1, nil
+				}
+				_ = out.Encode(protocol.Event{Type: protocol.EventReady, Harness: "OpenCode 2.4.5", HarnessSession: "ses_1", Resumed: readable})
+				return 0, nil
+			}}
+			v := &versions{}
+			m, _, projectID := setupWith(t, rt, func(o *session.Options) { o.Versions = v })
+			s := settled(t, m, create(t, m, projectID).ID)
+			v.mu.Lock()
+			v.current = "2.0.0"
+			v.mu.Unlock()
+			if err := m.Send(t.Context(), s.ID, "Hello"); err != nil {
+				t.Fatal(err)
+			}
+			idle(t, m, s.ID)
+			m.Close()
+			if len(rt.requests) != 3 || !rt.requests[1].KeepConversation || rt.requests[2].KeepConversation {
+				t.Errorf("started %+v", rt.requests)
+			}
+			if (len(v.rejected) == 1) != readable {
+				t.Errorf("rejected %q", v.rejected)
+			}
+		})
+	}
+}
+
+func TestCheckRequest(t *testing.T) {
+	for _, kind := range session.HarnessKinds {
+		req, err := session.CheckRequest(kind)
+		if err != nil || req.Harness != kind || req.Agent == "" || req.Key == "" || len(req.Config) == 0 {
+			t.Errorf("CheckRequest(%s) = %+v, %v", kind, req, err)
+		}
+	}
+}

@@ -1,4 +1,4 @@
-FROM ghcr.io/anomalyco/opencode:2.4.5@sha256:43f16071bfdb76c734c30d9b93d56cbfd6702846f821ac28ada5d2dc386ba15a AS opencode
+FROM ghcr.io/anomalyco/opencode:2.6.7@sha256:4904d08514cf5013bff093dbeafdd683bfb0ab32ac491aa68346b27516db2da0 AS opencode
 USER root
 # Keep the pinned Alpine binary and its musl libraries together on Ubuntu.
 # Do not patchelf the binary: OpenCode is a compiled Bun executable whose
@@ -13,8 +13,9 @@ FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66f
 WORKDIR /opt/mobius/codex-acp
 COPY infra/docker/sandbox/codex/package.json infra/docker/sandbox/codex/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
-    && install -d /opt/mobius/node/bin \
-    && cp /usr/local/bin/node /opt/mobius/node/bin/node
+    && install -d /opt/mobius/node/bin /opt/mobius/node/lib/node_modules \
+    && cp /usr/local/bin/node /opt/mobius/node/bin/node \
+    && cp -R /usr/local/lib/node_modules/npm /opt/mobius/node/lib/node_modules/npm
 
 # Install the Claude Code ACP adapter from its lock file, for the target
 # platform: npm keeps only the Claude CLI binary for the image's architecture.
@@ -103,8 +104,8 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     && git config --system pull.ff only
 COPY --from=build /mobius-runner /mobius-runner
 COPY --from=opencode /opt/mobius/opencode /opt/mobius/opencode
-# Node stays off PATH: it runs only the Codex and Claude Code adapters, so
-# projects keep their own toolchains.
+# Node stays off PATH: it runs only the Codex and Claude Code adapters, and
+# npm to install newer ones, so projects keep their own toolchains.
 COPY --from=codex /opt/mobius/node /opt/mobius/node
 COPY --from=codex /opt/mobius/codex-acp /opt/mobius/codex-acp
 COPY --from=claude /opt/mobius/claude-acp /opt/mobius/claude-acp
@@ -133,6 +134,9 @@ EXPOSE 8081
 # Mobius runs a project's own sandbox image only when it carries this label,
 # which images built FROM this one inherit.
 LABEL mobius.sandbox.base="v1"
+# The harness versions this image bundles, which must match
+# server/internal/modules/harness/catalog.json. make harness-catalog updates both.
+LABEL mobius.sandbox.harnesses="opencode=2.6.7,codex=2.18.0,claude=0.120.1"
 USER mobius
 WORKDIR /workspace
 RUN opencode --version && codex-acp --version && codex --version && claude-acp --version && claude --version && /opt/mobius/browser/chromium --version && /opt/mobius/openvscode-server/bin/openvscode-server --version && mise --version

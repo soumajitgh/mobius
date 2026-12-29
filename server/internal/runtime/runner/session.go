@@ -269,7 +269,7 @@ func openHarness(ctx context.Context, req protocol.StartRequest, hooks harnessHo
 	}
 	cleanup = append(cleanup, process.stop)
 
-	sessionID, resumed, err := openHarnessSession(ctx, process.conn, paths, mcpServers)
+	sessionID, resumed, err := openHarnessSession(ctx, process.conn, paths, mcpServers, req.KeepConversation)
 	if err != nil {
 		return nil, err
 	}
@@ -295,7 +295,7 @@ func openHarness(ctx context.Context, req protocol.StartRequest, hooks harnessHo
 
 // openHarnessSession resumes the session's harness conversation, or starts a
 // new one when there is none or it cannot be loaded.
-func openHarnessSession(ctx context.Context, conn *acp.Connection, paths sessionPaths, mcpServers []any) (string, bool, error) {
+func openHarnessSession(ctx context.Context, conn *acp.Connection, paths sessionPaths, mcpServers []any, keep bool) (string, bool, error) {
 	if saved, err := os.ReadFile(paths.harnessID()); err == nil && len(saved) > 0 {
 		id := strings.TrimSpace(string(saved))
 		_, err := acp.SendRequest[json.RawMessage](conn, ctx, acp.AgentMethodSessionLoad, map[string]any{
@@ -306,6 +306,9 @@ func openHarnessSession(ctx context.Context, conn *acp.Connection, paths session
 		}
 		if ctx.Err() != nil {
 			return "", false, ctx.Err()
+		}
+		if keep {
+			return "", false, fmt.Errorf("load the conversation: %w", describe(err))
 		}
 	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", false, err

@@ -39,6 +39,8 @@ type host struct {
 	projectID string
 	// launch is what the harness runs now. Guarded by Manager.mu.
 	launch protocol.StartRequest
+	// release ends the use of the harness version the host runs.
+	release func()
 	// idle stops the host after hostIdle without a turn. Guarded by Manager.mu.
 	idle *time.Timer
 
@@ -144,10 +146,6 @@ func (h *host) stop() {
 func (m *Manager) startHost(ctx context.Context, s Session, launch protocol.StartRequest) (*host, protocol.Event, string) {
 	launch.Session = s.ID
 	m.attachSecrets(ctx, s, &launch)
-	line, err := json.Marshal(launch)
-	if err != nil {
-		return nil, protocol.Event{}, "The session could not be prepared."
-	}
 	if problem := m.prepareWorkspace(ctx, s); problem != "" {
 		return nil, protocol.Event{}, problem
 	}
@@ -160,11 +158,49 @@ func (m *Manager) startHost(ctx context.Context, s Session, launch protocol.Star
 	if problem := m.runSetupScript(ctx, s); problem != "" {
 		return nil, protocol.Event{}, problem
 	}
+	version, release := m.versions.Acquire(launch.Harness)
+	launch.HarnessVersion = version
+	// A version the server installed must not replace a conversation that the
+	// version before it can still load.
+	launch.KeepConversation = version != ""
+	h, ready, problem, faulty := m.launchHost(ctx, s, launch, release)
+	if !faulty {
+		return h, ready, problem
+	}
+	previous, release, ok := m.versions.Fallback(launch.Harness, version)
+	if !ok {
+		return h, ready, problem
+	}
+	launch.HarnessVersion, launch.KeepConversation = previous, false
+	h, ready, again, _ := m.launchHost(ctx, s, launch, release)
+	if again != "" {
+		// Both versions fail, so the version is not the cause.
+		return nil, protocol.Event{}, problem
+	}
+	if s.HarnessSessionID != "" && !ready.Resumed {
+		// Neither version can load this conversation, so it is what is broken.
+		return h, ready, ""
+	}
+	if err := m.versions.Reject(ctx, launch.Harness, version, problem); err != nil {
+		m.logger.Errorw("switch back harness version", "session", s.ID, "harness", launch.Harness, "version", version, "error", err)
+	}
+	return h, ready, ""
+}
+
+// launchHost starts one harness version in the session's running container. It
+// calls release when the host ends. faulty reports a problem that another
+// version of the harness may not have.
+func (m *Manager) launchHost(ctx context.Context, s Session, launch protocol.StartRequest, release func()) (_ *host, _ protocol.Event, problem string, faulty bool) {
+	line, err := json.Marshal(launch)
+	if err != nil {
+		release()
+		return nil, protocol.Event{}, "The session could not be prepared.", false
+	}
 	hostCtx, kill := context.WithCancel(m.ctx)
 	stdin, stdinW := io.Pipe()
 	stdout, stdoutW := io.Pipe()
 	h := &host{
-		projectID: s.ProjectID, launch: launch, stdin: stdinW, kill: kill, done: make(chan struct{}),
+		projectID: s.ProjectID, launch: launch, stdin: stdinW, kill: kill, release: release, done: make(chan struct{}),
 		onCommands: func(cmds []protocol.AvailableCommand) { m.noteCommands(s.ID, cmds) },
 		onBrowser:  func(running bool) { m.noteBrowser(s.ID, running) },
 	}
@@ -222,18 +258,20 @@ func (m *Manager) startHost(ctx context.Context, s Session, launch protocol.Star
 		// The host stops the browser when it exits.
 		m.noteBrowser(s.ID, false)
 		kill()
+		h.release()
 		close(h.done)
 	}()
 
 	select {
 	case e := <-ready:
-		return h, e, ""
+		return h, e, "", false
 	case <-h.done:
-		return nil, protocol.Event{}, m.hostProblem(ctx, s, h.exit, "start")
+		faulty = h.exit.err == nil && ctx.Err() == nil && m.ctx.Err() == nil
+		return nil, protocol.Event{}, m.hostProblem(ctx, s, h.exit, "start"), faulty
 	case <-ctx.Done():
 		kill()
 		<-h.done
-		return nil, protocol.Event{}, m.hostProblem(ctx, s, h.exit, "start")
+		return nil, protocol.Event{}, m.hostProblem(ctx, s, h.exit, "start"), false
 	}
 }
 

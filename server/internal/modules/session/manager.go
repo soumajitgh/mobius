@@ -54,6 +54,25 @@ type GitCredentials interface {
 	RepositoryAuth(ctx context.Context, owner uuid.UUID, remote string) (*gitprovider.HTTPAuth, error)
 }
 
+// HarnessVersions chooses the harness versions sessions run. A version is empty
+// when it is the one the sandbox image bundles, and stays installed until its
+// release is called.
+type HarnessVersions interface {
+	// Acquire returns the version to start a harness with.
+	Acquire(kind string) (version string, release func())
+	// Fallback returns the version to try after failed did not start, if any.
+	Fallback(kind, failed string) (version string, release func(), ok bool)
+	// Reject stops using failed, after the version from Fallback started.
+	Reject(ctx context.Context, kind, failed, reason string) error
+}
+
+// bundledVersions runs the harness versions in the sandbox image.
+type bundledVersions struct{}
+
+func (bundledVersions) Acquire(string) (string, func())                      { return "", func() {} }
+func (bundledVersions) Fallback(string, string) (string, func(), bool)       { return "", nil, false }
+func (bundledVersions) Reject(context.Context, string, string, string) error { return nil }
+
 type Options struct {
 	TaskHost *TaskHost
 	Runtime  Runtime
@@ -73,6 +92,9 @@ type Options struct {
 	// Harnesses builds harness launches from profiles, by harness kind; nil
 	// means the built-in Harnesses.
 	Harnesses map[string]Harness
+	// Versions chooses the harness versions sessions run; nil means the ones
+	// in the sandbox image.
+	Versions HarnessVersions
 	// Notifier, if set, hears when sessions need their owner or finish.
 	Notifier Notifier
 	// TitleGenerator, if set, names a session from its first user message.
@@ -103,6 +125,7 @@ type Manager struct {
 	secrets     *secretstore.Registry
 	profiles    llm.ProfileResolver
 	harnesses   map[string]Harness
+	versions    HarnessVersions
 	notifier    Notifier
 	namer       TitleGenerator
 	prDrafter   PRDraftGenerator
@@ -163,6 +186,9 @@ func New(ctx context.Context, db *gorm.DB, opts Options) (*Manager, error) {
 	if opts.Harnesses == nil {
 		opts.Harnesses = Harnesses()
 	}
+	if opts.Versions == nil {
+		opts.Versions = bundledVersions{}
+	}
 	if err := db.WithContext(ctx).
 		Model(&sessionRecord{}).
 		Where("status = ?", string(Starting)).
@@ -175,7 +201,7 @@ func New(ctx context.Context, db *gorm.DB, opts Options) (*Manager, error) {
 	}
 	base, stop := context.WithCancel(context.WithoutCancel(ctx))
 	m := &Manager{
-		db: db, runtime: opts.Runtime, workspace: opts.Workspace, projects: opts.Projects, git: opts.Git, gitIdentity: opts.GitIdentity, secrets: opts.Secrets, profiles: opts.Profiles, harnesses: opts.Harnesses, notifier: opts.Notifier, namer: opts.TitleGenerator, prDrafter: opts.PRDraftGenerator, logger: opts.Logger,
+		db: db, runtime: opts.Runtime, workspace: opts.Workspace, projects: opts.Projects, git: opts.Git, gitIdentity: opts.GitIdentity, secrets: opts.Secrets, profiles: opts.Profiles, harnesses: opts.Harnesses, versions: opts.Versions, notifier: opts.Notifier, namer: opts.TitleGenerator, prDrafter: opts.PRDraftGenerator, logger: opts.Logger,
 		ctx: base, stop: stop, starts: map[string]chan struct{}{}, turns: map[string]*turn{},
 		hosts: map[string]*host{}, switching: map[string]bool{}, termGrace: opts.TerminalGrace,
 		browsers: map[string]bool{}, browserHubs: map[string]*browserHub{}, browserGrace: opts.BrowserViewGrace,

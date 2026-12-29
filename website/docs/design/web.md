@@ -46,4 +46,6 @@ Keep **Settings** at the bottom. Collapse the sidebar to hide both lists. On nar
 
 On `/web/settings`, place a vertical navigation menu to the left of the settings groups. On narrow screens, place the links above the groups. Use coral for **Account**, lime for **Connections** and red for **Danger zone**. Mark the selected link with an inset bar and keep the labels visible. Each group is a `settings-list` container with one setting per row: its name and description on the left, and its control, or a summary and a link to its page, on the right. The Account row shows the saved name and sign-in email. **Edit account** opens a dialog for the display name and Git author settings. Keep the email read-only and reopen the dialog on validation errors.
 
+On the LLM configuration page, list harness versions as `item-row` rows under the default harness: the version in a badge, then one line of details. Put every action in the row's menu. While a harness updates, show an **Updating…** badge and hide its menu. Show why an update failed in the row, in the destructive color, and keep the version that runs visible beside it.
+
 Run `make -C server web-build` after changing the stylesheet. Check the sign-in form, the expanded and collapsed sidebar and the navigation on a narrow screen.

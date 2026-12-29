@@ -12,6 +12,7 @@ type DataDir struct {
 	llmStorePath string
 	projectsPath string
 	claudePath   string
+	harnessPath  string
 }
 
 // NewDataDir resolves the store paths under root without creating anything on disk.
@@ -24,6 +25,7 @@ func NewDataDir(root string) (DataDir, error) {
 		llmStorePath: filepath.Join(root, "credentials", "providers.json"),
 		projectsPath: filepath.Join(root, "projects"),
 		claudePath:   filepath.Join(root, "credentials", "claude"),
+		harnessPath:  filepath.Join(root, "harnesses"),
 	}, nil
 }
 
@@ -51,3 +53,7 @@ func (d DataDir) ProjectsPath() string { return d.projectsPath }
 // ClaudeLoginsPath returns the directory where the Claude Code CLI keeps the
 // sign-in of each Claude subscription connection.
 func (d DataDir) ClaudeLoginsPath() string { return d.claudePath }
+
+// HarnessesPath returns the directory of the harness versions the server
+// installs. It can be deleted: sessions then run the versions in the image.
+func (d DataDir) HarnessesPath() string { return d.harnessPath }

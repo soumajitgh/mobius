@@ -64,6 +64,12 @@ type StartRequest struct {
 	// Harness selects the harness adapter: "opencode", "codex" or "claude".
 	// Empty means OpenCode.
 	Harness string `json:"harness,omitempty"`
+	// HarnessVersion is the version installed under HarnessRoot to start.
+	// Empty means the one the image bundles.
+	HarnessVersion string `json:"harness_version,omitempty"`
+	// KeepConversation fails the start when the harness cannot load the
+	// session's saved conversation, instead of starting an empty one.
+	KeepConversation bool `json:"keep_conversation,omitempty"`
 	// Model is the harness's model ID, such as "anthropic/claude-sonnet-5-5"
 	// for OpenCode or "gpt-5.5" for Codex.
 	Model string `json:"model"`
