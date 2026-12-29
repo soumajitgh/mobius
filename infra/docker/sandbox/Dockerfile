@@ -24,6 +24,28 @@ WORKDIR /opt/mobius/claude-acp
 COPY infra/docker/sandbox/claude/package.json infra/docker/sandbox/claude/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
+# Download the pinned Antigravity CLI for the target architecture and verify its
+# SHA-256 digest. make harness-catalog updates the version and both digests.
+FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS antigravity
+ARG TARGETARCH
+ARG ANTIGRAVITY_VERSION=1.6.4
+ARG ANTIGRAVITY_SHA256_X64=67034c90fbd89a50bf474a1031c2aef8a4af9233ee9bab085a103636cd417ff0
+ARG ANTIGRAVITY_SHA256_ARM64=eeade1b2b4f13bb950c1eceea202ba3ed3476ddc09a356ee442c711293361564
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    ca-certificates curl tar gzip \
+    && rm -rf /var/lib/apt/lists/* \
+    && case "$TARGETARCH" in \
+        amd64) arch="x64"; sha="$ANTIGRAVITY_SHA256_X64" ;; \
+        arm64) arch="arm64"; sha="$ANTIGRAVITY_SHA256_ARM64" ;; \
+        *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL "https://github.com/google-antigravity/antigravity-cli/releases/download/${ANTIGRAVITY_VERSION}/agy_cli_linux_${arch}.tar.gz" -o /tmp/antigravity.tar.gz \
+    && echo "${sha}  /tmp/antigravity.tar.gz" | sha256sum -c - \
+    && install -d /opt/mobius/antigravity \
+    && tar -xzf /tmp/antigravity.tar.gz --no-same-owner -C /opt/mobius/antigravity antigravity \
+    && chmod 0755 /opt/mobius/antigravity/antigravity \
+    && rm -f /tmp/antigravity.tar.gz
+
 # Install Playwright MCP, the harness's browser tools, from its lock file, and
 # the headless Chromium build that Playwright release pins, for the target
 # platform. Drop the ffmpeg Playwright adds for video recording, which Mobius
@@ -109,6 +131,7 @@ COPY --from=opencode /opt/mobius/opencode /opt/mobius/opencode
 COPY --from=codex /opt/mobius/node /opt/mobius/node
 COPY --from=codex /opt/mobius/codex-acp /opt/mobius/codex-acp
 COPY --from=claude /opt/mobius/claude-acp /opt/mobius/claude-acp
+COPY --from=antigravity /opt/mobius/antigravity /opt/mobius/antigravity
 COPY --from=browser /opt/mobius/browser /opt/mobius/browser
 COPY --from=editor /opt/mobius/openvscode-server /opt/mobius/openvscode-server
 COPY --from=mise /usr/local/bin/mise /usr/local/bin/mise
@@ -119,6 +142,7 @@ RUN set -- /opt/mobius/opencode/ld-musl-*.so.1 \
     && ln -s "$1" "/lib/$loader" \
     && echo /opt/mobius/opencode > "/etc/${loader%.so.1}.path" \
     && ln -s /opt/mobius/opencode/opencode /usr/local/bin/opencode \
+    && ln -s /opt/mobius/antigravity/antigravity /usr/local/bin/antigravity \
     && printf '%s\n' '#!/bin/sh' 'exec /opt/mobius/node/bin/node /opt/mobius/codex-acp/node_modules/@agentclientprotocol/codex-acp/dist/index.js "$@"' > /usr/local/bin/codex-acp \
     && chmod 0755 /usr/local/bin/codex-acp \
     && printf '%s\n' '#!/bin/sh' 'exec /opt/mobius/node/bin/node /opt/mobius/codex-acp/node_modules/@openai/codex/bin/codex.js "$@"' > /usr/local/bin/codex \
@@ -136,10 +160,10 @@ EXPOSE 8081
 LABEL mobius.sandbox.base="v1"
 # The harness versions this image bundles, which must match
 # server/internal/modules/harness/catalog.json. make harness-catalog updates both.
-LABEL mobius.sandbox.harnesses="opencode=2.6.7,codex=2.18.0,claude=0.120.1"
+LABEL mobius.sandbox.harnesses="opencode=2.6.7,codex=2.18.0,claude=0.120.1,antigravity=1.6.4"
 USER mobius
 WORKDIR /workspace
-RUN opencode --version && codex-acp --version && codex --version && claude-acp --version && claude --version && /opt/mobius/browser/chromium --version && /opt/mobius/openvscode-server/bin/openvscode-server --version && mise --version
+RUN opencode --version && codex-acp --version && codex --version && claude-acp --version && claude --version && AGY_CLI_DISABLE_AUTO_UPDATE=true HOME=/tmp/antigravity-check antigravity --version && rm -rf /tmp/antigravity-check && /opt/mobius/browser/chromium --version && /opt/mobius/openvscode-server/bin/openvscode-server --version && mise --version
 ENTRYPOINT ["/mobius-runner"]
 
 HEALTHCHECK --interval=10s --timeout=3s CMD ["/mobius-runner","healthcheck"]

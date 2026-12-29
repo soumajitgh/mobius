@@ -35,9 +35,10 @@ const (
 
 // Harnesses the runner can start.
 const (
-	HarnessOpenCode = "opencode"
-	HarnessCodex    = "codex"
-	HarnessClaude   = "claude"
+	HarnessOpenCode    = "opencode"
+	HarnessCodex       = "codex"
+	HarnessClaude      = "claude"
+	HarnessAntigravity = "antigravity"
 )
 
 // GitIdentity configures the Git author and committer identity inside the
@@ -61,8 +62,8 @@ type GitAuth struct {
 type StartRequest struct {
 	// Session is the Mobius session ID, a canonical UUID.
 	Session string `json:"session"`
-	// Harness selects the harness adapter: "opencode", "codex" or "claude".
-	// Empty means OpenCode.
+	// Harness selects the harness adapter: "opencode", "codex", "claude" or
+	// "antigravity". Empty means OpenCode.
 	Harness string `json:"harness,omitempty"`
 	// HarnessVersion is the version installed under HarnessRoot to start.
 	// Empty means the one the image bundles.

@@ -198,8 +198,8 @@ func (m *Lifecycle) ownedContainers(ctx context.Context) ([]docker.Container, er
 		return nil, err
 	}
 	roots := []string{root}
-	for _, extra := range []string{m.logins.Root, m.harnesses} {
-		// The sign-in directory does not exist before the first sign-in.
+	for _, extra := range append(slices.Clone(m.logins.Roots), m.harnesses) {
+		// A sign-in directory does not exist before the first sign-in.
 		if dir, err := filepath.EvalSymlinks(extra); extra != "" && err == nil {
 			roots = append(roots, dir)
 		}

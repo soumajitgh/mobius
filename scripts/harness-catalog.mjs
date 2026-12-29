@@ -39,8 +39,16 @@ async function releases(source) {
   }
   const docs = await get(`https://api.github.com/repos/${source.repository}/releases?per_page=100`)
   return docs
-    .filter((doc) => !doc.draft && !doc.prerelease && /^v\d+\.\d+\.\d+$/.test(doc.tag_name))
-    .map((doc) => ({ version: doc.tag_name.slice(1), published: new Date(doc.published_at) }))
+    .filter((doc) => !doc.draft && !doc.prerelease && /^v?\d+\.\d+\.\d+$/.test(doc.tag_name))
+    .map((doc) => ({
+      version: doc.tag_name.replace(/^v/, ''),
+      published: new Date(doc.published_at),
+      // The SHA-256 digest of the archive for each architecture.
+      digests: Object.fromEntries(['x64', 'arm64'].map((arch) => {
+        const asset = doc.assets.find(({ name }) => name === source.asset.replaceAll('{arch}', arch))
+        return [arch, /^sha256:([0-9a-f]{64})$/.exec(asset?.digest ?? '')?.[1]]
+      })),
+    }))
 }
 
 function replace(text, pattern, value) {
@@ -52,8 +60,11 @@ const catalog = JSON.parse(readFileSync(catalogPath, 'utf8'))
 let dockerfile = readFileSync(dockerfilePath, 'utf8')
 const changes = []
 for (const [kind, entry] of Object.entries(catalog)) {
+  // The Dockerfile downloads the archive of a harness that has no image.
+  const archive = new RegExp(`^ARG ${kind.toUpperCase()}_VERSION=`, 'm').test(dockerfile)
   const newest = (await releases(entry.source))
     .filter(({ version, published }) => published <= cutoff && !entry.blocked.includes(version))
+    .filter(({ digests }) => !archive || (digests.x64 && digests.arm64))
     .sort((a, b) => compare(b.version, a.version))[0]
   // A blocked bundled version is replaced even by an older one.
   if (!newest || (compare(newest.version, entry.bundled) <= 0 && !entry.blocked.includes(entry.bundled))) continue
@@ -66,6 +77,12 @@ for (const [kind, entry] of Object.entries(catalog)) {
         `--before=${cutoff.toISOString()}`, `${entry.source.package}@${newest.version}`],
       { cwd: join(image, kind), stdio: ['ignore', 'ignore', 'inherit'] },
     )
+  } else if (archive) {
+    const args = { VERSION: newest.version, SHA256_X64: newest.digests.x64, SHA256_ARM64: newest.digests.arm64 }
+    for (const [name, value] of Object.entries(args)) {
+      const arg = `ARG ${kind.toUpperCase()}_${name}=`
+      dockerfile = replace(dockerfile, new RegExp(`^${arg}\\S+$`, 'm'), arg + value)
+    }
   } else {
     const reference = `ghcr.io/${entry.source.repository}:${newest.version}`
     const digest = execFileSync('docker', ['buildx', 'imagetools', 'inspect', reference, '--format', '{{.Manifest.Digest}}'], { encoding: 'utf8' }).trim()

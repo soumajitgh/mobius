@@ -35,6 +35,11 @@ export const harnessOptions: Record<
     detail:
       "Anthropic API key, default temperature and output limit. Can ask before commands and edits.",
   },
+  antigravity: {
+    label: "Antigravity",
+    detail:
+      "Antigravity subscription or Gemini API key, default temperature and output limit. Can ask before it acts.",
+  },
 };
 
 export function useAgentCredentials() {

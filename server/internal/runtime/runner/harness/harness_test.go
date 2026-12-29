@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -144,6 +145,78 @@ func TestClaudeLaunch(t *testing.T) {
 	if _, err := os.Stat(transcript); err != nil {
 		t.Fatalf("cleanup removed conversation transcript: %v", err)
 	}
+}
+
+func TestAntigravityLaunch(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	state := filepath.Join(home, ".gemini", "antigravity-cli")
+	req := protocol.StartRequest{
+		Harness: protocol.HarnessAntigravity, Model: "gemini-4-neon", Agent: "default",
+		Config: []byte(`{"instructions":"Stay in /workspace.","thinking":"high","skip_permissions":true}`), Key: "example-key",
+		Secrets: map[string]string{"GITHUB_TOKEN": "ghp_test", "GEMINI_API_KEY": "other", "AGY_CLI_DISABLE_AUTO_UPDATE": "false"},
+	}
+	adapter, err := For(protocol.HarnessAntigravity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch := func(req protocol.StartRequest) ([]string, map[string][]string, Session) {
+		t.Helper()
+		argv, env, err := adapter.Launch(req, home, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string][]string{}
+		for _, entry := range env {
+			k, v, _ := strings.Cut(entry, "=")
+			got[k] = append(got[k], v)
+		}
+		session, err := SessionFor(adapter, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return argv, got, session
+	}
+
+	argv, env, session := launch(req)
+	if !slices.Equal(argv, []string{"/usr/local/bin/antigravity", "acp", "--disable-telemetry", "--dangerously-skip-permissions"}) {
+		t.Errorf("argv = %v", argv)
+	}
+	for k, want := range map[string]string{"HOME": home, "GEMINI_API_KEY": "example-key", "AGY_CLI_DISABLE_AUTO_UPDATE": "true", "GITHUB_TOKEN": "ghp_test"} {
+		if !slices.Equal(env[k], []string{want}) {
+			t.Errorf("%s = %q, want [%q]", k, env[k], want)
+		}
+	}
+	if session.AuthMethod != "gemini-api-key" || session.Thinking != "high" || session.AuthError != nil {
+		t.Errorf("session = %+v", session)
+	}
+
+	// With a sign-in, no key reaches the CLI, not even a saved secret.
+	req.Key, req.Login, req.Config = "", "personal", []byte(`{}`)
+	argv, env, session = launch(req)
+	if slices.Contains(argv, "--dangerously-skip-permissions") || env["GEMINI_API_KEY"] != nil {
+		t.Errorf("argv = %v, key = %q", argv, env["GEMINI_API_KEY"])
+	}
+	if session.AuthMethod != "oauth-personal" || session.AuthError == nil {
+		t.Errorf("session = %+v", session)
+	}
+	for _, name := range protocol.AntigravityLoginFiles() {
+		if target, err := os.Readlink(filepath.Join(state, name)); err != nil || target != filepath.Join(protocol.LoginPath, name) {
+			t.Errorf("%s links to %q, %v", name, target, err)
+		}
+	}
+
+	// Cleanup removes a token the CLI refreshed in place of the link, and keeps
+	// the conversations.
+	token := filepath.Join(state, protocol.AntigravityLoginFiles()[0])
+	conversations := filepath.Join(state, "conversations")
+	if err := errors.Join(os.Remove(token), os.WriteFile(token, []byte("refreshed"), 0o600), os.Mkdir(conversations, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	adapter.Cleanup(home)
+	if entries, err := os.ReadDir(state); err != nil || len(entries) != 1 || entries[0].Name() != "conversations" {
+		t.Errorf("state after cleanup = %v, %v", entries, err)
+	}
+	launch(req) // The next start links the sign-in again.
 }
 
 func TestForUnknown(t *testing.T) {

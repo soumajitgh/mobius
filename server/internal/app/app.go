@@ -14,6 +14,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/integrations/llm"
 	"github.com/soumajitgh/mobius/server/internal/integrations/llm/filestore"
 	"github.com/soumajitgh/mobius/server/internal/integrations/llm/providers"
+	"github.com/soumajitgh/mobius/server/internal/integrations/llm/providers/antigravity"
 	"github.com/soumajitgh/mobius/server/internal/integrations/llm/providers/chatgpt"
 	"github.com/soumajitgh/mobius/server/internal/integrations/llm/providers/claude"
 	"github.com/soumajitgh/mobius/server/internal/integrations/llm/sessionagent"
@@ -121,9 +122,13 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 		return err
 	}
 	claudeCLI := claude.New(cfg.DataDir.ClaudeLoginsPath(), sandboxes)
-	llmService.Claude = claudeCLI
+	antigravityCLI := antigravity.New(cfg.DataDir.AntigravityLoginsPath(), sandboxes)
+	llmService.CLIs = map[string]llm.CLILogin{llm.ProviderClaude: claudeCLI, llm.ProviderAntigravity: antigravityCLI}
 	sandboxes.UseHarnesses(cfg.DataDir.HarnessesPath())
-	sandboxes.UseLogins(sandbox.Logins{Root: cfg.DataDir.ClaudeLoginsPath(), ForProfile: llmService.ProfileLogin})
+	sandboxes.UseLogins(sandbox.Logins{
+		Roots:      []string{cfg.DataDir.ClaudeLoginsPath(), cfg.DataDir.AntigravityLoginsPath()},
+		ForProfile: llmService.ProfileLogin,
+	})
 	// Stop every running session container owned by this server on shutdown,
 	// after sessions.Close finishes active turns and before engine.Close.
 	defer func() {
@@ -145,10 +150,14 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if err != nil {
 		return fmt.Errorf("initialize harness versions: %w", err)
 	}
-	claudeCLI.Program = func() (string, func()) {
-		version, release := harnesses.Acquire(session.HarnessClaude)
-		return protocol.HarnessBinary(session.HarnessClaude, version, "claude"), release
+	program := func(kind, name string) func() (string, func()) {
+		return func() (string, func()) {
+			version, release := harnesses.Acquire(kind)
+			return protocol.HarnessBinary(kind, version, name), release
+		}
 	}
+	claudeCLI.Program = program(session.HarnessClaude, "claude")
+	antigravityCLI.Program = program(session.HarnessAntigravity, "antigravity")
 	projectServices.Harnesses = harnesses
 	devices := push.NewDevices(db.DB)
 	var notifier session.Notifier

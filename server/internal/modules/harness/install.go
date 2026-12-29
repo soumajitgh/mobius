@@ -55,6 +55,9 @@ var programs = map[string]string{
 	protocol.HarnessOpenCode: `tar -xzf /tmp/harness.tar.gz --no-same-owner -C "$1/bin" opencode
 chmod 0755 "$1/bin/opencode"
 `,
+	protocol.HarnessAntigravity: `tar -xzf /tmp/harness.tar.gz --no-same-owner -C "$1/bin" antigravity
+chmod 0755 "$1/bin/antigravity"
+`,
 	protocol.HarnessCodex: `wrap "$1" "$2" codex-acp codex-acp
 wrap "$1" "$2" codex codex
 `,

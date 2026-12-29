@@ -33,8 +33,9 @@ type APIKeyInput struct {
 type Service struct {
 	// ClearSessionModel detaches a removed model from sessions owned by this account.
 	ClearSessionModel func(context.Context, uuid.UUID, string) error
-	// Claude signs in to Claude subscriptions; nil makes them unavailable.
-	Claude    ClaudeCLI
+	// CLIs signs in to subscriptions, by provider; a provider without one is
+	// unavailable.
+	CLIs      map[string]CLILogin
 	catalogs  sync.Map // modelCacheKey -> *modelCacheEntry
 	store     Store
 	validator APIKeyValidator
@@ -83,12 +84,16 @@ func (s *Service) ListConnections(ctx context.Context, owner uuid.UUID) ([]Conne
 }
 
 func (s *Service) DeleteConnection(ctx context.Context, owner uuid.UUID, id string) error {
+	connection, err := s.store.GetConnection(ctx, owner, id)
+	if err != nil {
+		return err
+	}
 	if err := s.store.DeleteConnection(ctx, owner, id); err != nil {
 		return err
 	}
 	s.catalogs.Delete(modelCacheKey{owner, id})
-	if s.Claude != nil {
-		return s.Claude.Remove(owner, id)
+	if cli := s.CLIs[connection.Metadata.Provider]; cli != nil {
+		return cli.Remove(owner, id)
 	}
 	return nil
 }

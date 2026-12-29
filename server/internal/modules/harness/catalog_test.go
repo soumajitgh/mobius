@@ -41,7 +41,10 @@ func TestCatalogMatchesImage(t *testing.T) {
 			t.Errorf("%s bundles the blocked version %s", kind, entry.Bundled)
 		}
 		if entry.Source.Type == sourceGitHub {
-			if !strings.Contains(string(dockerfile), "FROM ghcr.io/"+entry.Source.Repository+":"+entry.Bundled+"@sha256:") {
+			// The image takes a harness from its publisher's image or, when there is
+			// none, from the release archive.
+			archive := "ARG " + strings.ToUpper(kind) + "_VERSION=" + entry.Bundled + "\n"
+			if !strings.Contains(string(dockerfile), "FROM ghcr.io/"+entry.Source.Repository+":"+entry.Bundled+"@sha256:") && !strings.Contains(string(dockerfile), archive) {
 				t.Errorf("the Dockerfile does not build %s from %s", kind, entry.Bundled)
 			}
 			continue

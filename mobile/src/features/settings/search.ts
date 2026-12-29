@@ -30,7 +30,7 @@ export function matchSettings(
     llm:
       Boolean(server) &&
       matches(
-        `llm ai model models profile profiles default provider providers api key keys openai chatgpt anthropic gemini openrouter harness opencode codex claude code thinking agent ${loaded.llm ?? ""}`.toLowerCase(),
+        `llm ai model models profile profiles default provider providers api key keys openai chatgpt anthropic gemini openrouter harness opencode codex claude code antigravity google thinking agent ${loaded.llm ?? ""}`.toLowerCase(),
       ),
     danger:
       Boolean(server) &&

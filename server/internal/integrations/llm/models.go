@@ -15,8 +15,8 @@ func (s *Service) ConnectionModels(ctx context.Context, owner uuid.UUID, id stri
 	}
 	provider := c.Metadata.Provider
 	var models []string
-	if provider == ProviderClaude {
-		models = slices.Clone(claudeModels)
+	if cli, ok := cliProviders[provider]; ok {
+		models = slices.Clone(cli.models)
 	} else if !c.Metadata.Disabled {
 		models, err = s.listModels(ctx, c)
 		models = slices.Clone(models)

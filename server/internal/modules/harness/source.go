@@ -101,8 +101,9 @@ func (r registries) githubReleases(ctx context.Context, repository, asset string
 	}
 	var out []Release
 	for _, doc := range docs {
-		version, tagged := strings.CutPrefix(doc.Tag, "v")
-		if !tagged || doc.Draft || doc.Prerelease || doc.PublishedAt.IsZero() || !stable(version) {
+		// Projects tag a release with or without the "v".
+		version := strings.TrimPrefix(doc.Tag, "v")
+		if doc.Draft || doc.Prerelease || doc.PublishedAt.IsZero() || !stable(version) {
 			continue
 		}
 		for _, a := range doc.Assets {

@@ -112,11 +112,33 @@ func TestClaudeSubscriptionLaunch(t *testing.T) {
 	}
 }
 
+func TestAntigravityLaunch(t *testing.T) {
+	profile := llm.ResolvedProfile{
+		Profile:    llm.Profile{ID: "p", Model: "gemini-4-neon", ConnectionID: "google", Thinking: "xhigh"},
+		Connection: llm.Connection{Metadata: llm.ConnectionMetadata{ID: "google", Provider: llm.ProviderAntigravity, AuthType: llm.AuthCLI}},
+	}
+	for approval, skip := range map[session.Approval]bool{session.ApprovalAuto: true, session.ApprovalAsk: false} {
+		launch, err := session.Antigravity{}.Launch(profile, session.LaunchOptions{Approval: approval})
+		if err != nil || launch.Login != "google" || launch.Key != "" || launch.Agent != "default" {
+			t.Fatalf("launch = %+v, %v", launch, err)
+		}
+		var config protocol.AntigravityConfig
+		if err := json.Unmarshal(launch.Config, &config); err != nil {
+			t.Fatal(err)
+		}
+		if config.SkipPermissions != skip || config.Thinking != "xhigh" || config.Instructions == "" {
+			t.Errorf("%s configuration = %+v", approval, config)
+		}
+	}
+}
+
 func TestHarnessSupport(t *testing.T) {
 	openai := llm.ConnectionMetadata{Provider: "openai", AuthType: llm.AuthAPIKey}
 	anthropic := llm.ConnectionMetadata{Provider: "anthropic", AuthType: llm.AuthAPIKey}
 	chatgpt := llm.ConnectionMetadata{Provider: llm.ProviderChatGPT, AuthType: llm.AuthOAuth}
 	claude := llm.ConnectionMetadata{Provider: llm.ProviderClaude, AuthType: llm.AuthCLI}
+	antigravity := llm.ConnectionMetadata{Provider: llm.ProviderAntigravity, AuthType: llm.AuthCLI}
+	gemini := llm.ConnectionMetadata{Provider: "gemini", AuthType: llm.AuthAPIKey}
 	temperature := 0.2
 	for _, test := range []struct {
 		name       string
@@ -127,6 +149,11 @@ func TestHarnessSupport(t *testing.T) {
 		{"openai", openai, llm.Profile{Model: "gpt-5.5"}, []string{session.HarnessOpenCode, session.HarnessCodex}},
 		{"anthropic", anthropic, llm.Profile{Model: "claude"}, []string{session.HarnessOpenCode, session.HarnessClaude}},
 		{"claude subscription", claude, llm.Profile{Model: "claude"}, []string{session.HarnessClaude}},
+		{"antigravity subscription", antigravity, llm.Profile{Model: "gemini-4-neon"}, []string{session.HarnessAntigravity}},
+		{"antigravity output limit", antigravity, llm.Profile{Model: "gemini-4-neon", MaxOutputTokens: 100}, nil},
+		{"gemini", gemini, llm.Profile{Model: "gemini-3.8-flash"}, []string{session.HarnessOpenCode, session.HarnessAntigravity}},
+		{"gemini model Antigravity lacks", gemini, llm.Profile{Model: "gemini-2.5-pro"}, []string{session.HarnessOpenCode}},
+		{"gemini temperature", gemini, llm.Profile{Model: "gemini-3.8-flash", Temperature: &temperature}, []string{session.HarnessOpenCode}},
 		{"chatgpt", chatgpt, llm.Profile{Model: "gpt-5.5"}, nil},
 		{"openai temperature", openai, llm.Profile{Model: "gpt-5.5", Temperature: &temperature}, []string{session.HarnessOpenCode}},
 		{"openai output limit", openai, llm.Profile{Model: "gpt-5.5", MaxOutputTokens: 100}, []string{session.HarnessOpenCode}},

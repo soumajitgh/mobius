@@ -26,7 +26,7 @@ type HarnessVersions interface {
 const harnessVersionsPath = llmPagePath + "#harness-versions"
 
 // harnessLogos are the logos of the harnesses that have one.
-var harnessLogos = map[string]string{session.HarnessCodex: "openai", session.HarnessClaude: "claude"}
+var harnessLogos = map[string]string{session.HarnessCodex: "openai", session.HarnessClaude: "claude", session.HarnessAntigravity: "antigravity"}
 
 func (a llmAdmin) harnessVersionRoutes(r chi.Router, limit func(http.Handler) http.Handler) {
 	r.Get("/settings/harness/versions", a.pollHarnessVersions)

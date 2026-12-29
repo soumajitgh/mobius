@@ -1112,7 +1112,7 @@ export interface components {
             id: string;
             provider: string;
             /**
-             * @description cli credentials are held by the provider's own command-line tool, such as a Claude subscription, and are connected in the dashboard.
+             * @description cli credentials are held by the provider's own command-line tool, such as a Claude or Antigravity subscription, and are connected in the dashboard.
              * @enum {string}
              */
             auth_type: "api_key" | "oauth" | "cli";
@@ -1261,10 +1261,10 @@ export interface components {
          */
         SessionApproval: "auto" | "ask";
         /**
-         * @description Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key and Claude subscription profiles without a temperature or output limit, and supports both auto and ask approval policies.
+         * @description Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key and Claude subscription profiles without a temperature or output limit, and supports both auto and ask approval policies. antigravity runs only on Antigravity subscription profiles, and on Gemini API key profiles for the models Antigravity offers, without a temperature or output limit, and supports both approval policies.
          * @enum {string}
          */
-        SessionHarness: "opencode" | "codex" | "claude";
+        SessionHarness: "opencode" | "codex" | "claude" | "antigravity";
         Session: {
             /** @description 12-character session ID. */
             id: string;

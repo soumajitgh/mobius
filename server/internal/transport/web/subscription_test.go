@@ -14,19 +14,21 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/modules/session"
 )
 
-type claudeCLI struct {
+// fakeLogin is a provider CLI whose sign-in page is link.
+type fakeLogin struct {
+	link     string
 	mu       sync.Mutex
 	signedIn map[string]bool
 	removed  int
 }
 
-func (c *claudeCLI) SignIn(ctx context.Context, _ uuid.UUID, id string, prompt llm.CodePrompt) error {
-	code, err := prompt(ctx, "https://claude.ai/oauth/authorize?state=example")
+func (c *fakeLogin) SignIn(ctx context.Context, _ uuid.UUID, id string, prompt llm.CodePrompt) error {
+	code, err := prompt(ctx, c.link)
 	if err != nil {
 		return err
 	}
 	if code != "good-code" {
-		return llm.ErrClaudeSignInFailed
+		return llm.ErrCLISignInFailed
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -34,28 +36,68 @@ func (c *claudeCLI) SignIn(ctx context.Context, _ uuid.UUID, id string, prompt l
 	return nil
 }
 
-func (c *claudeCLI) SignOut(_ context.Context, _ uuid.UUID, id string) error {
+func (c *fakeLogin) SignOut(_ context.Context, _ uuid.UUID, id string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.signedIn, id)
 	return nil
 }
 
-func (c *claudeCLI) LoginDir(owner uuid.UUID, id string) (string, error) {
+func (c *fakeLogin) LoginDir(owner uuid.UUID, id string) (string, error) {
 	return filepath.Join("/logins", owner.String(), id), nil
 }
 
-func (c *claudeCLI) Remove(uuid.UUID, string) error {
+func (c *fakeLogin) Remove(uuid.UUID, string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.removed++
 	return nil
 }
 
+func TestAdminAntigravitySubscription(t *testing.T) {
+	f := setup(t, nil)
+	cli := &fakeLogin{link: "https://accounts.google.com/o/oauth2/auth?state=example", signedIn: map[string]bool{}}
+	f.sdk.CLIs = map[string]llm.CLILogin{llm.ProviderAntigravity: cli}
+	const providers = "/web/settings/providers"
+	input := url.Values{"provider": {llm.ProviderAntigravity}, "name": {"Personal"}}
+	expect(t, f.request("GET", providers+"/connect?provider="+llm.ProviderAntigravity, f.first, nil, false), 200, "Continue with Google")
+	start := func(path string, form url.Values) string {
+		t.Helper()
+		location := f.request("POST", path, f.first, form, true).Header().Get("HX-Redirect")
+		f.waitFor(t, location, "https://accounts.google.com/o/oauth2/auth?state=example")
+		return location
+	}
+	path := start(providers+"/connect", input)
+	expect(t, f.request("POST", path+"/code", f.first, url.Values{"code": {"bad-code"}}, false), 303, "")
+	f.waitFor(t, path, "Google did not accept the sign-in.")
+	path = start(providers+"/connect", input)
+	expect(t, f.request("POST", path+"/code", f.first, url.Values{"code": {"good-code"}}, false), 303, "")
+	f.waitFor(t, path, "/web/settings/llm?saved=")
+
+	list, err := f.sdk.ListConnections(t.Context(), f.first.owner)
+	if err != nil || len(list) != 1 || list[0].Provider != llm.ProviderAntigravity || !cli.signedIn[list[0].ID] {
+		t.Fatal(list, err)
+	}
+	profiles, err := session.UsableProfiles(t.Context(), f.sdk, f.first.owner)
+	if err != nil || len(profiles) == 0 {
+		t.Fatal(profiles, err)
+	}
+	for _, p := range profiles {
+		if len(p.Harnesses) != 1 || p.Harnesses[0] != session.HarnessAntigravity {
+			t.Errorf("%s runs on %v", p.Model, p.Harnesses)
+		}
+	}
+	expect(t, f.request("POST", providers+"/"+list[0].ID+"/signout", f.first, nil, false), 303, "")
+	_, err = f.sdk.ResolveProfile(t.Context(), f.first.owner, profiles[0].ID)
+	if signedOut, ok := errors.AsType[llm.SignInRequiredError](err); !ok || signedOut.Name() != "Antigravity" || cli.signedIn[list[0].ID] {
+		t.Fatal("a signed-out subscription still runs sessions", err)
+	}
+}
+
 func TestAdminClaudeSubscription(t *testing.T) {
 	f := setup(t, nil)
-	cli := &claudeCLI{signedIn: map[string]bool{}}
-	f.sdk.Claude = cli
+	cli := &fakeLogin{link: "https://claude.ai/oauth/authorize?state=example", signedIn: map[string]bool{}}
+	f.sdk.CLIs = map[string]llm.CLILogin{llm.ProviderClaude: cli}
 	const settings, providers = "/web/settings/llm", "/web/settings/providers"
 	const connect = providers + "/connect"
 	const peer, origin = "192.0.2.1:1000", "http://127.0.0.1"
@@ -136,7 +178,7 @@ func TestAdminClaudeSubscription(t *testing.T) {
 	expect(t, f.request("POST", providers+"/"+id+"/remove", f.first, nil, false), 409, "")
 	expect(t, f.request("POST", providers+"/"+id+"/signout", f.first, nil, false), 303, "")
 	expect(t, f.request("GET", settings, f.first, nil, false), 200, "Reconnect required")
-	if _, err := f.sdk.ResolveProfile(t.Context(), f.first.owner, profiles[0].ID); !errors.Is(err, llm.ErrClaudeSignInRequired) || login() != "" {
+	if _, err := f.sdk.ResolveProfile(t.Context(), f.first.owner, profiles[0].ID); !errors.Is(err, llm.SignInRequiredError{Provider: llm.ProviderClaude}) || login() != "" {
 		t.Fatal("a signed-out subscription still runs sessions", err)
 	}
 	path = start(providers+"/"+id+"/reconnect", nil)

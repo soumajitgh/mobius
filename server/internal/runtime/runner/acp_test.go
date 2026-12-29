@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	acp "github.com/coder/acp-go-sdk"
+	"github.com/soumajitgh/mobius/server/internal/runtime/runner/harness"
 )
 
 func TestInitializeACP(t *testing.T) {
@@ -67,6 +69,50 @@ func replyToInitialize(agent net.Conn, version int) error {
 	}
 	_, err := fmt.Fprintf(agent, "{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"protocolVersion\":%d,\"agentCapabilities\":{\"promptCapabilities\":{\"image\":true,\"embeddedContext\":true}}}}\n", request.ID, version)
 	return err
+}
+
+func TestAuthenticateAndThinking(t *testing.T) {
+	client, agent := net.Pipe()
+	defer client.Close()
+	defer agent.Close()
+	var calls []string
+	acp.NewConnection(func(_ context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
+		calls = append(calls, method+" "+string(params))
+		if strings.Contains(string(params), "oauth") {
+			return nil, acp.NewInternalError(map[string]string{"details": "run a command"})
+		}
+		return map[string]any{}, nil
+	}, agent, agent)
+	conn := acp.NewConnection(harnessHooks{}.handler(), client, client)
+
+	if err := authenticate(t.Context(), conn, harness.Session{}); err != nil || len(calls) != 0 {
+		t.Fatalf("a harness without a method: %v, calls %q", err, calls)
+	}
+	if err := authenticate(t.Context(), conn, harness.Session{AuthMethod: "key"}); err != nil {
+		t.Fatal(err)
+	}
+	reason := errors.New("reconnect it")
+	if err := authenticate(t.Context(), conn, harness.Session{AuthMethod: "oauth", AuthError: reason}); err != reason {
+		t.Fatalf("rejected sign-in = %v", err)
+	}
+	if err := authenticate(t.Context(), conn, harness.Session{AuthMethod: "oauth"}); err == nil || !strings.Contains(err.Error(), "run a command") {
+		t.Fatalf("rejected sign-in = %v", err)
+	}
+
+	// Switching the model selects the thinking level again.
+	calls = nil
+	h := &harnessSession{process: &acpProcess{conn: conn}, session: "s", thinking: "high"}
+	if err := h.setModel(t.Context(), "next"); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 2 || !strings.Contains(calls[0], `"next"`) || !strings.Contains(calls[1], `"thought_level"`) || !strings.Contains(calls[1], `"high"`) {
+		t.Fatalf("calls = %q", calls)
+	}
+	_ = client.Close()
+	<-conn.Done()
+	if err := authenticate(t.Context(), conn, harness.Session{AuthMethod: "oauth", AuthError: reason}); err == nil || err == reason {
+		t.Fatalf("closed connection = %v", err)
+	}
 }
 
 func TestDescribeIncludesDetails(t *testing.T) {

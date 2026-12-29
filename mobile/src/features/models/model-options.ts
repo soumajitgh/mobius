@@ -8,6 +8,7 @@ const providerNames: Record<string, string> = {
   "openai-compatible": "OpenAI compatible",
   chatgpt: "ChatGPT subscription",
   "claude-subscription": "Claude subscription",
+  "antigravity-subscription": "Antigravity subscription",
   openai: "OpenAI API",
   anthropic: "Anthropic API",
   gemini: "Google Gemini API",
@@ -20,7 +21,7 @@ export function providerName(provider: string) {
 
 /** Whether a provider bills a plan instead of an API key. */
 export function isSubscription(provider: string) {
-  return provider === "chatgpt" || provider === "claude-subscription";
+  return provider === "chatgpt" || provider.endsWith("-subscription");
 }
 
 /** Starred models first, then subscriptions, then API keys. */

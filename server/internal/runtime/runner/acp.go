@@ -14,12 +14,15 @@ import (
 
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/soumajitgh/mobius/server/internal/runtime/protocol"
+	"github.com/soumajitgh/mobius/server/internal/runtime/runner/harness"
 )
 
 const (
 	// harnessStartupTimeout bounds starting and initializing a harness.
 	harnessStartupTimeout = 10 * time.Second
 	harnessShutdownGrace  = 3 * time.Second
+	// harnessAuthTimeout bounds signing in, which may refresh a token online.
+	harnessAuthTimeout = 30 * time.Second
 )
 
 // acpProcess is an ACP server child with an initialized connection.
@@ -127,6 +130,39 @@ func initializeACP(ctx context.Context, stdin io.Writer, stdout io.Reader, handl
 		EmbeddedContext: response.AgentCapabilities.PromptCapabilities.EmbeddedContext,
 	}
 	return connection, agent, caps, nil
+}
+
+// authenticate signs in to a harness that needs it before it opens a session.
+func authenticate(ctx context.Context, conn *acp.Connection, setup harness.Session) error {
+	if setup.AuthMethod == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, harnessAuthTimeout)
+	defer cancel()
+	_, err := acp.SendRequest[json.RawMessage](conn, ctx, acp.AgentMethodAuthenticate, map[string]string{"methodId": setup.AuthMethod})
+	if err == nil {
+		return nil
+	}
+	// A harness that exited or took too long says nothing about the sign-in. The
+	// connection reports those as request errors too.
+	select {
+	case <-ctx.Done():
+	case <-conn.Done():
+	default:
+		if setup.AuthError != nil {
+			return setup.AuthError
+		}
+	}
+	return fmt.Errorf("sign in to the harness: %w", describe(err))
+}
+
+// selectModelAndThinking selects the session's model, then the thinking level
+// when one is set: the levels a harness offers depend on the model.
+func selectModelAndThinking(ctx context.Context, conn *acp.Connection, session, model, thinking string) error {
+	if err := selectModel(ctx, conn, session, model); err != nil || thinking == "" {
+		return err
+	}
+	return setOption(ctx, conn, session, "thought_level", thinking)
 }
 
 // selectModel selects the session's model through the model config option,

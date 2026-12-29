@@ -16,8 +16,8 @@ const (
 
 // Logins locates the directories where provider CLIs keep their sign-ins.
 type Logins struct {
-	// Root contains every login directory.
-	Root string
+	// Roots contain every login directory, one root per CLI.
+	Roots []string
 	// ForProfile returns the login directory a session on the owner's LLM
 	// profile mounts, or "" for none.
 	ForProfile func(ctx context.Context, owner uuid.UUID, profileID string) (string, error)

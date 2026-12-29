@@ -3,15 +3,14 @@ package claude
 import (
 	"context"
 	"errors"
-	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/integrations/llm"
+	"github.com/soumajitgh/mobius/server/internal/integrations/llm/providers/clilogin/clilogintest"
 )
 
 // fakeCLI behaves as Claude Code does: it prints a link, reads one code, and
@@ -36,39 +35,10 @@ case "$1 $2" in
 esac
 `
 
-// localSandbox runs login commands on this computer.
-type localSandbox struct{ path string }
-
-func (s localSandbox) RunLogin(_ context.Context, dir string, use func(Exec, string) error) error {
-	return use(func(ctx context.Context, argv []string, stdin io.Reader, stdout io.Writer) (int, error) {
-		cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-		cmd.Stdout = stdout
-		if stdin != nil {
-			pipe, err := cmd.StdinPipe()
-			if err != nil {
-				return 0, err
-			}
-			go func() { _, _ = io.Copy(pipe, stdin); _ = pipe.Close() }()
-		}
-		err := cmd.Run()
-		if ctx.Err() != nil {
-			return 0, ctx.Err()
-		}
-		if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
-			return exit.ExitCode(), nil
-		}
-		return 0, err
-	}, dir)
-}
-
 func newCLI(t *testing.T) *CLI {
 	t.Helper()
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(fakeCLI), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return New(filepath.Join(t.TempDir(), "claude"), localSandbox{})
+	clilogintest.Install(t, "claude", fakeCLI)
+	return New(filepath.Join(t.TempDir(), "claude"), clilogintest.Sandbox{})
 }
 
 func TestSignInAndOut(t *testing.T) {
@@ -112,7 +82,7 @@ func TestSignInFailures(t *testing.T) {
 	}
 	for name, code := range map[string]string{"rejected": "wrong-code", "blank": "", "two lines": "good-code\nmore"} {
 		t.Run(name, func(t *testing.T) {
-			if err := newCLI(t).SignIn(t.Context(), uuid.New(), "personal", answer(code)); !errors.Is(err, llm.ErrClaudeSignInFailed) {
+			if err := newCLI(t).SignIn(t.Context(), uuid.New(), "personal", answer(code)); !errors.Is(err, llm.ErrCLISignInFailed) {
 				t.Fatalf("error = %v", err)
 			}
 		})
@@ -120,7 +90,7 @@ func TestSignInFailures(t *testing.T) {
 	t.Run("stops before a link", func(t *testing.T) {
 		cli := newCLI(t)
 		t.Setenv("FAKE_EXIT", "1")
-		if err := cli.SignIn(t.Context(), uuid.New(), "personal", answer("good-code")); !errors.Is(err, llm.ErrClaudeSignInFailed) {
+		if err := cli.SignIn(t.Context(), uuid.New(), "personal", answer("good-code")); !errors.Is(err, llm.ErrCLISignInFailed) {
 			t.Fatalf("error = %v", err)
 		}
 	})
@@ -136,20 +106,4 @@ func TestSignInFailures(t *testing.T) {
 			t.Fatalf("error = %v", err)
 		}
 	})
-}
-
-func TestValidLink(t *testing.T) {
-	for link, want := range map[string]bool{
-		"https://claude.ai/oauth/authorize?x=1": true,
-		"https://platform.claude.com/oauth":     true,
-		"http://claude.ai/oauth":                false,
-		"https://claude.ai.example.com/oauth":   false,
-		"https://notclaude.ai/oauth":            false,
-		"https://user@claude.ai/oauth":          false,
-		"https://claude.ai:8443/oauth":          false,
-	} {
-		if got := validLink(link); got != want {
-			t.Errorf("validLink(%q) = %v", link, got)
-		}
-	}
 }

@@ -11,23 +11,24 @@ import (
 // labLogos maps a logo key to its file under /web/assets/logos and the lab it
 // stands for. Mono logos are drawn in black and inverted by the stylesheet.
 var labLogos = map[string]settingsview.Logo{
-	"openai":     {Src: "openai.svg", Name: "OpenAI", Mono: true},
-	"anthropic":  {Src: "anthropic.svg", Name: "Anthropic", Mono: true},
-	"claude":     {Src: "claude-color.svg", Name: "Anthropic"},
-	"gemini":     {Src: "gemini-color.svg", Name: "Google"},
-	"openrouter": {Src: "openrouter.svg", Name: "OpenRouter", Mono: true},
-	"meta":       {Src: "meta-color.svg", Name: "Meta"},
-	"mistral":    {Src: "mistral-color.svg", Name: "Mistral AI"},
-	"deepseek":   {Src: "deepseek-color.svg", Name: "DeepSeek"},
-	"qwen":       {Src: "qwen-color.svg", Name: "Qwen"},
-	"grok":       {Src: "grok.svg", Name: "xAI", Mono: true},
-	"kimi":       {Src: "kimi.svg", Name: "Moonshot AI", Mono: true},
-	"zhipu":      {Src: "zhipu-color.svg", Name: "Z.ai"},
-	"cohere":     {Src: "cohere-color.svg", Name: "Cohere"},
-	"nvidia":     {Src: "nvidia-color.svg", Name: "NVIDIA"},
-	"perplexity": {Src: "perplexity-color.svg", Name: "Perplexity"},
-	"minimax":    {Src: "minimax-color.svg", Name: "MiniMax"},
-	"ollama":     {Src: "ollama.svg", Name: "Ollama", Mono: true},
+	"openai":      {Src: "openai.svg", Name: "OpenAI", Mono: true},
+	"anthropic":   {Src: "anthropic.svg", Name: "Anthropic", Mono: true},
+	"claude":      {Src: "claude-color.svg", Name: "Anthropic"},
+	"gemini":      {Src: "gemini-color.svg", Name: "Google"},
+	"antigravity": {Src: "antigravity-color.svg", Name: "Google"},
+	"openrouter":  {Src: "openrouter.svg", Name: "OpenRouter", Mono: true},
+	"meta":        {Src: "meta-color.svg", Name: "Meta"},
+	"mistral":     {Src: "mistral-color.svg", Name: "Mistral AI"},
+	"deepseek":    {Src: "deepseek-color.svg", Name: "DeepSeek"},
+	"qwen":        {Src: "qwen-color.svg", Name: "Qwen"},
+	"grok":        {Src: "grok.svg", Name: "xAI", Mono: true},
+	"kimi":        {Src: "kimi.svg", Name: "Moonshot AI", Mono: true},
+	"zhipu":       {Src: "zhipu-color.svg", Name: "Z.ai"},
+	"cohere":      {Src: "cohere-color.svg", Name: "Cohere"},
+	"nvidia":      {Src: "nvidia-color.svg", Name: "NVIDIA"},
+	"perplexity":  {Src: "perplexity-color.svg", Name: "Perplexity"},
+	"minimax":     {Src: "minimax-color.svg", Name: "MiniMax"},
+	"ollama":      {Src: "ollama.svg", Name: "Ollama", Mono: true},
 }
 
 func logo(key string) settingsview.Logo {
@@ -46,6 +47,8 @@ func providerLogo(provider string) settingsview.Logo {
 		return logo("openai")
 	case llm.ProviderClaude:
 		return logo("claude")
+	case llm.ProviderAntigravity:
+		return logo("antigravity")
 	case providers.Anthropic:
 		return logo("anthropic")
 	case providers.Gemini:

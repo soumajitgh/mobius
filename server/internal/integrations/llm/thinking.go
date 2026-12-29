@@ -16,6 +16,15 @@ func ThinkingLevels(provider, model string) []string {
 		return ThinkingLevels(family, id)
 	}
 	switch provider {
+	case ProviderAntigravity:
+		switch model {
+		case "gemini-4-neon", "gemini-4-hydrogen":
+			return []string{"low", "medium", "high", "xhigh"}
+		case "gemini-4-carbon", "gemini-4-argon", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash":
+			return []string{"low", "medium", "high"}
+		case "gemini-3.1-pro":
+			return []string{"low", "high"}
+		}
 	case "openai", ProviderChatGPT, ProviderOpenAICompatible:
 		if strings.Contains(model, "chat") || strings.Contains(model, "-pro") {
 			return nil

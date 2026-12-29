@@ -173,9 +173,9 @@ func (a llmAdmin) beginSignIn(w http.ResponseWriter, r *http.Request, provider s
 	p := middleware.Principal(r)
 	checkSession := func(ctx context.Context) error { return a.identity.CheckSession(ctx, p) }
 	id, err := a.oauth.start(p, provider, connection, func(ctx context.Context, attempt *oauthAttempt) error {
-		if provider.ID == llm.ProviderClaude {
-			_, err := a.llm.ConnectClaude(ctx, p.User.ID, llm.ClaudeConnectInput{
-				ID: connection, Name: name, BeforeSave: checkSession,
+		if provider.ID != llm.ProviderChatGPT {
+			_, err := a.llm.ConnectCLI(ctx, p.User.ID, llm.CLIConnectInput{
+				ID: connection, Name: name, Provider: provider.ID, BeforeSave: checkSession,
 				Prompt: func(ctx context.Context, address string) (string, error) {
 					if err := a.oauth.show(ctx, attempt, address, true); err != nil {
 						return "", err
@@ -189,7 +189,7 @@ func (a llmAdmin) beginSignIn(w http.ResponseWriter, r *http.Request, provider s
 				},
 			})
 			if err != nil && !errors.Is(err, context.Canceled) {
-				a.logger.Warnw("connect Claude subscription", "error", err)
+				a.logger.Warnw("connect subscription", "provider", provider.ID, "error", err)
 			}
 			return err
 		}
@@ -238,10 +238,11 @@ func (a llmAdmin) signOutProvider(w http.ResponseWriter, r *http.Request) {
 		renderLookupError(w, r, err)
 		return
 	}
-	if connection.Provider == llm.ProviderClaude {
-		if err := a.llm.SignOutClaude(r.Context(), owner, id); err != nil {
-			a.logger.Errorw("sign out of Claude", "error", err)
-			a.renderProviders(w, r, http.StatusBadGateway, "Claude sign-out could not finish. Check that Docker is running, then try again.")
+	if connection.AuthType == llm.AuthCLI {
+		if err := a.llm.SignOutCLI(r.Context(), owner, id); err != nil {
+			option, _ := providerOption(connection.Provider)
+			a.logger.Errorw("sign out of subscription", "provider", connection.Provider, "error", err)
+			a.renderProviders(w, r, http.StatusBadGateway, option.SignIn+" sign-out could not finish. Check that Docker is running, then try again.")
 			return
 		}
 		redirectAdmin(w, r, llmPagePath)
@@ -359,8 +360,8 @@ func oauthMessage(provider settingsview.ProviderOption, err error) string {
 		return "This connection changed or belongs to another " + name + " account."
 	case errors.Is(err, sandbox.ErrNoBaseImage):
 		return "The sandbox image " + sandbox.BaseImageTag + " is missing. Build or pull it, then start again."
-	case errors.Is(err, llm.ErrClaudeSignInFailed):
-		return "Claude did not accept the sign-in. The code may be incomplete or expired. Start again to get a new one."
+	case errors.Is(err, llm.ErrCLISignInFailed):
+		return name + " did not accept the sign-in. The code may be incomplete or expired. Start again to get a new one."
 	default:
 		return name + " sign-in could not finish. Try again."
 	}

@@ -1933,7 +1933,7 @@ components:
           enum: [api_key, oauth, cli]
           description: >-
             cli credentials are held by the provider's own command-line tool,
-            such as a Claude subscription, and are connected in the dashboard.
+            such as a Claude or Antigravity subscription, and are connected in the dashboard.
 
     AgentCredentialList:
       type: object
@@ -2239,13 +2239,16 @@ components:
 
     SessionHarness:
       type: string
-      enum: [opencode, codex, claude]
+      enum: [opencode, codex, claude, antigravity]
       description: >-
         Harness a session runs. A session keeps the harness it was created
         with. codex runs only on OpenAI API key profiles without a temperature
         or output limit, and only with the auto approval policy. claude runs
         only on Anthropic API key and Claude subscription profiles without a
         temperature or output limit, and supports both auto and ask approval policies.
+        antigravity runs only on Antigravity subscription profiles, and on Gemini
+        API key profiles for the models Antigravity offers, without a temperature
+        or output limit, and supports both approval policies.
 
     Session:
       type: object

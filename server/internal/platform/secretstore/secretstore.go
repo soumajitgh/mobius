@@ -185,6 +185,11 @@ var reservedNames = map[string]struct{}{
 	"MOBIUS_GIT_TOKEN_ENV":              {},
 	"OPENCODE_CONFIG":                   {},
 	"BUN_RUNTIME_TRANSPILER_CACHE_PATH": {},
+	// The Antigravity CLI keeps its sign-in in files and never updates itself.
+	"AGY_CLI_FORCE_FILE_TOKEN_STORAGE": {},
+	"AGY_ACP_FORCE_FILE_STORAGE":       {},
+	"AGY_CLI_DISABLE_AUTO_UPDATE":      {},
+	"MOBIUS_ANTIGRAVITY_HOME":          {},
 	// The Codex ACP adapter reads its configuration, login and executable
 	// from these.
 	"CODEX_HOME":           {},
