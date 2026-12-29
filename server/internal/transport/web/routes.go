@@ -50,9 +50,6 @@ func Security(next http.Handler) http.Handler {
 	})
 }
 
-//go:embed assets/js/features.js
-var featuresJS []byte
-
 //go:embed assets/vendor/zxcvbn.js
 var strengthJS []byte
 
@@ -107,7 +104,7 @@ var geistMono []byte
 //go:embed assets/logos/*.svg
 var logos embed.FS
 
-// images are app screenshots for pairing and the identity pages.
+// images are app screenshots for the dashboard's pairing screen.
 //
 //go:embed assets/images/*.webp
 var images embed.FS
@@ -141,7 +138,6 @@ var assets = map[string]struct {
 	contentType string
 	body        []byte
 }{
-	"features.js":        {"application/javascript", featuresJS},
 	"zxcvbn.js":          {"application/javascript", strengthJS},
 	"form.js":            {"application/javascript", formJS},
 	"dialog.js":          {"application/javascript", dialogJS},

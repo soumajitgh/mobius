@@ -1,5 +1,7 @@
 package auth
 
+import "github.com/soumajitgh/mobius/server/internal/transport/web/templates/components"
+
 templ RecoveryForm(verified bool, message string) {
 	{{
 		title := "Forgot password?"
@@ -7,7 +9,7 @@ templ RecoveryForm(verified bool, message string) {
 			title = "Set a new password"
 		}
 	}}
-	@authLayout(title) {
+	@components.IdentityLayout(title) {
 		<form class="identity-form grid gap-5" method="post" action="/web/forgot-password" autocomplete="off">
 			<div class="grid gap-2">
 				<h1 class="text-3xl font-semibold tracking-tight">{ title }</h1>
@@ -37,7 +39,7 @@ templ RecoveryForm(verified bool, message string) {
 }
 
 templ RecoveryUnavailable() {
-	@authLayout("Password recovery") {
+	@components.IdentityLayout("Password recovery") {
 		<div class="identity-form grid gap-5">
 			<h1 class="text-3xl font-semibold tracking-tight">Use a secure connection</h1>
 			<p>Open this page over HTTPS or on localhost to reset your password.</p>

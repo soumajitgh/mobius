@@ -9,7 +9,7 @@ templ IdentityForm(onboarding bool, message string, values, fields map[string]st
 			title = "Create your admin account"
 		}
 	}}
-	@authLayout(title) {
+	@components.IdentityLayout(title) {
 		<form class="identity-form grid gap-5" method="post">
 			<div class="grid gap-2">
 				<h1 class="text-3xl font-semibold tracking-tight text-balance">{ title }</h1>
@@ -30,7 +30,6 @@ templ IdentityForm(onboarding bool, message string, values, fields map[string]st
 					@identityField("Confirm password", "password_confirmation", "password", "new-password", "", fields)
 				} else {
 					@identityField("Password", "password", "password", "current-password", "", fields)
-					<a class="justify-self-end text-sm text-primary hover:underline" href="/web/forgot-password">Forgot password?</a>
 				}
 			</div>
 			<button class="btn" type="submit">
@@ -51,19 +50,13 @@ templ IdentityForm(onboarding bool, message string, values, fields map[string]st
 	}
 }
 
-templ authLayout(title string) {
-	@components.IdentityLayout(title) {
-		@features()
-		{ children... }
-		<script src="/web/assets/gsap.min.js" defer></script>
-		<script src="/web/assets/features.js" defer></script>
-	}
-}
-
 templ identityField(label, name, kind, autocomplete, value string, fields map[string]string) {
 	<div class="grid min-w-0 content-start gap-2 text-sm font-medium">
 		<div class="flex items-center justify-between gap-2">
 			<label for={ name }>{ label }</label>
+			if autocomplete=="current-password" {
+				<a class="text-xs text-muted-foreground hover:text-foreground hover:underline" href="/web/forgot-password">Forgot password?</a>
+			}
 			if autocomplete=="new-password" && name=="password" {
 				<output class="password-strength" for="password" aria-live="polite" aria-atomic="true">
 					<span class="sr-only">Password strength</span>
