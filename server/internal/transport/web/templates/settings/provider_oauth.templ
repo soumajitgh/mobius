@@ -4,14 +4,20 @@ type OAuthStatus struct {
 	Path     string
 	Revision string
 	URL      string
-	Error    string
+	// Provider is the account being signed in to, such as "ChatGPT".
+	Provider string
+	// WantsCode is set when the provider's page gives a code to paste back,
+	// and CodeSent once it was submitted.
+	WantsCode bool
+	CodeSent  bool
+	Error     string
 	// Back lists the providers again after an error.
 	Back string
 }
 
 templ OAuthEditor(status OAuthStatus) {
 	<div class="grid max-w-2xl gap-3">
-		<h3 class="font-semibold">ChatGPT sign-in</h3>
+		<h3 class="font-semibold">{ status.Provider } sign-in</h3>
 		@OAuthProgress(status)
 	</div>
 }
@@ -31,9 +37,21 @@ templ OAuthProgress(status OAuthStatus) {
 			<a class="btn w-fit" data-variant="outline" href={ templ.SafeURL(status.Back) }>Back to providers</a>
 		} else {
 			if status.URL=="" {
-				<p role="status">Preparing ChatGPT sign-in…</p>
+				<p role="status">Preparing { status.Provider } sign-in…</p>
+			} else if status.CodeSent {
+				<p role="status">Verifying your { status.Provider } sign-in…</p>
+			} else if status.WantsCode {
+				<a class="btn w-fit" href={ templ.SafeURL(status.URL) } target="_blank" rel="noopener noreferrer">Continue with { status.Provider }</a>
+				<form class="grid gap-3" method="post" action={ templ.SafeURL(status.Path + "/code") }>
+					<label class="grid gap-2">
+						<span class="text-sm font-medium">Sign-in code</span>
+						<input class="input w-full font-mono" name="code" required maxlength="4096" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="oauth-code-help"/>
+					</label>
+					<p id="oauth-code-help" class="text-sm text-muted-foreground">Sign in on the new tab, then paste the code it shows.</p>
+					<button class="btn w-fit" type="submit">Verify and connect</button>
+				</form>
 			} else {
-				<a class="btn w-fit" href={ templ.SafeURL(status.URL) } target="_blank" rel="noopener noreferrer">Continue with ChatGPT</a>
+				<a class="btn w-fit" href={ templ.SafeURL(status.URL) } target="_blank" rel="noopener noreferrer">Continue with { status.Provider }</a>
 				<p class="text-sm text-muted-foreground" role="status">Finish in the new tab, then return here.</p>
 			}
 			<form method="post" action={ templ.SafeURL(status.Path + "/cancel") }>

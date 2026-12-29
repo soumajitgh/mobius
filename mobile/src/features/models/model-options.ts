@@ -6,17 +6,24 @@ type Session = components["schemas"]["Session"];
 const providerNames: Record<string, string> = {
   ollama: "Ollama",
   "openai-compatible": "OpenAI compatible",
-  chatgpt: "ChatGPT",
-  openai: "OpenAI Platform",
-  anthropic: "Anthropic",
-  gemini: "Google Gemini",
-  openrouter: "OpenRouter",
+  chatgpt: "ChatGPT subscription",
+  "claude-subscription": "Claude subscription",
+  openai: "OpenAI API",
+  anthropic: "Anthropic API",
+  gemini: "Google Gemini API",
+  openrouter: "OpenRouter API",
 };
 
 export function providerName(provider: string) {
   return providerNames[provider] ?? provider;
 }
 
+/** Whether a provider bills a plan instead of an API key. */
+export function isSubscription(provider: string) {
+  return provider === "chatgpt" || provider === "claude-subscription";
+}
+
+/** Starred models first, then subscriptions, then API keys. */
 export function modelSections(
   profiles: readonly LLMProfile[],
   query: string,
@@ -54,6 +61,7 @@ export function modelSections(
   const sections = Array.from(groups.values()).sort(
     (a, b) =>
       Number(b.key === "starred") - Number(a.key === "starred") ||
+      Number(isSubscription(b.key)) - Number(isSubscription(a.key)) ||
       a.title.localeCompare(b.title),
   );
   for (const section of sections)

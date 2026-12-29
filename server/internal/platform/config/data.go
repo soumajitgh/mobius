@@ -11,6 +11,7 @@ type DataDir struct {
 	databasePath string
 	llmStorePath string
 	projectsPath string
+	claudePath   string
 }
 
 // NewDataDir resolves the store paths under root without creating anything on disk.
@@ -22,6 +23,7 @@ func NewDataDir(root string) (DataDir, error) {
 		databasePath: filepath.Join(root, "db", "mobius.db"),
 		llmStorePath: filepath.Join(root, "credentials", "providers.json"),
 		projectsPath: filepath.Join(root, "projects"),
+		claudePath:   filepath.Join(root, "credentials", "claude"),
 	}, nil
 }
 
@@ -45,3 +47,7 @@ func (d DataDir) LLMStorePath() string { return d.llmStorePath }
 
 // ProjectsPath returns the directory for persistent project workspaces.
 func (d DataDir) ProjectsPath() string { return d.projectsPath }
+
+// ClaudeLoginsPath returns the directory where the Claude Code CLI keeps the
+// sign-in of each Claude subscription connection.
+func (d DataDir) ClaudeLoginsPath() string { return d.claudePath }

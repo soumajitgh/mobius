@@ -15,6 +15,8 @@ const (
 	AuthAPIKey AuthType = "api_key"
 	AuthOAuth  AuthType = "oauth"
 	AuthNone   AuthType = "none"
+	// AuthCLI connections hold no secret: a provider's CLI keeps its own sign-in.
+	AuthCLI AuthType = "cli"
 )
 
 const (
@@ -31,6 +33,12 @@ type ConnectionMetadata struct {
 	NeedsSignIn        bool
 	EnvironmentManaged bool
 	Disabled           bool
+}
+
+// RunsSessions reports whether sessions can currently authenticate with the
+// connection. Whether a harness supports its provider is a separate question.
+func (c ConnectionMetadata) RunsSessions() bool {
+	return (c.AuthType == AuthAPIKey || c.AuthType == AuthCLI) && !c.Disabled && !c.NeedsSignIn
 }
 
 // OAuthTokens holds stored OAuth credentials. RefreshToken may be empty and a

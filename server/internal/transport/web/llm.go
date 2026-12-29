@@ -45,8 +45,9 @@ func (a llmAdmin) routes(r chi.Router, limit func(http.Handler) http.Handler) {
 	r.With(limit).Post("/settings/providers/{id}/replace", a.replace)
 	r.Post("/settings/providers/{id}/remove", a.removeProvider)
 	r.With(limit).Post("/settings/providers/{id}/reconnect", a.reconnect)
-	r.With(limit).Post("/settings/providers/{id}/signout", a.signOutChatGPT)
+	r.With(limit).Post("/settings/providers/{id}/signout", a.signOutProvider)
 	r.Get("/settings/providers/oauth/{attempt}", a.oauthStatus)
+	r.With(limit).Post("/settings/providers/oauth/{attempt}/code", a.submitSignInCode)
 	r.Post("/settings/providers/oauth/{attempt}/cancel", a.cancelOAuth)
 }
 

@@ -32,11 +32,31 @@ const choices = [
 test("starred models appear first, once, and respect harness compatibility", () => {
   assert.deepEqual(
     modelSections(choices, "", "opencode").map((s) => s.title),
-    ["Starred", "OpenAI Platform", "OpenRouter"],
+    ["Starred", "OpenAI API", "OpenRouter API"],
   );
   assert.deepEqual(
     modelSections(choices, "", "codex").flatMap((s) => s.data),
     [choices[1]],
+  );
+});
+test("subscriptions come before API keys and never share a section", () => {
+  const model = (id, provider) => ({
+    id,
+    provider,
+    model: "claude-opus-5-5",
+    name: "claude-opus-5-5",
+    harnesses: ["claude"],
+  });
+  assert.deepEqual(
+    modelSections(
+      [model("key", "anthropic"), model("plan", "claude-subscription")],
+      "",
+      "claude",
+    ).map((s) => [s.title, s.data.map((p) => p.id)]),
+    [
+      ["Claude subscription", ["plan"]],
+      ["Anthropic API", ["key"]],
+    ],
   );
 });
 test("model search combines provider, account, preset and model terms", () => {

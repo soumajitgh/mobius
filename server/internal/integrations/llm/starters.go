@@ -40,6 +40,11 @@ var starterRoles = map[string][]starterRole{
 		{[]string{"google/gemini-2.5-flash", "openai/gpt-5.4-nano", "openai/gpt-5-nano", "anthropic/claude-haiku-4.5"}},
 		{[]string{"anthropic/claude-opus-4.6", "openai/gpt-5.4", "openai/gpt-5", "google/gemini-2.5-pro"}},
 	},
+	ProviderClaude: {
+		{[]string{"claude-sonnet-5-5"}},
+		{[]string{"claude-haiku-4-5"}},
+		{[]string{"claude-opus-5-5"}},
+	},
 	ProviderChatGPT: {
 		{[]string{"gpt-5.4"}},
 		{[]string{"gpt-5.5"}},

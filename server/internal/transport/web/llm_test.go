@@ -218,7 +218,7 @@ func TestAdminProviderForms(t *testing.T) {
 		expect(t, f.request("GET", oldPath, f.first, nil, false), 404, "")
 	}
 	chooser := f.request("GET", connect, f.first, nil, false)
-	for _, provider := range []string{"ChatGPT", "OpenAI Platform", "Anthropic", "Google Gemini", "OpenRouter"} {
+	for _, provider := range []string{"ChatGPT subscription", "Claude subscription", "OpenAI API", "Anthropic API", "Google Gemini API", "OpenRouter API"} {
 		expect(t, chooser, 200, provider)
 	}
 	key := url.Values{"provider": {"anthropic"}, "name": {"Team account"}, "api_key": {"example-invalid-key"}}

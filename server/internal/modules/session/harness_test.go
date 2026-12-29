@@ -102,10 +102,21 @@ func TestCodexLaunch(t *testing.T) {
 	}
 }
 
+func TestClaudeSubscriptionLaunch(t *testing.T) {
+	launch, err := session.Claude{}.Launch(llm.ResolvedProfile{
+		Profile:    llm.Profile{ID: "p", Model: "claude-opus-5-5", ConnectionID: "personal"},
+		Connection: llm.Connection{Metadata: llm.ConnectionMetadata{ID: "personal", Provider: llm.ProviderClaude, AuthType: llm.AuthCLI}},
+	}, session.LaunchOptions{Approval: session.ApprovalAuto})
+	if err != nil || launch.Login != "personal" || launch.Key != "" {
+		t.Fatalf("launch = %+v, %v", launch, err)
+	}
+}
+
 func TestHarnessSupport(t *testing.T) {
 	openai := llm.ConnectionMetadata{Provider: "openai", AuthType: llm.AuthAPIKey}
 	anthropic := llm.ConnectionMetadata{Provider: "anthropic", AuthType: llm.AuthAPIKey}
 	chatgpt := llm.ConnectionMetadata{Provider: llm.ProviderChatGPT, AuthType: llm.AuthOAuth}
+	claude := llm.ConnectionMetadata{Provider: llm.ProviderClaude, AuthType: llm.AuthCLI}
 	temperature := 0.2
 	for _, test := range []struct {
 		name       string
@@ -115,6 +126,7 @@ func TestHarnessSupport(t *testing.T) {
 	}{
 		{"openai", openai, llm.Profile{Model: "gpt-5.5"}, []string{session.HarnessOpenCode, session.HarnessCodex}},
 		{"anthropic", anthropic, llm.Profile{Model: "claude"}, []string{session.HarnessOpenCode, session.HarnessClaude}},
+		{"claude subscription", claude, llm.Profile{Model: "claude"}, []string{session.HarnessClaude}},
 		{"chatgpt", chatgpt, llm.Profile{Model: "gpt-5.5"}, nil},
 		{"openai temperature", openai, llm.Profile{Model: "gpt-5.5", Temperature: &temperature}, []string{session.HarnessOpenCode}},
 		{"openai output limit", openai, llm.Profile{Model: "gpt-5.5", MaxOutputTokens: 100}, []string{session.HarnessOpenCode}},

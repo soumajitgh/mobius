@@ -380,3 +380,65 @@ func waitForRunner(t *testing.T, ctx context.Context, m *sandbox.Lifecycle, proj
 		}
 	}
 }
+
+// TestDockerLogin checks CLI sign-in containers and mounts. It also pins how
+// the bundled Claude Code release handles CLAUDE_SECURESTORAGE_CONFIG_DIR,
+// which Anthropic does not document.
+func TestDockerLogin(t *testing.T) {
+	if os.Getenv("MOBIUS_TEST_DOCKER") != "1" {
+		t.Skip("run make test-sandbox to test against Docker")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	engine, err := docker.New(ctx)
+	check(t, err)
+	t.Cleanup(func() { _ = engine.Close() })
+	dir := t.TempDir()
+	db := openDB(t, filepath.Join(dir, "db", "mobius.db"))
+	migrate(t, db)
+	projects, m, workspace := managers(t, db, filepath.Join(dir, "projects"), engine)
+	root := filepath.Join(dir, "logins")
+	login := filepath.Join(root, "personal")
+	check(t, os.MkdirAll(login, 0o700))
+	current := login
+	m.UseLogins(sandbox.Logins{Root: root, ForProfile: func(context.Context, uuid.UUID, string) (string, error) { return current, nil }})
+
+	const credentials = `{"claudeAiOauth":{"accessToken":"fake","refreshToken":"fake","expiresAt":4102444800000,"scopes":["user:inference"],"subscriptionType":"max"}}`
+	check(t, m.RunLogin(ctx, login, func(exec func(context.Context, []string, io.Reader, io.Writer) (int, error), target string) error {
+		exit, err := exec(ctx, []string{"sh", "-c", `umask 077; cat > "$0/.credentials.json"`, target}, strings.NewReader(credentials), io.Discard)
+		if err == nil && exit != 0 {
+			err = errors.New("could not write the login directory")
+		}
+		return err
+	}))
+	loginContainers := map[string]string{docker.ManagedLabel: "true", "mobius.resource.type": "login"}
+	if found, err := engine.Find(ctx, loginContainers); err != nil || len(found) != 0 {
+		t.Fatalf("login containers after sign-in = %+v, %v", found, err)
+	}
+
+	p, err := projects.Create(ctx, project.CreateRequest{Name: "Login"})
+	check(t, err)
+	sid := nanoid.New()
+	t.Cleanup(func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := m.RemoveSession(cleanup, p.ID, sid); err != nil {
+			t.Errorf("remove test session: %v", err)
+		}
+	})
+	check(t, workspace.PrepareSessionWorkspace(ctx, *p, sid, protocol.Branch(sid), nil))
+	execSQL(t, db, `INSERT INTO project_sessions(id,project_id,owner_id,profile_id,title,status,created_at,updated_at)
+		VALUES(?,?,?,'p','Session','ready','','')`, sid, p.ID, uuid.NewString())
+	var status bytes.Buffer
+	exit, err := m.ExecSession(ctx, p.ID, sid, []string{"env", "CLAUDE_CONFIG_DIR=/tmp/claude", "CLAUDE_SECURESTORAGE_CONFIG_DIR=" + protocol.LoginPath, "claude", "auth", "status", "--json"}, nil, &status, io.Discard)
+	if err != nil || exit != 0 || !strings.Contains(status.String(), `"authMethod": "claude.ai"`) {
+		t.Fatalf("session does not use the mounted sign-in: exit %d, %v\n%s", exit, err, status.String())
+	}
+
+	// A session that moves to another credential loses the mount.
+	current = ""
+	exit, err = m.ExecSession(ctx, p.ID, sid, []string{"test", "!", "-e", protocol.LoginPath + "/.credentials.json"}, nil, io.Discard, io.Discard)
+	if err != nil || exit != 0 {
+		t.Fatalf("session kept the sign-in: exit %d, %v", exit, err)
+	}
+}

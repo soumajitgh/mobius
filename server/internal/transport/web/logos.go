@@ -44,6 +44,8 @@ func providerLogo(provider string) settingsview.Logo {
 	switch provider {
 	case llm.ProviderChatGPT, providers.OpenAI:
 		return logo("openai")
+	case llm.ProviderClaude:
+		return logo("claude")
 	case providers.Anthropic:
 		return logo("anthropic")
 	case providers.Gemini:

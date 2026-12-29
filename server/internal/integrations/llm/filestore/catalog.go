@@ -13,6 +13,8 @@ type savedConnection struct {
 	BaseURL            string           `json:"base_url,omitempty"`
 	APIKey             string           `json:"api_key,omitempty"`
 	OAuth              *llm.OAuthTokens `json:"oauth,omitempty"`
+	// SignedOut marks a CLI sign-in the account ended.
+	SignedOut bool `json:"signed_out,omitempty"`
 }
 
 func (c savedConnection) connection(id string) llm.Connection {
@@ -28,7 +30,7 @@ func (c savedConnection) metadata(id string) llm.ConnectionMetadata {
 	return llm.ConnectionMetadata{
 		ID: id, Name: c.Name, Provider: c.Provider, AuthType: c.AuthType,
 		EnvironmentManaged: c.EnvironmentManaged, Disabled: c.EnvironmentManaged && c.APIKey == "",
-		NeedsSignIn: c.Provider == llm.ProviderChatGPT && (c.OAuth == nil || c.OAuth.RefreshToken == ""),
+		NeedsSignIn: c.SignedOut || c.Provider == llm.ProviderChatGPT && (c.OAuth == nil || c.OAuth.RefreshToken == ""),
 	}
 }
 

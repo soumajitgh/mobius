@@ -326,8 +326,13 @@ func prepareHarnessEnv(h *protocol.EditorHarnessEnv, harnessDir string) ([]strin
 		env = append(env, "MOBIUS_MODEL_KEY="+h.Key)
 	}
 
-	// Claude Code: isolated CLAUDE_CONFIG_DIR + ANTHROPIC_API_KEY + onboarding skipped.
-	if h.Provider == "anthropic" && h.Key != "" {
+	// Claude Code: isolated CLAUDE_CONFIG_DIR + ANTHROPIC_API_KEY or the mounted
+	// CLI sign-in + onboarding skipped.
+	if h.Provider == "anthropic" && h.Key != "" || h.Login != "" {
+		credential := "ANTHROPIC_API_KEY=" + h.Key
+		if h.Login != "" {
+			credential = "CLAUDE_SECURESTORAGE_CONFIG_DIR=" + protocol.LoginPath
+		}
 		claudeDir := filepath.Join(harnessDir, "claude")
 		if err := os.MkdirAll(claudeDir, 0o700); err != nil {
 			return nil, fmt.Errorf("create editor claude dir: %w", err)
@@ -355,7 +360,7 @@ func prepareHarnessEnv(h *protocol.EditorHarnessEnv, harnessDir string) ([]strin
 		}
 		env = append(env,
 			"CLAUDE_CONFIG_DIR="+claudeDir,
-			"ANTHROPIC_API_KEY="+h.Key,
+			credential,
 			"NO_BROWSER=1",
 			"DISABLE_AUTOUPDATER=1",
 			"DISABLE_TELEMETRY=1",

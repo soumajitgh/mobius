@@ -25,13 +25,19 @@ const (
 	// fixes both when it creates a container.
 	LayoutLabel = "mobius.sandbox.layout"
 	Layout      = "2"
+	// LoginLabel records the host directory of the CLI sign-in a container
+	// mounts. Containers without one do not have the label.
+	LoginLabel = "mobius.sandbox.login"
 
-	workspaceTarget    = "/workspace"
+	workspaceTarget = "/workspace"
+	// WorkspaceTarget is where ContainerSpec.Workspace is mounted.
+	WorkspaceTarget    = workspaceTarget
 	sessionStateTarget = "/var/lib/mobius-session"
 	// toolsTarget is the project's tool cache: mise, rustup and Cargo keep
 	// the toolchains they install there, so every session of the project
 	// reuses them.
 	toolsTarget    = "/var/lib/mobius-tools"
+	loginTarget    = "/var/lib/mobius-login"
 	fallbackUserID = 10001
 	defaultPath    = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 )
@@ -48,7 +54,10 @@ type ContainerSpec struct {
 	SessionState string
 	// Tools is the project's tool cache, mounted at /var/lib/mobius-tools.
 	// It is optional.
-	Tools  string
+	Tools string
+	// Login is the CLI sign-in the session's harness uses, mounted at
+	// /var/lib/mobius-login. It is optional.
+	Login  string
 	Labels map[string]string
 	// NanoCPUs and MemoryBytes cap the container's CPU and memory; 0 leaves
 	// the resource uncapped. PIDs must be positive.
@@ -108,6 +117,9 @@ func (b *Backend) Create(ctx context.Context, spec ContainerSpec) error {
 		labels = map[string]string{}
 	}
 	labels[LayoutLabel] = Layout
+	if spec.Login != "" {
+		labels[LoginLabel] = spec.Login
+	}
 
 	_, err = b.client.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Name: spec.Name,
@@ -214,13 +226,14 @@ func (b *Backend) Verify(ctx context.Context, id string, spec ContainerSpec) err
 type bind struct{ source, target string }
 
 // binds resolves the directories a container mounts: the workspace, then the
-// session state and the tool cache when the spec has them. Each must belong to
+// session state, tool cache and CLI sign-in when the spec has them. Each must belong to
 // the workspace's owner, who runs the container.
 func (b *Backend) binds(spec ContainerSpec, workspace, user string) ([]bind, error) {
 	out := []bind{{workspace, workspaceTarget}}
 	for _, extra := range []struct{ path, target, label string }{
 		{spec.SessionState, sessionStateTarget, "session state"},
 		{spec.Tools, toolsTarget, "tool cache"},
+		{spec.Login, loginTarget, "CLI sign-in"},
 	} {
 		if extra.path == "" {
 			continue

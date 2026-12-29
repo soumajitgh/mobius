@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/soumajitgh/mobius/server/internal/integrations/llm"
 	"github.com/soumajitgh/mobius/server/internal/platform/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/transport/middleware"
 	settingsview "github.com/soumajitgh/mobius/server/internal/transport/web/templates/settings"
@@ -22,6 +21,7 @@ func (a llmAdmin) onboardingRoutes(r chi.Router, limit func(http.Handler) http.H
 	if a.llm != nil {
 		r.With(limit).Post("/onboarding/llm", a.connectLLMOnboarding)
 		r.Get("/onboarding/llm/oauth/{attempt}", a.oauthStatus)
+		r.With(limit).Post("/onboarding/llm/oauth/{attempt}/code", a.submitSignInCode)
 		r.Post("/onboarding/llm/oauth/{attempt}/cancel", a.cancelOAuth)
 	}
 	r.Post("/onboarding/complete", a.completeOnboarding)
@@ -97,8 +97,8 @@ func (a llmAdmin) llmOnboarding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	local := localOAuth(r)
-	if option, ok := providerOption(r.URL.Query().Get("provider")); ok && (local || option.ID != llm.ProviderChatGPT) {
-		a.render(w, r, http.StatusOK, settingsview.LLMOnboardingForm(settingsview.ProviderSetup{Provider: option, ChatGPT: option.ID == llm.ProviderChatGPT}))
+	if option, ok := providerOption(r.URL.Query().Get("provider")); ok && (local || !option.LocalOnly) {
+		a.render(w, r, http.StatusOK, settingsview.LLMOnboardingForm(settingsview.ProviderSetup{Provider: option}))
 		return
 	}
 	connections, err := a.llm.ListConnections(r.Context(), middleware.Principal(r).User.ID)
@@ -109,8 +109,8 @@ func (a llmAdmin) llmOnboarding(w http.ResponseWriter, r *http.Request) {
 	rows := connectionRows(connections)
 	step.Connected = len(rows) > 0
 	for _, option := range providerOptions {
-		p := settingsview.OnboardingProvider{ID: option.ID, Name: option.Name, Logo: option.Logo, Href: onboardingLLMPath + "?provider=" + option.ID}
-		if option.ID == llm.ProviderChatGPT && !local {
+		p := settingsview.OnboardingProvider{ID: option.ID, Name: option.Name, Logo: option.Logo, Subscription: option.SignIn != "", Href: onboardingLLMPath + "?provider=" + option.ID}
+		if option.LocalOnly && !local {
 			p.Href, p.Unavailable = "", "Local server only"
 		}
 		for _, row := range rows {
@@ -134,14 +134,14 @@ func (a llmAdmin) connectLLMOnboarding(w http.ResponseWriter, r *http.Request) {
 		Error(w, r, http.StatusBadRequest)
 		return
 	}
-	form := settingsview.ProviderSetup{Provider: option, ChatGPT: option.ID == llm.ProviderChatGPT}
-	if form.ChatGPT {
-		if !localOAuth(r) {
+	form := settingsview.ProviderSetup{Provider: option}
+	if option.SignIn != "" {
+		if option.LocalOnly && !localOAuth(r) {
 			Error(w, r, http.StatusForbidden)
 			return
 		}
-		if err := a.beginOAuth(w, r, nanoid.New(), option.Name, onboardingLLMPath); err != nil {
-			form.Error = oauthMessage(err)
+		if err := a.beginSignIn(w, r, option, nanoid.New(), option.Name, onboardingLLMPath); err != nil {
+			form.Error = oauthMessage(option, err)
 			a.render(w, r, http.StatusConflict, settingsview.LLMOnboardingForm(form))
 		}
 		return

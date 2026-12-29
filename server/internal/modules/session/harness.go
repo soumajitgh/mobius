@@ -202,7 +202,7 @@ func CodexConfig(p llm.Profile) ([]byte, error) {
 }
 
 // Claude runs sessions with the Claude Code ACP adapter on an Anthropic API
-// key. In auto approval mode it runs in bypassPermissions (the non-root
+// key or a Claude subscription the CLI is signed in to. In auto approval mode it runs in bypassPermissions (the non-root
 // session container is the isolation boundary); in ask approval mode it runs
 // in default mode and forwards permission requests over ACP.
 type Claude struct{}
@@ -220,8 +220,8 @@ func claudeMode(a Approval) string {
 }
 
 func (Claude) Supports(c llm.ConnectionMetadata, p llm.Profile) error {
-	if c.Provider != "anthropic" || c.AuthType != llm.AuthAPIKey {
-		return errors.New("Claude Code runs on Anthropic API key connections only")
+	if (c.Provider != "anthropic" || c.AuthType != llm.AuthAPIKey) && c.Provider != llm.ProviderClaude {
+		return errors.New("Claude Code runs on Anthropic API key and Claude subscription connections only")
 	}
 	if p.Temperature != nil || p.MaxOutputTokens != 0 {
 		return errors.New("Claude Code uses the model's default temperature and output limit; clear them in the profile")
@@ -243,10 +243,14 @@ func (c Claude) Launch(profile llm.ResolvedProfile, opts LaunchOptions) (protoco
 	if err != nil {
 		return protocol.StartRequest{}, err
 	}
-	return protocol.StartRequest{
+	launch := protocol.StartRequest{
 		Harness: protocol.HarnessClaude, Model: profile.Profile.Model, Agent: mode,
 		Config: config, Key: profile.Connection.APIKey,
-	}, nil
+	}
+	if profile.Connection.Metadata.AuthType == llm.AuthCLI {
+		launch.Login = profile.Connection.Metadata.ID
+	}
+	return launch, nil
 }
 
 // ClaudeConfig returns the Claude Code settings and instructions bundle for
@@ -272,6 +276,6 @@ func ClaudeConfig(p llm.Profile, mode string) ([]byte, error) {
 // liveSwitch reports whether a running harness started with from can move to
 // to by switching its model, without starting again.
 func liveSwitch(from, to protocol.StartRequest) bool {
-	return from.Harness == to.Harness && from.Agent == to.Agent && from.Key == to.Key &&
+	return from.Harness == to.Harness && from.Agent == to.Agent && from.Key == to.Key && from.Login == to.Login &&
 		string(from.Config) == string(to.Config)
 }

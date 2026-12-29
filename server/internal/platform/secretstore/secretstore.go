@@ -201,6 +201,7 @@ var reservedNames = map[string]struct{}{
 	"ANTHROPIC_MODEL":                          {},
 	"ANTHROPIC_CUSTOM_MODEL_OPTION":            {},
 	"CLAUDE_CONFIG_DIR":                        {},
+	"CLAUDE_SECURESTORAGE_CONFIG_DIR":          {},
 	"CLAUDE_CODE_EXECUTABLE":                   {},
 	"CLAUDE_AGENT_ACP_PROTOCOL":                {},
 	"CLAUDE_MODEL_CONFIG":                      {},

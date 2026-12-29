@@ -15,6 +15,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/integrations/llm/filestore"
 	"github.com/soumajitgh/mobius/server/internal/integrations/llm/providers"
 	"github.com/soumajitgh/mobius/server/internal/integrations/llm/providers/chatgpt"
+	"github.com/soumajitgh/mobius/server/internal/integrations/llm/providers/claude"
 	"github.com/soumajitgh/mobius/server/internal/integrations/llm/sessionagent"
 	"github.com/soumajitgh/mobius/server/internal/integrations/push"
 	"github.com/soumajitgh/mobius/server/internal/modules/identity"
@@ -117,6 +118,8 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if err != nil {
 		return err
 	}
+	llmService.Claude = claude.New(cfg.DataDir.ClaudeLoginsPath(), sandboxes)
+	sandboxes.UseLogins(sandbox.Logins{Root: cfg.DataDir.ClaudeLoginsPath(), ForProfile: llmService.ProfileLogin})
 	// Stop every running session container owned by this server on shutdown,
 	// after sessions.Close finishes active turns and before engine.Close.
 	defer func() {

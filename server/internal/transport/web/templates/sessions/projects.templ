@@ -9,6 +9,8 @@ type ProfileOption struct {
 	ID       string
 	Label    string
 	Provider string
+	// Subscription models run on a plan, not an API key.
+	Subscription bool
 }
 
 templ searchIcon() {

@@ -15,6 +15,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -38,6 +39,7 @@ type Lifecycle struct {
 	engine    *docker.Backend
 	limits    Limits
 	images    Images
+	logins    Logins
 }
 
 // New uses the migrated database from database.OpenSQLite. Its immediate
@@ -65,8 +67,12 @@ func (m *Lifecycle) EnsureSessionRunning(ctx context.Context, projectID, session
 func (m *Lifecycle) running(ctx context.Context, projectID, sessionID string) (docker.Container, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	login, err := m.sessionLogin(ctx, sessionID)
+	if err != nil {
+		return docker.Container{}, fmt.Errorf("find session CLI sign-in: %w", err)
+	}
 	var container docker.Container
-	err := m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		image, err := activeProject(ctx, tx, projectID)
 		if err != nil {
 			return err
@@ -75,6 +81,7 @@ func (m *Lifecycle) running(ctx context.Context, projectID, sessionID string) (d
 		if err != nil {
 			return err
 		}
+		spec.Login = login
 		if err := checkDir(spec.Workspace, "session workspace"); err != nil {
 			return err
 		}
@@ -91,10 +98,10 @@ func (m *Lifecycle) running(ctx context.Context, projectID, sessionID string) (d
 			return err
 		}
 		// Replace a container built from another image, or created under other
-		// resource caps or another layout of mounts and environment: Docker fixes
-		// them when it creates a container.
+		// resource caps, another layout of mounts and environment, or another CLI
+		// sign-in: Docker fixes them when it creates a container.
 		if c.ID != "" && (c.ImageID != spec.ImageID || c.NanoCPUs != spec.NanoCPUs || c.MemoryBytes != spec.MemoryBytes ||
-			c.Labels[docker.LayoutLabel] != docker.Layout) {
+			c.Labels[docker.LayoutLabel] != docker.Layout || c.Labels[docker.LoginLabel] != spec.Login) {
 			if err := m.engine.Discard(ctx, c.ID); err != nil {
 				return fmt.Errorf("replace stale session container: %w", err)
 			}
@@ -177,7 +184,7 @@ func (m *Lifecycle) SessionContainer(ctx context.Context, projectID, sessionID s
 }
 
 // ownedContainers returns every Mobius-managed container whose workspace lies
-// in this server's projects directory, so servers sharing a Docker engine
+// in this server's projects or CLI sign-in directory, so servers sharing a Docker engine
 // leave each other's containers alone.
 func (m *Lifecycle) ownedContainers(ctx context.Context) ([]docker.Container, error) {
 	root, err := filepath.EvalSymlinks(m.workspace.Root())
@@ -188,12 +195,19 @@ func (m *Lifecycle) ownedContainers(ctx context.Context) ([]docker.Container, er
 	if err != nil {
 		return nil, err
 	}
+	roots := []string{root}
+	// The sign-in directory does not exist before the first sign-in.
+	if logins, err := filepath.EvalSymlinks(m.logins.Root); m.logins.Root != "" && err == nil {
+		roots = append(roots, logins)
+	}
 	var owned []docker.Container
 	for _, c := range found {
-		if rel, err := filepath.Rel(root, c.Workspace); c.Workspace == "" || err != nil || !filepath.IsLocal(rel) {
-			continue
+		if slices.ContainsFunc(roots, func(root string) bool {
+			rel, err := filepath.Rel(root, c.Workspace)
+			return c.Workspace != "" && err == nil && filepath.IsLocal(rel)
+		}) {
+			owned = append(owned, c)
 		}
-		owned = append(owned, c)
 	}
 	return owned, nil
 }
@@ -230,10 +244,9 @@ func (m *Lifecycle) StopAll(ctx context.Context) error {
 }
 
 // Recover removes every Mobius container of this server that is not a live
-// session's container: those of deleted sessions or projects, and any left by
-// older versions. A container belongs to this server when its workspace lies
-// in this server's projects directory, so servers sharing a Docker engine
-// leave each other's containers alone. It runs on server startup and never
+// session's container: those of deleted sessions or projects, of interrupted
+// CLI sign-ins, and any left by older versions. Servers sharing a Docker
+// engine leave each other's containers alone. It runs on server startup and never
 // starts a container.
 func (m *Lifecycle) Recover(ctx context.Context) error {
 	owned, err := m.ownedContainers(ctx)

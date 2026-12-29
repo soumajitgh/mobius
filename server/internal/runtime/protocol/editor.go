@@ -42,6 +42,9 @@ type EditorHarnessEnv struct {
 	Model string `json:"model,omitempty"`
 	// Key is the resolved API key for the session's LLM profile.
 	Key string `json:"key,omitempty"`
+	// Login identifies the CLI sign-in mounted at LoginPath, which Claude Code
+	// uses instead of Key.
+	Login string `json:"login,omitempty"`
 	// OpenCodeConfig is the generated opencode.json payload when the profile
 	// can run on OpenCode.
 	OpenCodeConfig json.RawMessage `json:"opencode_config,omitempty"`

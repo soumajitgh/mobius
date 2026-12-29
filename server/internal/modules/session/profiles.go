@@ -46,7 +46,7 @@ func UsableProfiles(ctx context.Context, service *llm.Service, owner uuid.UUID) 
 			continue
 		}
 		c := connections[i]
-		if c.AuthType != llm.AuthAPIKey || c.Disabled || c.NeedsSignIn {
+		if !c.RunsSessions() {
 			continue
 		}
 		kinds := ProfileHarnesses(c, p)
