@@ -1,0 +1,50 @@
+{
+  "$schema": "https://turborepo.dev/schema.v2.json",
+  "ui": "tui",
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "env": ["CI", "EXPO_PUBLIC_*"],
+      "outputs": ["dist/**", "build/**"]
+    },
+    "build:android": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "env": ["CI", "EXPO_PUBLIC_*"],
+      "outputs": ["dist/android/**"]
+    },
+    "build:ios": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "env": ["CI", "EXPO_PUBLIC_*"],
+      "outputs": ["dist/ios/**"]
+    },
+    "lint": {
+      "dependsOn": ["^lint"]
+    },
+    "typecheck": {
+      "dependsOn": ["^typecheck"]
+    },
+    "test": {
+      "dependsOn": ["^build"]
+    },
+    "fmt": {
+      "cache": false
+    },
+    "fmt:check": {},
+    "generate": {
+      "cache": false
+    },
+    "doctor": {
+      "cache": false
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true
+    },
+    "clean": {
+      "cache": false
+    }
+  }
+}

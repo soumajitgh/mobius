@@ -18,6 +18,7 @@ GoogleService-Info.plist
 
 # Build products and caches
 node_modules/
+.turbo/
 .expo/
 .expo-shared/
 .metro-cache/
@@ -25,7 +26,7 @@ expo-env.d.ts
 *.tsbuildinfo
 /server/bin/
 /tools/bin/
-/mobile/dist/
+/apps/mobile/dist/
 coverage/
 *.log
 /.mobius/
@@ -35,8 +36,8 @@ mobius.db-shm
 mobius.db-journal
 
 # Expo Continuous Native Generation
-/mobile/android/
-/mobile/ios/
+/apps/mobile/android/
+/apps/mobile/ios/
 
 # Editor and OS files
 .vscode/

@@ -1,0 +1,11 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+allowBuilds:
+  esbuild: true
+
+nodeLinker: hoisted
+
+overrides:
+  lightningcss: "1.30.1"
