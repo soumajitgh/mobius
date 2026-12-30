@@ -166,7 +166,14 @@ templ GitOnboardingForm(form GitProviderSetup) {
 // for the key.
 templ LLMOnboardingForm(form ProviderSetup) {
 	@onboardingConnect(3, form.Provider.Name, llmOnboardingPath, logoMark(form.Provider.Logo, form.Provider.Name, "size-7")) {
-		<form class="grid gap-5" method="post" action={ templ.SafeURL(llmOnboardingPath) }>
+		<form
+			class="grid gap-5"
+			method="post"
+			action={ templ.SafeURL(llmOnboardingPath) }
+			if form.Provider.SignIn != "" {
+				data-sign-in
+			}
+		>
 			@fieldError("provider-error", form.Error)
 			<input type="hidden" name="provider" value={ form.Provider.ID }/>
 			if form.Provider.SignIn != "" {
@@ -200,6 +207,9 @@ templ LLMOnboardingForm(form ProviderSetup) {
 			}
 		</form>
 		<script src="/web/assets/form.js" defer></script>
+		if form.Provider.SignIn != "" {
+			<script src="/web/assets/signin.js" defer></script>
+		}
 	}
 }
 

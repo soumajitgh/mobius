@@ -129,6 +129,7 @@ templ llmActions(view LLMView) {
 templ LLMSettings(view LLMView) {
 	@components.AdminHeaderLayout("LLM configuration", "settings/llm", nil, llmActions(view)) {
 		<script src="/web/assets/dialog.js" defer></script>
+		<script src="/web/assets/signin.js" defer></script>
 		@components.SettingsDialog(providerDialogID, "Provider connection", "/web/settings/llm", view.ProviderEditor != nil) {
 			if view.ProviderEditor!=nil {
 				@view.ProviderEditor
@@ -258,10 +259,12 @@ templ providerMenu(c ProviderConnection, localOAuth bool) {
 		@rowMenu("connection-menu-"+c.ID, "Actions for "+c.Name) {
 			if c.SignIn != "" {
 				if localOAuth || !c.LocalOnly {
-					@menuForm(path+"/reconnect", "", false) {
-						@refreshIcon()
-						Reconnect
-					}
+					<div class="contents" role="none" data-sign-in>
+						@menuForm(path+"/reconnect", "", false) {
+							@refreshIcon()
+							Reconnect
+						}
+					</div>
 				}
 				if c.Status=="Connected" {
 					@menuForm(path+"/signout", "", false) {
@@ -436,6 +439,9 @@ templ ProviderSetupForm(form ProviderSetup) {
 			hx-target="this"
 			hx-swap="outerHTML"
 			hx-disabled-elt="find button"
+			if form.Provider.SignIn != "" {
+				data-sign-in
+			}
 		>
 			<input type="hidden" name="provider" value={ form.Provider.ID }/>
 			@fieldError("provider-error", form.Error)

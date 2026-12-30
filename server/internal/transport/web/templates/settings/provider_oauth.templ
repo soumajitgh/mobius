@@ -1,11 +1,15 @@
 package settings
 
+import "github.com/soumajitgh/mobius/server/internal/transport/web/templates/components"
+
 type OAuthStatus struct {
 	Path     string
 	Revision string
 	URL      string
 	// Provider is the account being signed in to, such as "ChatGPT".
 	Provider string
+	// Opened is set once the browser went to the provider's page.
+	Opened bool
 	// WantsCode is set when the provider's page gives a code to paste back,
 	// and CodeSent once it was submitted.
 	WantsCode bool
@@ -40,19 +44,27 @@ templ OAuthProgress(status OAuthStatus) {
 				<p role="status">Preparing { status.Provider } sign-in…</p>
 			} else if status.CodeSent {
 				<p role="status">Verifying your { status.Provider } sign-in…</p>
+			} else if !status.Opened {
+				<a class="btn w-fit" href={ templ.SafeURL(status.Path + "/open") } target="_blank" rel="noopener noreferrer">Continue with { status.Provider }</a>
 			} else if status.WantsCode {
-				<a class="btn w-fit" href={ templ.SafeURL(status.URL) } target="_blank" rel="noopener noreferrer">Continue with { status.Provider }</a>
 				<form class="grid gap-3" method="post" action={ templ.SafeURL(status.Path + "/code") }>
 					<label class="grid gap-2">
 						<span class="text-sm font-medium">Sign-in code</span>
-						<input class="input w-full font-mono" name="code" required maxlength="4096" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="oauth-code-help"/>
+						<input class="input w-full font-mono" name="code" required maxlength="4096" autocomplete="off" autocapitalize="off" spellcheck="false" autofocus aria-describedby="oauth-code-help"/>
 					</label>
-					<p id="oauth-code-help" class="text-sm text-muted-foreground">Sign in on the new tab, then paste the code it shows.</p>
+					<p class="text-sm text-muted-foreground">
+						<span id="oauth-code-help">Sign in on the new tab, then paste the code it shows.</span>
+						{ " " }
+						@reopenSignIn(status)
+					</p>
 					<button class="btn w-fit" type="submit">Verify and connect</button>
 				</form>
 			} else {
-				<a class="btn w-fit" href={ templ.SafeURL(status.URL) } target="_blank" rel="noopener noreferrer">Continue with { status.Provider }</a>
-				<p class="text-sm text-muted-foreground" role="status">Finish in the new tab, then return here.</p>
+				<p class="text-sm text-muted-foreground">
+					<span role="status">Finish in the new tab, then return here.</span>
+					{ " " }
+					@reopenSignIn(status)
+				</p>
 			}
 			<form method="post" action={ templ.SafeURL(status.Path + "/cancel") }>
 				<button class="btn" data-variant="outline" type="submit">Cancel</button>
@@ -60,4 +72,28 @@ templ OAuthProgress(status OAuthStatus) {
 			<noscript><a class="w-fit text-sm underline" href={ templ.SafeURL(status.Path) }>Refresh status</a></noscript>
 		}
 	</div>
+}
+
+templ reopenSignIn(status OAuthStatus) {
+	<a class="underline underline-offset-4" href={ templ.SafeURL(status.Path + "/open") } target="_blank" rel="noopener noreferrer">Open it again</a>
+}
+
+// SignInWaiting fills the new tab until the provider's page is ready.
+templ SignInWaiting(provider, path string) {
+	@components.IdentityLayout(provider + " sign-in") {
+		<div class="identity-form grid gap-5 text-center" hx-get={ path } hx-trigger="every 1s" hx-swap="none">
+			<p role="status">Preparing { provider } sign-in…</p>
+			<noscript><a class="text-sm underline" href={ templ.SafeURL(path) }>Refresh status</a></noscript>
+		</div>
+	}
+}
+
+// SignInReturn ends the provider's tab.
+templ SignInReturn(path string) {
+	@components.IdentityLayout("Return to Mobius") {
+		<div class="identity-form grid gap-5 text-center">
+			<a class="btn" href={ templ.SafeURL(path) } data-sign-in-return>Return to Mobius</a>
+		</div>
+		<script src="/web/assets/signin.js" defer></script>
+	}
 }

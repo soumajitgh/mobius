@@ -41,9 +41,15 @@ func (validator) ValidateAPIKey(_ context.Context, provider, key string) ([]stri
 	return nil, nil
 }
 
-type chatGPT struct{ allow <-chan struct{} }
+type chatGPT struct {
+	allow     <-chan struct{}
+	returnURL chan string // receives the return address when set
+}
 
-func (c chatGPT) SignIn(ctx context.Context, _ string, _ *llm.OAuthTokens, open llm.BrowserOpener) (llm.OAuthTokens, error) {
+func (c chatGPT) SignIn(ctx context.Context, _ string, _ *llm.OAuthTokens, open llm.BrowserOpener, returnURL string) (llm.OAuthTokens, error) {
+	if c.returnURL != nil {
+		c.returnURL <- returnURL
+	}
 	if err := open(ctx, "https://auth.openai.com/api/accounts/authorize?state=example"); err != nil {
 		return llm.OAuthTokens{}, err
 	}
@@ -268,6 +274,20 @@ func TestAdminProviderForms(t *testing.T) {
 	expect(t, f.request("POST", providers+"/"+c+"/remove", f.first, nil, false), 303, "")
 }
 
+func TestChatGPTReturnsToMobius(t *testing.T) {
+	returnURL := make(chan string, 1)
+	f := setup(t, chatGPT{returnURL: returnURL})
+	input := url.Values{"provider": {"chatgpt"}, "name": {"Personal"}}
+	path := f.request("POST", "/web/settings/providers/connect", f.first, input, true).Header().Get("HX-Redirect")
+	address, err := url.Parse(<-returnURL)
+	if err != nil || address.Scheme != "http" || address.Host != "127.0.0.1" {
+		t.Fatal("unexpected return address", address, err)
+	}
+	// The browser arrives from another site, so without its session cookies.
+	expect(t, f.request("GET", address.Path, adminSession{}, nil, false), 200, `href="`+path+`"`)
+	expect(t, f.request("GET", address.Path+"x", adminSession{}, nil, false), 404, "")
+}
+
 func TestAdminChatGPTOAuth(t *testing.T) {
 	allow := make(chan struct{}, 1)
 	f := setup(t, chatGPT{allow: allow})
@@ -285,6 +305,12 @@ func TestAdminChatGPTOAuth(t *testing.T) {
 			t.Fatal("OAuth did not return a waiting page", w.Code)
 		}
 		f.waitFor(t, location, "Continue with ChatGPT")
+		if w := f.request("GET", location+"/open", f.first, nil, false); w.Code != 303 || !strings.HasPrefix(w.Header().Get("Location"), "https://auth.openai.com/") {
+			t.Fatal("did not open the ChatGPT sign-in page", w.Code, w.Header().Get("Location"))
+		}
+		if page := f.waitFor(t, location, "Finish in the new tab").Body.String(); strings.Contains(page, "Continue with ChatGPT") {
+			t.Fatal("the waiting step still offers the first step")
+		}
 		return location
 	}
 	path := start()
@@ -326,6 +352,23 @@ func TestAdminChatGPTOAuth(t *testing.T) {
 	}
 	if _, err := f.sdk.ChatGPTConnection(t.Context(), f.first.owner, c); !errors.Is(err, llm.ErrChatGPTSignInRequired) {
 		t.Fatal("sign-out did not clear the active session", err)
+	}
+}
+
+// openSignIn follows the first step of a sign-in, which leads to link, and
+// waits for the second one, which takes the code.
+func (f fixture) openSignIn(t *testing.T, path, link string) {
+	t.Helper()
+	first := f.waitFor(t, path, path+"/open").Body.String()
+	if !strings.Contains(first, "Continue with") || strings.Contains(first, "Sign-in code") {
+		t.Fatal("the first step does not only open the sign-in page")
+	}
+	w := f.request("GET", path+"/open", f.first, nil, false)
+	if w.Code != 303 || w.Header().Get("Location") != link {
+		t.Fatal("did not open the sign-in page", w.Code, w.Header().Get("Location"))
+	}
+	if second := f.waitFor(t, path, "Sign-in code").Body.String(); strings.Contains(second, "Continue with") {
+		t.Fatal("the code step still offers the first step")
 	}
 }
 

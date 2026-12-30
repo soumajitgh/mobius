@@ -49,7 +49,9 @@ func (a llmAdmin) routes(r chi.Router, limit func(http.Handler) http.Handler) {
 	r.Post("/settings/providers/{id}/remove", a.removeProvider)
 	r.With(limit).Post("/settings/providers/{id}/reconnect", a.reconnect)
 	r.With(limit).Post("/settings/providers/{id}/signout", a.signOutProvider)
+	r.Get("/signin/return/{attempt}", a.returnFromSignIn)
 	r.Get("/settings/providers/oauth/{attempt}", a.oauthStatus)
+	r.Get("/settings/providers/oauth/{attempt}/open", a.openSignIn)
 	r.With(limit).Post("/settings/providers/oauth/{attempt}/code", a.submitSignInCode)
 	r.Post("/settings/providers/oauth/{attempt}/cancel", a.cancelOAuth)
 }

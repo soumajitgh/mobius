@@ -23,7 +23,9 @@ var (
 type BrowserOpener func(ctx context.Context, authorizationURL string) error
 
 type ChatGPTAuthenticator interface {
-	SignIn(ctx context.Context, hostID string, previous *OAuthTokens, open BrowserOpener) (OAuthTokens, error)
+	// SignIn sends the browser to returnURL once ChatGPT answers, or shows a
+	// plain message when it is empty.
+	SignIn(ctx context.Context, hostID string, previous *OAuthTokens, open BrowserOpener, returnURL string) (OAuthTokens, error)
 	Refresh(ctx context.Context, current OAuthTokens) (OAuthTokens, error)
 	Revoke(ctx context.Context, current OAuthTokens) error
 }
@@ -74,6 +76,7 @@ type ChatGPTConnectInput struct {
 	ID         string
 	Name       string
 	Open       BrowserOpener
+	ReturnURL  string
 	BeforeSave func(context.Context) error
 }
 
@@ -99,7 +102,7 @@ func (s *Service) ConnectChatGPTWithOptions(ctx context.Context, owner uuid.UUID
 	if err != nil {
 		return ConnectionSaveResult{}, err
 	}
-	session, err := s.chatGPT.SignIn(ctx, hostID, previous, input.Open)
+	session, err := s.chatGPT.SignIn(ctx, hostID, previous, input.Open, input.ReturnURL)
 	if err != nil {
 		return ConnectionSaveResult{}, err
 	}
