@@ -28,6 +28,16 @@ export const api = createMobiusApiClient({
       refreshToken: refreshToken ?? "",
     };
   },
+  withRefreshLock(refresh) {
+    const run = async () => {
+      await useAuthStore.persist.rehydrate();
+      return refresh();
+    };
+    // Web Locks need HTTPS or localhost, so plain HTTP development goes without.
+    return navigator.locks
+      ? navigator.locks.request("mobius-auth-refresh", run)
+      : run();
+  },
   onTokensRefreshed(tokens) {
     useAuthStore.getState().setTokens({
       access_token: tokens.accessToken,

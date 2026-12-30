@@ -47,3 +47,11 @@ export const useAuthStore = create<AuthState>()(
     },
   ),
 );
+
+// Follow sign-ins, sign-outs and token rotations made in other tabs, so that this
+// tab never saves its older tokens over theirs.
+window.addEventListener("storage", (event) => {
+  if (event.key === useAuthStore.persist.getOptions().name) {
+    void useAuthStore.persist.rehydrate();
+  }
+});

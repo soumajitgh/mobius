@@ -88,6 +88,12 @@ export interface MobiusApiClientConfig {
   initialTokens?: AuthTokens | null;
   /** Optional pull-based token provider (e.g. reading from Zustand store). */
   getTokens?: () => AuthTokens | null;
+  /**
+   * Serializes refreshes with other clients that share the same tokens, such as
+   * browser tabs. It must make their latest tokens visible to getTokens before
+   * it runs the refresh, because reusing a rotated token revokes the session.
+   */
+  withRefreshLock?: <T>(refresh: () => Promise<T>) => Promise<T>;
   /** Invoked whenever single-flight token rotation succeeds. */
   onTokensRefreshed?: (tokens: AuthTokens) => Promise<void> | void;
   /** Invoked when refresh fails with 401/403 (session revoked/expired). */
@@ -154,7 +160,15 @@ export function createMobiusApiClient(
     memoryTokens = next;
   }
 
-  async function refreshTokensOnce(
+  function refreshTokensOnce(
+    failedAccessToken: string,
+  ): Promise<AuthTokens | null> {
+    return config.withRefreshLock
+      ? config.withRefreshLock(() => rotateTokens(failedAccessToken))
+      : rotateTokens(failedAccessToken);
+  }
+
+  async function rotateTokens(
     failedAccessToken: string,
   ): Promise<AuthTokens | null> {
     const current = readTokens();
