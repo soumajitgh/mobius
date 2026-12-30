@@ -42,9 +42,10 @@ type PreferencesDependencies struct {
 		TaskMode(ctx context.Context, owner uuid.UUID) (string, error)
 		SetTaskMode(ctx context.Context, owner uuid.UUID, mode string) error
 	}
-	LLM    *llm.Service
-	Git    GitService
-	Logger *zap.SugaredLogger
+	LLM      *llm.Service
+	Git      GitService
+	OnLogout func(identity.Principal)
+	Logger   *zap.SugaredLogger
 }
 
 // AuthPublicRoutes mounts unauthenticated onboarding, sign-in, pairing and
@@ -195,9 +196,13 @@ func (h identityHandlers) refresh(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h identityHandlers) logout(w http.ResponseWriter, r *http.Request) {
-	if err := h.service.Logout(r.Context(), middleware.Principal(r)); err != nil {
+	p := middleware.Principal(r)
+	if err := h.service.Logout(r.Context(), p); err != nil {
 		writeIdentityError(w, err, "")
 		return
+	}
+	if h.prefs.OnLogout != nil {
+		h.prefs.OnLogout(p)
 	}
 	writeNoContent(w)
 }

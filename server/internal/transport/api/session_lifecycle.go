@@ -3,10 +3,12 @@ package api
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/soumajitgh/mobius/server/internal/modules/session"
+	"github.com/soumajitgh/mobius/server/internal/runtime/protocol"
 )
 
 func (h sessionHandlers) get(w http.ResponseWriter, r *http.Request) {
@@ -167,4 +169,31 @@ func (h sessionHandlers) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSONStatus(w, http.StatusAccepted, h.sessionView(*updated, h.projectName(r.Context(), updated.ProjectID)))
+}
+
+func (h sessionHandlers) openEditor(w http.ResponseWriter, r *http.Request) {
+	if h.editor == nil {
+		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
+		return
+	}
+	s, ok := h.loadOwnedSession(w, r)
+	if !ok {
+		return
+	}
+	if s.Status != session.Ready {
+		WriteProblem(w, http.StatusConflict, "session_not_ready")
+		return
+	}
+	basePath := "/web/editor/" + s.ID
+	if _, err := h.editor.OpenEditor(r.Context(), s.ID, basePath); err != nil {
+		if errors.Is(err, session.ErrNotReady) {
+			WriteProblem(w, http.StatusConflict, "session_not_ready")
+			return
+		}
+		h.fail(w, "open session editor", err)
+		return
+	}
+	writeJSON(w, SessionEditorLaunch{
+		Url: basePath + "/?folder=" + url.QueryEscape(protocol.WorkspaceRoot),
+	})
 }

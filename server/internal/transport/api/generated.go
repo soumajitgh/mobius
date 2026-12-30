@@ -29,19 +29,19 @@ func (e AccountRole) Valid() bool {
 
 // Defines values for AgentCredentialAuthType.
 const (
-	ApiKey AgentCredentialAuthType = "api_key"
-	Cli    AgentCredentialAuthType = "cli"
-	Oauth  AgentCredentialAuthType = "oauth"
+	AgentCredentialAuthTypeApiKey AgentCredentialAuthType = "api_key"
+	AgentCredentialAuthTypeCli    AgentCredentialAuthType = "cli"
+	AgentCredentialAuthTypeOauth  AgentCredentialAuthType = "oauth"
 )
 
 // Valid indicates whether the value is a known member of the AgentCredentialAuthType enum.
 func (e AgentCredentialAuthType) Valid() bool {
 	switch e {
-	case ApiKey:
+	case AgentCredentialAuthTypeApiKey:
 		return true
-	case Cli:
+	case AgentCredentialAuthTypeCli:
 		return true
-	case Oauth:
+	case AgentCredentialAuthTypeOauth:
 		return true
 	default:
 		return false
@@ -153,6 +153,78 @@ func (e BrowserViewMode) Valid() bool {
 	}
 }
 
+// Defines values for DeviceKind.
+const (
+	DeviceKindApi    DeviceKind = "api"
+	DeviceKindMobile DeviceKind = "mobile"
+	DeviceKindWeb    DeviceKind = "web"
+)
+
+// Valid indicates whether the value is a known member of the DeviceKind enum.
+func (e DeviceKind) Valid() bool {
+	switch e {
+	case DeviceKindApi:
+		return true
+	case DeviceKindMobile:
+		return true
+	case DeviceKindWeb:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DeviceStatus.
+const (
+	DeviceStatusActive DeviceStatus = "active"
+	DeviceStatusIdle   DeviceStatus = "idle"
+	DeviceStatusRecent DeviceStatus = "recent"
+)
+
+// Valid indicates whether the value is a known member of the DeviceStatus enum.
+func (e DeviceStatus) Valid() bool {
+	switch e {
+	case DeviceStatusActive:
+		return true
+	case DeviceStatusIdle:
+		return true
+	case DeviceStatusRecent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GitConnectionStatus.
+const (
+	Connected    GitConnectionStatus = "connected"
+	Expired      GitConnectionStatus = "expired"
+	ExpiringSoon GitConnectionStatus = "expiring_soon"
+	Invalid      GitConnectionStatus = "invalid"
+	Managed      GitConnectionStatus = "managed"
+	Unverified   GitConnectionStatus = "unverified"
+)
+
+// Valid indicates whether the value is a known member of the GitConnectionStatus enum.
+func (e GitConnectionStatus) Valid() bool {
+	switch e {
+	case Connected:
+		return true
+	case Expired:
+		return true
+	case ExpiringSoon:
+		return true
+	case Invalid:
+		return true
+	case Managed:
+		return true
+	case Unverified:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HealthStatus.
 const (
 	HealthStatusOk HealthStatus = "ok"
@@ -162,6 +234,93 @@ const (
 func (e HealthStatus) Valid() bool {
 	switch e {
 	case HealthStatusOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LLMAuthSessionStatus.
+const (
+	LLMAuthSessionStatusAwaitingCode LLMAuthSessionStatus = "awaiting_code"
+	LLMAuthSessionStatusCancelled    LLMAuthSessionStatus = "cancelled"
+	LLMAuthSessionStatusCompleting   LLMAuthSessionStatus = "completing"
+	LLMAuthSessionStatusFailed       LLMAuthSessionStatus = "failed"
+	LLMAuthSessionStatusPending      LLMAuthSessionStatus = "pending"
+	LLMAuthSessionStatusSucceeded    LLMAuthSessionStatus = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the LLMAuthSessionStatus enum.
+func (e LLMAuthSessionStatus) Valid() bool {
+	switch e {
+	case LLMAuthSessionStatusAwaitingCode:
+		return true
+	case LLMAuthSessionStatusCancelled:
+		return true
+	case LLMAuthSessionStatusCompleting:
+		return true
+	case LLMAuthSessionStatusFailed:
+		return true
+	case LLMAuthSessionStatusPending:
+		return true
+	case LLMAuthSessionStatusSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LLMConnectionAuthType.
+const (
+	LLMConnectionAuthTypeApiKey LLMConnectionAuthType = "api_key"
+	LLMConnectionAuthTypeCli    LLMConnectionAuthType = "cli"
+	LLMConnectionAuthTypeOauth  LLMConnectionAuthType = "oauth"
+)
+
+// Valid indicates whether the value is a known member of the LLMConnectionAuthType enum.
+func (e LLMConnectionAuthType) Valid() bool {
+	switch e {
+	case LLMConnectionAuthTypeApiKey:
+		return true
+	case LLMConnectionAuthTypeCli:
+		return true
+	case LLMConnectionAuthTypeOauth:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LLMConnectionMethod.
+const (
+	LLMConnectionMethodApiKey       LLMConnectionMethod = "api_key"
+	LLMConnectionMethodSubscription LLMConnectionMethod = "subscription"
+)
+
+// Valid indicates whether the value is a known member of the LLMConnectionMethod enum.
+func (e LLMConnectionMethod) Valid() bool {
+	switch e {
+	case LLMConnectionMethodApiKey:
+		return true
+	case LLMConnectionMethodSubscription:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LLMProviderCatalogItemMethod.
+const (
+	LLMProviderCatalogItemMethodApiKey       LLMProviderCatalogItemMethod = "api_key"
+	LLMProviderCatalogItemMethodSubscription LLMProviderCatalogItemMethod = "subscription"
+)
+
+// Valid indicates whether the value is a known member of the LLMProviderCatalogItemMethod enum.
+func (e LLMProviderCatalogItemMethod) Valid() bool {
+	switch e {
+	case LLMProviderCatalogItemMethodApiKey:
+		return true
+	case LLMProviderCatalogItemMethodSubscription:
 		return true
 	default:
 		return false
@@ -207,6 +366,30 @@ func (e MonitoringRange) Valid() bool {
 	case N6h:
 		return true
 	case N7d:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OnboardingStateCurrentStep.
+const (
+	OnboardingStateCurrentStepAccount OnboardingStateCurrentStep = "account"
+	OnboardingStateCurrentStepDone    OnboardingStateCurrentStep = "done"
+	OnboardingStateCurrentStepGit     OnboardingStateCurrentStep = "git"
+	OnboardingStateCurrentStepLlm     OnboardingStateCurrentStep = "llm"
+)
+
+// Valid indicates whether the value is a known member of the OnboardingStateCurrentStep enum.
+func (e OnboardingStateCurrentStep) Valid() bool {
+	switch e {
+	case OnboardingStateCurrentStepAccount:
+		return true
+	case OnboardingStateCurrentStepDone:
+		return true
+	case OnboardingStateCurrentStepGit:
+		return true
+	case OnboardingStateCurrentStepLlm:
 		return true
 	default:
 		return false
@@ -522,21 +705,45 @@ func (e TaskMode) Valid() bool {
 	}
 }
 
+// Defines values for ListDevicesParamsFilter.
+const (
+	ListDevicesParamsFilterAll    ListDevicesParamsFilter = "all"
+	ListDevicesParamsFilterApi    ListDevicesParamsFilter = "api"
+	ListDevicesParamsFilterMobile ListDevicesParamsFilter = "mobile"
+	ListDevicesParamsFilterWeb    ListDevicesParamsFilter = "web"
+)
+
+// Valid indicates whether the value is a known member of the ListDevicesParamsFilter enum.
+func (e ListDevicesParamsFilter) Valid() bool {
+	switch e {
+	case ListDevicesParamsFilterAll:
+		return true
+	case ListDevicesParamsFilterApi:
+		return true
+	case ListDevicesParamsFilterMobile:
+		return true
+	case ListDevicesParamsFilterWeb:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListSessionsParamsSort.
 const (
-	Newest ListSessionsParamsSort = "newest"
-	Oldest ListSessionsParamsSort = "oldest"
-	Recent ListSessionsParamsSort = "recent"
+	ListSessionsParamsSortNewest ListSessionsParamsSort = "newest"
+	ListSessionsParamsSortOldest ListSessionsParamsSort = "oldest"
+	ListSessionsParamsSortRecent ListSessionsParamsSort = "recent"
 )
 
 // Valid indicates whether the value is a known member of the ListSessionsParamsSort enum.
 func (e ListSessionsParamsSort) Valid() bool {
 	switch e {
-	case Newest:
+	case ListSessionsParamsSortNewest:
 		return true
-	case Oldest:
+	case ListSessionsParamsSortOldest:
 		return true
-	case Recent:
+	case ListSessionsParamsSortRecent:
 		return true
 	default:
 		return false
@@ -688,6 +895,12 @@ type BrowserTab struct {
 // BrowserViewMode defines model for BrowserViewMode.
 type BrowserViewMode string
 
+// CreateLLMConnectionInput defines model for CreateLLMConnectionInput.
+type CreateLLMConnectionInput struct {
+	ApiKey string  `json:"api_key"`
+	Name   *string `json:"name,omitempty"`
+}
+
 // CreateProjectInput defines model for CreateProjectInput.
 type CreateProjectInput struct {
 	DefaultBranch *string `json:"default_branch,omitempty"`
@@ -717,6 +930,38 @@ type CreateSessionInput struct {
 	ProjectId string  `json:"project_id"`
 }
 
+// Device defines model for Device.
+type Device struct {
+	ActiveStreams int                `json:"active_streams"`
+	ClientSummary string             `json:"client_summary"`
+	CreatedAt     time.Time          `json:"created_at"`
+	Current       bool               `json:"current"`
+	CustomName    bool               `json:"custom_name"`
+	ExpiresAt     time.Time          `json:"expires_at"`
+	Id            openapi_types.UUID `json:"id"`
+	IpAddress     string             `json:"ip_address"`
+	Kind          DeviceKind         `json:"kind"`
+	LastAction    string             `json:"last_action"`
+	LastSeenAt    time.Time          `json:"last_seen_at"`
+	Model         *string            `json:"model,omitempty"`
+	Name          string             `json:"name"`
+	RawName       string             `json:"raw_name"`
+	RequestCount  int64              `json:"request_count"`
+	Status        DeviceStatus       `json:"status"`
+	UserAgent     string             `json:"user_agent"`
+}
+
+// DeviceKind defines model for DeviceKind.
+type DeviceKind string
+
+// DeviceList defines model for DeviceList.
+type DeviceList struct {
+	Devices []Device `json:"devices"`
+}
+
+// DeviceStatus defines model for DeviceStatus.
+type DeviceStatus string
+
 // EventPage defines model for EventPage.
 type EventPage struct {
 	Events  []SystemEvent `json:"events"`
@@ -728,6 +973,52 @@ type EventPage struct {
 	// OldestSequence Zero when the journal is empty.
 	OldestSequence int64  `json:"oldest_sequence"`
 	StreamId       string `json:"stream_id"`
+}
+
+// GitConnection defines model for GitConnection.
+type GitConnection struct {
+	Default             bool                `json:"default"`
+	EnvironmentVariable *string             `json:"environment_variable,omitempty"`
+	ExpiresAt           *time.Time          `json:"expires_at,omitempty"`
+	Host                *string             `json:"host,omitempty"`
+	Login               *string             `json:"login,omitempty"`
+	Managed             bool                `json:"managed"`
+	Name                string              `json:"name"`
+	Problem             *string             `json:"problem,omitempty"`
+	Provider            string              `json:"provider"`
+	Scopes              *[]string           `json:"scopes,omitempty"`
+	Status              GitConnectionStatus `json:"status"`
+	StatusLabel         *string             `json:"status_label,omitempty"`
+	TokenHint           *string             `json:"token_hint,omitempty"`
+	UpdatedAt           time.Time           `json:"updated_at"`
+	Warning             bool                `json:"warning"`
+}
+
+// GitConnectionList defines model for GitConnectionList.
+type GitConnectionList struct {
+	Connections []GitConnection          `json:"connections"`
+	Providers   []GitProviderCatalogItem `json:"providers"`
+}
+
+// GitConnectionStatus defines model for GitConnectionStatus.
+type GitConnectionStatus string
+
+// GitProviderCatalogItem defines model for GitProviderCatalogItem.
+type GitProviderCatalogItem struct {
+	Available          bool    `json:"available"`
+	Connected          bool    `json:"connected"`
+	DefaultHost        *string `json:"default_host,omitempty"`
+	HostPlaceholder    *string `json:"host_placeholder,omitempty"`
+	Id                 string  `json:"id"`
+	Login              *string `json:"login,omitempty"`
+	Managed            *bool   `json:"managed,omitempty"`
+	Name               string  `json:"name"`
+	Status             *string `json:"status,omitempty"`
+	SupportsCustomHost bool    `json:"supports_custom_host"`
+	TokenLabel         string  `json:"token_label"`
+	TokenPlaceholder   *string `json:"token_placeholder,omitempty"`
+	TokenUrl           *string `json:"token_url,omitempty"`
+	Warning            *bool   `json:"warning,omitempty"`
 }
 
 // GitRepository defines model for GitRepository.
@@ -781,6 +1072,32 @@ type GitSourceList struct {
 	Sources []GitSource `json:"sources"`
 }
 
+// HarnessList defines model for HarnessList.
+type HarnessList struct {
+	// DefaultHarness Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key and Claude subscription profiles without a temperature or output limit, and supports both auto and ask approval policies. antigravity runs only on Antigravity subscription profiles, and on Gemini API key profiles for the models Antigravity offers, without a temperature or output limit, and supports both approval policies.
+	DefaultHarness SessionHarness  `json:"default_harness"`
+	Harnesses      []HarnessStatus `json:"harnesses"`
+}
+
+// HarnessStatus defines model for HarnessStatus.
+type HarnessStatus struct {
+	AutoUpdate bool       `json:"auto_update"`
+	Bundled    bool       `json:"bundled"`
+	CanRevert  bool       `json:"can_revert"`
+	CheckedAt  *time.Time `json:"checked_at,omitempty"`
+	Error      *string    `json:"error,omitempty"`
+
+	// Id Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key and Claude subscription profiles without a temperature or output limit, and supports both auto and ask approval policies. antigravity runs only on Antigravity subscription profiles, and on Gemini API key profiles for the models Antigravity offers, without a temperature or output limit, and supports both approval policies.
+	Id       SessionHarness `json:"id"`
+	Latest   *string        `json:"latest,omitempty"`
+	Name     string         `json:"name"`
+	Newer    bool           `json:"newer"`
+	Previous *string        `json:"previous,omitempty"`
+	Rejected *string        `json:"rejected,omitempty"`
+	Updating bool           `json:"updating"`
+	Version  string         `json:"version"`
+}
+
 // Health defines model for Health.
 type Health struct {
 	Status HealthStatus `json:"status"`
@@ -792,6 +1109,53 @@ type HealthStatus string
 // InstanceStatus defines model for InstanceStatus.
 type InstanceStatus struct {
 	Initialized bool `json:"initialized"`
+}
+
+// LLMAuthSession defines model for LLMAuthSession.
+type LLMAuthSession struct {
+	AuthorizeUrl  *string              `json:"authorize_url,omitempty"`
+	CodeSubmitted bool                 `json:"code_submitted"`
+	ConnectionId  string               `json:"connection_id"`
+	ErrorCode     *string              `json:"error_code,omitempty"`
+	ErrorMessage  *string              `json:"error_message,omitempty"`
+	ExpiresAt     time.Time            `json:"expires_at"`
+	Id            string               `json:"id"`
+	Provider      string               `json:"provider"`
+	Revision      int                  `json:"revision"`
+	Status        LLMAuthSessionStatus `json:"status"`
+	WantsCode     bool                 `json:"wants_code"`
+}
+
+// LLMAuthSessionStatus defines model for LLMAuthSessionStatus.
+type LLMAuthSessionStatus string
+
+// LLMConnection defines model for LLMConnection.
+type LLMConnection struct {
+	AuthType           LLMConnectionAuthType `json:"auth_type"`
+	Disabled           bool                  `json:"disabled"`
+	EnvironmentManaged bool                  `json:"environment_managed"`
+	Id                 string                `json:"id"`
+	LocalOnly          bool                  `json:"local_only"`
+	Method             LLMConnectionMethod   `json:"method"`
+	Name               string                `json:"name"`
+	NeedsSignIn        bool                  `json:"needs_sign_in"`
+	Provider           string                `json:"provider"`
+	ProviderName       string                `json:"provider_name"`
+	SignInLabel        *string               `json:"sign_in_label,omitempty"`
+	Status             string                `json:"status"`
+	Warning            bool                  `json:"warning"`
+}
+
+// LLMConnectionAuthType defines model for LLMConnection.AuthType.
+type LLMConnectionAuthType string
+
+// LLMConnectionMethod defines model for LLMConnection.Method.
+type LLMConnectionMethod string
+
+// LLMConnectionList defines model for LLMConnectionList.
+type LLMConnectionList struct {
+	Connections []LLMConnection          `json:"connections"`
+	Providers   []LLMProviderCatalogItem `json:"providers"`
 }
 
 // LLMProfile defines model for LLMProfile.
@@ -816,6 +1180,25 @@ type LLMProfile struct {
 type LLMProfileList struct {
 	Profiles []LLMProfile `json:"profiles"`
 }
+
+// LLMProviderCatalogItem defines model for LLMProviderCatalogItem.
+type LLMProviderCatalogItem struct {
+	Available         bool                         `json:"available"`
+	Connected         bool                         `json:"connected"`
+	Id                string                       `json:"id"`
+	KeyUrl            *string                      `json:"key_url,omitempty"`
+	LocalOnly         bool                         `json:"local_only"`
+	Method            LLMProviderCatalogItemMethod `json:"method"`
+	Name              string                       `json:"name"`
+	SignInLabel       *string                      `json:"sign_in_label,omitempty"`
+	Status            *string                      `json:"status,omitempty"`
+	Subscription      bool                         `json:"subscription"`
+	UnavailableReason *string                      `json:"unavailable_reason,omitempty"`
+	Warning           *bool                        `json:"warning,omitempty"`
+}
+
+// LLMProviderCatalogItemMethod defines model for LLMProviderCatalogItem.Method.
+type LLMProviderCatalogItemMethod string
 
 // LoginInput defines model for LoginInput.
 type LoginInput struct {
@@ -942,9 +1325,49 @@ type MonitoringSummary struct {
 	TotalSandboxes      int                     `json:"total_sandboxes"`
 }
 
+// OnboardingState defines model for OnboardingState.
+type OnboardingState struct {
+	Completed    bool                       `json:"completed"`
+	CurrentStep  OnboardingStateCurrentStep `json:"current_step"`
+	GitProviders []GitProviderCatalogItem   `json:"git_providers"`
+	Initialized  bool                       `json:"initialized"`
+	LlmProviders []LLMProviderCatalogItem   `json:"llm_providers"`
+	Steps        OnboardingStepsSummary     `json:"steps"`
+}
+
+// OnboardingStateCurrentStep defines model for OnboardingState.CurrentStep.
+type OnboardingStateCurrentStep string
+
+// OnboardingStepStatus defines model for OnboardingStepStatus.
+type OnboardingStepStatus struct {
+	Completed      bool `json:"completed"`
+	ConnectedCount *int `json:"connected_count,omitempty"`
+}
+
+// OnboardingStepsSummary defines model for OnboardingStepsSummary.
+type OnboardingStepsSummary struct {
+	Account OnboardingStepStatus `json:"account"`
+	Git     OnboardingStepStatus `json:"git"`
+	Llm     OnboardingStepStatus `json:"llm"`
+}
+
 // PairInput defines model for PairInput.
 type PairInput struct {
 	Code string `json:"code"`
+}
+
+// PairingCodeInput defines model for PairingCodeInput.
+type PairingCodeInput struct {
+	// Rotate When true, invalidates any prior code for this session and issues a fresh one.
+	Rotate *bool `json:"rotate,omitempty"`
+}
+
+// PairingCodeResponse defines model for PairingCodeResponse.
+type PairingCodeResponse struct {
+	Code      string    `json:"code"`
+	ExpiresAt time.Time `json:"expires_at"`
+	PairUri   string    `json:"pair_uri"`
+	ServerUrl string    `json:"server_url"`
 }
 
 // Problem defines model for Problem.
@@ -1000,9 +1423,33 @@ type PushBranchInput struct {
 	CommitMessage *string `json:"commit_message,omitempty"`
 }
 
+// RecoveryResetInput defines model for RecoveryResetInput.
+type RecoveryResetInput struct {
+	Password             string `json:"password"`
+	PasswordConfirmation string `json:"password_confirmation"`
+	RecoveryToken        string `json:"recovery_token"`
+}
+
+// RecoveryTicket defines model for RecoveryTicket.
+type RecoveryTicket struct {
+	// ExpiresIn Lifetime of the recovery token in seconds.
+	ExpiresIn     int    `json:"expires_in"`
+	RecoveryToken string `json:"recovery_token"`
+}
+
+// RecoveryVerifyInput defines model for RecoveryVerifyInput.
+type RecoveryVerifyInput struct {
+	SecretToken string `json:"secret_token"`
+}
+
 // RefreshInput defines model for RefreshInput.
 type RefreshInput struct {
 	RefreshToken string `json:"refresh_token"`
+}
+
+// RenameDeviceInput defines model for RenameDeviceInput.
+type RenameDeviceInput struct {
+	Name string `json:"name"`
 }
 
 // ReplyPermissionInput defines model for ReplyPermissionInput.
@@ -1176,6 +1623,11 @@ type SessionCommand struct {
 // SessionCommandList defines model for SessionCommandList.
 type SessionCommandList struct {
 	Commands []SessionCommand `json:"commands"`
+}
+
+// SessionEditorLaunch defines model for SessionEditorLaunch.
+type SessionEditorLaunch struct {
+	Url string `json:"url"`
 }
 
 // SessionEvent defines model for SessionEvent.
@@ -1402,6 +1854,18 @@ type SetupInput struct {
 	PasswordConfirmation string              `json:"password_confirmation"`
 }
 
+// StartLLMAuthSessionInput defines model for StartLLMAuthSessionInput.
+type StartLLMAuthSessionInput struct {
+	// ConnectionId Optional existing connection ID to reconnect instead of creating a new connection.
+	ConnectionId *string `json:"connection_id,omitempty"`
+	Name         *string `json:"name,omitempty"`
+}
+
+// SubmitLLMAuthCodeInput defines model for SubmitLLMAuthCodeInput.
+type SubmitLLMAuthCodeInput struct {
+	Code string `json:"code"`
+}
+
 // SubmitPullRequestInput defines model for SubmitPullRequestInput.
 type SubmitPullRequestInput struct {
 	Base          *string `json:"base,omitempty"`
@@ -1510,6 +1974,22 @@ type UpdateAccountPreferencesInput struct {
 	TaskMode         *TaskMode       `json:"task_mode,omitempty"`
 }
 
+// UpdateGitConnectionInput defines model for UpdateGitConnectionInput.
+type UpdateGitConnectionInput struct {
+	Default bool `json:"default"`
+}
+
+// UpdateHarnessSettingsInput defines model for UpdateHarnessSettingsInput.
+type UpdateHarnessSettingsInput struct {
+	AutoUpdate bool `json:"auto_update"`
+}
+
+// UpdateLLMConnectionInput defines model for UpdateLLMConnectionInput.
+type UpdateLLMConnectionInput struct {
+	ApiKey string  `json:"api_key"`
+	Name   *string `json:"name,omitempty"`
+}
+
 // UpdateLLMProfileInput defines model for UpdateLLMProfileInput.
 type UpdateLLMProfileInput struct {
 	Starred bool `json:"starred"`
@@ -1539,6 +2019,12 @@ type UpdateSessionInput struct {
 	Title     *string          `json:"title,omitempty"`
 }
 
+// UpsertGitConnectionInput defines model for UpsertGitConnectionInput.
+type UpsertGitConnectionInput struct {
+	Host  *string `json:"host,omitempty"`
+	Token string  `json:"token"`
+}
+
 // PageCursor defines model for PageCursor.
 type PageCursor = string
 
@@ -1553,6 +2039,15 @@ type GetAccountParams struct {
 	// XMobiusDeviceModel Optional percent-encoded hardware model reported by the mobile app. The server uses it as the default label for this session. Invalid values or models longer than 80 characters are ignored.
 	XMobiusDeviceModel *string `json:"X-Mobius-Device-Model,omitempty"`
 }
+
+// ListDevicesParams defines parameters for ListDevices.
+type ListDevicesParams struct {
+	// Filter Filter by client kind.
+	Filter *ListDevicesParamsFilter `form:"filter,omitempty" json:"filter,omitempty"`
+}
+
+// ListDevicesParamsFilter defines parameters for ListDevices.
+type ListDevicesParamsFilter string
 
 // ListGitRepositoriesParams defines parameters for ListGitRepositories.
 type ListGitRepositoriesParams struct {
@@ -1663,11 +2158,44 @@ type SaveAgentCredentialJSONRequestBody = SaveAgentCredentialInput
 // PairDeviceJSONRequestBody defines body for PairDevice for application/json ContentType.
 type PairDeviceJSONRequestBody = PairInput
 
+// IssuePairingCodeJSONRequestBody defines body for IssuePairingCode for application/json ContentType.
+type IssuePairingCodeJSONRequestBody = PairingCodeInput
+
+// ResetPasswordJSONRequestBody defines body for ResetPassword for application/json ContentType.
+type ResetPasswordJSONRequestBody = RecoveryResetInput
+
+// VerifyRecoveryTokenJSONRequestBody defines body for VerifyRecoveryToken for application/json ContentType.
+type VerifyRecoveryTokenJSONRequestBody = RecoveryVerifyInput
+
 // RefreshSessionJSONRequestBody defines body for RefreshSession for application/json ContentType.
 type RefreshSessionJSONRequestBody = RefreshInput
 
 // SignInJSONRequestBody defines body for SignIn for application/json ContentType.
 type SignInJSONRequestBody = LoginInput
+
+// UpdateGitConnectionJSONRequestBody defines body for UpdateGitConnection for application/json ContentType.
+type UpdateGitConnectionJSONRequestBody = UpdateGitConnectionInput
+
+// UpsertGitConnectionJSONRequestBody defines body for UpsertGitConnection for application/json ContentType.
+type UpsertGitConnectionJSONRequestBody = UpsertGitConnectionInput
+
+// CreateLLMConnectionJSONRequestBody defines body for CreateLLMConnection for application/json ContentType.
+type CreateLLMConnectionJSONRequestBody = CreateLLMConnectionInput
+
+// StartLLMAuthSessionJSONRequestBody defines body for StartLLMAuthSession for application/json ContentType.
+type StartLLMAuthSessionJSONRequestBody = StartLLMAuthSessionInput
+
+// SubmitLLMAuthCodeJSONRequestBody defines body for SubmitLLMAuthCode for application/json ContentType.
+type SubmitLLMAuthCodeJSONRequestBody = SubmitLLMAuthCodeInput
+
+// UpdateLLMConnectionJSONRequestBody defines body for UpdateLLMConnection for application/json ContentType.
+type UpdateLLMConnectionJSONRequestBody = UpdateLLMConnectionInput
+
+// RenameDeviceJSONRequestBody defines body for RenameDevice for application/json ContentType.
+type RenameDeviceJSONRequestBody = RenameDeviceInput
+
+// UpdateHarnessSettingsJSONRequestBody defines body for UpdateHarnessSettings for application/json ContentType.
+type UpdateHarnessSettingsJSONRequestBody = UpdateHarnessSettingsInput
 
 // UpdateLLMProfileJSONRequestBody defines body for UpdateLLMProfile for application/json ContentType.
 type UpdateLLMProfileJSONRequestBody = UpdateLLMProfileInput

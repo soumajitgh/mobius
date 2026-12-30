@@ -67,6 +67,14 @@ tags:
     description: >-
       Host, server and sandbox resource usage, as a current snapshot and as
       time series sized for mobile clients.
+  - name: Connections
+    description: >-
+      External Git hosting and LLM provider connections, including subscription
+      sign-in sessions.
+  - name: Harnesses
+    description: >-
+      Coding agent harness version status, updates, rollbacks and automatic
+      update preferences.
 
 paths:
   /healthz:
@@ -1556,6 +1564,713 @@ paths:
               schema:
                 $ref: "#/components/schemas/MonitoringSeries"
         "400":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/onboarding/state:
+    get:
+      operationId: getOnboardingState
+      tags: [Identity]
+      summary: Get full onboarding state
+      description: >-
+        Returns the full onboarding progress, step states, and available Git
+        and LLM provider catalogs for completing initial setup.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Full onboarding state and provider catalogs.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OnboardingState"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/onboarding/complete:
+    post:
+      operationId: finishOnboarding
+      tags: [Identity]
+      summary: Finish onboarding
+      description: Marks onboarding completed and returns the updated onboarding state. Repeating this call is idempotent.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Updated onboarding state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OnboardingState"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/auth/recovery/verify:
+    post:
+      operationId: verifyRecoveryToken
+      tags: [Identity]
+      summary: Verify server recovery token
+      description: >-
+        Verifies MOBIUS_SECRET_TOKEN over HTTPS or localhost and issues a
+        single-use recovery token valid for five minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecoveryVerifyInput"
+      responses:
+        "200":
+          description: Recovery token issued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryTicket"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/auth/recovery/reset:
+    post:
+      operationId: resetPassword
+      tags: [Identity]
+      summary: Reset password with recovery token
+      description: >-
+        Consumes a verified recovery token over HTTPS or localhost, updates the
+        account password, and revokes all existing sessions.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecoveryResetInput"
+      responses:
+        "204":
+          description: Password updated and all sessions revoked.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/auth/pairing-code:
+    post:
+      operationId: issuePairingCode
+      tags: [Identity]
+      summary: Issue or rotate mobile pairing code
+      description: >-
+        Returns the active short-lived pairing code for the signed-in session
+        or rotates it when rotate is true. Clients render pair_uri as a QR code.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PairingCodeInput"
+      responses:
+        "200":
+          description: Active pairing code and deep-link URI.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PairingCodeResponse"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/devices:
+    get:
+      operationId: listDevices
+      tags: [Identity]
+      summary: List connected devices and browsers
+      description: Returns active paired mobile devices, web browsers, and API sessions for the signed-in account.
+      security: [{ Bearer: [] }]
+      parameters:
+        - name: filter
+          in: query
+          required: false
+          description: Filter by client kind.
+          schema:
+            type: string
+            enum: [all, mobile, web, api]
+      responses:
+        "200":
+          description: Connected device sessions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceList"
+        "400":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/devices/{deviceId}:
+    parameters:
+      - name: deviceId
+        in: path
+        required: true
+        description: UUID of the connected device session.
+        schema:
+          type: string
+          format: uuid
+    patch:
+      operationId: renameDevice
+      tags: [Identity]
+      summary: Rename a connected device
+      description: Sets or clears (when empty) the custom label for a connected device session.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenameDeviceInput"
+      responses:
+        "200":
+          description: Updated device session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Device"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: unpairDevice
+      tags: [Identity]
+      summary: Unpair a connected device
+      description: Revokes the target device session and its refresh tokens immediately.
+      security: [{ Bearer: [] }]
+      responses:
+        "204":
+          description: Device unpaired.
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/connections/git:
+    get:
+      operationId: listGitConnections
+      tags: [Connections]
+      summary: List Git providers and connections
+      description: Returns the Git provider catalog and all configured Git connections for the signed-in account.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Git provider catalog and connections.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitConnectionList"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/connections/git/{provider}:
+    parameters:
+      - name: provider
+        in: path
+        required: true
+        description: Git provider slug (such as github, gitlab, gitea).
+        schema:
+          type: string
+          pattern: "^[a-z0-9_-]{1,32}$"
+    put:
+      operationId: upsertGitConnection
+      tags: [Connections]
+      summary: Connect or replace a Git provider token
+      description: Validates a personal access token (and optional custom host) with the Git provider and saves the connection.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertGitConnectionInput"
+      responses:
+        "200":
+          description: Saved Git connection.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitConnection"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "502":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+    patch:
+      operationId: updateGitConnection
+      tags: [Connections]
+      summary: Update a Git connection
+      description: Updates settings for a connected Git provider, such as making it the default provider.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateGitConnectionInput"
+      responses:
+        "200":
+          description: Updated Git connection.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitConnection"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteGitConnection
+      tags: [Connections]
+      summary: Disconnect a Git provider
+      description: Removes a saved Git provider connection. Environment-managed connections cannot be removed via the API.
+      security: [{ Bearer: [] }]
+      responses:
+        "204":
+          description: Git provider disconnected.
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/connections/llm:
+    get:
+      operationId: listLLMConnections
+      tags: [Connections]
+      summary: List LLM providers and connections
+      description: Returns the supported LLM provider catalog (subscriptions and API key providers) and all configured LLM connections.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: LLM provider catalog and connections.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LLMConnectionList"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/connections/llm/{provider}:
+    parameters:
+      - name: provider
+        in: path
+        required: true
+        description: LLM provider slug (such as openai, anthropic, gemini, openrouter, chatgpt, claude, antigravity).
+        schema:
+          type: string
+          pattern: "^[a-z0-9_-]{1,32}$"
+    post:
+      operationId: createLLMConnection
+      tags: [Connections]
+      summary: Create an API-key LLM connection
+      description: Validates an API key with the LLM provider and creates a new connection.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateLLMConnectionInput"
+      responses:
+        "201":
+          description: LLM connection created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LLMConnection"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "502":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/connections/llm/{provider}/{connectionId}:
+    parameters:
+      - name: provider
+        in: path
+        required: true
+        description: LLM provider slug.
+        schema:
+          type: string
+          pattern: "^[a-z0-9_-]{1,32}$"
+      - name: connectionId
+        in: path
+        required: true
+        description: Connection identifier.
+        schema:
+          type: string
+    put:
+      operationId: updateLLMConnection
+      tags: [Connections]
+      summary: Replace an API-key LLM connection
+      description: Validates a replacement API key and updates the connection's key and optional label.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateLLMConnectionInput"
+      responses:
+        "200":
+          description: LLM connection updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LLMConnection"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "502":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteLLMConnection
+      tags: [Connections]
+      summary: Delete an LLM connection
+      description: Deletes a saved LLM connection owned by the signed-in account.
+      security: [{ Bearer: [] }]
+      responses:
+        "204":
+          description: Connection deleted.
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/connections/llm/{provider}/{connectionId}/signout:
+    parameters:
+      - name: provider
+        in: path
+        required: true
+        description: LLM subscription provider slug.
+        schema:
+          type: string
+          pattern: "^[a-z0-9_-]{1,32}$"
+      - name: connectionId
+        in: path
+        required: true
+        description: Connection identifier.
+        schema:
+          type: string
+    post:
+      operationId: signOutLLMConnection
+      tags: [Connections]
+      summary: Sign out of an LLM subscription connection
+      description: Revokes credentials for a subscription-backed LLM connection while keeping its registration for later reconnection.
+      security: [{ Bearer: [] }]
+      responses:
+        "204":
+          description: Signed out of subscription connection.
+        "404":
+          $ref: "#/components/responses/Problem"
+        "502":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/connections/llm/{provider}/auth-sessions:
+    parameters:
+      - name: provider
+        in: path
+        required: true
+        description: LLM subscription provider slug (chatgpt, claude, antigravity).
+        schema:
+          type: string
+          pattern: "^[a-z0-9_-]{1,32}$"
+    post:
+      operationId: startLLMAuthSession
+      tags: [Connections]
+      summary: Start an LLM subscription sign-in session
+      description: >-
+        Starts an asynchronous OAuth or CLI-backed subscription sign-in flow
+        for the provider (or reconnects an existing connection when
+        connection_id is supplied). Poll the returned auth session until
+        authorize_url is ready or status reaches a terminal state.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartLLMAuthSessionInput"
+      responses:
+        "201":
+          description: Subscription auth session started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LLMAuthSession"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/connections/llm/{provider}/auth-sessions/{sessionId}:
+    parameters:
+      - name: provider
+        in: path
+        required: true
+        description: LLM subscription provider slug.
+        schema:
+          type: string
+          pattern: "^[a-z0-9_-]{1,32}$"
+      - name: sessionId
+        in: path
+        required: true
+        description: Auth session identifier.
+        schema:
+          type: string
+    get:
+      operationId: getLLMAuthSession
+      tags: [Connections]
+      summary: Poll an LLM subscription sign-in session
+      description: Returns the current state of an in-flight or recently completed subscription auth session.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Current auth session state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LLMAuthSession"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: cancelLLMAuthSession
+      tags: [Connections]
+      summary: Cancel an LLM subscription sign-in session
+      description: Cancels an in-flight subscription sign-in session.
+      security: [{ Bearer: [] }]
+      responses:
+        "204":
+          description: Auth session cancelled.
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/connections/llm/{provider}/auth-sessions/{sessionId}/code:
+    parameters:
+      - name: provider
+        in: path
+        required: true
+        description: LLM subscription provider slug.
+        schema:
+          type: string
+          pattern: "^[a-z0-9_-]{1,32}$"
+      - name: sessionId
+        in: path
+        required: true
+        description: Auth session identifier.
+        schema:
+          type: string
+    post:
+      operationId: submitLLMAuthCode
+      tags: [Connections]
+      summary: Submit a one-time authorization code
+      description: Submits the authorization code pasted by the user for a CLI-backed subscription sign-in session.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitLLMAuthCodeInput"
+      responses:
+        "200":
+          description: Updated auth session state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LLMAuthSession"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/harnesses:
+    get:
+      operationId: listHarnesses
+      tags: [Harnesses]
+      summary: List coding harnesses and version statuses
+      description: Returns the account's default harness and version/update status for every supported harness.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Harness version statuses.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HarnessList"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/harnesses/{kind}:
+    parameters:
+      - name: kind
+        in: path
+        required: true
+        description: Harness identifier.
+        schema:
+          $ref: "#/components/schemas/SessionHarness"
+    patch:
+      operationId: updateHarnessSettings
+      tags: [Harnesses]
+      summary: Update harness settings
+      description: Enables or disables automatic updates for a coding harness.
+      security: [{ Bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateHarnessSettingsInput"
+      responses:
+        "200":
+          description: Updated harness status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HarnessStatus"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/harnesses/{kind}/update:
+    parameters:
+      - name: kind
+        in: path
+        required: true
+        description: Harness identifier.
+        schema:
+          $ref: "#/components/schemas/SessionHarness"
+    post:
+      operationId: triggerHarnessUpdate
+      tags: [Harnesses]
+      summary: Start a harness version update
+      description: Starts an asynchronous update for the harness and returns its current status.
+      security: [{ Bearer: [] }]
+      responses:
+        "202":
+          description: Harness update started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HarnessStatus"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/harnesses/{kind}/revert:
+    parameters:
+      - name: kind
+        in: path
+        required: true
+        description: Harness identifier.
+        schema:
+          $ref: "#/components/schemas/SessionHarness"
+    post:
+      operationId: revertHarnessVersion
+      tags: [Harnesses]
+      summary: Revert harness to previous version
+      description: Switches the harness back to its previously installed version.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Updated harness status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HarnessStatus"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /api/v1/sessions/{sessionId}/editor:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      operationId: openSessionEditor
+      tags: [Sessions]
+      summary: Launch session web editor
+      description: Starts OpenVSCode Server inside the session's running sandbox and returns the URL to open its workspace.
+      security: [{ Bearer: [] }]
+      responses:
+        "200":
+          description: Web editor launch URL.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionEditorLaunch"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
           $ref: "#/components/responses/Problem"
         "503":
           $ref: "#/components/responses/Problem"
@@ -3368,3 +4083,564 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/MonitoringEvent"
+
+    OnboardingStepStatus:
+      type: object
+      required: [completed]
+      properties:
+        completed:
+          type: boolean
+        connected_count:
+          type: integer
+          minimum: 0
+
+    OnboardingStepsSummary:
+      type: object
+      required: [account, git, llm]
+      properties:
+        account:
+          $ref: "#/components/schemas/OnboardingStepStatus"
+        git:
+          $ref: "#/components/schemas/OnboardingStepStatus"
+        llm:
+          $ref: "#/components/schemas/OnboardingStepStatus"
+
+    OnboardingState:
+      type: object
+      required:
+        - initialized
+        - completed
+        - current_step
+        - steps
+        - git_providers
+        - llm_providers
+      properties:
+        initialized:
+          type: boolean
+        completed:
+          type: boolean
+        current_step:
+          type: string
+          enum: [account, git, llm, done]
+        steps:
+          $ref: "#/components/schemas/OnboardingStepsSummary"
+        git_providers:
+          type: array
+          items:
+            $ref: "#/components/schemas/GitProviderCatalogItem"
+        llm_providers:
+          type: array
+          items:
+            $ref: "#/components/schemas/LLMProviderCatalogItem"
+
+    RecoveryVerifyInput:
+      type: object
+      required: [secret_token]
+      additionalProperties: false
+      properties:
+        secret_token:
+          type: string
+          minLength: 1
+
+    RecoveryTicket:
+      type: object
+      required: [recovery_token, expires_in]
+      properties:
+        recovery_token:
+          type: string
+        expires_in:
+          type: integer
+          description: Lifetime of the recovery token in seconds.
+
+    RecoveryResetInput:
+      type: object
+      required: [recovery_token, password, password_confirmation]
+      additionalProperties: false
+      properties:
+        recovery_token:
+          type: string
+          minLength: 1
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+        password_confirmation:
+          type: string
+          minLength: 8
+          maxLength: 128
+
+    PairingCodeInput:
+      type: object
+      additionalProperties: false
+      properties:
+        rotate:
+          type: boolean
+          description: When true, invalidates any prior code for this session and issues a fresh one.
+
+    PairingCodeResponse:
+      type: object
+      required: [code, expires_at, server_url, pair_uri]
+      properties:
+        code:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        server_url:
+          type: string
+        pair_uri:
+          type: string
+
+    DeviceKind:
+      type: string
+      enum: [mobile, web, api]
+
+    DeviceStatus:
+      type: string
+      enum: [active, recent, idle]
+
+    Device:
+      type: object
+      required:
+        - id
+        - name
+        - custom_name
+        - raw_name
+        - kind
+        - current
+        - status
+        - last_seen_at
+        - created_at
+        - expires_at
+        - ip_address
+        - client_summary
+        - user_agent
+        - last_action
+        - request_count
+        - active_streams
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        custom_name:
+          type: boolean
+        raw_name:
+          type: string
+        model:
+          type: string
+        kind:
+          $ref: "#/components/schemas/DeviceKind"
+        current:
+          type: boolean
+        status:
+          $ref: "#/components/schemas/DeviceStatus"
+        last_seen_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        ip_address:
+          type: string
+        client_summary:
+          type: string
+        user_agent:
+          type: string
+        last_action:
+          type: string
+        request_count:
+          type: integer
+          format: int64
+          minimum: 0
+        active_streams:
+          type: integer
+          minimum: 0
+
+    DeviceList:
+      type: object
+      required: [devices]
+      properties:
+        devices:
+          type: array
+          items:
+            $ref: "#/components/schemas/Device"
+
+    RenameDeviceInput:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 80
+
+    GitProviderCatalogItem:
+      type: object
+      required:
+        - id
+        - name
+        - available
+        - connected
+        - supports_custom_host
+        - token_label
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        available:
+          type: boolean
+        connected:
+          type: boolean
+        supports_custom_host:
+          type: boolean
+        default_host:
+          type: string
+        host_placeholder:
+          type: string
+        token_label:
+          type: string
+        token_placeholder:
+          type: string
+        token_url:
+          type: string
+        status:
+          type: string
+        warning:
+          type: boolean
+        login:
+          type: string
+        managed:
+          type: boolean
+
+    GitConnectionStatus:
+      type: string
+      enum: [connected, expiring_soon, expired, invalid, unverified, managed]
+
+    GitConnection:
+      type: object
+      required:
+        - provider
+        - name
+        - status
+        - warning
+        - default
+        - managed
+        - updated_at
+      properties:
+        provider:
+          type: string
+        name:
+          type: string
+        login:
+          type: string
+        host:
+          type: string
+        token_hint:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        status:
+          $ref: "#/components/schemas/GitConnectionStatus"
+        status_label:
+          type: string
+        warning:
+          type: boolean
+        problem:
+          type: string
+        default:
+          type: boolean
+        managed:
+          type: boolean
+        environment_variable:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    GitConnectionList:
+      type: object
+      required: [providers, connections]
+      properties:
+        providers:
+          type: array
+          items:
+            $ref: "#/components/schemas/GitProviderCatalogItem"
+        connections:
+          type: array
+          items:
+            $ref: "#/components/schemas/GitConnection"
+
+    UpsertGitConnectionInput:
+      type: object
+      required: [token]
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          minLength: 1
+        host:
+          type: string
+
+    UpdateGitConnectionInput:
+      type: object
+      required: [default]
+      additionalProperties: false
+      properties:
+        default:
+          type: boolean
+
+    LLMProviderCatalogItem:
+      type: object
+      required:
+        - id
+        - name
+        - method
+        - subscription
+        - local_only
+        - available
+        - connected
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        method:
+          type: string
+          enum: [subscription, api_key]
+        subscription:
+          type: boolean
+        sign_in_label:
+          type: string
+        local_only:
+          type: boolean
+        available:
+          type: boolean
+        unavailable_reason:
+          type: string
+        connected:
+          type: boolean
+        status:
+          type: string
+        warning:
+          type: boolean
+        key_url:
+          type: string
+
+    LLMConnection:
+      type: object
+      required:
+        - id
+        - provider
+        - provider_name
+        - name
+        - auth_type
+        - method
+        - status
+        - warning
+        - needs_sign_in
+        - environment_managed
+        - disabled
+        - local_only
+      properties:
+        id:
+          type: string
+        provider:
+          type: string
+        provider_name:
+          type: string
+        name:
+          type: string
+        auth_type:
+          type: string
+          enum: [api_key, oauth, cli]
+        method:
+          type: string
+          enum: [subscription, api_key]
+        status:
+          type: string
+        warning:
+          type: boolean
+        needs_sign_in:
+          type: boolean
+        environment_managed:
+          type: boolean
+        disabled:
+          type: boolean
+        sign_in_label:
+          type: string
+        local_only:
+          type: boolean
+
+    LLMConnectionList:
+      type: object
+      required: [providers, connections]
+      properties:
+        providers:
+          type: array
+          items:
+            $ref: "#/components/schemas/LLMProviderCatalogItem"
+        connections:
+          type: array
+          items:
+            $ref: "#/components/schemas/LLMConnection"
+
+    CreateLLMConnectionInput:
+      type: object
+      required: [api_key]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        api_key:
+          type: string
+          minLength: 1
+
+    UpdateLLMConnectionInput:
+      type: object
+      required: [api_key]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        api_key:
+          type: string
+          minLength: 1
+
+    StartLLMAuthSessionInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        connection_id:
+          type: string
+          description: Optional existing connection ID to reconnect instead of creating a new connection.
+
+    SubmitLLMAuthCodeInput:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          minLength: 1
+
+    LLMAuthSessionStatus:
+      type: string
+      enum: [pending, awaiting_code, completing, succeeded, failed, cancelled]
+
+    LLMAuthSession:
+      type: object
+      required:
+        - id
+        - provider
+        - connection_id
+        - status
+        - wants_code
+        - code_submitted
+        - revision
+        - expires_at
+      properties:
+        id:
+          type: string
+        provider:
+          type: string
+        connection_id:
+          type: string
+        status:
+          $ref: "#/components/schemas/LLMAuthSessionStatus"
+        authorize_url:
+          type: string
+        wants_code:
+          type: boolean
+        code_submitted:
+          type: boolean
+        error_code:
+          type: string
+        error_message:
+          type: string
+        revision:
+          type: integer
+        expires_at:
+          type: string
+          format: date-time
+
+    HarnessStatus:
+      type: object
+      required:
+        - id
+        - name
+        - version
+        - bundled
+        - newer
+        - updating
+        - auto_update
+        - can_revert
+      properties:
+        id:
+          $ref: "#/components/schemas/SessionHarness"
+        name:
+          type: string
+        version:
+          type: string
+        latest:
+          type: string
+        bundled:
+          type: boolean
+        newer:
+          type: boolean
+        updating:
+          type: boolean
+        auto_update:
+          type: boolean
+        can_revert:
+          type: boolean
+        previous:
+          type: string
+        rejected:
+          type: string
+        error:
+          type: string
+        checked_at:
+          type: string
+          format: date-time
+
+    HarnessList:
+      type: object
+      required: [default_harness, harnesses]
+      properties:
+        default_harness:
+          $ref: "#/components/schemas/SessionHarness"
+        harnesses:
+          type: array
+          items:
+            $ref: "#/components/schemas/HarnessStatus"
+
+    UpdateHarnessSettingsInput:
+      type: object
+      required: [auto_update]
+      additionalProperties: false
+      properties:
+        auto_update:
+          type: boolean
+
+    SessionEditorLaunch:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string

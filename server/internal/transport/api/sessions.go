@@ -90,6 +90,10 @@ type sessionFilesReader interface {
 	Files(ctx context.Context, id string) (session.WorkspaceFiles, error)
 }
 
+type sessionEditorLauncher interface {
+	OpenEditor(ctx context.Context, sessionID, basePath string) (*session.EditorTunnel, error)
+}
+
 type sessionAttachmentStore interface {
 	SaveImageAttachment(ctx context.Context, sessionID, name string, data []byte) (*session.ImageAttachment, error)
 	OpenImageAttachment(ctx context.Context, sessionID, attachmentID string) (*session.ImageAttachment, string, error)
@@ -158,6 +162,7 @@ func SessionRoutes(reads, writes, slowReads, slowWrites chi.Router, deps Session
 	slowWrites.Post(sessionsPath+"/{sessionId}/attachments", h.uploadAttachment)
 	slowWrites.Post(sessionsPath+"/{sessionId}/pull-request/draft", h.draftPR)
 	slowWrites.Post(sessionsPath+"/{sessionId}/pull-request/sync", h.syncPR)
+	slowWrites.Post(sessionsPath+"/{sessionId}/editor", h.openEditor)
 
 	// Tasks (10s timeout + ReadLimit/WriteLimit)
 	h.taskRoutes(reads, writes)
@@ -191,6 +196,7 @@ type sessionHandlers struct {
 	gitHistory  sessionGitHistoryReader
 	harness     SessionHarnessPrefs
 	tasks       SessionTaskQueue
+	editor      sessionEditorLauncher
 }
 
 func newSessionHandlers(deps SessionDependencies) sessionHandlers {
@@ -209,6 +215,7 @@ func newSessionHandlers(deps SessionDependencies) sessionHandlers {
 		h.gitHistory, _ = deps.Sessions.(sessionGitHistoryReader)
 		h.harness, _ = deps.Sessions.(SessionHarnessPrefs)
 		h.tasks, _ = deps.Sessions.(SessionTaskQueue)
+		h.editor, _ = deps.Sessions.(sessionEditorLauncher)
 	}
 	if deps.Conversations != nil {
 		h.msgSender, _ = deps.Conversations.(sessionMessageSender)

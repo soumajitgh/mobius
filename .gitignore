@@ -28,6 +28,7 @@ expo-env.d.ts
 /tools/bin/
 /apps/mobile/dist/
 /apps/web/dist/
+/packages/*/dist/
 coverage/
 *.log
 /.mobius/

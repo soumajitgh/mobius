@@ -107,6 +107,7 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 		refreshLimited := initialized.With(refreshLimit)
 
 		api.AuthPublicRoutes(fast, onboardingLimited, authLimited, refreshLimited, identityService)
+		api.RecoveryRoutes(authLimited, identityService)
 		if !cfg.Production && cfg.DevAutolink {
 			logger.Warn("MOBIUS_DEV_AUTOLINK is enabled; mobile dev clients can pair automatically without a QR code")
 			api.DevAutolink(authLimited, identityService)
@@ -124,14 +125,26 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 		slowWrites := slowAuthed.With(writeLimit)
 
 		var gitAPI api.GitService
+		var gitConns api.GitConnectionManager
 		if gitService != nil {
 			gitAPI = gitService
+			gitConns = gitService
+		}
+
+		var authSessions *api.LLMAuthSessionStore
+		if llmService != nil {
+			authSessions = api.NewLLMAuthSessionStore(ctx)
 		}
 
 		prefsDeps := api.PreferencesDependencies{
 			LLM:    llmService,
 			Git:    gitAPI,
 			Logger: logger,
+			OnLogout: func(p identity.Principal) {
+				if authSessions != nil {
+					authSessions.CancelSession(p)
+				}
+			},
 		}
 		if projects.Sessions != nil {
 			if h, ok := projects.Sessions.(api.SessionHarnessPrefs); ok {
@@ -155,10 +168,20 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 		}
 
 		api.AccountRoutes(fastReads, fastWrites, identityService, prefsDeps)
+		api.DeviceRoutes(fastReads, fastWrites, identityService, logger)
+		api.OnboardingStateRoutes(fastReads, fastWrites, api.OnboardingDependencies{
+			Identity: identityService,
+			Git:      gitConns,
+			LLM:      llmService,
+			Logger:   logger,
+		})
 		api.MonitoringRoutes(fastReads, service, monitor, projects.Manager, projects.Sessions, logger)
 		api.AgentCredentialRoutes(fastReads, fastWrites, slowWrites, llmService)
 		api.LLMProfileRoutes(slowReads, fastWrites, llmService, logger)
 		api.GitRoutes(fastReads, slowReads, gitAPI, logger)
+		api.GitConnectionRoutes(fastReads, fastWrites, slowWrites, gitConns, logger)
+		api.LLMConnectionRoutes(fastReads, fastWrites, slowWrites, llmService, identityService, authSessions, logger)
+		api.HarnessRoutes(fastReads, fastWrites, projects.Harnesses, prefsDeps.Harness, logger)
 		api.ProjectRoutes(fastReads, fastWrites, slowWrites, projects.Manager, projects.Sessions, projects.Images, logger)
 		api.SessionRoutes(fastReads, fastWrites, slowReads, slowWrites, sessionDeps)
 		if projects.Sessions != nil {
