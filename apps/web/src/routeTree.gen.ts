@@ -15,6 +15,11 @@ import { Route as AuthForgotPasswordRouteImport } from './routes/_auth/forgot-pa
 import { Route as AuthOnboardingRouteImport } from './routes/_auth/onboarding'
 import { Route as AuthSigninRouteImport } from './routes/_auth/signin'
 import { Route as ProtectedIndexRouteImport } from './routes/_protected/index'
+import { Route as ProtectedDevicesRouteImport } from './routes/_protected/devices'
+import { Route as ProtectedMonitoringRouteImport } from './routes/_protected/monitoring'
+import { Route as ProtectedProjectsIndexRouteImport } from './routes/_protected/projects/index'
+import { Route as ProtectedSettingsIndexRouteImport } from './routes/_protected/settings/index'
+import { Route as ProtectedProjectsProjectIdSessionsSessionIdRouteImport } from './routes/_protected/projects/$projectId/sessions/$sessionId'
 
 const AuthRoute = AuthRouteImport.update({
   id: '/_auth',
@@ -44,18 +49,54 @@ const ProtectedIndexRoute = ProtectedIndexRouteImport.update({
   path: '/',
   getParentRoute: () => ProtectedRoute,
 } as any)
+const ProtectedDevicesRoute = ProtectedDevicesRouteImport.update({
+  id: '/devices',
+  path: '/devices',
+  getParentRoute: () => ProtectedRoute,
+} as any)
+const ProtectedMonitoringRoute = ProtectedMonitoringRouteImport.update({
+  id: '/monitoring',
+  path: '/monitoring',
+  getParentRoute: () => ProtectedRoute,
+} as any)
+const ProtectedProjectsIndexRoute = ProtectedProjectsIndexRouteImport.update({
+  id: '/projects/',
+  path: '/projects/',
+  getParentRoute: () => ProtectedRoute,
+} as any)
+const ProtectedSettingsIndexRoute = ProtectedSettingsIndexRouteImport.update({
+  id: '/settings/',
+  path: '/settings/',
+  getParentRoute: () => ProtectedRoute,
+} as any)
+const ProtectedProjectsProjectIdSessionsSessionIdRoute =
+  ProtectedProjectsProjectIdSessionsSessionIdRouteImport.update({
+    id: '/projects/$projectId/sessions/$sessionId',
+    path: '/projects/$projectId/sessions/$sessionId',
+    getParentRoute: () => ProtectedRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof ProtectedIndexRoute
   '/forgot-password': typeof AuthForgotPasswordRoute
   '/onboarding': typeof AuthOnboardingRoute
   '/signin': typeof AuthSigninRoute
+  '/devices': typeof ProtectedDevicesRoute
+  '/monitoring': typeof ProtectedMonitoringRoute
+  '/projects/': typeof ProtectedProjectsIndexRoute
+  '/settings/': typeof ProtectedSettingsIndexRoute
+  '/projects/$projectId/sessions/$sessionId': typeof ProtectedProjectsProjectIdSessionsSessionIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof ProtectedIndexRoute
   '/forgot-password': typeof AuthForgotPasswordRoute
   '/onboarding': typeof AuthOnboardingRoute
   '/signin': typeof AuthSigninRoute
+  '/devices': typeof ProtectedDevicesRoute
+  '/monitoring': typeof ProtectedMonitoringRoute
+  '/projects': typeof ProtectedProjectsIndexRoute
+  '/settings': typeof ProtectedSettingsIndexRoute
+  '/projects/$projectId/sessions/$sessionId': typeof ProtectedProjectsProjectIdSessionsSessionIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -64,13 +105,36 @@ export interface FileRoutesById {
   '/_auth/forgot-password': typeof AuthForgotPasswordRoute
   '/_auth/onboarding': typeof AuthOnboardingRoute
   '/_auth/signin': typeof AuthSigninRoute
+  '/_protected/devices': typeof ProtectedDevicesRoute
+  '/_protected/monitoring': typeof ProtectedMonitoringRoute
   '/_protected/': typeof ProtectedIndexRoute
+  '/_protected/projects/': typeof ProtectedProjectsIndexRoute
+  '/_protected/settings/': typeof ProtectedSettingsIndexRoute
+  '/_protected/projects/$projectId/sessions/$sessionId': typeof ProtectedProjectsProjectIdSessionsSessionIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/forgot-password' | '/onboarding' | '/signin'
+  fullPaths:
+    | '/'
+    | '/forgot-password'
+    | '/onboarding'
+    | '/signin'
+    | '/devices'
+    | '/monitoring'
+    | '/projects/'
+    | '/settings/'
+    | '/projects/$projectId/sessions/$sessionId'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/forgot-password' | '/onboarding' | '/signin'
+  to:
+    | '/'
+    | '/forgot-password'
+    | '/onboarding'
+    | '/signin'
+    | '/devices'
+    | '/monitoring'
+    | '/projects'
+    | '/settings'
+    | '/projects/$projectId/sessions/$sessionId'
   id:
     | '__root__'
     | '/_auth'
@@ -78,7 +142,12 @@ export interface FileRouteTypes {
     | '/_auth/forgot-password'
     | '/_auth/onboarding'
     | '/_auth/signin'
+    | '/_protected/devices'
+    | '/_protected/monitoring'
     | '/_protected/'
+    | '/_protected/projects/'
+    | '/_protected/settings/'
+    | '/_protected/projects/$projectId/sessions/$sessionId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -130,6 +199,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectedIndexRouteImport
       parentRoute: typeof ProtectedRoute
     }
+    '/_protected/devices': {
+      id: '/_protected/devices'
+      path: '/devices'
+      fullPath: '/devices'
+      preLoaderRoute: typeof ProtectedDevicesRouteImport
+      parentRoute: typeof ProtectedRoute
+    }
+    '/_protected/monitoring': {
+      id: '/_protected/monitoring'
+      path: '/monitoring'
+      fullPath: '/monitoring'
+      preLoaderRoute: typeof ProtectedMonitoringRouteImport
+      parentRoute: typeof ProtectedRoute
+    }
+    '/_protected/projects/': {
+      id: '/_protected/projects/'
+      path: '/projects'
+      fullPath: '/projects/'
+      preLoaderRoute: typeof ProtectedProjectsIndexRouteImport
+      parentRoute: typeof ProtectedRoute
+    }
+    '/_protected/settings/': {
+      id: '/_protected/settings/'
+      path: '/settings'
+      fullPath: '/settings/'
+      preLoaderRoute: typeof ProtectedSettingsIndexRouteImport
+      parentRoute: typeof ProtectedRoute
+    }
+    '/_protected/projects/$projectId/sessions/$sessionId': {
+      id: '/_protected/projects/$projectId/sessions/$sessionId'
+      path: '/projects/$projectId/sessions/$sessionId'
+      fullPath: '/projects/$projectId/sessions/$sessionId'
+      preLoaderRoute: typeof ProtectedProjectsProjectIdSessionsSessionIdRouteImport
+      parentRoute: typeof ProtectedRoute
+    }
   }
 }
 
@@ -148,11 +252,22 @@ const AuthRouteChildren: AuthRouteChildren = {
 const AuthRouteWithChildren = AuthRoute._addFileChildren(AuthRouteChildren)
 
 interface ProtectedRouteChildren {
+  ProtectedDevicesRoute: typeof ProtectedDevicesRoute
+  ProtectedMonitoringRoute: typeof ProtectedMonitoringRoute
   ProtectedIndexRoute: typeof ProtectedIndexRoute
+  ProtectedProjectsIndexRoute: typeof ProtectedProjectsIndexRoute
+  ProtectedSettingsIndexRoute: typeof ProtectedSettingsIndexRoute
+  ProtectedProjectsProjectIdSessionsSessionIdRoute: typeof ProtectedProjectsProjectIdSessionsSessionIdRoute
 }
 
 const ProtectedRouteChildren: ProtectedRouteChildren = {
+  ProtectedDevicesRoute: ProtectedDevicesRoute,
+  ProtectedMonitoringRoute: ProtectedMonitoringRoute,
   ProtectedIndexRoute: ProtectedIndexRoute,
+  ProtectedProjectsIndexRoute: ProtectedProjectsIndexRoute,
+  ProtectedSettingsIndexRoute: ProtectedSettingsIndexRoute,
+  ProtectedProjectsProjectIdSessionsSessionIdRoute:
+    ProtectedProjectsProjectIdSessionsSessionIdRoute,
 }
 
 const ProtectedRouteWithChildren = ProtectedRoute._addFileChildren(
