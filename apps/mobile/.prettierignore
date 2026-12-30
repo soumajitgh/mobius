@@ -1,4 +1,5 @@
 .expo/
+CHANGELOG.md
 coverage/
 dist/
 drizzle/

@@ -1,12 +1,23 @@
 {
   "$schema": "https://turborepo.dev/schema.v2.json",
   "ui": "tui",
+  "globalDependencies": [
+    "packages/api/openapi.yaml",
+    ".nvmrc",
+    ".go-version"
+  ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
-      "env": ["CI", "EXPO_PUBLIC_*", "VITE_*"],
-      "outputs": ["dist/**", "build/**"]
+      "env": ["CI", "EXPO_PUBLIC_*", "VITE_*", "CGO_ENABLED"],
+      "outputs": [
+        "dist/**",
+        "build/**",
+        "bin/**",
+        ".docusaurus/**",
+        "docs/reference/**"
+      ]
     },
     "build:android": {
       "dependsOn": ["^build"],
@@ -24,7 +35,8 @@
       "dependsOn": ["^lint"]
     },
     "typecheck": {
-      "dependsOn": ["^typecheck"]
+      "dependsOn": ["^typecheck"],
+      "outputs": ["docs/reference/**"]
     },
     "test": {
       "dependsOn": ["^build"]

@@ -1,15 +1,16 @@
 # Mobius architecture
 
-A single Go module in `apps/server/` builds the API server, sandbox runner and migration CLI, and embeds SQLite migrations. The React web app (`apps/web/`), Expo mobile app (`apps/mobile/`), shared TypeScript API client (`packages/api/`), and Docusaurus site (`website/`) have their own builds. Start with the [development guide](development.md) for commands.
+A single Go module in `apps/server/` builds the API server, sandbox runner and migration CLI, and embeds SQLite migrations. The React web app (`apps/web/`), Expo mobile app (`apps/mobile/`), Docusaurus site (`apps/docs/`), and shared packages (`packages/*`) are orchestrated by pnpm workspaces and Turborepo. Start with the [development guide](development.md) for commands.
 
 ## Where a change belongs
 
 | Responsibility | Location |
 | --- | --- |
-| Public API and versioned event shapes | `contract/openapi.yaml` |
-| Shared TypeScript API client and WebSocket streams | `packages/api` |
+| Public OpenAPI contract, TypeScript API client and WebSocket streams | `packages/api` (`packages/api/openapi.yaml`) |
+| Shared TypeScript, ESLint and Prettier configs | `packages/{typescript,eslint,prettier}-config` |
 | React web dashboard | `apps/web` |
 | Expo mobile app | `apps/mobile` |
+| Published user and API documentation site | `apps/docs` |
 | Process entry points and CLI flags | `apps/server/cmd/{mobius,runner,migrate}` |
 | Construction, startup, recovery and shutdown | `apps/server/internal/app` |
 | Accounts, projects, sessions, harness versions, tasks, monitoring and system status | `apps/server/internal/modules` |
@@ -19,7 +20,7 @@ A single Go module in `apps/server/` builds the API server, sandbox runner and m
 | Configuration, SQLite connections, event journal, IDs, diffs and encrypted storage | `apps/server/internal/platform` |
 | SQLite schema | [apps/server/migrations](../apps/server/migrations/README.md) |
 | Container builds and operations | [infra](../infra/README.md) |
-| Published user and API guides | `website/docs` |
+| Store & brand media assets | `assets` |
 
 ## From a request to a turn
 

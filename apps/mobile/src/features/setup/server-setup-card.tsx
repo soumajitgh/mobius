@@ -27,7 +27,7 @@ import { Text } from "@/shared/ui/text";
 import { VStack } from "@/shared/ui/vstack";
 import { themeColors } from "@/core/theme/tokens";
 
-// Fixed by the `slug` front matter in website/docs/guides/set-up-server.md.
+// Fixed by the `slug` front matter in apps/docs/docs/guides/set-up-server.md.
 const SERVER_SETUP_DOCS_URL = "https://mobius.soumajit.dev/docs/setup";
 
 const ink = themeColors.primaryForeground;
@@ -233,7 +233,14 @@ function BackgroundIllustration() {
         <Rect x="63" y="40" width="8" height="8" rx="1.5" fill={highlight} />
         <Rect x="73" y="40" width="8" height="8" rx="1.5" fill={highlight} />
         <Rect x="63" y="50" width="8" height="8" rx="1.5" fill={highlight} />
-        <Rect x="73" y="50" width="3.5" height="3.5" rx="0.8" fill={highlight} />
+        <Rect
+          x="73"
+          y="50"
+          width="3.5"
+          height="3.5"
+          rx="0.8"
+          fill={highlight}
+        />
         <Rect
           x="77.5"
           y="54.5"

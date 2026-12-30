@@ -1,6 +1,7 @@
 **
-!contract/
-!contract/openapi.yaml
+!packages/
+!packages/api/
+!packages/api/openapi.yaml
 !apps/
 !apps/server/
 !infra/docker/server/Dockerfile

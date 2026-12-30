@@ -1,0 +1,16 @@
+{
+  "name": "@mobius/server",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "scripts": {
+    "dev": "make dev",
+    "build": "make build",
+    "lint": "make lint",
+    "test": "CGO_ENABLED=1 go test -race ./...",
+    "fmt": "make fmt",
+    "fmt:check": "make fmt-check",
+    "generate": "make generate",
+    "clean": "make clean"
+  }
+}

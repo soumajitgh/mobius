@@ -96,10 +96,13 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: corepack enable && pnpm install --frozen-lockfile
-      - run: make -C apps/mobile fmt-check lint typecheck
+      - run: pnpm --filter @mobius/mobile fmt:check
+      - run: pnpm --filter @mobius/mobile lint
+      - run: pnpm --filter @mobius/mobile typecheck
       # Includes the import boundary test.
-      - run: cd apps/mobile && node --test tests/*.test.mjs
-      - run: make -C apps/mobile doctor build
+      - run: pnpm --filter @mobius/mobile test
+      - run: CI=1 pnpm --filter @mobius/mobile doctor
+      - run: CI=1 pnpm --filter @mobius/mobile build
 
   docs:
     name: Documentation
@@ -113,9 +116,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: website/package-lock.json
-      - run: make docs-setup
+      - run: corepack enable && pnpm install --frozen-lockfile
       - run: make docs-build
 
   passed:

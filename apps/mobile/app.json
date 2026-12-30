@@ -7,10 +7,7 @@
     "userInterfaceStyle": "dark",
     "icon": "./assets/icon.png",
     "backgroundColor": "#131318",
-    "platforms": [
-      "android",
-      "ios"
-    ],
+    "platforms": ["android", "ios"],
     "ios": {
       "bundleIdentifier": "dev.soumajit.mobius"
     },

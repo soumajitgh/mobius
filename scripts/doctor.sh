@@ -20,7 +20,7 @@ check_version() {
 }
 
 printf 'Required tools\n'
-for tool in git make go node pnpm npm bash curl; do
+for tool in git make go node pnpm bash curl; do
   require "$tool"
 done
 if [[ "$(make --version 2>/dev/null)" != 'GNU Make '* ]]; then

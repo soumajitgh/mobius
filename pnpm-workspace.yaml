@@ -4,6 +4,10 @@ packages:
 
 allowBuilds:
   esbuild: true
+  "@parcel/watcher": false
+  core-js: false
+  lefthook: false
+  postman-code-generators: false
 
 nodeLinker: hoisted
 

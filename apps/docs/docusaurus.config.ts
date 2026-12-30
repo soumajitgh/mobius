@@ -9,8 +9,8 @@ import { themes as prismThemes } from 'prism-react-renderer'
 const siteUrl = 'https://mobius.soumajit.dev'
 const baseUrl = '/'
 const repoUrl = 'https://github.com/soumajitgh/mobius'
-// The REST contract lives at the repository root and is shared with the server and the mobile app.
-const specPath = '../contract/openapi.yaml'
+// The REST contract lives in packages/api and is shared across server, web, mobile and docs.
+const specPath = '../../packages/api/openapi.yaml'
 const description =
   'Mobius is a self-hosted control plane for project sandboxes, with a Go server, a web dashboard and an Expo mobile app.'
 
@@ -54,8 +54,8 @@ const config: Config = {
         docs: {
           routeBasePath: 'docs',
           sidebarPath: './sidebars.ts',
-          // Generated API reference pages set no edit URL; change contract/openapi.yaml instead.
-          editUrl: `${repoUrl}/edit/main/website/`,
+          // Generated API reference pages set no edit URL; change packages/api/openapi.yaml instead.
+          editUrl: `${repoUrl}/edit/main/apps/docs/`,
           showLastUpdateTime: true,
           // Renders generated `.api.mdx` and schema pages; other docs fall back to the default layout.
           docItemComponent: '@theme/ApiItem',
@@ -81,14 +81,14 @@ const config: Config = {
         config: {
           mobius: {
             specPath,
-            // Generated on every dev, build and typecheck run and ignored by Git; see website/.gitignore.
+            // Generated on every dev, build and typecheck run and ignored by Git; see apps/docs/.gitignore.
             outputDir: 'docs/reference',
-            downloadUrl: `${repoUrl}/raw/main/contract/openapi.yaml`,
-            // Mobius servers do not send CORS headers, so a browser on this site cannot call them.
+            downloadUrl: `${repoUrl}/raw/main/packages/api/openapi.yaml`,
+            // Keep the docs site read-only without interactive browser send buttons.
             hideSendButton: true,
             showSchemas: true,
             // The plugin's default page template, labelling each operation in the sidebar with its
-            // summary; keep summaries in contract/openapi.yaml to two or three words.
+            // summary; keep summaries in packages/api/openapi.yaml to two or three words.
             template: 'openapi/api.mustache',
             sidebarOptions: { groupPathsBy: 'tag', categoryLinkSource: 'tag' },
           } satisfies OpenApiPlugin.Options,
@@ -104,7 +104,7 @@ const config: Config = {
       {
         name: 'keywords',
         content:
-          'mobius, self-hosted, control plane, sandboxes, docker, go, htmx, templ, expo, react native, documentation, rest api, openapi, websocket',
+          'mobius, self-hosted, control plane, sandboxes, docker, go, react, expo, react native, documentation, rest api, openapi, websocket',
       },
       { name: 'theme-color', content: '#0a0a0a' },
       { name: 'color-scheme', content: 'dark light' },
@@ -146,7 +146,7 @@ const config: Config = {
           title: 'Reference',
           items: [
             { label: 'API reference', to: '/docs/reference/mobius-api' },
-            { label: 'OpenAPI document', href: `${repoUrl}/blob/main/contract/openapi.yaml` },
+            { label: 'OpenAPI document', href: `${repoUrl}/blob/main/packages/api/openapi.yaml` },
           ],
         },
         {

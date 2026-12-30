@@ -1,8 +1,8 @@
 # Documentation style guide
 
-This guide defines how to write pages for the Mobius documentation site in `website/docs/`. It applies to people and to coding agents. The writer and the reviewer apply it.
+This guide defines how to write pages for the Mobius documentation site in `apps/docs/docs/`. It applies to people and to coding agents. The writer and the reviewer apply it.
 
-The guide lives outside `website/docs/` so that Docusaurus does not publish it. So do the page templates in [`website/doc-templates/`](./doc-templates/).
+The guide lives outside `apps/docs/docs/` so that Docusaurus does not publish it. So do the page templates in [`apps/docs/doc-templates/`](./doc-templates/).
 
 ## Audience
 
@@ -19,7 +19,7 @@ Identify the type before you write, and follow its template. Each type has a dif
 | Reference table page | A closed set of values, such as error codes or limits, with the meaning of each and what a client should do. Exhaustive. | [`api-guide.md`](./doc-templates/api-guide.md) | [`api/errors.md`](./docs/api/errors.md), [`api/rate-limits.md`](./docs/api/rate-limits.md) |
 | How-to guide | One task from start to verified result, for a reader who already knows the concepts. Prerequisites, numbered steps, a check that it worked. | [`how-to.md`](./doc-templates/how-to.md) | [`guides/toolchain.md`](./docs/guides/toolchain.md) |
 | Contributor guide | Conventions for building part of Mobius, such as the mobile app. Rules with their reasons, and where the code lives. | None | [`design/mobile.md`](./docs/design/mobile.md) |
-| API reference | Every operation and schema. **Generated** from [`contract/openapi.yaml`](../contract/openapi.yaml) into `docs/reference/`; never edit it by hand. Improve it by improving the `summary` and `description` fields in the OpenAPI document. | None | Any page under `/docs/reference` |
+| API reference | Every operation and schema. **Generated** from [`packages/api/openapi.yaml`](../../packages/api/openapi.yaml) into `docs/reference/`; never edit it by hand. Improve it by improving the `summary` and `description` fields in the OpenAPI document. | None | Any page under `/docs/reference` |
 
 Before you write a page, read its golden example. When a page would mix types, split it, or link to the page that covers the other part.
 
@@ -102,13 +102,13 @@ When a page introduces a new Mobius term, define it on first use and add it to t
 - **Tables.** Use a table for a closed set of values with the same attributes, such as codes, limits or parameters. Put the identifier in the first column.
 - **Emphasis.** Use bold only for the single fact a reader must not miss, such as the warning that reusing a refresh token revokes the session.
 - **Links.** Link to other pages by relative path to the `.md` file (`./errors.md#retrying`) so Docusaurus checks them. Link to the generated reference by its absolute route (`/docs/reference/...`).
-- **Sidebar.** Add every new page to `website/sidebars.ts`.
+- **Sidebar.** Add every new page to `apps/docs/sidebars.ts`.
 
 ## Accuracy
 
 The source of truth is the code, not the existing documentation.
 
-- Check every request, response, field, default, limit and error code against [`contract/openapi.yaml`](../contract/openapi.yaml) and the server code under `apps/server/`.
+- Check every request, response, field, default, limit and error code against [`packages/api/openapi.yaml`](../../packages/api/openapi.yaml) and the server code under `apps/server/`.
 - Do not invent behavior. If you cannot confirm something, leave it out and say so in the pull request.
 - When a change to the API or server changes documented behavior, update the guide in the same pull request.
 
@@ -116,7 +116,7 @@ The source of truth is the code, not the existing documentation.
 
 Run `make docs-build`, then check the page against this list.
 
-1. **Accuracy.** Every technical claim matches `contract/openapi.yaml` and the server code, and every example runs.
+1. **Accuracy.** Every technical claim matches `packages/api/openapi.yaml` and the server code, and every example runs.
 2. **Completeness.** The page covers everything its [document type](#document-types) requires, including limits, errors and edge cases.
 3. **Depth.** The page explains why where a rule is not obvious, and does not explain what the audience already knows.
 4. **Structure.** The page follows its template and matches its golden example.

@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="website/static/img/logo.svg" alt="Mobius" width="220">
+  <img src="apps/docs/static/img/logo.svg" alt="Mobius" width="220">
 
   <p><strong>Run AI coding agents on your own machines, and follow them from your phone.</strong></p>
 

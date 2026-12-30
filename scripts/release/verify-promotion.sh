@@ -14,7 +14,7 @@ release=${3:?missing release ref}
 case "$component" in
   server)
     manifest_path="apps/server"
-    inputs=(apps/server contract infra/docker/server .dockerignore)
+    inputs=(apps/server packages/api/openapi.yaml infra/docker/server .dockerignore)
     ;;
   mobile)
     manifest_path="apps/mobile"

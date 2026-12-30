@@ -20,9 +20,9 @@ dev-tool:
 	mkdir -p bin/tools
 	go build -mod=readonly -o bin/tools/air github.com/air-verse/air
 
-generate: ## Generate Go API bindings from contract/openapi.yaml
-	go tool validate ../../contract/openapi.yaml
-	go tool oapi-codegen -config oapi-codegen.yaml ../../contract/openapi.yaml
+generate: ## Generate Go API bindings from packages/api/openapi.yaml
+	go tool validate ../../packages/api/openapi.yaml
+	go tool oapi-codegen -config oapi-codegen.yaml ../../packages/api/openapi.yaml
 
 generate-check: ## Check server generated artifacts for drift
 	+cd ../.. && bash scripts/generate-check.sh server "$(MAKE)"

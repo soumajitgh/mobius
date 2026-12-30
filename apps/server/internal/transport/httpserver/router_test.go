@@ -196,7 +196,7 @@ func TestRouterMatchesOpenAPIContract(t *testing.T) {
 		t.Fatalf("expected chi.Routes, got %T", handler)
 	}
 
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "contract", "openapi.yaml"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "packages", "api", "openapi.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

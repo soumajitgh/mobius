@@ -4,15 +4,15 @@ ENV GOTOOLCHAIN=local
 RUN apk add --no-cache build-base
 COPY apps/server/go.mod apps/server/go.sum ./
 RUN go mod download
-COPY contract/openapi.yaml /src/contract/openapi.yaml
+COPY packages/api/openapi.yaml /src/packages/api/openapi.yaml
 COPY apps/server/oapi-codegen.yaml ./
 COPY apps/server/cmd ./cmd
 COPY apps/server/internal ./internal
 COPY apps/server/migrations ./migrations
 # Release workflows stamp the version, such as 0.1.0+beta.1. Local builds report "dev".
 ARG MOBIUS_VERSION=
-RUN go tool validate ../../contract/openapi.yaml \
-    && go tool oapi-codegen -config oapi-codegen.yaml ../../contract/openapi.yaml \
+RUN go tool validate ../../packages/api/openapi.yaml \
+    && go tool oapi-codegen -config oapi-codegen.yaml ../../packages/api/openapi.yaml \
     && CGO_ENABLED=1 go build -mod=readonly -trimpath \
        -ldflags="-X github.com/soumajitgh/mobius/apps/server/internal/platform/buildinfo.version=${MOBIUS_VERSION} -linkmode external -extldflags -static" \
        -o /mobius ./cmd/mobius

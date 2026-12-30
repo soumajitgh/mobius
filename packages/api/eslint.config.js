@@ -1,18 +1,7 @@
-import js from "@eslint/js";
-import globals from "globals";
-import tseslint from "typescript-eslint";
+import baseConfig from "@mobius/eslint-config/base";
 import { defineConfig, globalIgnores } from "eslint/config";
 
 export default defineConfig([
   globalIgnores(["dist", "src/generated.ts"]),
-  {
-    files: ["**/*.ts"],
-    extends: [js.configs.recommended, tseslint.configs.recommended],
-    languageOptions: {
-      globals: {
-        ...globals.browser,
-        ...globals.es2023,
-      },
-    },
-  },
+  ...baseConfig,
 ]);

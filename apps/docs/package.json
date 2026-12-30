@@ -1,14 +1,16 @@
 {
-  "name": "mobius-website",
+  "name": "@mobius/docs",
+  "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
   "scripts": {
     "gen-api": "docusaurus clean-api-docs all && docusaurus gen-api-docs all",
-    "dev": "npm run gen-api && docusaurus start",
-    "build": "npm run gen-api && docusaurus build",
+    "dev": "pnpm run gen-api && docusaurus start",
+    "build": "pnpm run gen-api && docusaurus build",
     "preview": "docusaurus serve",
     "clear": "docusaurus clear && docusaurus clean-api-docs all",
-    "typecheck": "npm run gen-api && tsc"
+    "clean": "docusaurus clear && docusaurus clean-api-docs all && rm -rf build .docusaurus docs/reference",
+    "typecheck": "pnpm run gen-api && tsc"
   },
   "dependencies": {
     "@docusaurus/core": "3.10.2",

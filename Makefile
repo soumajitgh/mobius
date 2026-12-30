@@ -6,7 +6,7 @@ SHELL := /bin/sh
 .PHONY: help doctor setup hooks clean \
 	dev-backend dev-compose dev-web dev-mobile dev-android dev-ios \
 	build build-backend build-web build-mobile backend-image sandbox-base sandbox-base-pull sandbox-base-version harness-catalog \
-	docs-setup docs docs-build docs-preview \
+	docs docs-build docs-preview \
 	fmt fmt-check lint typecheck generate generate-check check server-check \
 	migrate-up migrate-status migrate-down
 
@@ -16,20 +16,17 @@ help: ## Show available commands
 doctor: ## Verify required tools and report optional tooling
 	bash scripts/doctor.sh
 
-setup: doctor ## Install locked dependencies and create missing local env files
+setup: doctor ## Install locked dependencies, git hooks, and create missing local env files
 	+$(MAKE) -C apps/server setup
 	pnpm install --frozen-lockfile
-	+$(MAKE) docs-setup
 	@for path in .env apps/server/.env apps/mobile/.env; do \
 		if [ ! -e "$$path" ] && [ ! -L "$$path" ]; then \
 			(set -C; cat "$$path.example" > "$$path") || exit $$?; \
 		fi; \
 	done
-	+$(MAKE) hooks
 
-hooks: ## Install the Lefthook commit message hook pinned in tools/go.mod
-	cd tools && go build -mod=readonly -o bin/lefthook github.com/evilmartians/lefthook/v2
-	tools/bin/lefthook install
+hooks: ## Install the Lefthook commit message hook
+	pnpm exec lefthook install
 
 dev-backend: export MOBIUS_DATA_DIR ?= $(CURDIR)/.mobius
 
@@ -43,25 +40,25 @@ dev-web: ## Start the React web dashboard dev server
 	pnpm --filter @mobius/web dev
 
 dev-mobile: ## Start Expo Metro in the foreground
-	+$(MAKE) -C apps/mobile dev
+	pnpm --filter @mobius/mobile dev
 
 dev-android: ## Start Expo and open Android
-	+$(MAKE) -C apps/mobile android
+	pnpm --filter @mobius/mobile android
 
 dev-ios: ## Start Expo and open the iOS Simulator
-	+$(MAKE) -C apps/mobile ios
+	pnpm --filter @mobius/mobile ios
 
-build: build-backend build-web build-mobile ## Build the Go API binary, web SPA, and Expo JS bundles
+build: ## Build all apps and packages via Turborepo
+	pnpm run build
 
 build-backend: ## Compile the Go API server
 	+$(MAKE) -C apps/server build
 
 build-web: ## Build @mobius/api and the React web app
-	pnpm --filter @mobius/api build
-	pnpm --filter @mobius/web build
+	pnpm --filter @mobius/web... build
 
 build-mobile: ## Export Android and iOS JavaScript and assets
-	+$(MAKE) -C apps/mobile build
+	CI=1 pnpm --filter @mobius/mobile build
 
 backend-image: ## Build the local API server container image
 	+$(MAKE) -C apps/server image
@@ -85,38 +82,30 @@ sandbox-base-version: ## Print the sandbox base image version
 harness-catalog: ## Update the harness versions the sandbox image bundles
 	node scripts/harness-catalog.mjs
 
-docs-setup: ## Install locked website dependencies
-	npm --prefix website ci
+docs: ## Start the Docusaurus docs site, including the API reference
+	pnpm --filter @mobius/docs dev
 
-docs: ## Start the Docusaurus website, including docs and the API reference
-	npm --prefix website run dev
+docs-build: ## Typecheck and build the static docs site, failing on broken links
+	pnpm --filter @mobius/docs typecheck
+	pnpm --filter @mobius/docs build
 
-docs-build: ## Typecheck and build the static website, failing on broken links
-	npm --prefix website run typecheck
-	npm --prefix website run build
+docs-preview: ## Serve the built docs site locally
+	pnpm --filter @mobius/docs preview
 
-docs-preview: ## Serve the built website locally
-	npm --prefix website run preview
-
-lint: ## Run Go vet and workspace ESLint checks
-	+$(MAKE) -C apps/server lint
+lint: ## Run Go vet and workspace ESLint checks via Turborepo
 	pnpm run lint
 
 typecheck: ## Run TypeScript checks across workspace packages and apps
 	pnpm run typecheck
 
 fmt: ## Apply Go and workspace formatting
-	+$(MAKE) -C apps/server fmt
 	pnpm run fmt
 
 fmt-check: ## Check Go and workspace formatting
-	+$(MAKE) -C apps/server fmt-check
 	pnpm run fmt:check
 
 generate: ## Regenerate Go, @mobius/api, and mobile OpenAPI bindings
-	+$(MAKE) -C apps/server generate
-	pnpm --filter @mobius/api generate
-	+$(MAKE) -C apps/mobile generate
+	pnpm run generate
 
 generate-check: ## Regenerate artifacts and fail on missing, untracked or stale files
 	+bash scripts/generate-check.sh all "$(MAKE)"
@@ -129,12 +118,14 @@ architecture-check: ## Check server and mobile import boundaries
 	cd apps/server && go test ./internal/app/architecture_test.go -run '^TestImportBoundaries$$'
 	cd apps/mobile && node --test tests/architecture.test.mjs
 
-check: architecture-check generate-check test docs-build ## Verify generation, server, web, mobile and documentation
+check: architecture-check generate-check ## Verify generation, server, web, mobile and docs
 	+$(MAKE) -C apps/server verify
-	pnpm --filter @mobius/api fmt:check lint typecheck build
-	pnpm --filter @mobius/web fmt:check lint typecheck build
-	cd apps/mobile && node --test tests/*.test.mjs
-	+$(MAKE) -C apps/mobile fmt-check lint typecheck doctor build
+	pnpm run fmt:check
+	pnpm run lint
+	pnpm run typecheck
+	pnpm run test
+	CI=1 pnpm --filter @mobius/mobile doctor
+	CI=1 pnpm run build
 
 migrate-up: ## Apply pending SQL migrations to the Compose database
 migrate-status: ## Show SQL migration status for the Compose database
@@ -146,9 +137,7 @@ migrate-up migrate-status migrate-down:
 	docker compose run --rm --no-deps --entrypoint /mobius-migrate server $(@:migrate-%=%)
 
 clean: ## Remove binaries, bundle exports, coverage and documentation output
-	+$(MAKE) -C apps/server clean
 	pnpm run clean
-	rm -rf website/build website/.docusaurus website/docs/reference
 
 .PHONY: test test-integration test-sandbox test-browser vuln
 test: ## Run Go tests with the race detector

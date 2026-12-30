@@ -4,6 +4,7 @@
   "private": true,
   "license": "Apache-2.0",
   "main": "expo-router/entry",
+  "prettier": "@mobius/prettier-config",
   "scripts": {
     "dev": "expo start",
     "start": "expo start",
@@ -16,7 +17,7 @@
     "fmt:check": "prettier --check .",
     "doctor": "expo-doctor",
     "db:generate": "drizzle-kit generate",
-    "generate": "openapi-typescript ../../contract/openapi.yaml -o src/core/api/generated.ts",
+    "generate": "openapi-typescript ../../packages/api/openapi.yaml -o src/core/api/generated.ts",
     "build": "pnpm run build:android && pnpm run build:ios",
     "build:android": "expo export --platform android --output-dir dist/android",
     "build:ios": "expo export --platform ios --output-dir dist/ios",
@@ -63,6 +64,7 @@
     "react-native-worklets": "0.13.3"
   },
   "devDependencies": {
+    "@mobius/prettier-config": "workspace:*",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "24.19.5",
     "@types/react": "19.3.3",

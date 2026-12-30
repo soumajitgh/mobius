@@ -25,7 +25,6 @@ node_modules/
 expo-env.d.ts
 *.tsbuildinfo
 /apps/server/bin/
-/tools/bin/
 /apps/mobile/dist/
 /apps/web/dist/
 /packages/*/dist/
