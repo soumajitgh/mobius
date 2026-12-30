@@ -1,19 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { AdminPage } from "@/features/navigation";
+import { SessionDetailPage } from "@/features/sessions";
 
 export const Route = createFileRoute(
   "/_protected/projects/$projectId/sessions/$sessionId",
 )({
-  component: SessionPlaceholder,
+  component: SessionDetailRouteComponent,
 });
 
-function SessionPlaceholder() {
-  const { sessionId } = Route.useParams();
-  return (
-    <AdminPage title={`Session ${sessionId}`} width="narrow">
-      <p className="text-sm text-muted-foreground">
-        Session workspace and live transcript arrive in Block 7.
-      </p>
-    </AdminPage>
-  );
+function SessionDetailRouteComponent() {
+  const { projectId, sessionId } = Route.useParams();
+  return <SessionDetailPage projectId={projectId} sessionId={sessionId} />;
 }

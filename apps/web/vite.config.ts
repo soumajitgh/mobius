@@ -30,6 +30,11 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           ws: true,
         },
+        "/editor": {
+          target: proxyTarget,
+          changeOrigin: false,
+          ws: true,
+        },
       },
     },
   };

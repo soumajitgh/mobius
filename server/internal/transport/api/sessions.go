@@ -121,9 +121,10 @@ type SessionDependencies struct {
 		Touch()
 		Session(string, time.Duration, int64) metrics.SessionSeries
 	}
-	Identity *identity.Service
-	Stopping context.Context
-	Logger   *zap.SugaredLogger
+	Identity     *identity.Service
+	EditorLaunch func(sessionID string, ownerID uuid.UUID) string
+	Stopping     context.Context
+	Logger       *zap.SugaredLogger
 }
 
 // SessionRoutes mounts all authenticated Sessions and Tasks REST routes onto

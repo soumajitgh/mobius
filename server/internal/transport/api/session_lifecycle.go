@@ -184,7 +184,7 @@ func (h sessionHandlers) openEditor(w http.ResponseWriter, r *http.Request) {
 		WriteProblem(w, http.StatusConflict, "session_not_ready")
 		return
 	}
-	basePath := "/web/editor/" + s.ID
+	basePath := "/editor/" + s.ID
 	if _, err := h.editor.OpenEditor(r.Context(), s.ID, basePath); err != nil {
 		if errors.Is(err, session.ErrNotReady) {
 			WriteProblem(w, http.StatusConflict, "session_not_ready")
@@ -193,7 +193,11 @@ func (h sessionHandlers) openEditor(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "open session editor", err)
 		return
 	}
+	launchURL := basePath + "/?folder=" + url.QueryEscape(protocol.WorkspaceRoot)
+	if h.EditorLaunch != nil {
+		launchURL = h.EditorLaunch(s.ID, s.OwnerID)
+	}
 	writeJSON(w, SessionEditorLaunch{
-		Url: basePath + "/?folder=" + url.QueryEscape(protocol.WorkspaceRoot),
+		Url: launchURL,
 	})
 }

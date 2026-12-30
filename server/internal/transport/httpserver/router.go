@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/server/internal/integrations/gitprovider"
 	"github.com/soumajitgh/mobius/server/internal/integrations/llm"
 	"github.com/soumajitgh/mobius/server/internal/modules/identity"
@@ -16,6 +17,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/platform/event"
 	"github.com/soumajitgh/mobius/server/internal/platform/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/transport/api"
+	"github.com/soumajitgh/mobius/server/internal/transport/editor"
 	identitymw "github.com/soumajitgh/mobius/server/internal/transport/middleware"
 	"github.com/soumajitgh/mobius/server/internal/transport/web"
 	"go.uber.org/zap"
@@ -155,6 +157,15 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 			}
 		}
 
+		var editorLaunch func(string, uuid.UUID) string
+		if projects.Sessions != nil {
+			if opener, ok := projects.Sessions.(editor.TunnelOpener); ok {
+				editorProxy := editor.New(projects.Sessions, opener, logger)
+				editorProxy.Routes(r)
+				editorLaunch = editorProxy.LaunchURL
+			}
+		}
+
 		sessionDeps := api.SessionDependencies{
 			Projects:      projects.Manager,
 			Sessions:      projects.Sessions,
@@ -163,6 +174,7 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 			Git:           gitService,
 			Monitor:       monitor,
 			Identity:      identityService,
+			EditorLaunch:  editorLaunch,
 			Stopping:      ctx,
 			Logger:        logger,
 		}

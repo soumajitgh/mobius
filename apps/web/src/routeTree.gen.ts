@@ -21,6 +21,7 @@ import { Route as ProtectedMonitoringRouteImport } from './routes/_protected/mon
 import { Route as OnboardingOnboardingGitRouteImport } from './routes/_onboarding/onboarding.git'
 import { Route as OnboardingOnboardingLlmRouteImport } from './routes/_onboarding/onboarding.llm'
 import { Route as ProtectedProjectsIndexRouteImport } from './routes/_protected/projects/index'
+import { Route as ProtectedSessionsSessionIdRouteImport } from './routes/_protected/sessions/$sessionId'
 import { Route as ProtectedSettingsIndexRouteImport } from './routes/_protected/settings/index'
 import { Route as ProtectedSettingsGitRouteImport } from './routes/_protected/settings/git'
 import { Route as ProtectedSettingsLlmRouteImport } from './routes/_protected/settings/llm'
@@ -83,6 +84,12 @@ const ProtectedProjectsIndexRoute = ProtectedProjectsIndexRouteImport.update({
   path: '/projects/',
   getParentRoute: () => ProtectedRoute,
 } as any)
+const ProtectedSessionsSessionIdRoute =
+  ProtectedSessionsSessionIdRouteImport.update({
+    id: '/sessions/$sessionId',
+    path: '/sessions/$sessionId',
+    getParentRoute: () => ProtectedRoute,
+  } as any)
 const ProtectedSettingsIndexRoute = ProtectedSettingsIndexRouteImport.update({
   id: '/settings/',
   path: '/settings/',
@@ -114,6 +121,7 @@ export interface FileRoutesByFullPath {
   '/monitoring': typeof ProtectedMonitoringRoute
   '/onboarding/git': typeof OnboardingOnboardingGitRoute
   '/onboarding/llm': typeof OnboardingOnboardingLlmRoute
+  '/sessions/$sessionId': typeof ProtectedSessionsSessionIdRoute
   '/settings/git': typeof ProtectedSettingsGitRoute
   '/settings/llm': typeof ProtectedSettingsLlmRoute
   '/projects/': typeof ProtectedProjectsIndexRoute
@@ -129,6 +137,7 @@ export interface FileRoutesByTo {
   '/monitoring': typeof ProtectedMonitoringRoute
   '/onboarding/git': typeof OnboardingOnboardingGitRoute
   '/onboarding/llm': typeof OnboardingOnboardingLlmRoute
+  '/sessions/$sessionId': typeof ProtectedSessionsSessionIdRoute
   '/settings/git': typeof ProtectedSettingsGitRoute
   '/settings/llm': typeof ProtectedSettingsLlmRoute
   '/projects': typeof ProtectedProjectsIndexRoute
@@ -148,6 +157,7 @@ export interface FileRoutesById {
   '/_protected/': typeof ProtectedIndexRoute
   '/_onboarding/onboarding/git': typeof OnboardingOnboardingGitRoute
   '/_onboarding/onboarding/llm': typeof OnboardingOnboardingLlmRoute
+  '/_protected/sessions/$sessionId': typeof ProtectedSessionsSessionIdRoute
   '/_protected/settings/git': typeof ProtectedSettingsGitRoute
   '/_protected/settings/llm': typeof ProtectedSettingsLlmRoute
   '/_protected/projects/': typeof ProtectedProjectsIndexRoute
@@ -165,6 +175,7 @@ export interface FileRouteTypes {
     | '/monitoring'
     | '/onboarding/git'
     | '/onboarding/llm'
+    | '/sessions/$sessionId'
     | '/settings/git'
     | '/settings/llm'
     | '/projects/'
@@ -180,6 +191,7 @@ export interface FileRouteTypes {
     | '/monitoring'
     | '/onboarding/git'
     | '/onboarding/llm'
+    | '/sessions/$sessionId'
     | '/settings/git'
     | '/settings/llm'
     | '/projects'
@@ -198,6 +210,7 @@ export interface FileRouteTypes {
     | '/_protected/'
     | '/_onboarding/onboarding/git'
     | '/_onboarding/onboarding/llm'
+    | '/_protected/sessions/$sessionId'
     | '/_protected/settings/git'
     | '/_protected/settings/llm'
     | '/_protected/projects/'
@@ -297,6 +310,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectedProjectsIndexRouteImport
       parentRoute: typeof ProtectedRoute
     }
+    '/_protected/sessions/$sessionId': {
+      id: '/_protected/sessions/$sessionId'
+      path: '/sessions/$sessionId'
+      fullPath: '/sessions/$sessionId'
+      preLoaderRoute: typeof ProtectedSessionsSessionIdRouteImport
+      parentRoute: typeof ProtectedRoute
+    }
     '/_protected/settings/': {
       id: '/_protected/settings/'
       path: '/settings'
@@ -360,6 +380,7 @@ interface ProtectedRouteChildren {
   ProtectedDevicesRoute: typeof ProtectedDevicesRoute
   ProtectedMonitoringRoute: typeof ProtectedMonitoringRoute
   ProtectedIndexRoute: typeof ProtectedIndexRoute
+  ProtectedSessionsSessionIdRoute: typeof ProtectedSessionsSessionIdRoute
   ProtectedSettingsGitRoute: typeof ProtectedSettingsGitRoute
   ProtectedSettingsLlmRoute: typeof ProtectedSettingsLlmRoute
   ProtectedProjectsIndexRoute: typeof ProtectedProjectsIndexRoute
@@ -371,6 +392,7 @@ const ProtectedRouteChildren: ProtectedRouteChildren = {
   ProtectedDevicesRoute: ProtectedDevicesRoute,
   ProtectedMonitoringRoute: ProtectedMonitoringRoute,
   ProtectedIndexRoute: ProtectedIndexRoute,
+  ProtectedSessionsSessionIdRoute: ProtectedSessionsSessionIdRoute,
   ProtectedSettingsGitRoute: ProtectedSettingsGitRoute,
   ProtectedSettingsLlmRoute: ProtectedSettingsLlmRoute,
   ProtectedProjectsIndexRoute: ProtectedProjectsIndexRoute,
