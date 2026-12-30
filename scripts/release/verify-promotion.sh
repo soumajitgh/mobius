@@ -18,7 +18,7 @@ case "$component" in
     ;;
   mobile)
     manifest_path="apps/mobile"
-    inputs=(apps/mobile)
+    inputs=(apps/mobile package.json pnpm-lock.yaml pnpm-workspace.yaml)
     ;;
   *) printf 'Unknown component: %s\n' "$component" >&2; exit 2 ;;
 esac

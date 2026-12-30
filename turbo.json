@@ -35,11 +35,14 @@
       "dependsOn": ["^lint"]
     },
     "typecheck": {
-      "dependsOn": ["^typecheck"],
+      "dependsOn": ["^build"],
       "outputs": ["docs/reference/**"]
     },
     "test": {
       "dependsOn": ["^build"]
+    },
+    "@mobius/server#test": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/infra/docker/sandbox/**"]
     },
     "fmt": {
       "cache": false

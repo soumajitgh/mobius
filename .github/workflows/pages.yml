@@ -10,6 +10,7 @@ on:
       - '.nvmrc'
       - 'package.json'
       - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
       - 'Makefile'
   workflow_dispatch:
 

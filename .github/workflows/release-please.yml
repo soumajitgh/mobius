@@ -37,13 +37,14 @@ jobs:
       contents: write
       issues: write
       pull-requests: write
+    # The action names outputs after each component's path, not its component name.
     outputs:
-      server-released: ${{ steps.release.outputs['server--release_created'] }}
-      server-version: ${{ steps.release.outputs['server--version'] }}
-      server-tag: ${{ steps.release.outputs['server--tag_name'] }}
-      mobile-released: ${{ steps.release.outputs['mobile--release_created'] }}
-      mobile-version: ${{ steps.release.outputs['mobile--version'] }}
-      mobile-tag: ${{ steps.release.outputs['mobile--tag_name'] }}
+      server-released: ${{ steps.release.outputs['apps/server--release_created'] }}
+      server-version: ${{ steps.release.outputs['apps/server--version'] }}
+      server-tag: ${{ steps.release.outputs['apps/server--tag_name'] }}
+      mobile-released: ${{ steps.release.outputs['apps/mobile--release_created'] }}
+      mobile-version: ${{ steps.release.outputs['apps/mobile--version'] }}
+      mobile-tag: ${{ steps.release.outputs['apps/mobile--tag_name'] }}
     steps:
       - id: app-token
         if: vars.RELEASE_APP_CLIENT_ID != ''

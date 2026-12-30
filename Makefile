@@ -124,7 +124,7 @@ check: architecture-check generate-check ## Verify generation, server, web, mobi
 	pnpm run lint
 	pnpm run typecheck
 	pnpm run test
-	CI=1 pnpm --filter @mobius/mobile doctor
+	CI=1 pnpm --filter @mobius/mobile run doctor
 	CI=1 pnpm run build
 
 migrate-up: ## Apply pending SQL migrations to the Compose database

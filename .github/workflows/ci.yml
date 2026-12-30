@@ -80,8 +80,14 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: corepack enable && pnpm install --frozen-lockfile
-      - run: pnpm --filter @mobius/api fmt:check lint typecheck build
-      - run: pnpm --filter @mobius/web fmt:check lint typecheck build
+      - run: pnpm --filter @mobius/api fmt:check
+      - run: pnpm --filter @mobius/api lint
+      - run: pnpm --filter @mobius/api typecheck
+      - run: pnpm --filter @mobius/api build
+      - run: pnpm --filter @mobius/web fmt:check
+      - run: pnpm --filter @mobius/web lint
+      - run: pnpm --filter @mobius/web typecheck
+      - run: pnpm --filter @mobius/web build
 
   mobile:
     name: Mobile
@@ -101,7 +107,7 @@ jobs:
       - run: pnpm --filter @mobius/mobile typecheck
       # Includes the import boundary test.
       - run: pnpm --filter @mobius/mobile test
-      - run: CI=1 pnpm --filter @mobius/mobile doctor
+      - run: CI=1 pnpm --filter @mobius/mobile run doctor
       - run: CI=1 pnpm --filter @mobius/mobile build
 
   docs:
