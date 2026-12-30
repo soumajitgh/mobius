@@ -5,7 +5,7 @@
     "build": {
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
-      "env": ["CI", "EXPO_PUBLIC_*"],
+      "env": ["CI", "EXPO_PUBLIC_*", "VITE_*"],
       "outputs": ["dist/**", "build/**"]
     },
     "build:android": {
