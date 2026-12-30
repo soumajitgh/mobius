@@ -64,9 +64,11 @@ A new session without `profile_id` uses the account's default profile when its h
 Four parameters narrow and order the list:
 
 - `project_id` keeps sessions belonging to one project.
-- `query` keeps sessions whose title contains the text, ignoring case.
-- `sort` is `recent` (by last change, the default), `newest` or `oldest` (by creation).
-- `filter` is `active` (starting or running a turn), `pull_request` (with an open or draft pull request) or `stopped` (neither starting nor running a turn, including failed sessions).
+- `query` keeps sessions whose title or project name contains the text, ignoring case.
+- `sort` is `recent` (most recently changed first, the default), `recent_asc` (least recently changed first), `newest`, `oldest`, `title` or `project`.
+- `filter` is `active` (starting or working), `pull_request` (open or draft pull request), `stopped` (neither starting nor working, including failed sessions), `running` (live or working), `starting`, `idle`, `failed` or `starred`.
+
+The response also includes `total` (the matching session count across pages) and `counts` (`running`, `starting`, `idle`, `failed` and `starred`).
 
 For a project overview, request each filter with a small `limit`, such as `?project_id=$PROJECT_ID&filter=active&limit=3`.
 

@@ -1,73 +1,40 @@
-# React + TypeScript + Vite
+# Mobius Web Dashboard (`@mobius/web`)
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Standalone React + TypeScript + Vite web application for administering a Mobius server, monitoring host and sandbox telemetry, pairing mobile devices, managing Git/LLM connections and harnesses, browsing projects and sessions, and viewing live session transcripts.
 
-Currently, two official plugins are available:
+## Stack
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- **Framework & routing**: React 19, Vite 8, TanStack Router (file-based routes under `src/routes/`)
+- **Data & state**: `@mobius/api` (OpenAPI-typed Axios client + WebSocket streams), TanStack Query, Zustand (`src/stores/`)
+- **UI**: Tailwind CSS v4, shadcn/ui + Radix UI primitives (`src/components/ui/`), Recharts, Shiki, `react-markdown`, `qrcode.react`
 
-## React Compiler
+## Configuration
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Copy `.env.example` (or create `.env.local`) when pointing the dashboard at a non-default API server:
 
-## Expanding the ESLint configuration
+| Variable                | Default                         | Purpose                                                                                                                                                                       |
+| ----------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VITE_API_BASE_URL`     | `""` (same origin / Vite proxy) | Full origin of the Go API server when hosted separately (for example `https://api.example.com`). Configure `MOBIUS_CORS_ORIGINS` on `apps/server` to match this app's origin. |
+| `VITE_API_PROXY_TARGET` | `http://localhost:8080`         | Dev-only Vite proxy target for `/api` and `/editor` when `VITE_API_BASE_URL` is empty.                                                                                        |
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+## Scripts
 
-```js
-export default defineConfig([
-  globalIgnores(["dist"]),
-  {
-    files: ["**/*.{ts,tsx}"],
-    extends: [
-      // Other configs...
+Run from the repository root with `pnpm --filter @mobius/web <script>` (or via Turborepo):
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+- `dev` — start the Vite dev server on `http://localhost:5173`
+- `build` — typecheck (`tsc -b`) and build static assets into `dist/`
+- `preview` — preview the production build locally
+- `typecheck` — run TypeScript project references check
+- `lint` — run ESLint (`@mobius/eslint-config/react`)
+- `fmt` / `fmt:check` — format or check formatting with Prettier (`@mobius/prettier-config`)
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ["./tsconfig.node.json", "./tsconfig.app.json"],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-]);
-```
+## Structure
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+- `src/routes/` — thin TanStack Router route modules (`_auth`, `_onboarding`, `_protected`)
+- `src/features/` — feature modules (`auth`, `onboarding`, `navigation`, `dashboard`, `devices`, `monitoring`, `projects`, `sessions`, `connections`, `settings`), each exposing cross-feature imports via `index.ts`
+- `src/components/` — shared shadcn/ui primitives and route error boundaries
+- `src/lib/` — `@mobius/api` client wiring, TanStack Query client, formatting, Shiki highlighter, and env validation
+- `src/hooks/` — shared React hooks (`useSystemStream`, `useMobile`)
+- `src/stores/` — persisted client UI state (`useUIStore`)
 
-```js
-// eslint.config.js
-import reactX from "eslint-plugin-react-x";
-import reactDom from "eslint-plugin-react-dom";
-
-export default defineConfig([
-  globalIgnores(["dist"]),
-  {
-    files: ["**/*.{ts,tsx}"],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs["recommended-typescript"],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ["./tsconfig.node.json", "./tsconfig.app.json"],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-]);
-```
+Follow the [Web design guide](../marketing/docs/design/web.md) when adding or updating screens.

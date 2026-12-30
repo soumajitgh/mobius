@@ -1,42 +1,57 @@
 # Mobius architecture
 
-A single Go module in `apps/server/` builds the API server, sandbox runner and migration CLI, and embeds SQLite migrations. The React web app (`apps/web/`), Expo mobile app (`apps/mobile/`), Docusaurus site (`apps/docs/`), and shared packages (`packages/*`) are orchestrated by pnpm workspaces and Turborepo. Start with the [development guide](development.md) for commands.
+Mobius is a pnpm + Turborepo monorepo combining a Go control-plane API server (`apps/server`), a standalone React web dashboard (`apps/web`), an Expo mobile app (`apps/mobile`), a Docusaurus documentation and marketing site (`apps/marketing`), and shared TypeScript packages (`packages/*`). Start with the [development guide](development.md) for setup and commands.
 
 ## Where a change belongs
 
 | Responsibility | Location |
 | --- | --- |
-| Public OpenAPI contract, TypeScript API client and WebSocket streams | `packages/api` (`packages/api/openapi.yaml`) |
-| Shared TypeScript, ESLint and Prettier configs | `packages/{typescript,eslint,prettier}-config` |
+| Public OpenAPI contract, TypeScript REST client, and WebSocket streams | `packages/api` (`packages/api/openapi.yaml`) |
+| Shared TypeScript, ESLint, and Prettier workspace configs | `packages/{typescript,eslint,prettier}-config` |
 | React web dashboard | `apps/web` |
 | Expo mobile app | `apps/mobile` |
-| Published user and API documentation site | `apps/docs` |
-| Process entry points and CLI flags | `apps/server/cmd/{mobius,runner,migrate}` |
-| Construction, startup, recovery and shutdown | `apps/server/internal/app` |
-| Accounts, projects, sessions, harness versions, tasks, monitoring and system status | `apps/server/internal/modules` |
-| HTTP routing, middleware, JSON API, WebSocket streams and editor proxy | `apps/server/internal/transport` |
-| Sandbox lifecycle, runner and host communication | `apps/server/internal/runtime` |
-| Git providers, LLM profiles, generation and notifications | `apps/server/internal/integrations` |
-| Configuration, SQLite connections, event journal, IDs, diffs and encrypted storage | `apps/server/internal/platform` |
-| SQLite schema | [apps/server/migrations](../apps/server/migrations/README.md) |
-| Container builds and operations | [infra](../infra/README.md) |
-| Store & brand media assets | `assets` |
+| Published marketing site, user docs, and generated API reference | `apps/marketing` |
+| Go process entry points and CLI flags | `apps/server/cmd/{mobius,runner,migrate}` |
+| Server wiring, startup hooks, recovery, and shutdown | `apps/server/internal/app` |
+| Accounts, projects, sessions, harness versions, tasks, monitoring, and system status | `apps/server/internal/modules` |
+| HTTP routing, CORS/auth middleware, JSON API, WebSocket streams, and editor proxy | `apps/server/internal/transport` |
+| Sandbox lifecycle, runner, and host communication protocol | `apps/server/internal/runtime` |
+| Git providers, LLM profiles, title/PR generation, and push notifications | `apps/server/internal/integrations` |
+| Configuration, SQLite connections, event journal, IDs, diffs, and encrypted storage | `apps/server/internal/platform` |
+| Server SQLite schema and embedded migrations | [apps/server/migrations](../apps/server/migrations/README.md) |
+| Container Dockerfiles and operational guides | [infra](../infra/README.md) |
+| Store listings and brand media assets | `assets` |
 
-## From a request to a turn
+## Server (`apps/server`)
 
-A session request enters through the REST API or WebSocket streams. The transport parses input, verifies access and calls session operations on the session manager. The manager coordinates workspace preparation, container access and turns. The runner exchanges messages with the host over the runtime protocol. The session event log supplies replay and subscriptions.
+A single Go module (`github.com/soumajitgh/mobius/apps/server`) builds the API server (`mobius`), the in-container sandbox runner (`mobius-runner`), and the standalone migration CLI (`mobius-migrate`). It is strictly an API and sandbox-tunnel server; it does not embed or serve the web dashboard.
 
-The task service owns queue persistence, scheduling and admission. Its runtime interface lets the session manager validate ownership in the enqueue transaction. The final claim runs under the same lock as manual sends. A turn completion trigger records the task outcome in the event transaction. Keep the lock and transaction boundaries intact when changing either module.
+Package import boundaries are enforced by `TestImportBoundaries` in `apps/server/internal/app/architecture_test.go`:
 
-Session files that share manager state remain one Go package. The agent package builds harness configuration and embeds the system prompt. The workspace package parses file listings and validates paths. Title and pull request generation use interfaces implemented by the LLM session agent. The application selects the implementations.
+- `modules` never import `transport`, `app`, or `integrations/llm/eino`.
+- `platform` never imports `modules`, `transport`, or `app`.
+- `transport/api` and `transport/editor` stay independent of each other; `app` and `httpserver` wire them together.
+- `runtime/runner` never imports `modules` or `transport`; host and runner communicate exclusively through `runtime/protocol`.
 
-The harness module decides which installed version of OpenCode, Codex, Claude Code or Antigravity a session starts. It owns the catalogue, the update schedule and the switch back from a broken version. Sessions, the editor and CLI sign-ins ask it for a version and hold that version until they end, so an update never removes files in use. It installs through an interface that the sandbox lifecycle implements, and the application passes it the start request that sessions build. [Harness versions](../infra/README.md#harness-versions)
+### From a request to a turn
 
-## Mobile
+A session request enters through the versioned REST API (`/api/v1/*`) or WebSocket streams (`/api/v1/sessions/{sessionId}/stream`, `/browser/stream`). The transport validates input, checks Bearer authentication and CORS/origin policy, and delegates to the session manager. The manager coordinates workspace preparation, Docker container lifecycle, and agent turns. The runner executes inside each sandbox container and exchanges messages with the host over `runtime/protocol`. The session event log supplies replay and live subscriptions.
 
-Expo Router files under `apps/mobile/src/app` select screens and parse route parameters. Each feature exposes its public API through `index.ts`. Use relative imports within a feature and its public entry point from another feature. Keep cross-feature exports small to avoid pulling screens into unrelated code.
+The task service owns queue persistence, scheduling, and host admission control. Its runtime interface lets the session manager validate ownership in the enqueue transaction, and the final claim runs under the same lock as manual sends. A turn completion trigger records the task outcome in the event transaction. Keep the lock and transaction boundaries intact when changing either module.
 
-The API client owns HTTP transport, token refresh and caching. Endpoint factories share the authenticated client. Provider composition lives in `core/providers`. Features own query invalidation and interaction state. Model selection is shared by settings and the session composer. Reusable application controls live in `shared/components`, and low-level primitives live in `shared/ui`.
+Session files that share manager state remain in one Go package. The `session/agent` package builds harness configuration and embeds the system prompt. The `session/workspace` package parses file listings and validates paths. Title and pull request generation use interfaces implemented by `integrations/llm/sessionagent`, wired in `app`.
+
+The `harness` module selects which installed version of OpenCode, Codex, Claude Code, or Antigravity a session starts. It owns `catalog.json`, automatic update scheduling, and fallback from broken versions. Sessions, the OpenVSCode editor, and CLI logins acquire a version and hold it until exit so updates never delete binaries in use. [Harness versions](../infra/README.md#harness-versions)
+
+## Web dashboard (`apps/web`)
+
+The web app is a standalone React + Vite SPA consuming `@mobius/api`. File-based TanStack Router routes under `apps/web/src/routes/` stay thin and delegate to feature modules under `apps/web/src/features/`. Each feature exposes cross-feature imports through its `index.ts`. Shared primitives live in `src/components/ui/` and transport/query setup lives in `src/lib/`.
+
+## Mobile app (`apps/mobile`)
+
+Expo Router files under `apps/mobile/src/app` select screens and parse route parameters. Each feature exposes its public API through `index.ts`. Use relative imports within a feature and import other features only through their public entry point (enforced by `apps/mobile/tests/architecture.test.mjs`). Keep cross-feature exports small.
+
+The API client owns HTTP transport, single-flight token refresh, and caching. Provider composition lives in `src/core/providers`. Features own query invalidation and interaction state. Reusable controls live in `src/shared/components`, and low-level primitives live in `src/shared/ui`. Local SQLite schema and Drizzle migrations live in `apps/mobile/drizzle/`.
 
 ## Decisions
 

@@ -27,7 +27,7 @@ import { Text } from "@/shared/ui/text";
 import { VStack } from "@/shared/ui/vstack";
 import { themeColors } from "@/core/theme/tokens";
 
-// Fixed by the `slug` front matter in apps/docs/docs/guides/set-up-server.md.
+// Fixed by the `slug` front matter in apps/marketing/docs/guides/set-up-server.md.
 const SERVER_SETUP_DOCS_URL = "https://mobius.soumajit.dev/docs/setup";
 
 const ink = themeColors.primaryForeground;

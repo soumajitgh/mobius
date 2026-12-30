@@ -83,14 +83,14 @@ harness-catalog: ## Update the harness versions the sandbox image bundles
 	node scripts/harness-catalog.mjs
 
 docs: ## Start the Docusaurus docs site, including the API reference
-	pnpm --filter @mobius/docs dev
+	pnpm --filter @mobius/marketing dev
 
 docs-build: ## Typecheck and build the static docs site, failing on broken links
-	pnpm --filter @mobius/docs typecheck
-	pnpm --filter @mobius/docs build
+	pnpm --filter @mobius/marketing typecheck
+	pnpm --filter @mobius/marketing build
 
 docs-preview: ## Serve the built docs site locally
-	pnpm --filter @mobius/docs preview
+	pnpm --filter @mobius/marketing preview
 
 lint: ## Run Go vet and workspace ESLint checks via Turborepo
 	pnpm run lint

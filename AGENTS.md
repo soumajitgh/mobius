@@ -1,16 +1,16 @@
 # Working on Mobius
 
-Mobius runs AI coding sessions on your own machines, from the web or a phone. [`packages/api/openapi.yaml`](packages/api/openapi.yaml) is the contract shared by the Go API server in `apps/server/`, the shared TypeScript client in `packages/api/`, the React web app in `apps/web/`, the Expo app in `apps/mobile/`, and the Docusaurus site in `apps/docs/`. These rules apply to every agent.
+Mobius runs AI coding sessions on your own machines, from the web or a phone. [`packages/api/openapi.yaml`](packages/api/openapi.yaml) is the contract shared by the Go API server in `apps/server/`, the shared TypeScript client in `packages/api/`, the React web app in `apps/web/`, the Expo app in `apps/mobile/`, and the Docusaurus site in `apps/marketing/`. These rules apply to every agent.
 
 ## Code
 
 Keep Go business logic in `apps/server/internal/modules`, wire implementations in `app`, keep API and editor transports independent, and send host and runner messages through `runtime/protocol`. The [architecture](docs/architecture.md) explains package ownership. In the web and Expo apps, keep routes thin, expose cross-feature imports through each feature's `index.ts`, and keep `core` and `shared` independent of features. When a file starts handling several jobs, extract the independent behavior with its tests, and keep state and locking with the owning package.
 
-Change the contract and its implementation together, then run `make generate` (or `pnpm run generate`). Never edit generated files (`apps/docs/docs/reference/`, API bindings); change their source. Add [SQL migrations](apps/server/migrations/README.md) after the baseline and never rewrite released ones. Never invent behavior, defaults, limits or error codes: verify them against the code.
+Change the contract and its implementation together, then run `make generate` (or `pnpm run generate`). Never edit generated files (`apps/marketing/docs/reference/`, API bindings); change their source. Add [SQL migrations](apps/server/migrations/README.md) after the baseline and never rewrite released ones. Never invent behavior, defaults, limits or error codes: verify them against the code.
 
 ## Docs
 
-Update docs in the same change as the behavior they describe. Pages in `apps/docs/docs/` follow the [style guide](apps/docs/STYLE_GUIDE.md) and start from a [template](apps/docs/doc-templates/). UI work follows the [mobile](apps/docs/docs/design/mobile.md) and [web](apps/docs/docs/design/web.md) design guides, and API work follows the [API conventions](apps/docs/docs/api/index.md). Agent prompts live in [`session/agent/prompts`](apps/server/internal/modules/session/agent/prompts/) and [`sessionagent/prompts`](apps/server/internal/integrations/llm/sessionagent/prompts/).
+Update docs in the same change as the behavior they describe. Pages in `apps/marketing/docs/` follow the [style guide](apps/marketing/STYLE_GUIDE.md) and start from a [template](apps/marketing/doc-templates/). UI work follows the [mobile](apps/marketing/docs/design/mobile.md) and [web](apps/marketing/docs/design/web.md) design guides, and API work follows the [API conventions](apps/marketing/docs/api/index.md). Agent prompts live in [`session/agent/prompts`](apps/server/internal/modules/session/agent/prompts/) and [`sessionagent/prompts`](apps/server/internal/integrations/llm/sessionagent/prompts/).
 
 ## Verify and ship
 

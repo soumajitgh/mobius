@@ -61,24 +61,31 @@ A breaking change ships under a new prefix such as `/api/v2`. `/healthz` and `/r
 
 Most operations need an access token in an `Authorization: Bearer` header. Get one by signing in with email and password or by pairing a device with a code from the dashboard. See [Authentication](./authentication.md).
 
-Public operations need no token: `/healthz`, `/readyz`, system status, system events and the system stream, and the onboarding and sign-in operations themselves.
+Public operations need no token: `/healthz`, `/readyz`, system status, system events and the system stream, and the onboarding, sign-in and password recovery operations themselves.
+
+## Cross-origin requests
+
+When a browser client (such as the React web dashboard in `apps/web`) runs on a different origin from the API server, configure `MOBIUS_CORS_ORIGINS` on the server with a comma-separated list of allowed `http(s)` origins (without paths or wildcards). The server applies the same origin allowlist to HTTP CORS headers, `OPTIONS` preflight requests and WebSocket upgrades. In `APP_ENV=development`, loopback origins (`localhost`, `127.0.0.1` and `[::1]`) are allowed automatically.
 
 ## Operation groups
 
 | Group | What it covers |
 | --- | --- |
 | [System](/docs/reference/system) | Liveness, readiness, process status and the system event journal |
-| [Identity](/docs/reference/identity) | Onboarding, sign-in, pairing, token refresh and the account |
+| [Identity](/docs/reference/identity) | Onboarding, sign-in, pairing, password recovery, token refresh, devices and account preferences |
 | [Agent Credentials](/docs/reference/agent-credentials) | LLM provider API keys |
+| [LLM Profiles](/docs/reference/llm-profiles) | Discovered models, saved presets and starred models |
+| [Connections](/docs/reference/connections) | Git provider connections and LLM OAuth or subscription connections |
+| [Harnesses](/docs/reference/harnesses) | Installed harness versions, manual updates, rollbacks and auto-update settings |
 | [Monitoring](/docs/reference/monitoring) | Host, server and sandbox resource usage |
 | [Projects](/docs/reference/projects) | Projects and sandbox images, with session counts and last activity |
-| [Sessions](/docs/reference/sessions) | Session lifecycle, transcripts, slash commands, workspace files, image attachments and pull requests |
+| [Sessions](/docs/reference/sessions) | Session lifecycle, transcripts, slash commands, workspace files, image attachments, pull requests and web editor launch |
 | [Tasks](/docs/reference/tasks) | Queued follow-up tasks across sessions |
 | [Git](/docs/reference/git) | Repository sources and search for choosing a project's repository |
 
 ## Generated clients
 
-Because the contract is OpenAPI, you can generate a client for most languages. The mobile app generates TypeScript types with [openapi-typescript](https://openapi-ts.dev/) and calls the API through `openapi-fetch`:
+Because the contract is OpenAPI, you can generate a client for most languages. The monorepo provides a shared TypeScript client in `packages/api` (`@mobius/api`), and you can also generate types directly with [openapi-typescript](https://openapi-ts.dev/):
 
 ```bash
 npx openapi-typescript packages/api/openapi.yaml -o src/api/generated.ts

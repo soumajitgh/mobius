@@ -8,16 +8,16 @@ import styles from './index.module.css'
 
 const features = [
   {
-    title: 'Go control plane',
-    body: 'One Chi listener serves a versioned, OpenAPI-described REST API, WebSocket event streams and the web dashboard.',
+    title: 'Go API control plane',
+    body: 'One standalone Go server exposes an OpenAPI-described REST API, WebSocket streams and authenticated OpenVSCode sandbox tunnels.',
   },
   {
     title: 'Project sandboxes',
-    body: 'Each project gets a persistent workspace and a Docker runtime that starts on demand.',
+    body: 'Each project gets a persistent workspace and an isolated Docker runtime with mise toolchains, headless Chromium and coding harnesses.',
   },
   {
-    title: 'Expo app',
-    body: 'A mobile client that reads server status and reconnects to the live event stream.',
+    title: 'Web and mobile apps',
+    body: 'Administer your server from the React web dashboard and run sessions, follow-up tasks and live browser views from the Expo mobile app.',
   },
 ]
 

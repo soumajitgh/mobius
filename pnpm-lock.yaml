@@ -18,7 +18,7 @@ importers:
         specifier: ^2.11.18
         version: 2.11.18
 
-  apps/docs:
+  apps/marketing:
     dependencies:
       '@docusaurus/core':
         specifier: 3.10.2
@@ -23044,7 +23044,7 @@ snapshots:
       oas-kit-common: 1.0.8
       path-browserify: 1.0.1
       reftools: 1.1.9
-      yaml: 1.10.2
+      yaml: 1.10.3
       yargs: 17.7.3
 
   oas-resolver@2.5.6:

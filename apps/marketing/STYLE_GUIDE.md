@@ -1,8 +1,8 @@
 # Documentation style guide
 
-This guide defines how to write pages for the Mobius documentation site in `apps/docs/docs/`. It applies to people and to coding agents. The writer and the reviewer apply it.
+This guide defines how to write pages for the Mobius documentation site in `apps/marketing/docs/`. It applies to people and to coding agents. The writer and the reviewer apply it.
 
-The guide lives outside `apps/docs/docs/` so that Docusaurus does not publish it. So do the page templates in [`apps/docs/doc-templates/`](./doc-templates/).
+The guide lives outside `apps/marketing/docs/` so that Docusaurus does not publish it. So do the page templates in [`apps/marketing/doc-templates/`](./doc-templates/).
 
 ## Audience
 
@@ -77,7 +77,7 @@ Mobius terms:
 | sandbox image | The Docker image a sandbox starts from: the Mobius base image `mobius/base:v1`, or an image built from it that a project chooses. |
 | toolchain | The language runtimes and tools a repository pins in a mise configuration file, which each session installs in its sandbox. |
 | tool cache | The directory of a project that keeps its sessions' installed toolchains, mounted at `/var/lib/mobius-tools`. |
-| dashboard | The web interface served at `/web/`. Lowercase. |
+| dashboard | The React web application (`apps/web`) that connects to a Mobius API server. Lowercase. |
 | mobile app | The Expo app. Write "Expo app" only where the framework matters. |
 | access token, refresh token, token pair | The credentials described in [Authentication](./docs/api/authentication.md). |
 
@@ -102,7 +102,7 @@ When a page introduces a new Mobius term, define it on first use and add it to t
 - **Tables.** Use a table for a closed set of values with the same attributes, such as codes, limits or parameters. Put the identifier in the first column.
 - **Emphasis.** Use bold only for the single fact a reader must not miss, such as the warning that reusing a refresh token revokes the session.
 - **Links.** Link to other pages by relative path to the `.md` file (`./errors.md#retrying`) so Docusaurus checks them. Link to the generated reference by its absolute route (`/docs/reference/...`).
-- **Sidebar.** Add every new page to `apps/docs/sidebars.ts`.
+- **Sidebar.** Add every new page to `apps/marketing/sidebars.ts`.
 
 ## Accuracy
 

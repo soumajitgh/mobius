@@ -61,7 +61,7 @@ Mobius is a developer tool and is not directed at children under 13.
 
 ## Changes
 
-Changes to this policy appear on this page with a new effective date. The history of this page is public in the [Mobius repository](https://github.com/soumajitgh/mobius/commits/main/apps/docs/src/pages/legal/privacy.md).
+Changes to this policy appear on this page with a new effective date. The history of this page is public in the [Mobius repository](https://github.com/soumajitgh/mobius/commits/main/apps/marketing/src/pages/legal/privacy.md).
 
 ## Contact
 

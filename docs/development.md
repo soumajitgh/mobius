@@ -1,44 +1,43 @@
 # Development
 
-Follow the [quick start](../README.md#quick-start) for prerequisites and a first run. For an existing development database, read the [conversion guide](../apps/server/migrations/README.md#pre-launch-databases) before starting the new binary.
+Follow the [quick start](../README.md#quick-start) for prerequisites and a first run. For an existing pre-launch database, read the [conversion guide](../apps/server/migrations/README.md#pre-launch-databases) before starting the server.
 
 ## Local setup
 
-`make dev-backend` runs the Go API server on the host with Air hot reload. It stores SQLite under `.mobius/` in the checkout unless you set `MOBIUS_DATA_DIR` to another absolute path. With `APP_ENV=development`, optionally set `MOBIUS_DEV_ROOT_EMAIL` and `MOBIUS_DEV_ROOT_PASSWORD` to sync the root administrator into the database on startup.
+`make setup` verifies your local toolchain, downloads Go modules, runs `pnpm install --frozen-lockfile` (which also installs the Lefthook commit hook via `prepare`), and copies missing `.env` files from their `.env.example` templates.
 
-`make dev-web` runs the React web dashboard (`apps/web`) with Vite, proxying `/api` and `/editor` to the local API server.
+- **`make dev-backend`** runs the Go API server (`apps/server`) on `http://127.0.0.1:8080` with Air hot reload. It stores SQLite and credentials under `.mobius/` unless `MOBIUS_DATA_DIR` is set to another absolute path. In `APP_ENV=development`, loopback browser origins (`localhost`, `127.0.0.1`, `[::1]`) are allowed automatically for CORS and WebSocket upgrades; you can also set `MOBIUS_DEV_ROOT_EMAIL` and `MOBIUS_DEV_ROOT_PASSWORD` to sync a development administrator on startup.
+- **`make dev-web`** starts the React web dashboard (`apps/web`) on `http://localhost:5173`. By default Vite proxies `/api` and `/editor` to `http://localhost:8080` (`VITE_API_PROXY_TARGET`). Set `VITE_API_BASE_URL` to talk to a remote API server directly.
+- **`make dev-compose`** starts the API server and sandbox runner with Docker Compose Watch. Compose reads the root `.env` and stores SQLite in a named volume. See [infra/README.md](../infra/README.md).
+- **`make dev-mobile`** starts Expo Metro for `apps/mobile`. Set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` (use `10.0.2.2` for the Android emulator or a reachable LAN IP for a physical device) and restart Expo after changing it. Keep private credentials out of `EXPO_PUBLIC_*` variables.
+- **`make docs`** generates the API reference from `packages/api/openapi.yaml` and starts the Docusaurus site (`apps/marketing`).
 
-`make dev-compose` starts the API server and sandbox runner with Compose Watch, which rebuilds them when their inputs change. Compose reads the root `.env` and keeps the SQLite database in a named volume. [Compose development and storage](../infra/README.md)
+Run `make help` for all Make targets, or use Turborepo directly via `pnpm run <task>` (`build`, `dev`, `lint`, `typecheck`, `test`, `fmt`, `fmt:check`, `generate`, `clean`).
 
-Set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` and run `make dev-mobile` in a second terminal. Use `make help` for targets, `make build-backend` for `apps/server/bin/mobius`, `make build-web` for `apps/web/dist`, and `make backend-image` for the local container build. Server configuration, HTTPS and administration are in [Self-hosting](self-hosting.md).
+## Adding or changing an endpoint
 
-The Docusaurus site in `apps/docs/` generates the API reference from `packages/api/openapi.yaml` on every build. Run `make docs` to work on it locally, and `make docs-build` to check the static site before pushing.
-
-## Adding an endpoint
-
-1. Describe the operation and its responses in [the contract](../packages/api/openapi.yaml). Update the corresponding public guide in `apps/docs/docs/api`.
-2. Implement the operation in the owning server module. Map requests and responses in the transport. Add tests beside the Go code.
-3. Run `make generate` (or `pnpm run generate`). Use the resulting typed client in `packages/api` or a mobile endpoint factory and expose the behavior from the owning feature.
-4. Run `make generate-check` and `make architecture-check`. New generated output paths must be tracked for the generation check.
+1. Describe the operation and its schemas in [`packages/api/openapi.yaml`](../packages/api/openapi.yaml). Update the matching guide in `apps/marketing/docs/api/`.
+2. Implement the business logic in `apps/server/internal/modules/` and wire HTTP handlers in `apps/server/internal/transport/api/`. Add Go tests alongside the code.
+3. Run `make generate` (or `pnpm run generate`) to regenerate Go bindings (`apps/server/internal/transport/api/generated.go`), `@mobius/api` types (`packages/api/src/generated.ts`), and mobile types (`apps/mobile/src/core/api/generated.ts`).
+4. Expose new operations in `packages/api/src/endpoints/` and consume them from `apps/web` or `apps/mobile`.
+5. Run `make generate-check` and `make architecture-check`. Every generated output must be tracked by Git for drift checking.
 
 ## Verification
 
 | Change | From the repository root |
 | --- | --- |
-| Server | `make server-check && make test` |
+| Full repository | `make check` |
+| API server | `make server-check && make test` |
 | Identity and SQLite | `make test-integration` and `make vuln` |
-| Web dashboard and API client | `pnpm --filter @mobius/api fmt:check lint typecheck build && pnpm --filter @mobius/web fmt:check lint typecheck build` |
-| Android and iOS | `pnpm --filter @mobius/mobile typecheck && pnpm --filter @mobius/mobile lint && make build-mobile`, then test on a device |
-| Mobile behavior | `pnpm --filter @mobius/mobile test` |
-| Documentation | `make docs-build` |
-| Repository | `make check` |
+| Shared API client & web dashboard | `pnpm --filter @mobius/api fmt:check && pnpm --filter @mobius/api lint && pnpm --filter @mobius/api typecheck && pnpm --filter @mobius/web... build` |
+| Mobile app | `pnpm --filter @mobius/mobile fmt:check && pnpm --filter @mobius/mobile lint && pnpm --filter @mobius/mobile typecheck && pnpm --filter @mobius/mobile test` |
+| Docs & marketing site | `make docs-build` |
+| Formatting, lint & typecheck across all workspaces | `pnpm run fmt:check && pnpm run lint && pnpm run typecheck` |
 | Bundled harness versions | `make harness-catalog`, then `make test-sandbox` |
-| Docker integration | `make test-sandbox` and `make test-browser` on a development Docker host |
+| Docker sandbox & browser integration | `make test-sandbox` and `make test-browser` |
 
 ## Commits and CI
 
-Write commit subjects as [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), such as `fix(mobile): keep the queue order after a refresh`. Release Please reads them to choose the next version and write the changelog, and merge commits keep every commit of a pull request on `main`. `pnpm install` (and `make setup`) installs the Lefthook commit message hook automatically; run `make hooks` to install it alone. The hook runs [`scripts/check-commits.sh`](../scripts/check-commits.sh); run `bash scripts/check-commits.sh origin/main HEAD` to check a whole branch.
+Write commit subjects as [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), such as `fix(mobile): keep the queue order after a refresh`. Release Please reads them to choose the next version and write changelogs. `pnpm install` installs the Lefthook `commit-msg` hook automatically (or run `make hooks`); it executes [`scripts/check-commits.sh`](../scripts/check-commits.sh). Run `bash scripts/check-commits.sh origin/main HEAD` to check an entire branch.
 
-Pull requests run no CI, to save compute, so run `make check` or the narrower command for your change before you merge. [`ci.yml`](../.github/workflows/ci.yml) runs the checks of `make check` on each push to `main`, and by hand from the Actions tab on any branch. It skips the server, mobile or documentation jobs when a change touches none of their files, as listed in [`changed-areas.sh`](../scripts/changed-areas.sh); a change to the contract, the Makefile or `.nvmrc` runs all of them. **Release beta** requires its final **CI passed** job on `main`. x64 jobs run on Sengi's smallest runner, `sengi-basic-2-ubuntu-2404` (2 vCPU, 8 GB), and arm64 image builds run on GitHub's `ubuntu-24.04-arm`, because [Sengi](https://sengi.run) has no arm64 runners. To move x64 jobs to GitHub-hosted runners, set the repository variable `RUNNER_X64`, for example to `ubuntu-24.04`.
-
-The Android emulator can reach a host server at `10.0.2.2`. Use a reachable private origin in `apps/mobile/.env` and restart Expo after changing it. Keep private credentials out of Expo public variables.
+Pull requests run no CI to save compute, so run `make check` or the narrower verification command before merging. [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on every push to `main` (and manually via `workflow_dispatch`), skipping jobs whose files did not change according to [`scripts/changed-areas.sh`](../scripts/changed-areas.sh). **Release beta** requires the final **CI passed** job on `main`. x64 jobs run on Sengi's `sengi-basic-2-ubuntu-2404` runner (override with the `RUNNER_X64` repository variable), and arm64 image builds run on `ubuntu-24.04-arm`.

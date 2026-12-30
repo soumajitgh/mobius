@@ -32,7 +32,7 @@ Use `BrandLogo` on the pairing screen. It renders the lowercase `mobius` wordmar
 
 The pairing screen fits one screen without scrolling. Keep the camera square, with **Connect manually** directly below it. The finder dims the camera outside its frame and snaps its corners onto a code once it reads one. Below the camera, an edge-to-edge panel links to the [server setup guide](../guides/set-up-server.md). The code lives in `features/setup/`.
 
-The app is dark-only, whatever the system appearance. Use the semantic colors and Geist families in `mobile/src/core/theme/tokens.ts`. Keep native props and `mobile/global.css` aligned. The measurements below use React Native layout units and allow text to scale.
+The app is dark-only, whatever the system appearance. Use the semantic colors and Geist families in `apps/mobile/src/core/theme/tokens.ts`. Keep native props and `apps/mobile/global.css` aligned. The measurements below use React Native layout units and allow text to scale.
 
 | Element | Starting point |
 | --- | --- |
@@ -94,4 +94,4 @@ While a session's browser runs, the chat shows a pop-up between the review link 
 4. Try slow loading, an offline refresh and a failed action. Confirm that a retry cannot duplicate work.
 5. Respect disabled haptics and reduced motion. Every action needs visible feedback even when vibration and animation are off.
 
-Component paths above are relative to `mobile/src/`. Start with `shared/components/list-layout.tsx`, `shared/components/list-toolbar.tsx`, `shared/components/bottom-sheet.tsx` and `features/settings/settings-layout.tsx` when extending these patterns.
+Component paths above are relative to `apps/mobile/src/`. Start with `shared/components/list-layout.tsx`, `shared/components/list-toolbar.tsx`, `shared/components/bottom-sheet.tsx` and `features/settings/settings-layout.tsx` when extending these patterns.

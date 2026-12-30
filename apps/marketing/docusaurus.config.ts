@@ -55,7 +55,7 @@ const config: Config = {
           routeBasePath: 'docs',
           sidebarPath: './sidebars.ts',
           // Generated API reference pages set no edit URL; change packages/api/openapi.yaml instead.
-          editUrl: `${repoUrl}/edit/main/apps/docs/`,
+          editUrl: `${repoUrl}/edit/main/apps/marketing/`,
           showLastUpdateTime: true,
           // Renders generated `.api.mdx` and schema pages; other docs fall back to the default layout.
           docItemComponent: '@theme/ApiItem',
@@ -81,7 +81,7 @@ const config: Config = {
         config: {
           mobius: {
             specPath,
-            // Generated on every dev, build and typecheck run and ignored by Git; see apps/docs/.gitignore.
+            // Generated on every dev, build and typecheck run and ignored by Git; see apps/marketing/.gitignore.
             outputDir: 'docs/reference',
             downloadUrl: `${repoUrl}/raw/main/packages/api/openapi.yaml`,
             // Keep the docs site read-only without interactive browser send buttons.

@@ -4,11 +4,11 @@ description: <One sentence that names the task and its result, ending with a per
 ---
 
 <!--
-How-to guide template. See website/STYLE_GUIDE.md#document-types.
+How-to guide template. See apps/marketing/STYLE_GUIDE.md#document-types.
 A how-to guide takes a reader who knows the concepts through one task to a
 verified result. Link to the API guide that explains the concepts instead of
-explaining them here. Copy this file into website/docs/, add it to
-website/sidebars.ts, and delete every comment and placeholder.
+explaining them here. Copy this file into apps/marketing/docs/, add it to
+apps/marketing/sidebars.ts, and delete every comment and placeholder.
 -->
 
 # <Task as an imperative verb phrase>

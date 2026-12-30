@@ -9,7 +9,7 @@ Mobius uses short-lived bearer access tokens and rotating refresh tokens. A clie
 
 ## The installation account
 
-A Mobius installation has one account. Until it exists, [`GET /api/v1/onboarding/status`](/docs/reference/onboarding-status) returns `{"initialized": false}` and authenticated operations answer `409 onboarding_required`. Create the account once with [`POST /api/v1/onboarding`](/docs/reference/complete-onboarding) (supplying your name, email and password; answers `201 Created` with the account, or `409 already_initialized` if the account already exists), or in the dashboard at `/web/onboarding`. Restrict network access to the server until you do. Your account name and email also serve as the default Git commit author identity for session sandboxes, and you can override them with [`PATCH /api/v1/account`](/docs/reference/update-account), which returns the updated account.
+A Mobius installation has one account. Until it exists, [`GET /api/v1/onboarding/status`](/docs/reference/onboarding-status) returns `{"initialized": false}` and authenticated operations answer `409 onboarding_required`. Create the account once with [`POST /api/v1/onboarding`](/docs/reference/complete-onboarding) (supplying your name, email and password; answers `201 Created` with the account, or `409 already_initialized` if the account already exists), or in the dashboard at `/onboarding`. Restrict network access to the server until you do. Your account name and email also serve as the default Git commit author identity for session sandboxes, and you can override them with [`PATCH /api/v1/account`](/docs/reference/update-account), which returns the updated account.
 
 ## Get a token pair
 
@@ -29,7 +29,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/auth/signin \
 }
 ```
 
-Wrong credentials answer `401 invalid_credentials`. See [`POST /api/v1/auth/signin`](/docs/reference/sign-in).
+Wrong credentials answer `401 invalid_credentials`. Browser clients such as the web dashboard send `X-Client-Platform: web` so the server records the session as a web device in **Connections**. See [`POST /api/v1/auth/signin`](/docs/reference/sign-in).
 
 ### Pair a device
 
@@ -108,3 +108,10 @@ Keep both tokens in the platform's secure storage, such as the iOS Keychain or A
 [`POST /api/v1/auth/logout`](/docs/reference/logout) revokes the session of the access token, including its refresh token. Discard both tokens afterwards.
 
 Changing the account's password with [`PATCH /api/v1/account`](/docs/reference/update-account) revokes every existing session.
+
+## Recover a lost password
+
+Over HTTPS (or localhost in development), you can reset the account password using the server's `MOBIUS_SECRET_TOKEN`:
+
+1. Send `{"secret_token": "<MOBIUS_SECRET_TOKEN>"}` to [`POST /api/v1/auth/recovery/verify`](/docs/reference/verify-recovery-token). The server returns a single-use `recovery_token` valid for five minutes.
+2. Send `recovery_token`, `password` and `password_confirmation` to [`POST /api/v1/auth/recovery/reset`](/docs/reference/reset-password). The server updates the password, revokes all active sessions and clears pending pairing codes.
