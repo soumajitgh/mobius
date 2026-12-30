@@ -7,11 +7,11 @@ Mobius releases the server and the mobile app separately, each through a beta an
 | Server | `server-v0.1.0-beta.1`, `server-v0.1.0` | Image tags `0.1.0-beta.1` and `beta`, GitHub prerelease, beta host | Image tags `0.1.0`, `0.1` and `latest`, GitHub release, production host |
 | Mobile | `mobile-v0.1.0-beta.1`, `mobile-v0.1.0` | Google Play testing track, GitHub prerelease | Google Play production track, GitHub release |
 
-The server image is `ghcr.io/soumajitgh/mobius`. Each server release also attaches static Linux binaries for amd64 and arm64, copied out of the image, with a `SHA256SUMS` file. Only Android is released for now. The mobile workflow builds per platform, so iOS can join as another job with TestFlight as its beta channel.
+The server image is `ghcr.io/soumajitgh/mobius`. The image and binaries include the web dashboard, so web changes ship in server releases. Each server release also attaches static Linux binaries for amd64 and arm64, copied out of the image, with a `SHA256SUMS` file. Only Android is released for now. The mobile workflow builds per platform, so iOS can join as another job with TestFlight as its beta channel.
 
 ## How a release moves
 
-1. Merge pull requests to `main`. Pull requests run no CI, to save compute; CI runs on each push to `main`. Release Please keeps one release pull request open per component, with the next version and changelog worked out from Conventional Commit subjects under `apps/server/` or `apps/mobile/`. The first release of each is `0.1.0`.
+1. Merge pull requests to `main`. Pull requests run no CI, to save compute; CI runs on each push to `main`. Release Please keeps one release pull request open per component, with the next version and changelog worked out from Conventional Commit subjects. The server component covers the whole repository except the `exclude-paths` in [`release-please-config.json`](../release-please-config.json), and the mobile component covers `apps/mobile/`. A mobile commit that also changes a file outside the excluded paths, such as `pnpm-lock.yaml`, appears in both changelogs. The first release of each is `0.1.0`.
 2. Run **Release beta** from the Actions tab, or `gh workflow run release-beta.yml -f component=server`. It takes the version from that component's open release pull request, refuses a commit on which CI has not passed on `main`, and waits for approval on the `beta` environment.
 3. Test the beta. To fix something, merge the fix and run **Release beta** again for `beta.2`.
 4. Merge the release pull request. Release Please tags the release and creates the GitHub release. The promote job waits for approval on the `production` environment, then promotes the newest beta of that version.

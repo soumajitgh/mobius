@@ -20,9 +20,21 @@
     { "type": "style", "section": "Style", "hidden": true }
   ],
   "packages": {
-    "apps/server": {
+    ".": {
       "release-type": "go",
-      "component": "server"
+      "component": "server",
+      "changelog-path": "apps/server/CHANGELOG.md",
+      "exclude-paths": [
+        ".github",
+        "apps/mobile",
+        "apps/site",
+        "assets",
+        "docs",
+        "infra/docker/sandbox",
+        "packages/eslint-config",
+        "packages/prettier-config",
+        "scripts"
+      ]
     },
     "apps/mobile": {
       "release-type": "expo",
