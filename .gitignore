@@ -29,6 +29,8 @@ expo-env.d.ts
 /apps/mobile/dist/
 /apps/web/dist/
 /packages/*/dist/
+/server/internal/transport/spa/dist/*
+!/server/internal/transport/spa/dist/.gitkeep
 coverage/
 *.log
 /.mobius/

@@ -40,7 +40,8 @@ func TestImportBoundaries(t *testing.T) {
 			for _, rule := range []struct{ from, to string }{
 				{"modules", "transport"}, {"modules", "app"}, {"modules", "integrations/llm/eino"},
 				{"platform", "modules"}, {"platform", "transport"}, {"platform", "app"},
-				{"transport/api", "transport/web"}, {"transport/web", "transport/api"},
+				{"transport/api", "transport/spa"}, {"transport/spa", "transport/api"},
+				{"transport/api", "transport/editor"}, {"transport/editor", "transport/api"},
 				{"runtime/runner", "modules"}, {"runtime/runner", "transport"},
 			} {
 				if strings.HasPrefix(source, rule.from+"/") && (dep == rule.to || strings.HasPrefix(dep, rule.to+"/")) {

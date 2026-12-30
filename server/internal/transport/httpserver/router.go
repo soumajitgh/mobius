@@ -19,7 +19,7 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/transport/api"
 	"github.com/soumajitgh/mobius/server/internal/transport/editor"
 	identitymw "github.com/soumajitgh/mobius/server/internal/transport/middleware"
-	"github.com/soumajitgh/mobius/server/internal/transport/web"
+	"github.com/soumajitgh/mobius/server/internal/transport/spa"
 	"go.uber.org/zap"
 )
 
@@ -33,7 +33,7 @@ var allowedMethods = []string{
 	http.MethodOptions,
 }
 
-func Router(ctx context.Context, service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects web.Projects, monitor web.Monitor, cfg config.Config, logger *zap.SugaredLogger) http.Handler {
+func Router(ctx context.Context, service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects Projects, monitor Monitor, cfg config.Config, logger *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -62,7 +62,16 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 		})
 	})
 
+	spaHandler := spa.Handler()
 	r.NotFound(func(w http.ResponseWriter, req *http.Request) {
+		p := req.URL.Path
+		if (req.Method == http.MethodGet || req.Method == http.MethodHead) &&
+			p != "/api" && !strings.HasPrefix(p, "/api/") &&
+			p != "/editor" && !strings.HasPrefix(p, "/editor/") &&
+			p != "/readyz" && p != "/healthz" {
+			spaHandler.ServeHTTP(w, req)
+			return
+		}
 		routeError(w, req, http.StatusNotFound, "not_found")
 	})
 	r.MethodNotAllowed(func(w http.ResponseWriter, req *http.Request) {
@@ -91,13 +100,6 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 		identitymw.APISecurity,
 		middleware.Compress(5, "application/json", "application/problem+json"),
 	)
-
-	fast.Get("/", func(w http.ResponseWriter, req *http.Request) {
-		http.Redirect(w, req, "/web/", http.StatusTemporaryRedirect)
-	})
-	fast.Get("/settings", func(w http.ResponseWriter, req *http.Request) {
-		http.Redirect(w, req, "/web/settings", http.StatusTemporaryRedirect)
-	})
 
 	// Public probes and system journal endpoints.
 	api.SystemRoutes(fast, service, journal)
@@ -201,9 +203,16 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 		}
 	}
 
-	// The dashboard bounds its own requests: session event streams stay open.
-	r.Mount("/web", web.Routes(ctx, service, identityService, llmService, gitService, projects, monitor, authLimit, logger))
 	r.Get("/api/v1/system/stream", stream.ServeHTTP)
+
+	// Legacy /web/* bookmarks redirect permanently to the root React SPA.
+	r.Get("/web", spa.LegacyWebRedirect)
+	r.Get("/web/*", spa.LegacyWebRedirect)
+
+	// Serve the embedded React SPA at the root; deeper client routes fall back
+	// via r.NotFound so unmatched /api/* methods return 404 instead of 405.
+	r.Get("/", spaHandler.ServeHTTP)
+	r.Head("/", spaHandler.ServeHTTP)
 	return r
 }
 
@@ -212,10 +221,6 @@ func routeError(w http.ResponseWriter, req *http.Request, status int, code strin
 	switch {
 	case path == "/api" || strings.HasPrefix(path, "/api/") || path == "/readyz":
 		api.WriteProblem(w, status, code)
-	case path == "/web" || strings.HasPrefix(path, "/web/") || path == "/":
-		web.Security(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			web.Error(w, r, status)
-		})).ServeHTTP(w, req)
 	default:
 		http.Error(w, http.StatusText(status), status)
 	}

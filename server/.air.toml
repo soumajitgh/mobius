@@ -5,9 +5,9 @@ tmp_dir = "bin/air"
 pre_cmd = ["make generate"]
 cmd = "CGO_ENABLED=1 go build -mod=readonly -trimpath -o ./bin/air/mobius ./cmd/mobius"
 bin = "./bin/air/mobius"
-include_ext = ["go", "templ", "css", "sql"]
-exclude_dir = ["bin", "internal/transport/web/node_modules", "internal/transport/web/assets", "coverage", "tests"]
-exclude_regex = ['(^|/)(generated|.*_templ|.*_test)\.go$']
+include_ext = ["go", "sql"]
+exclude_dir = ["bin", "internal/transport/spa/dist", "coverage", "tests"]
+exclude_regex = ['(^|/)(generated|.*_test)\.go$']
 delay = 250
 exclude_unchanged = true
 stop_on_error = true

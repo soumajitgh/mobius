@@ -30,7 +30,6 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/platform/nanoid"
 	"github.com/soumajitgh/mobius/server/internal/transport/api"
 	"github.com/soumajitgh/mobius/server/internal/transport/httpserver"
-	"github.com/soumajitgh/mobius/server/internal/transport/web"
 	"github.com/soumajitgh/mobius/server/migrations"
 	"go.uber.org/zap"
 )
@@ -523,7 +522,7 @@ func newSessionsFixture(t *testing.T) *sessionsFixture {
 	sys := system.New(journal, time.Now)
 	stream := httpserver.NewStream(journal, api.WriteProblem)
 	handler := httpserver.Router(ctx, sys, journal, stream, idSvc, llmSvc, nil,
-		web.Projects{Manager: projMgr, Sessions: hub, Conversations: hub},
+		httpserver.Projects{Manager: projMgr, Sessions: hub, Conversations: hub},
 		fakeSessionMonitor{}, config.Config{}, zap.NewNop().Sugar())
 
 	srv := httptest.NewServer(handler)

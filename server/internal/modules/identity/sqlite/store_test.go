@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,7 +20,6 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/platform/event"
 	"github.com/soumajitgh/mobius/server/internal/transport/api"
 	"github.com/soumajitgh/mobius/server/internal/transport/httpserver"
-	"github.com/soumajitgh/mobius/server/internal/transport/web"
 	"github.com/soumajitgh/mobius/server/migrations"
 	"go.uber.org/zap"
 )
@@ -43,7 +41,7 @@ func TestIdentityLifecycle(t *testing.T) {
 	repo := identitysqlite.New(db.DB)
 	s := identity.New(repo, make([]byte, 32), zap.NewNop().Sugar())
 	journal := event.New(100)
-	router := httpserver.Router(t.Context(), system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), s, nil, nil, web.Projects{}, nil, config.Config{}, zap.NewNop().Sugar())
+	router := httpserver.Router(t.Context(), system.New(journal, time.Now), journal, httpserver.NewStream(journal, api.WriteProblem), s, nil, nil, httpserver.Projects{}, nil, config.Config{}, zap.NewNop().Sugar())
 	request := func(method, path, body, token string, cookies []*http.Cookie) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "http://example.org"+path, strings.NewReader(body))
 		if strings.HasPrefix(path, "/web") {
@@ -62,21 +60,14 @@ func TestIdentityLifecycle(t *testing.T) {
 		router.ServeHTTP(w, r)
 		return w
 	}
-	for _, asset := range []string{"app.css", "htmx.min.js", "form.js", "favicon.svg"} {
-		w := request("GET", "/web/assets/"+asset, "", "", nil)
-		if w.Code != http.StatusOK || w.Body.Len() == 0 || w.Header().Get("ETag") == "" {
-			t.Errorf("embedded dashboard asset %s returned status %d", asset, w.Code)
-		}
+	if w := request("GET", "/web/", "", "", nil); w.Code != http.StatusPermanentRedirect || w.Header().Get("Location") != "/" {
+		t.Fatalf("GET /web/ got %d loc=%q", w.Code, w.Header().Get("Location"))
 	}
-	if w := request("GET", "/web/", "", "", nil); w.Header().Get("Location") != "/web/onboarding" {
-		t.Fatal(w.Code, w.Body.String())
+	if w := request("GET", "/api/v1/onboarding/status", "", "", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"initialized":false`) {
+		t.Fatalf("GET /api/v1/onboarding/status got %d %s", w.Code, w.Body.String())
 	}
 	if w := request("POST", "/api/v1/auth/signin", "{}", "", nil); w.Code != 409 {
 		t.Fatal(w.Code)
-	}
-	page := request("GET", "/web/onboarding", "", "", nil)
-	if page.Code != http.StatusOK || strings.Contains(page.Body.String(), "setup_credential") || !strings.Contains(page.Body.String(), `name="name"`) {
-		t.Fatal("unexpected onboarding fields")
 	}
 	i := identity.BootstrapInput{Name: " Ada Lovelace ", Email: " ada@Example.com ", Password: " an adequate 🔐 password ", Confirmation: " an adequate 🔐 password "}
 	if w := request("POST", "/api/v1/onboarding", `{"email":"ada@example.com","password":"an adequate password","password_confirmation":"an adequate password"}`, "", nil); w.Code != http.StatusBadRequest {
@@ -99,8 +90,8 @@ func TestIdentityLifecycle(t *testing.T) {
 	if ok, e := s.Initialized(c); !ok || e != nil {
 		t.Fatal(ok, e)
 	}
-	if w := request("GET", "/web/onboarding", "", "", nil); w.Code != 303 || w.Header().Get("Location") != "/web/signin" {
-		t.Fatal(w.Code)
+	if w := request("GET", "/api/v1/onboarding/status", "", "", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"initialized":true`) {
+		t.Fatalf("GET /api/v1/onboarding/status after bootstrap got %d %s", w.Code, w.Body.String())
 	}
 	if done, e := s.OnboardingCompleted(c); done || e != nil {
 		t.Fatal(done, e)
@@ -112,36 +103,6 @@ func TestIdentityLifecycle(t *testing.T) {
 	}
 	if done, e := repo.OnboardingCompleted(c); !done || e != nil {
 		t.Fatal(done, e)
-	}
-	if w := request("GET", "/web/onboarding", "", "", nil); w.Code != 404 {
-		t.Fatal(w.Code)
-	}
-	form := url.Values{"email": {i.Email}, "password": {i.Password}}.Encode()
-	browser := request("POST", "/web/signin", form, "", nil)
-	if browser.Code != 303 || browser.Header().Get("Location") != "/web/" {
-		t.Fatal(browser.Code, browser.Body.String())
-	}
-	cookies := browser.Result().Cookies()
-	if w := request("GET", "/web/", "", "", cookies); w.Code != 200 {
-		t.Fatal(w.Code)
-	}
-	for _, cookie := range cookies {
-		if cookie.Name == "mobius_refresh" {
-			browser = request("GET", "/web/", "", "", []*http.Cookie{cookie})
-			if browser.Code != 200 || len(browser.Result().Cookies()) != 2 {
-				t.Fatal("browser refresh", browser.Code)
-			}
-			cookies = browser.Result().Cookies()
-			break
-		}
-	}
-	for range 2 {
-		if w := request("POST", "/web/logout", "", "", cookies); w.Code != 303 {
-			t.Fatal(w.Code)
-		}
-	}
-	if w := request("GET", "/web/", "", "", cookies); w.Header().Get("Location") != "/web/signin" {
-		t.Fatal(w.Code)
 	}
 	for _, body := range []string{`{"role":"admin"}`, `{broken`, `{} {}`} {
 		if w := request("POST", "/api/v1/auth/signin", body, "", nil); w.Code != 400 {

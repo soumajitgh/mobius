@@ -7,9 +7,9 @@ description: Layout, interaction and accessibility patterns for the Mobius web d
 
 ## Wordmark and colors
 
-Use the lowercase `mobius` wordmark in the site header and dashboard sidebar. The shared `brandLink` template renders it as text in Geist ExtraBold with `-0.048em` letter spacing. Reserve the standalone **m** for the favicon.
+Use the lowercase `mobius` wordmark in the site header and dashboard sidebar. Render it as text in Geist ExtraBold with `-0.048em` letter spacing. Reserve the standalone **m** for the favicon.
 
-Match the Mobius app icon in `server/internal/transport/web/styles/input.css`. Use charcoal (`#131318`) behind off-white text and coral (`#FF825F`) for primary actions and selected navigation. Use dark text on coral buttons and lime (`#D1F98D`) for focus rings and ready states. Keep status labels visible alongside their colors so readers can distinguish ready, building and queued sessions without relying on color.
+Match the Mobius app icon in `apps/web/src/index.css`. Use charcoal (`#131318`) behind off-white text and coral (`#FF825F`) for primary actions and selected navigation. Use dark text on coral buttons and lime (`#D1F98D`) for focus rings and ready states. Keep status labels visible alongside their colors so readers can distinguish ready, building and queued sessions without relying on color.
 
 ## Page layout
 
@@ -44,8 +44,8 @@ Keep **Settings** at the bottom. Collapse the sidebar to hide both lists. On nar
 
 ## Settings
 
-On `/web/settings`, place a vertical navigation menu to the left of the settings groups. On narrow screens, place the links above the groups. Use coral for **Account**, lime for **Connections** and red for **Danger zone**. Mark the selected link with an inset bar and keep the labels visible. Each group is a `settings-list` container with one setting per row: its name and description on the left, and its control, or a summary and a link to its page, on the right. The Account row shows the saved name and sign-in email. **Edit account** opens a dialog for the display name and Git author settings. Keep the email read-only and reopen the dialog on validation errors.
+On `/settings`, place a vertical navigation menu to the left of the settings groups. On narrow screens, place the links above the groups. Use coral for **Account**, lime for **Connections** and red for **Danger zone**. Mark the selected link with an inset bar and keep the labels visible. Each group is a bordered container with one setting per row: its name and description on the left, and its control, or a summary and a link to its page, on the right. The Account row shows the saved name and sign-in email. **Edit account** opens a dialog for the display name and Git author settings. Keep the email read-only and reopen the dialog on validation errors.
 
-On the LLM configuration page, list harness versions as `item-row` rows under the default harness: the version in a badge, then one line of details. Put every action in the row's menu. While a harness updates, show an **Updating…** badge and hide its menu. Show why an update failed in the row, in the destructive color, and keep the version that runs visible beside it.
+On the LLM configuration page, list harness versions under the default harness: the version in a badge, then one line of details. Put every action in the row's menu. While a harness updates, show an **Updating…** badge and hide its menu. Show why an update failed in the row, in the destructive color, and keep the version that runs visible beside it.
 
-Run `make -C server web-build` after changing the stylesheet. Check the sign-in form, the expanded and collapsed sidebar and the navigation on a narrow screen.
+Run `make -C server web-build` (or `pnpm --filter @mobius/web build`) after changing the React web app. Check the sign-in form, the expanded and collapsed sidebar and the navigation on a narrow screen.

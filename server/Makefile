@@ -2,9 +2,8 @@
 SHELL := /bin/sh
 .NOTPARALLEL:
 
-GO_SOURCES := $(shell find cmd internal migrations -name '*.go' ! -name generated.go ! -name '*_templ.go' -not -path '*/node_modules/*')
-TEMPL_ROOT := internal/transport/web/templates
-TEMPL_SOURCES := $(shell find $(TEMPL_ROOT) -name '*.templ')
+GO_SOURCES := $(shell find cmd internal migrations -name '*.go' ! -name generated.go -not -path '*/node_modules/*')
+SPA_DIST := internal/transport/spa/dist
 
 .PHONY: help setup dev dev-tool web-build web-watch generate generate-check build build-current \
 	lint fmt fmt-check check verify validate image clean
@@ -12,9 +11,8 @@ TEMPL_SOURCES := $(shell find $(TEMPL_ROOT) -name '*.templ')
 help: ## Show server commands
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-setup: ## Download locked Go and web dependencies
+setup: ## Download locked Go dependencies
 	go mod download
-	npm --prefix internal/transport/web ci
 
 dev: dev-tool ## Run the backend with Air hot reload
 	APP_ENV="$${APP_ENV-development}" exec ./bin/tools/air -c .air.toml
@@ -23,22 +21,22 @@ dev-tool:
 	mkdir -p bin/tools
 	go build -mod=readonly -o bin/tools/air github.com/air-verse/air
 
-web-build: ## Build embedded CSS and copy the local HTMX distribution
-	npm --prefix internal/transport/web run build
+web-build: ## Build the React web app and sync it into the embedded SPA directory
+	cd .. && pnpm --filter @mobius/api build && pnpm --filter @mobius/web build
+	find $(SPA_DIST) -mindepth 1 ! -name '.gitkeep' -delete
+	cp -R ../apps/web/dist/. $(SPA_DIST)/
 
-web-watch: ## Watch web assets in the foreground
-	npm --prefix internal/transport/web run watch
+web-watch: ## Run the React web dev server
+	cd .. && pnpm --filter @mobius/web dev
 
-generate: ## Generate API bindings, templates and embedded assets
+generate: ## Generate Go API bindings from contract/openapi.yaml
 	go tool validate ../contract/openapi.yaml
 	go tool oapi-codegen -config oapi-codegen.yaml ../contract/openapi.yaml
-	go tool templ generate -path $(TEMPL_ROOT)
-	+$(MAKE) web-build
 
 generate-check: ## Check server generated artifacts for drift
 	+cd .. && bash scripts/generate-check.sh server "$(MAKE)"
 
-build: generate ## Generate prerequisites and compile the backend
+build: generate web-build ## Generate prerequisites, build embedded web UI, and compile the backend
 	+$(MAKE) build-current
 
 build-current:
@@ -48,18 +46,12 @@ build-current:
 lint: ## Run Go vet
 	CGO_ENABLED=1 go vet -mod=readonly ./...
 
-fmt: ## Format Go and templ source
+fmt: ## Format Go source
 	gofmt -w $(GO_SOURCES)
-	@set -e; for source in $(TEMPL_SOURCES); do go tool templ fmt "$$source"; done
 
 fmt-check: ## Check formatting without changing files
 	@files=$$(gofmt -l $(GO_SOURCES)) || exit $$?; \
 	if [ -n "$$files" ]; then printf '%s\n' "$$files"; exit 1; fi
-	@set -eu; temp=$$(mktemp); trap 'rm -f "$$temp"' EXIT; \
-	for source in $(TEMPL_SOURCES); do \
-		go tool templ fmt -stdout "$$source" > "$$temp"; \
-		diff -u "$$source" "$$temp"; \
-	done
 
 check: generate-check ## Check drift, formatting, module integrity, vet and build
 	+$(MAKE) verify

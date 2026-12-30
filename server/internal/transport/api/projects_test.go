@@ -26,7 +26,6 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/runtime/sandbox"
 	"github.com/soumajitgh/mobius/server/internal/transport/api"
 	"github.com/soumajitgh/mobius/server/internal/transport/httpserver"
-	"github.com/soumajitgh/mobius/server/internal/transport/web"
 	"github.com/soumajitgh/mobius/server/migrations"
 	"go.uber.org/zap"
 )
@@ -168,7 +167,7 @@ func newProjectFixture(t *testing.T) *projectFixture {
 	svc := system.New(journal, time.Now)
 	_ = svc.Start()
 	router := httpserver.Router(ctx, svc, journal, httpserver.NewStream(journal, api.WriteProblem), users, nil, git,
-		web.Projects{Manager: projects, Sessions: sessions, Images: stubImages{}}, nil, config.Config{}, log)
+		httpserver.Projects{Manager: projects, Sessions: sessions, Images: stubImages{}}, nil, config.Config{}, log)
 	return &projectFixture{t: t, router: router, users: users, token: pair.Access, owner: principal.User.ID, git: git, projects: projects, sessions: sessions}
 }
 

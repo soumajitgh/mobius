@@ -25,7 +25,6 @@ import (
 	"github.com/soumajitgh/mobius/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/server/internal/platform/event"
 	"github.com/soumajitgh/mobius/server/internal/transport/api"
-	"github.com/soumajitgh/mobius/server/internal/transport/web"
 	"github.com/soumajitgh/mobius/server/migrations"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -41,9 +40,9 @@ func TestRouterLogsReadableDevRequests(t *testing.T) {
 	if err := svc.Start(); err != nil {
 		t.Fatal(err)
 	}
-	router := Router(t.Context(), svc, journal, NewStream(journal, api.WriteProblem), nil, nil, nil, web.Projects{}, nil, config.Config{Production: false}, logger)
+	router := Router(t.Context(), svc, journal, NewStream(journal, api.WriteProblem), nil, nil, nil, Projects{}, nil, config.Config{Production: false}, logger)
 
-	for _, path := range []string{"/healthz", "/does-not-exist"} {
+	for _, path := range []string{"/healthz", "/api/v1/does-not-exist"} {
 		req := httptest.NewRequest(http.MethodGet, "http://example.org"+path, nil)
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
@@ -56,8 +55,29 @@ func TestRouterLogsReadableDevRequests(t *testing.T) {
 	if entries[0].Level != zapcore.InfoLevel || !strings.Contains(entries[0].Message, "GET  /healthz") || !strings.Contains(entries[0].Message, " 200 ") {
 		t.Fatalf("unexpected 200 entry: level=%v msg=%q", entries[0].Level, entries[0].Message)
 	}
-	if entries[1].Level != zapcore.WarnLevel || !strings.Contains(entries[1].Message, "GET  /does-not-exist") || !strings.Contains(entries[1].Message, " 404 ") {
+	if entries[1].Level != zapcore.WarnLevel || !strings.Contains(entries[1].Message, "GET  /api/v1/does-not-exist") || !strings.Contains(entries[1].Message, " 404 ") {
 		t.Fatalf("unexpected 404 entry: level=%v msg=%q", entries[1].Level, entries[1].Message)
+	}
+}
+
+func TestRouterServesSPAAndRedirectsLegacyWeb(t *testing.T) {
+	journal := event.New(16)
+	svc := system.New(journal, time.Now)
+	if err := svc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	router := Router(t.Context(), svc, journal, NewStream(journal, api.WriteProblem), nil, nil, nil, Projects{}, nil, config.Config{}, zap.NewNop().Sugar())
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://example.org/", nil))
+	if rec.Code != http.StatusOK && rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("GET / got %d, want 200 (built) or 503 (unbuilt placeholder)", rec.Code)
+	}
+
+	redir := httptest.NewRecorder()
+	router.ServeHTTP(redir, httptest.NewRequest(http.MethodGet, "http://example.org/web/settings?tab=git", nil))
+	if redir.Code != http.StatusPermanentRedirect || redir.Header().Get("Location") != "/settings?tab=git" {
+		t.Fatalf("GET /web/settings got %d loc=%q", redir.Code, redir.Header().Get("Location"))
 	}
 }
 
@@ -70,7 +90,7 @@ func TestRouterLogsProductionFormat(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Config{Production: true, Proxy: netip.MustParsePrefix("127.0.0.1/32")}
-	router := Router(t.Context(), svc, journal, NewStream(journal, api.WriteProblem), nil, nil, nil, web.Projects{}, nil, cfg, logger)
+	router := Router(t.Context(), svc, journal, NewStream(journal, api.WriteProblem), nil, nil, nil, Projects{}, nil, cfg, logger)
 
 	req := httptest.NewRequest(http.MethodGet, "http://example.org/healthz", nil)
 	req.RemoteAddr = "127.0.0.1:12345"
@@ -147,7 +167,7 @@ func TestRouterMatchesOpenAPIContract(t *testing.T) {
 	_ = sysSvc.Start()
 
 	handler := Router(ctx, sysSvc, journal, NewStream(journal, api.WriteProblem), idSvc, llmSvc, gitSvc,
-		web.Projects{Manager: projMgr, Sessions: contractSessionStub{}}, nil, config.Config{}, log)
+		Projects{Manager: projMgr, Sessions: contractSessionStub{}}, nil, config.Config{}, log)
 	routes, ok := handler.(chi.Routes)
 	if !ok {
 		t.Fatalf("expected chi.Routes, got %T", handler)
