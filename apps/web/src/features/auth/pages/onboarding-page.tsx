@@ -43,7 +43,7 @@ export function OnboardingPage() {
     setFormError(null);
     try {
       await onboarding.mutateAsync(values);
-      await navigate({ to: "/", replace: true });
+      await navigate({ to: "/onboarding/git", replace: true });
     } catch (error) {
       const problem = extractProblem(error);
       if (problem?.status === 409 || problem?.code === "already_initialized") {

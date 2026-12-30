@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Navigate, Outlet, useLocation } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
-import { isApiError } from "@/lib/api-client";
+import { api, isApiError } from "@/lib/api-client";
 import { useAuthStore } from "../auth-store";
 import {
   accountQueryOptions,
@@ -15,11 +15,13 @@ import { AuthLoading } from "./auth-loading";
 interface ProtectedRouteProps {
   children?: ReactNode;
   requiredRole?: AccountRole;
+  requireCompletedOnboarding?: boolean;
 }
 
 export function ProtectedRoute({
   children,
   requiredRole = "admin",
+  requireCompletedOnboarding = true,
 }: ProtectedRouteProps) {
   const location = useLocation();
   const accessToken = useAuthStore((state) => state.accessToken);
@@ -28,6 +30,12 @@ export function ProtectedRoute({
 
   const onboardingQuery = useQuery(onboardingStatusQueryOptions());
   const accountQuery = useQuery(accountQueryOptions(Boolean(accessToken)));
+  const onboardingStateQuery = useQuery({
+    queryKey: ["onboarding", "state"],
+    queryFn: ({ signal }) => api.onboarding.getState({ signal }),
+    enabled: Boolean(accessToken) && requireCompletedOnboarding,
+    staleTime: 10_000,
+  });
 
   if (onboardingQuery.isPending && !accessToken) {
     return <AuthLoading />;
@@ -118,6 +126,23 @@ export function ProtectedRoute({
         </Button>
       </main>
     );
+  }
+
+  if (requireCompletedOnboarding) {
+    if (onboardingStateQuery.isPending) {
+      return <AuthLoading />;
+    }
+    const state = onboardingStateQuery.data;
+    if (state && !state.completed) {
+      return (
+        <Navigate
+          to={
+            state.current_step === "llm" ? "/onboarding/llm" : "/onboarding/git"
+          }
+          replace
+        />
+      );
+    }
   }
 
   return children ?? <Outlet />;

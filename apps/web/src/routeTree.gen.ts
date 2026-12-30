@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AuthRouteImport } from './routes/_auth'
+import { Route as OnboardingRouteImport } from './routes/_onboarding'
 import { Route as ProtectedRouteImport } from './routes/_protected'
 import { Route as AuthForgotPasswordRouteImport } from './routes/_auth/forgot-password'
 import { Route as AuthOnboardingRouteImport } from './routes/_auth/onboarding'
@@ -17,6 +18,8 @@ import { Route as AuthSigninRouteImport } from './routes/_auth/signin'
 import { Route as ProtectedIndexRouteImport } from './routes/_protected/index'
 import { Route as ProtectedDevicesRouteImport } from './routes/_protected/devices'
 import { Route as ProtectedMonitoringRouteImport } from './routes/_protected/monitoring'
+import { Route as OnboardingOnboardingGitRouteImport } from './routes/_onboarding/onboarding.git'
+import { Route as OnboardingOnboardingLlmRouteImport } from './routes/_onboarding/onboarding.llm'
 import { Route as ProtectedProjectsIndexRouteImport } from './routes/_protected/projects/index'
 import { Route as ProtectedSettingsIndexRouteImport } from './routes/_protected/settings/index'
 import { Route as ProtectedSettingsGitRouteImport } from './routes/_protected/settings/git'
@@ -25,6 +28,10 @@ import { Route as ProtectedProjectsProjectIdSessionsSessionIdRouteImport } from 
 
 const AuthRoute = AuthRouteImport.update({
   id: '/_auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OnboardingRoute = OnboardingRouteImport.update({
+  id: '/_onboarding',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ProtectedRoute = ProtectedRouteImport.update({
@@ -61,6 +68,16 @@ const ProtectedMonitoringRoute = ProtectedMonitoringRouteImport.update({
   path: '/monitoring',
   getParentRoute: () => ProtectedRoute,
 } as any)
+const OnboardingOnboardingGitRoute = OnboardingOnboardingGitRouteImport.update({
+  id: '/onboarding/git',
+  path: '/onboarding/git',
+  getParentRoute: () => OnboardingRoute,
+} as any)
+const OnboardingOnboardingLlmRoute = OnboardingOnboardingLlmRouteImport.update({
+  id: '/onboarding/llm',
+  path: '/onboarding/llm',
+  getParentRoute: () => OnboardingRoute,
+} as any)
 const ProtectedProjectsIndexRoute = ProtectedProjectsIndexRouteImport.update({
   id: '/projects/',
   path: '/projects/',
@@ -95,6 +112,8 @@ export interface FileRoutesByFullPath {
   '/signin': typeof AuthSigninRoute
   '/devices': typeof ProtectedDevicesRoute
   '/monitoring': typeof ProtectedMonitoringRoute
+  '/onboarding/git': typeof OnboardingOnboardingGitRoute
+  '/onboarding/llm': typeof OnboardingOnboardingLlmRoute
   '/settings/git': typeof ProtectedSettingsGitRoute
   '/settings/llm': typeof ProtectedSettingsLlmRoute
   '/projects/': typeof ProtectedProjectsIndexRoute
@@ -108,6 +127,8 @@ export interface FileRoutesByTo {
   '/signin': typeof AuthSigninRoute
   '/devices': typeof ProtectedDevicesRoute
   '/monitoring': typeof ProtectedMonitoringRoute
+  '/onboarding/git': typeof OnboardingOnboardingGitRoute
+  '/onboarding/llm': typeof OnboardingOnboardingLlmRoute
   '/settings/git': typeof ProtectedSettingsGitRoute
   '/settings/llm': typeof ProtectedSettingsLlmRoute
   '/projects': typeof ProtectedProjectsIndexRoute
@@ -117,6 +138,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_auth': typeof AuthRouteWithChildren
+  '/_onboarding': typeof OnboardingRouteWithChildren
   '/_protected': typeof ProtectedRouteWithChildren
   '/_auth/forgot-password': typeof AuthForgotPasswordRoute
   '/_auth/onboarding': typeof AuthOnboardingRoute
@@ -124,6 +146,8 @@ export interface FileRoutesById {
   '/_protected/devices': typeof ProtectedDevicesRoute
   '/_protected/monitoring': typeof ProtectedMonitoringRoute
   '/_protected/': typeof ProtectedIndexRoute
+  '/_onboarding/onboarding/git': typeof OnboardingOnboardingGitRoute
+  '/_onboarding/onboarding/llm': typeof OnboardingOnboardingLlmRoute
   '/_protected/settings/git': typeof ProtectedSettingsGitRoute
   '/_protected/settings/llm': typeof ProtectedSettingsLlmRoute
   '/_protected/projects/': typeof ProtectedProjectsIndexRoute
@@ -139,6 +163,8 @@ export interface FileRouteTypes {
     | '/signin'
     | '/devices'
     | '/monitoring'
+    | '/onboarding/git'
+    | '/onboarding/llm'
     | '/settings/git'
     | '/settings/llm'
     | '/projects/'
@@ -152,6 +178,8 @@ export interface FileRouteTypes {
     | '/signin'
     | '/devices'
     | '/monitoring'
+    | '/onboarding/git'
+    | '/onboarding/llm'
     | '/settings/git'
     | '/settings/llm'
     | '/projects'
@@ -160,6 +188,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_auth'
+    | '/_onboarding'
     | '/_protected'
     | '/_auth/forgot-password'
     | '/_auth/onboarding'
@@ -167,6 +196,8 @@ export interface FileRouteTypes {
     | '/_protected/devices'
     | '/_protected/monitoring'
     | '/_protected/'
+    | '/_onboarding/onboarding/git'
+    | '/_onboarding/onboarding/llm'
     | '/_protected/settings/git'
     | '/_protected/settings/llm'
     | '/_protected/projects/'
@@ -176,6 +207,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   AuthRoute: typeof AuthRouteWithChildren
+  OnboardingRoute: typeof OnboardingRouteWithChildren
   ProtectedRoute: typeof ProtectedRouteWithChildren
 }
 
@@ -186,6 +218,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_onboarding': {
+      id: '/_onboarding'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof OnboardingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_protected': {
@@ -236,6 +275,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/monitoring'
       preLoaderRoute: typeof ProtectedMonitoringRouteImport
       parentRoute: typeof ProtectedRoute
+    }
+    '/_onboarding/onboarding/git': {
+      id: '/_onboarding/onboarding/git'
+      path: '/onboarding/git'
+      fullPath: '/onboarding/git'
+      preLoaderRoute: typeof OnboardingOnboardingGitRouteImport
+      parentRoute: typeof OnboardingRoute
+    }
+    '/_onboarding/onboarding/llm': {
+      id: '/_onboarding/onboarding/llm'
+      path: '/onboarding/llm'
+      fullPath: '/onboarding/llm'
+      preLoaderRoute: typeof OnboardingOnboardingLlmRouteImport
+      parentRoute: typeof OnboardingRoute
     }
     '/_protected/projects/': {
       id: '/_protected/projects/'
@@ -289,6 +342,20 @@ const AuthRouteChildren: AuthRouteChildren = {
 
 const AuthRouteWithChildren = AuthRoute._addFileChildren(AuthRouteChildren)
 
+interface OnboardingRouteChildren {
+  OnboardingOnboardingGitRoute: typeof OnboardingOnboardingGitRoute
+  OnboardingOnboardingLlmRoute: typeof OnboardingOnboardingLlmRoute
+}
+
+const OnboardingRouteChildren: OnboardingRouteChildren = {
+  OnboardingOnboardingGitRoute: OnboardingOnboardingGitRoute,
+  OnboardingOnboardingLlmRoute: OnboardingOnboardingLlmRoute,
+}
+
+const OnboardingRouteWithChildren = OnboardingRoute._addFileChildren(
+  OnboardingRouteChildren,
+)
+
 interface ProtectedRouteChildren {
   ProtectedDevicesRoute: typeof ProtectedDevicesRoute
   ProtectedMonitoringRoute: typeof ProtectedMonitoringRoute
@@ -318,6 +385,7 @@ const ProtectedRouteWithChildren = ProtectedRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRouteWithChildren,
+  OnboardingRoute: OnboardingRouteWithChildren,
   ProtectedRoute: ProtectedRouteWithChildren,
 }
 export const routeTree = rootRouteImport
