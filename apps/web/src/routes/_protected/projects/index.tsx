@@ -1,11 +1,20 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { AdminPage } from "@/features/navigation";
+import { ProjectsPage, type ProjectsSort } from "@/features/projects";
+
+const VALID_SORTS = new Set<ProjectsSort>([
+  "recent",
+  "recent_asc",
+  "newest",
+  "oldest",
+  "title",
+  "project",
+]);
 
 export interface ProjectsSearch {
   view?: "sessions" | "projects";
   q?: string;
   project?: string;
-  sort?: string;
+  sort?: ProjectsSort;
 }
 
 export const Route = createFileRoute("/_protected/projects/")({
@@ -20,17 +29,22 @@ export const Route = createFileRoute("/_protected/projects/")({
         ? search.project
         : undefined,
     sort:
-      typeof search.sort === "string" && search.sort ? search.sort : undefined,
+      typeof search.sort === "string" &&
+      VALID_SORTS.has(search.sort as ProjectsSort)
+        ? (search.sort as ProjectsSort)
+        : undefined,
   }),
-  component: ProjectsPlaceholder,
+  component: ProjectsRouteComponent,
 });
 
-function ProjectsPlaceholder() {
+function ProjectsRouteComponent() {
+  const { view, q, project, sort } = Route.useSearch();
   return (
-    <AdminPage title="Projects" width="wide">
-      <p className="text-sm text-muted-foreground">
-        Projects and sessions browser arrives in Block 6.
-      </p>
-    </AdminPage>
+    <ProjectsPage
+      view={view}
+      query={q ?? ""}
+      projectId={project ?? ""}
+      sort={sort ?? "recent"}
+    />
   );
 }
