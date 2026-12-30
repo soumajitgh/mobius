@@ -1,6 +1,6 @@
 # Local Compose development
 
-Set `MOBIUS_SECRET_TOKEN` in the root `.env`, then run `make dev-compose`. Compose Watch rebuilds Mobius and the sandbox runner when their inputs change. To run in the background, use `docker compose up -d --build`. Open the [admin dashboard](http://127.0.0.1:8080/web/) when the server is ready.
+Set `MOBIUS_SECRET_TOKEN` in the root `.env`, then run `make dev-compose`. Compose Watch rebuilds the Mobius API server and the sandbox runner when their inputs change. To run in the background, use `docker compose up -d --build`. Start the React web dashboard with `make dev-web` (or point `VITE_API_BASE_URL` at the API server).
 
 | Root `.env` setting | Purpose |
 | --- | --- |
@@ -24,7 +24,7 @@ A project can run its sessions in its own image instead of the base image. Build
 
 ## Harness versions
 
-[`catalog.json`](../server/internal/modules/harness/catalog.json) lists every harness: where its versions are published, the version the image bundles and the versions no server may install. The image's `mobius.sandbox.harnesses` label repeats the bundled versions, so that the server can read them from the image it has. A test fails when the catalogue, the label, the OpenCode base image, the Antigravity version in the Dockerfile and the npm manifests and lock files disagree.
+[`catalog.json`](../apps/server/internal/modules/harness/catalog.json) lists every harness: where its versions are published, the version the image bundles and the versions no server may install. The image's `mobius.sandbox.harnesses` label repeats the bundled versions, so that the server can read them from the image it has. A test fails when the catalogue, the label, the OpenCode base image, the Antigravity version in the Dockerfile and the npm manifests and lock files disagree.
 
 A server installs newer versions itself, in `harnesses/<harness>/<version>` in `MOBIUS_DATA_DIR`, and mounts that directory read-only at `/var/lib/mobius-harnesses` in every session container. A throwaway container of the base image, with no credentials, downloads each version. npm verifies packages against the registry's integrity hashes and runs no install scripts; an OpenCode or Antigravity archive must match the SHA-256 digest that GitHub publishes for it. The container then runs `/mobius-runner harness-check`, which starts the harness and opens a session without a prompt. The database keeps the current and the previous version, and the versions this server rejected. The `harnesses` directory can be left out of backups or deleted while the server is stopped: sessions then run the bundled versions, and the server installs newer ones again. [Update a harness](../website/docs/guides/harness-versions.md)
 
@@ -50,7 +50,7 @@ The same data directory holds `credentials/providers.json`. Mobius creates the e
 
 `credentials/antigravity` holds the Google sign-in of each Antigravity subscription connection in the same way. The Antigravity CLI keeps its sign-in beside its conversations, so the runner links the mounted files into the session's `~/.gemini/antigravity-cli` when the harness starts and removes them when it exits. While the harness runs, the CLI can replace a link with a file that holds a refreshed token.
 
-Mobius applies pending migrations before listening. To manage the schema explicitly, stop the server with `docker compose stop server`, then run `make migrate-status`, `make migrate-up`, or `make migrate-down`. For a native server, stop the process and run `CGO_ENABLED=1 go run -mod=readonly ./cmd/migrate status` from `server/` with the same `MOBIUS_DATA_DIR`. [Writing SQL migrations](../server/migrations/README.md)
+Mobius applies pending migrations before listening. To manage the schema explicitly, stop the server with `docker compose stop server`, then run `make migrate-status`, `make migrate-up`, or `make migrate-down`. For a native server, stop the process and run `CGO_ENABLED=1 go run -mod=readonly ./cmd/migrate status` from `apps/server/` with the same `MOBIUS_DATA_DIR`. [Writing SQL migrations](../apps/server/migrations/README.md)
 
 ### Switching an existing installation
 

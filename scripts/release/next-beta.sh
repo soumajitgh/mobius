@@ -10,7 +10,8 @@ set -euo pipefail
 
 component=${1:?usage: next-beta.sh server|mobile}
 case "$component" in
-  server | mobile) ;;
+  server) manifest_path="apps/server" ;;
+  mobile) manifest_path="apps/mobile" ;;
   *) printf 'Unknown component: %s\n' "$component" >&2; exit 2 ;;
 esac
 
@@ -22,10 +23,10 @@ fail() {
 branch="release-please--branches--main--components--$component"
 pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --base main --state open \
   --json number --jq '.[0].number // empty')
-[[ -n "$pr" ]] || fail "No open Release Please pull request for $component, so there is nothing to release. Merge a releasable change under $component/ first."
+[[ -n "$pr" ]] || fail "No open Release Please pull request for $component, so there is nothing to release. Merge a releasable change under $manifest_path/ first."
 
 git fetch --quiet --no-tags --depth=1 origin "$branch"
-version=$(git show FETCH_HEAD:.release-please-manifest.json | jq -r --arg path "$component" '.[$path] // empty')
+version=$(git show FETCH_HEAD:.release-please-manifest.json | jq -r --arg path "$manifest_path" '.[$path] // empty')
 [[ -n "$version" ]] || fail "Release pull request #$pr does not set a $component version in .release-please-manifest.json."
 if git rev-parse --quiet --verify "refs/tags/$component-v$version" >/dev/null; then
   fail "$component-v$version is already released. Wait for Release Please to update pull request #$pr."

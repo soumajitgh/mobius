@@ -267,6 +267,9 @@ export function createSessionsEndpoints(
         undefined,
         { timeout: LONG_TIMEOUT_MS },
       );
+      if (normalizedBase && data.url.startsWith("/")) {
+        return { ...data, url: `${normalizedBase}${data.url}` };
+      }
       return data;
     },
   };

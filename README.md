@@ -25,7 +25,7 @@ Mobius is a self-hosted home for coding agents. Start a session from your phone 
 
 - **Your hardware, your keys.** Each project gets a persistent workspace and a sandbox container on your server. Provider credentials are stored encrypted on that server.
 - **Pick your agent.** Each session runs OpenCode, Codex, Claude Code or Antigravity.
-- **Work from anywhere.** The mobile app pairs with your server by scanning a QR code, and the web dashboard runs on the same server.
+- **Work from anywhere.** The mobile app pairs with your server by scanning a QR code, and the React web dashboard connects directly to the API.
 - **Queue work.** The task board starts follow-ups when the host has capacity.
 - **Agents can browse.** Sessions get headless Chromium tools for testing web apps.
 - **Open an editor.** Open a running session in VS Code in your browser, powered by OpenVSCode Server.
@@ -33,7 +33,7 @@ Mobius is a self-hosted home for coding agents. Start a session from your phone 
 
 ## Quick start
 
-You need Docker, Git, GNU Make, Bash, curl, Go 1.27.4, a C compiler, Node.js 24.15.0 and npm 11.12.1.
+You need Docker, Git, GNU Make, Bash, curl, Go 1.27.4, a C compiler, Node.js 24.15.0 and pnpm 11.27.1.
 
 ```sh
 git clone https://github.com/soumajitgh/mobius.git
@@ -41,16 +41,17 @@ cd mobius
 make setup              # install dependencies and create .env files
 make sandbox-base-pull  # download the sandbox image
 openssl rand -base64 48 # copy the output into .env as MOBIUS_SECRET_TOKEN
-make dev-backend        # start the server
+make dev-backend        # start the API server
+make dev-web            # start the web dashboard in a second terminal
 ```
 
-Open [http://127.0.0.1:8080/web/](http://127.0.0.1:8080/web/), create your account, and connect an LLM provider under **Settings → LLM**. To use the mobile app, start the server with `HOST=0.0.0.0 make dev-backend` on a trusted network so your phone can reach it, then scan the pairing QR code under **Settings → Devices**.
+Open [http://localhost:5173/](http://localhost:5173/), create your account, and connect an LLM provider under **Settings → LLM**. To use the mobile app, start the API server with `HOST=0.0.0.0 make dev-backend` on a trusted network so your phone can reach it, then scan the pairing QR code under **Settings → Devices**.
 
 This runs Mobius in development mode on your computer. To run it for real on a server, behind HTTPS, read [Self-hosting](docs/self-hosting.md).
 
 ## Mobile app
 
-The Android app will be available as a beta on Google Play. Until then, set `EXPO_PUBLIC_API_URL` in `mobile/.env` and run `make dev-mobile` to open it in Expo. The app is built with Expo, so it also runs on iOS.
+The Android app will be available as a beta on Google Play. Until then, set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` and run `make dev-mobile` to open it in Expo. The app is built with Expo, so it also runs on iOS.
 
 ## Documentation
 

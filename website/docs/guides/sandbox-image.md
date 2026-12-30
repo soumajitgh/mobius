@@ -36,7 +36,7 @@ Build an image `FROM mobius/base:v1` with the system packages a project needs, a
 
    Mobius never pulls a project image. To use an image from a registry, run `docker pull` on the Docker host.
 
-3. Offer the image on the server. In the server's environment, such as `server/.env` for a native server, set `MOBIUS_SANDBOX_IMAGES` to a JSON object that maps a name to the image's reference, then restart the server:
+3. Offer the image on the server. In the server's environment, such as `apps/server/.env` for a native server, set `MOBIUS_SANDBOX_IMAGES` to a JSON object that maps a name to the image's reference, then restart the server:
 
    ```bash
    MOBIUS_SANDBOX_IMAGES={"postgres":"mobius-postgres:1"}

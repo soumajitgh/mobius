@@ -18,6 +18,7 @@ services:
       MOBIUS_GITHUB_TOKEN: ${MOBIUS_GITHUB_TOKEN:-}
       HOST: 0.0.0.0
       PORT: '8080'
+      MOBIUS_CORS_ORIGINS: ${MOBIUS_CORS_ORIGINS:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       EVENT_RETENTION: ${EVENT_RETENTION:-256}
       MOBIUS_DATA_DIR: /var/lib/mobius
@@ -58,15 +59,15 @@ services:
         - action: rebuild
           path: ./infra/docker/sandbox
         - action: rebuild
-          path: ./server/cmd/runner
+          path: ./apps/server/cmd/runner
         - action: rebuild
-          path: ./server/internal/runtime
+          path: ./apps/server/internal/runtime
         - action: rebuild
-          path: ./server/internal/platform
+          path: ./apps/server/internal/platform
         - action: rebuild
-          path: ./server/go.mod
+          path: ./apps/server/go.mod
         - action: rebuild
-          path: ./server/go.sum
+          path: ./apps/server/go.sum
 
 volumes:
   mobius_data:

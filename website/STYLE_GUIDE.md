@@ -108,7 +108,7 @@ When a page introduces a new Mobius term, define it on first use and add it to t
 
 The source of truth is the code, not the existing documentation.
 
-- Check every request, response, field, default, limit and error code against [`contract/openapi.yaml`](../contract/openapi.yaml) and the server code under `server/`.
+- Check every request, response, field, default, limit and error code against [`contract/openapi.yaml`](../contract/openapi.yaml) and the server code under `apps/server/`.
 - Do not invent behavior. If you cannot confirm something, leave it out and say so in the pull request.
 - When a change to the API or server changes documented behavior, update the guide in the same pull request.
 

@@ -48,4 +48,4 @@ On `/settings`, place a vertical navigation menu to the left of the settings gro
 
 On the LLM configuration page, list harness versions under the default harness: the version in a badge, then one line of details. Put every action in the row's menu. While a harness updates, show an **Updating…** badge and hide its menu. Show why an update failed in the row, in the destructive color, and keep the version that runs visible beside it.
 
-Run `make -C server web-build` (or `pnpm --filter @mobius/web build`) after changing the React web app. Check the sign-in form, the expanded and collapsed sidebar and the navigation on a narrow screen.
+Run `make build-web` (or `pnpm --filter @mobius/web build`) after changing the React web app. Check the sign-in form, the expanded and collapsed sidebar and the navigation on a narrow screen.

@@ -24,13 +24,11 @@ node_modules/
 .metro-cache/
 expo-env.d.ts
 *.tsbuildinfo
-/server/bin/
+/apps/server/bin/
 /tools/bin/
 /apps/mobile/dist/
 /apps/web/dist/
 /packages/*/dist/
-/server/internal/transport/spa/dist/*
-!/server/internal/transport/spa/dist/.gitkeep
 coverage/
 *.log
 /.mobius/

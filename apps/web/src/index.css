@@ -71,7 +71,6 @@
 }
 
 /* Mobius dark palette. Keep shared colors aligned with
-   server/internal/transport/web/styles/input.css and
    apps/mobile/src/core/theme/tokens.ts. */
 :root,
 .dark {

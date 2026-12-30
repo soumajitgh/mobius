@@ -15,7 +15,6 @@ export function registerSessionRevokedHandler(handler: () => void) {
 
 export const api = createMobiusApiClient({
   baseUrl: env.VITE_API_BASE_URL,
-  withCredentials: true,
   clientHeaders: {
     "X-Client-Platform": "web",
   },

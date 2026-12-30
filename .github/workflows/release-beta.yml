@@ -219,26 +219,24 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: mobile/package-lock.json
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
       # Sengi does not document a preinstalled Android SDK.
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-      - run: npm ci --prefix mobile
+      - run: corepack enable && pnpm install --frozen-lockfile
       - name: Choose the version code
         id: code
         run: |
-          PLAY_PACKAGE_NAME=$(jq -r .expo.android.package mobile/app.json)
+          PLAY_PACKAGE_NAME=$(jq -r .expo.android.package apps/mobile/app.json)
           export PLAY_PACKAGE_NAME
           echo "PLAY_PACKAGE_NAME=$PLAY_PACKAGE_NAME" >>"$GITHUB_ENV"
           code=$(node scripts/release/play.mjs next-version-code)
           echo "code=$code" >>"$GITHUB_OUTPUT"
       # EAS archives the Git tree, so the stamped app.json is committed locally. It is never pushed.
       - name: Stamp the version
-        working-directory: mobile
+        working-directory: apps/mobile
         env:
           CODE: ${{ steps.code.outputs.code }}
         run: |
@@ -249,7 +247,7 @@ jobs:
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit --quiet --message "build(mobile): stamp $VERSION ($CODE)" app.json
       - name: Build the app bundle
-        working-directory: mobile
+        working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |

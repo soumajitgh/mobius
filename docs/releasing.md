@@ -11,7 +11,7 @@ The server image is `ghcr.io/soumajitgh/mobius`. Each server release also attach
 
 ## How a release moves
 
-1. Merge pull requests to `main`. Pull requests run no CI, to save compute; CI runs on each push to `main`. Release Please keeps one release pull request open per component, with the next version and changelog worked out from Conventional Commit subjects under `server/` or `mobile/`. The first release of each is `0.1.0`.
+1. Merge pull requests to `main`. Pull requests run no CI, to save compute; CI runs on each push to `main`. Release Please keeps one release pull request open per component, with the next version and changelog worked out from Conventional Commit subjects under `apps/server/` or `apps/mobile/`. The first release of each is `0.1.0`.
 2. Run **Release beta** from the Actions tab, or `gh workflow run release-beta.yml -f component=server`. It takes the version from that component's open release pull request, refuses a commit on which CI has not passed on `main`, and waits for approval on the `beta` environment.
 3. Test the beta. To fix something, merge the fix and run **Release beta** again for `beta.2`.
 4. Merge the release pull request. Release Please tags the release and creates the GitHub release. The promote job waits for approval on the `production` environment, then promotes the newest beta of that version.
@@ -25,7 +25,7 @@ A beta is built as the version it will be released as, so promoting it does not 
 - **Server**: the image is stamped `0.1.0+beta.1`, which `GET /api/v1/system/status` reports. SemVer ignores the part after `+` when comparing versions, so the promoted image counts as `0.1.0`.
 - **Android**: the version name is `0.1.0` and the version code is one more than the highest code uploaded to Google Play. Each beta gets a new code. Promotion moves that code to the production track.
 
-The workflow stamps `mobile/app.json` only in its own checkout. In the repository, `app.json` and `package.json` carry the last stable version, which the release pull request updates.
+The workflow stamps `apps/mobile/app.json` only in its own checkout. In the repository, `app.json` and `package.json` carry the last stable version, which the release pull request updates.
 
 ## GitHub settings
 
@@ -45,7 +45,7 @@ Both environments require your approval and accept only `main`. Self-review is a
 
 1. **Sengi**: install the Sengi GitHub App on this repository. Until then, set `RUNNER_X64` to `ubuntu-24.04`, or x64 jobs wait for a runner.
 2. **GitHub App for Release Please** (optional): pull requests and tags made with `GITHUB_TOKEN` start no workflows. No workflow runs on pull requests today, so Release Please works without an app. To act as an app, create one with read and write access to contents and pull requests, install it on this repository, and set `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY`.
-3. **Expo**: run `eas init` in `mobile/` to create the EAS project, which records its owner and ID in `app.json`, and store an access token as `EXPO_TOKEN`. Run `eas credentials` once so EAS keeps the Android upload key; the build downloads it.
+3. **Expo**: run `eas init` in `apps/mobile/` to create the EAS project, which records its owner and ID in `app.json`, and store an access token as `EXPO_TOKEN`. Run `eas credentials` once so EAS keeps the Android upload key; the build downloads it.
 4. **Google Play**: create the app, turn on Play App Signing and upload the first app bundle by hand, because the Play API cannot create an app's first release. Create a service account, grant it release access to the app in Play Console, and store its JSON key as `PLAY_SERVICE_ACCOUNT_JSON`. Personal developer accounts created after November 2023 must run a closed test with at least 12 testers for 14 days before Play allows production releases.
 5. **GitHub Container Registry**: after the first server beta, make the `mobius` package public and link it to this repository.
 

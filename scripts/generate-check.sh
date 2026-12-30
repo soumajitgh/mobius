@@ -3,8 +3,8 @@ set -euo pipefail
 
 scope=$1
 shift
-outputs=(server/internal/transport/api/generated.go)
-target=(-C server generate)
+outputs=(apps/server/internal/transport/api/generated.go)
+target=(-C apps/server generate)
 if [[ "$scope" == all ]]; then
   outputs+=(packages/api/src/generated.ts apps/mobile/src/core/api/generated.ts)
   target=(generate)

@@ -12,8 +12,14 @@ beta=${2:?missing beta ref}
 release=${3:?missing release ref}
 
 case "$component" in
-  server) inputs=(server contract infra/docker/server .dockerignore) ;;
-  mobile) inputs=(mobile) ;;
+  server)
+    manifest_path="apps/server"
+    inputs=(apps/server contract infra/docker/server .dockerignore)
+    ;;
+  mobile)
+    manifest_path="apps/mobile"
+    inputs=(apps/mobile)
+    ;;
   *) printf 'Unknown component: %s\n' "$component" >&2; exit 2 ;;
 esac
 
@@ -25,15 +31,14 @@ fi
 # Version fields Release Please rewrites, by file.
 version_filter() {
   case "$1" in
-    mobile/package.json) echo 'del(.version)' ;;
-    mobile/package-lock.json) echo 'del(.version, .packages[""].version)' ;;
-    mobile/app.json) echo 'del(.expo.version)' ;;
+    apps/mobile/package.json) echo 'del(.version)' ;;
+    apps/mobile/app.json) echo 'del(.expo.version)' ;;
   esac
 }
 
 failed=0
 while IFS= read -r file; do
-  [[ "$file" == "$component/CHANGELOG.md" ]] && continue
+  [[ "$file" == "$manifest_path/CHANGELOG.md" ]] && continue
   filter=$(version_filter "$file")
   if [[ -n "$filter" ]] &&
     diff -q <(git show "$beta:$file" | jq -S "$filter") <(git show "$release:$file" | jq -S "$filter") >/dev/null; then

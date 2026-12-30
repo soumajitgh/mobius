@@ -8,7 +8,7 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
-BASELINE = Path(__file__).resolve().parents[1] / "server/migrations/20261216000001_initial.sql"
+BASELINE = Path(__file__).resolve().parents[1] / "apps/server/migrations/20261216000001_initial.sql"
 
 
 def schema(db):
