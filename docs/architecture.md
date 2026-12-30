@@ -1,6 +1,6 @@
 # Mobius architecture
 
-Mobius is a pnpm + Turborepo monorepo combining a Go control-plane API server (`apps/server`), a standalone React web dashboard (`apps/web`), an Expo mobile app (`apps/mobile`), a Docusaurus documentation and marketing site (`apps/site`), and shared TypeScript packages (`packages/*`). Start with the [development guide](development.md) for setup and commands.
+Mobius is a pnpm + Turborepo monorepo combining a Go control-plane API server (`apps/server`), a React web dashboard (`apps/web`), an Expo mobile app (`apps/mobile`), a Docusaurus documentation and marketing site (`apps/site`), and shared TypeScript packages (`packages/*`). Start with the [development guide](development.md) for setup and commands.
 
 ## Where a change belongs
 
@@ -24,7 +24,7 @@ Mobius is a pnpm + Turborepo monorepo combining a Go control-plane API server (`
 
 ## Server (`apps/server`)
 
-A single Go module (`github.com/soumajitgh/mobius/apps/server`) builds the API server (`mobius`), the in-container sandbox runner (`mobius-runner`), and the standalone migration CLI (`mobius-migrate`). It is strictly an API and sandbox-tunnel server; it does not embed or serve the web dashboard.
+A single Go module (`github.com/soumajitgh/mobius/apps/server`) builds the API server (`mobius`), the in-container sandbox runner (`mobius-runner`), and the standalone migration CLI (`mobius-migrate`). Builds with the `embedweb` tag, which releases use, also embed the web dashboard, and `transport/spa` serves it at `/web`. Other builds serve only the API and the editor tunnel, so Go development needs no web build.
 
 Package import boundaries are enforced by `TestImportBoundaries` in `apps/server/internal/app/architecture_test.go`:
 
@@ -45,7 +45,7 @@ The `harness` module selects which installed version of OpenCode, Codex, Claude 
 
 ## Web dashboard (`apps/web`)
 
-The web app is a standalone React + Vite SPA consuming `@mobius/api`. File-based TanStack Router routes under `apps/web/src/routes/` stay thin and delegate to feature modules under `apps/web/src/features/`. Each feature exposes cross-feature imports through its `index.ts`. Shared primitives live in `src/components/ui/` and transport/query setup lives in `src/lib/`.
+The web app is a React + Vite SPA consuming `@mobius/api`. It lives under `/web`: `base` in `vite.config.ts` and `Prefix` in `transport/spa` must match. File-based TanStack Router routes under `apps/web/src/routes/` stay thin and delegate to feature modules under `apps/web/src/features/`. Each feature exposes cross-feature imports through its `index.ts`. Shared primitives live in `src/components/ui/` and transport/query setup lives in `src/lib/`.
 
 ## Mobile app (`apps/mobile`)
 

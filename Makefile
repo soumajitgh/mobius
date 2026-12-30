@@ -5,7 +5,7 @@ SHELL := /bin/sh
 
 .PHONY: help doctor setup hooks clean \
 	dev-backend dev-compose dev-web dev-mobile dev-android dev-ios \
-	build build-backend build-web build-mobile backend-image sandbox-base sandbox-base-pull sandbox-base-version harness-catalog \
+	build build-backend build-release build-web build-mobile backend-image sandbox-base sandbox-base-pull sandbox-base-version harness-catalog \
 	docs docs-build docs-preview \
 	fmt fmt-check lint typecheck generate generate-check check server-check \
 	migrate-up migrate-status migrate-down
@@ -53,6 +53,9 @@ build: ## Build all apps and packages via Turborepo
 
 build-backend: ## Compile the Go API server
 	+$(MAKE) -C apps/server build
+
+build-release: ## Compile the Go API server with the web dashboard embedded
+	+$(MAKE) -C apps/server build-release
 
 build-web: ## Build @mobius/api and the React web app
 	pnpm --filter @mobius/web... build

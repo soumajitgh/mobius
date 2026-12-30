@@ -1,8 +1,12 @@
 **
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
 !packages/
-!packages/api/
-!packages/api/openapi.yaml
+!packages/**
 !apps/
+!apps/web/
+!apps/web/**
 !apps/server/
 !infra/docker/server/Dockerfile
 !apps/server/go.mod
@@ -28,6 +32,13 @@
 !infra/docker/sandbox/*/package*.json
 **/node_modules
 **/node_modules/**
+# Local builds, and settings such as VITE_API_BASE_URL that would end up in the image.
+packages/*/dist
+apps/web/dist
+apps/web/.tanstack
+apps/web/.env*
+**/.turbo
+apps/server/internal/transport/spa/dist
 **/*_test.go
 apps/server/internal/transport/api/generated.go
 !apps/server/internal/modules/session/agent/prompts/*.md

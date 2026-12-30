@@ -1,6 +1,6 @@
 # Local Compose development
 
-Set `MOBIUS_SECRET_TOKEN` in the root `.env`, then run `make dev-compose`. Compose Watch rebuilds the Mobius API server and the sandbox runner when their inputs change. To run in the background, use `docker compose up -d --build`. Start the React web dashboard with `make dev-web` (or point `VITE_API_BASE_URL` at the API server).
+Set `MOBIUS_SECRET_TOKEN` in the root `.env`, then run `make dev-compose`. Compose Watch rebuilds the Mobius API server and the sandbox runner when their inputs change. To run in the background, use `docker compose up -d --build`. The Compose image leaves out the web dashboard. Start it with `make dev-web` (or point `VITE_API_BASE_URL` at the API server).
 
 | Root `.env` setting | Purpose |
 | --- | --- |

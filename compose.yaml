@@ -38,6 +38,10 @@ services:
       watch:
         - action: rebuild
           path: .
+          # This target does not contain the web dashboard.
+          ignore:
+            - apps/web/
+            - packages/api/src/
 
   runner:
     build:

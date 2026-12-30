@@ -1,12 +1,16 @@
 # Mobius Web Dashboard (`@mobius/web`)
 
-Standalone React + TypeScript + Vite web application for administering a Mobius server, monitoring host and sandbox telemetry, pairing mobile devices, managing Git/LLM connections and harnesses, browsing projects and sessions, and viewing live session transcripts.
+React + TypeScript + Vite web application for administering a Mobius server, monitoring host and sandbox telemetry, pairing mobile devices, managing Git/LLM connections and harnesses, browsing projects and sessions, and viewing live session transcripts.
 
 ## Stack
 
 - **Framework & routing**: React 19, Vite 8, TanStack Router (file-based routes under `src/routes/`)
 - **Data & state**: `@mobius/api` (OpenAPI-typed Axios client + WebSocket streams), TanStack Query, Zustand (`src/stores/`)
 - **UI**: Tailwind CSS v4, shadcn/ui + Radix UI primitives (`src/components/ui/`), Recharts, Shiki, `react-markdown`, `qrcode.react`
+
+## Hosting
+
+The app lives under `/web/` (`base` in `vite.config.ts`). Release builds of `apps/server` embed `dist/` and serve it there. In development, run the Vite server. [Host it on another origin](../../docs/self-hosting.md#serve-over-https)
 
 ## Configuration
 
@@ -21,7 +25,7 @@ Copy `.env.example` (or create `.env.local`) when pointing the dashboard at a no
 
 Run from the repository root with `pnpm --filter @mobius/web <script>` (or via Turborepo):
 
-- `dev` — start the Vite dev server on `http://localhost:5173`
+- `dev` — start the Vite dev server on `http://localhost:5173/web/`
 - `build` — typecheck (`tsc -b`) and build static assets into `dist/`
 - `preview` — preview the production build locally
 - `typecheck` — run TypeScript project references check

@@ -10,6 +10,8 @@ export default defineConfig(({ mode }) => {
   const proxyTarget = env.VITE_API_PROXY_TARGET || "http://localhost:8080";
 
   return {
+    // The API server serves release builds under this path (transport/spa).
+    base: "/web/",
     plugins: [
       tanstackRouter({
         target: "react",

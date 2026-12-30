@@ -1,6 +1,6 @@
 # Introduction
 
-Mobius is a self-hosted control plane for AI coding sessions, composed of a standalone Go API server (`apps/server`), a React web dashboard (`apps/web`) and an Expo mobile app (`apps/mobile`). Each project gets a persistent workspace and an isolated Docker sandbox that starts on demand. Both the web dashboard and the mobile app talk to the same versioned REST and WebSocket API.
+Mobius is a self-hosted control plane for AI coding sessions, composed of a Go API server (`apps/server`), a React web dashboard (`apps/web`) and an Expo mobile app (`apps/mobile`). Each project gets a persistent workspace and an isolated Docker sandbox that starts on demand. Both the web dashboard and the mobile app talk to the same versioned REST and WebSocket API.
 
 To run your first server and pair a phone, follow [Set up a Mobius server](./guides/set-up-server.md). Once you sign in to the dashboard, scan the QR code on **Dashboard** or **Connections** with the mobile app to pair your phone. Create projects and send prompts from the mobile app, then filter recent sessions by status, inspect live transcripts, launch OpenVSCode in your browser or monitor host resource usage from the dashboard.
 

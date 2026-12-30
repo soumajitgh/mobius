@@ -25,7 +25,7 @@ Mobius is a self-hosted control plane for AI coding agents. Start a session from
 
 - **Your hardware, your keys.** Each project gets a persistent workspace and a Docker sandbox container on your server. Provider credentials stay encrypted on your host.
 - **Pick your agent.** Each session runs OpenCode, Codex, Claude Code or Antigravity, with automatic or manual harness version management.
-- **Work from anywhere.** Pair the Expo mobile app with a QR code, or connect the standalone React web dashboard directly to your API server.
+- **Work from anywhere.** Pair the Expo mobile app with a QR code, or open the React web dashboard that your server hosts.
 - **Queue work.** The task board dispatches follow-up prompts automatically based on host CPU and memory budgets.
 - **Agents can browse.** Sessions get headless Chromium tools via Playwright MCP, with a live view-only stream to your phone.
 - **Open an editor.** Launch OpenVSCode Server in your browser for any running session over an authenticated sandbox tunnel.
@@ -37,7 +37,7 @@ Mobius is a pnpm + Turborepo monorepo:
 
 | Path | Description |
 | --- | --- |
-| `apps/server` | Standalone Go API server, sandbox runner, and SQLite migration CLI |
+| `apps/server` | Go API server (release builds include the web dashboard), sandbox runner, and SQLite migration CLI |
 | `apps/web` | React + Vite + TanStack Router/Query web dashboard (`@mobius/web`) |
 | `apps/mobile` | Expo / React Native mobile app (`@mobius/mobile`) |
 | `apps/site` | Docusaurus website and API reference (`@mobius/site`) |
@@ -57,10 +57,10 @@ make setup              # install dependencies, git hooks, and .env files
 make sandbox-base-pull  # download the sandbox base image
 openssl rand -base64 48 # copy the output into .env as MOBIUS_SECRET_TOKEN
 make dev-backend        # start the Go API server on http://127.0.0.1:8080
-make dev-web            # start the React web dashboard on http://localhost:5173
+make dev-web            # start the React web dashboard on http://localhost:5173/web/
 ```
 
-Open [http://localhost:5173/](http://localhost:5173/), create your administrator account, and connect Git and LLM providers during onboarding or under **Settings**. To use the mobile app on a trusted LAN, start the API server with `HOST=0.0.0.0 make dev-backend`, then scan the pairing QR code on **Dashboard** or **Connections**.
+Open [http://localhost:5173/web/](http://localhost:5173/web/), create your administrator account, and connect Git and LLM providers during onboarding or under **Settings**. To use the mobile app on a trusted LAN, start the API server with `HOST=0.0.0.0 make dev-backend`, then scan the pairing QR code on **Dashboard** or **Connections**.
 
 This runs Mobius in development mode on your computer. To run it in production behind HTTPS, read [Self-hosting](docs/self-hosting.md).
 

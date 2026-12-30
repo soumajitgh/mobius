@@ -7,7 +7,7 @@ Follow the [quick start](../README.md#quick-start) for prerequisites and a first
 `make setup` verifies your local toolchain, downloads Go modules, runs `pnpm install --frozen-lockfile` (which also installs the Lefthook commit hook via `prepare`), and copies missing `.env` files from their `.env.example` templates.
 
 - **`make dev-backend`** runs the Go API server (`apps/server`) on `http://127.0.0.1:8080` with Air hot reload. It stores SQLite and credentials under `.mobius/` unless `MOBIUS_DATA_DIR` is set to another absolute path. In `APP_ENV=development`, loopback browser origins (`localhost`, `127.0.0.1`, `[::1]`) are allowed automatically for CORS and WebSocket upgrades; you can also set `MOBIUS_DEV_ROOT_EMAIL` and `MOBIUS_DEV_ROOT_PASSWORD` to sync a development administrator on startup.
-- **`make dev-web`** starts the React web dashboard (`apps/web`) on `http://localhost:5173`. By default Vite proxies `/api` and `/editor` to `http://localhost:8080` (`VITE_API_PROXY_TARGET`). Set `VITE_API_BASE_URL` to talk to a remote API server directly.
+- **`make dev-web`** starts the React web dashboard (`apps/web`) on `http://localhost:5173/web/`. By default Vite proxies `/api` and `/editor` to `http://localhost:8080` (`VITE_API_PROXY_TARGET`). Set `VITE_API_BASE_URL` to talk to a remote API server directly.
 - **`make dev-compose`** starts the API server and sandbox runner with Docker Compose Watch. Compose reads the root `.env` and stores SQLite in a named volume. See [infra/README.md](../infra/README.md).
 - **`make dev-mobile`** starts Expo Metro for `apps/mobile`. Set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` (use `10.0.2.2` for the Android emulator or a reachable LAN IP for a physical device) and restart Expo after changing it. Keep private credentials out of `EXPO_PUBLIC_*` variables.
 - **`make docs`** generates the API reference from `packages/api/openapi.yaml` and starts the Docusaurus site (`apps/site`).
@@ -28,6 +28,7 @@ Run `make help` for all Make targets, or use Turborepo directly via `pnpm run <t
 | --- | --- |
 | Full repository | `make check` |
 | API server | `make server-check && make test` |
+| Embedded web dashboard | `make build-release`, or `make backend-image` for the container |
 | Identity and SQLite | `make test-integration` and `make vuln` |
 | Shared API client & web dashboard | `pnpm --filter @mobius/api fmt:check && pnpm --filter @mobius/api lint && pnpm --filter @mobius/api typecheck && pnpm --filter @mobius/web... build` |
 | Mobile app | `pnpm --filter @mobius/mobile fmt:check && pnpm --filter @mobius/mobile lint && pnpm --filter @mobius/mobile typecheck && pnpm --filter @mobius/mobile test` |
