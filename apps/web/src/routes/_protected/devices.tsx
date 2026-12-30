@@ -1,16 +1,25 @@
+import type { DeviceFilter } from "@mobius/api";
 import { createFileRoute } from "@tanstack/react-router";
-import { AdminPage } from "@/features/navigation";
+import { DevicesPage } from "@/features/devices";
+
+export interface DevicesSearch {
+  filter?: DeviceFilter;
+}
 
 export const Route = createFileRoute("/_protected/devices")({
-  component: DevicesPlaceholder,
+  validateSearch: (search: Record<string, unknown>): DevicesSearch => ({
+    filter:
+      search.filter === "mobile" ||
+      search.filter === "web" ||
+      search.filter === "api" ||
+      search.filter === "all"
+        ? search.filter
+        : undefined,
+  }),
+  component: DevicesRouteComponent,
 });
 
-function DevicesPlaceholder() {
-  return (
-    <AdminPage title="Connections" width="wide">
-      <p className="text-sm text-muted-foreground">
-        Connected devices and pairing arrive in Block 2.
-      </p>
-    </AdminPage>
-  );
+function DevicesRouteComponent() {
+  const { filter } = Route.useSearch();
+  return <DevicesPage filter={filter ?? "all"} />;
 }

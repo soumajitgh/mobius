@@ -16,11 +16,12 @@ import (
 // maxCursor bounds the cursor parameter, as published in contract/openapi.yaml.
 const maxCursor = 256
 
-// pageKey is an item's place in a list: pinned items first, then by time,
-// then by ID, so items that share a time keep a stable order.
+// pageKey is an item's place in a list: pinned items first, then by time or
+// label, then by ID, so items that share a key keep a stable order.
 type pageKey struct {
 	pinned bool
 	at     time.Time
+	label  string
 	id     string
 }
 
@@ -29,6 +30,7 @@ type pageKey struct {
 type pageOrder struct {
 	name      string
 	ascending bool
+	byLabel   bool
 }
 
 func (o pageOrder) compare(a, b pageKey) int {
@@ -38,7 +40,12 @@ func (o pageOrder) compare(a, b pageKey) int {
 		}
 		return 1
 	}
-	c := a.at.Compare(b.at)
+	var c int
+	if o.byLabel {
+		c = cmp.Compare(a.label, b.label)
+	} else {
+		c = a.at.Compare(b.at)
+	}
 	if c == 0 {
 		c = cmp.Compare(a.id, b.id)
 	}
@@ -53,7 +60,17 @@ func (o pageOrder) encode(k pageKey) string {
 	if k.pinned {
 		pinned = "1"
 	}
-	return base64.RawURLEncoding.EncodeToString([]byte(strings.Join([]string{o.name, pinned, strconv.FormatInt(k.at.UnixNano(), 10), k.id}, ".")))
+	var mid string
+	if o.byLabel {
+		label := k.label
+		if len(label) > 64 {
+			label = label[:64]
+		}
+		mid = base64.RawURLEncoding.EncodeToString([]byte(label))
+	} else {
+		mid = strconv.FormatInt(k.at.UnixNano(), 10)
+	}
+	return base64.RawURLEncoding.EncodeToString([]byte(strings.Join([]string{o.name, pinned, mid, k.id}, ".")))
 }
 
 func (o pageOrder) decode(raw string) (pageKey, bool) {
@@ -67,6 +84,13 @@ func (o pageOrder) decode(raw string) (pageKey, bool) {
 	parts := strings.Split(string(b), ".")
 	if len(parts) != 4 || parts[0] != o.name || (parts[1] != "0" && parts[1] != "1") || !nanoid.Valid(parts[3]) {
 		return pageKey{}, false
+	}
+	if o.byLabel {
+		label, err := base64.RawURLEncoding.DecodeString(parts[2])
+		if err != nil {
+			return pageKey{}, false
+		}
+		return pageKey{pinned: parts[1] == "1", label: string(label), id: parts[3]}, true
 	}
 	n, err := strconv.ParseInt(parts[2], 10, 64)
 	if err != nil {

@@ -1785,10 +1785,21 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        SessionLifecycleCounts: {
+            all: number;
+            running: number;
+            starting: number;
+            idle: number;
+            failed: number;
+        };
         SessionList: {
             sessions: components["schemas"]["Session"][];
             /** @description Cursor for the next page; null on the last page. */
             next_cursor: string | null;
+            /** @description Total number of sessions matching the current query and filter. */
+            total?: number;
+            /** @description Per-lifecycle session counts matching project_id and query before applying filter. */
+            counts?: components["schemas"]["SessionLifecycleCounts"];
         };
         CreateSessionInput: {
             project_id: string;
@@ -3178,12 +3189,12 @@ export interface operations {
                 cursor?: components["parameters"]["PageCursor"];
                 /** @description Optional 12-character project ID to scope the list. */
                 project_id?: string;
-                /** @description Case-insensitive text the session title must contain. */
+                /** @description Case-insensitive text the session title or project name must contain. */
                 query?: string;
-                /** @description recent orders by when sessions last changed, newest first; newest and oldest order by when sessions were created. */
-                sort?: "recent" | "newest" | "oldest";
-                /** @description active keeps sessions that are starting or working; pull_request keeps sessions with an open or draft pull request; stopped keeps sessions that are neither starting nor working, including failed ones. */
-                filter?: "active" | "pull_request" | "stopped";
+                /** @description recent and recent_asc order by when sessions last changed; newest and oldest order by when sessions were created; title and project order alphabetically by session title or project name. */
+                sort?: "recent" | "recent_asc" | "newest" | "oldest" | "title" | "project";
+                /** @description active keeps sessions that are starting or working; pull_request keeps sessions with an open or draft pull request; stopped keeps sessions that are neither starting nor working, including failed ones; running keeps sessions whose sandbox is live or working; starting, idle, failed, and starred filter by lifecycle or pin state. */
+                filter?: "active" | "pull_request" | "stopped" | "running" | "starting" | "idle" | "failed" | "starred";
                 /** @description Maximum number of sessions to return. */
                 limit?: number;
             };

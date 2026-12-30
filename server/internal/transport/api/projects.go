@@ -68,9 +68,12 @@ const (
 var (
 	projectOrder  = pageOrder{name: "p"}
 	sessionOrders = map[string]pageOrder{
-		"recent": {name: "r"},
-		"newest": {name: "n"},
-		"oldest": {name: "o", ascending: true},
+		"recent":     {name: "r"},
+		"recent_asc": {name: "ra", ascending: true},
+		"newest":     {name: "n"},
+		"oldest":     {name: "o", ascending: true},
+		"title":      {name: "t", ascending: true, byLabel: true},
+		"project":    {name: "pr", ascending: true, byLabel: true},
 	}
 )
 
@@ -215,7 +218,7 @@ func readSessionParams(w http.ResponseWriter, values url.Values) (sessionParams,
 	if values.Has("filter") {
 		params.filter = values.Get("filter")
 		switch params.filter {
-		case "active", "pull_request", "stopped":
+		case "active", "pull_request", "stopped", "running", "starting", "idle", "failed", "starred":
 		default:
 			fields["filter"] = "invalid"
 		}
@@ -230,11 +233,16 @@ func readSessionParams(w http.ResponseWriter, values url.Values) (sessionParams,
 	return params, true
 }
 
-func (p sessionParams) keep(s session.Session, busy bool) bool {
-	if p.query != "" && !strings.Contains(strings.ToLower(s.Title), p.query) {
-		return false
+func (p sessionParams) matchesQuery(s session.Session, projectName string) bool {
+	if p.query == "" {
+		return true
 	}
-	active := busy || s.Status == session.Starting
+	return strings.Contains(strings.ToLower(s.Title), p.query) ||
+		strings.Contains(strings.ToLower(projectName), p.query)
+}
+
+func (p sessionParams) matchesFilter(s session.Session, lifecycle SessionLifecycle) bool {
+	active := lifecycle == SessionLifecycleWorking || lifecycle == SessionLifecycleStarting
 	switch p.filter {
 	case "active":
 		return active
@@ -242,6 +250,16 @@ func (p sessionParams) keep(s session.Session, busy bool) bool {
 		return s.PR != nil && (s.PR.State == gitprovider.PRStateOpen || s.PR.State == gitprovider.PRStateDraft)
 	case "stopped":
 		return !active
+	case "running":
+		return lifecycle == SessionLifecycleWorking || lifecycle == SessionLifecycleLive
+	case "starting":
+		return lifecycle == SessionLifecycleStarting
+	case "idle":
+		return lifecycle == SessionLifecycleIdle
+	case "failed":
+		return lifecycle == SessionLifecycleFailed
+	case "starred":
+		return s.Starred()
 	}
 	return true
 }

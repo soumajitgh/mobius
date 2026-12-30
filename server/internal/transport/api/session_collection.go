@@ -2,7 +2,6 @@ package api
 
 import (
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/soumajitgh/mobius/server/internal/modules/session"
@@ -57,24 +56,54 @@ func (h sessionHandlers) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner := middleware.Principal(r).User.ID
-	list = slices.DeleteFunc(list, func(s session.Session) bool {
+	var counts SessionLifecycleCounts
+	filtered := make([]session.Session, 0, len(list))
+	for _, s := range list {
 		if s.OwnerID != owner {
-			return true
+			continue
 		}
-		if projectID == "" && h.Projects != nil {
-			if _, ok := names[s.ProjectID]; !ok {
-				return true
-			}
+		projectName, hasProject := names[s.ProjectID]
+		if projectID == "" && h.Projects != nil && !hasProject {
+			continue
 		}
-		return !params.keep(s, h.isBusy(s.ID))
-	})
-	items, next := paginate(list, func(s session.Session) pageKey {
-		if params.order.name == sessionOrders["recent"].name {
+		if !params.matchesQuery(s, projectName) {
+			continue
+		}
+		lifecycle := h.lifecycleOf(s)
+		counts.All++
+		switch lifecycle {
+		case SessionLifecycleWorking, SessionLifecycleLive:
+			counts.Running++
+		case SessionLifecycleStarting:
+			counts.Starting++
+		case SessionLifecycleIdle:
+			counts.Idle++
+		case SessionLifecycleFailed:
+			counts.Failed++
+		}
+		if params.matchesFilter(s, lifecycle) {
+			filtered = append(filtered, s)
+		}
+	}
+	total := len(filtered)
+	items, next := paginate(filtered, func(s session.Session) pageKey {
+		switch params.order.name {
+		case sessionOrders["recent"].name, sessionOrders["recent_asc"].name:
 			return pageKey{at: s.UpdatedAt, id: s.ID}
+		case sessionOrders["title"].name:
+			return pageKey{label: strings.ToLower(s.Title), id: s.ID}
+		case sessionOrders["project"].name:
+			return pageKey{label: strings.ToLower(names[s.ProjectID]), id: s.ID}
+		default:
+			return pageKey{at: s.CreatedAt, id: s.ID}
 		}
-		return pageKey{at: s.CreatedAt, id: s.ID}
 	}, page)
-	out := SessionList{Sessions: make([]Session, 0, len(items)), NextCursor: next}
+	out := SessionList{
+		Sessions:   make([]Session, 0, len(items)),
+		NextCursor: next,
+		Total:      &total,
+		Counts:     &counts,
+	}
 	for _, s := range items {
 		out.Sessions = append(out.Sessions, h.sessionView(s, names[s.ProjectID]))
 	}

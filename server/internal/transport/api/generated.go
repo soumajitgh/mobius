@@ -731,9 +731,12 @@ func (e ListDevicesParamsFilter) Valid() bool {
 
 // Defines values for ListSessionsParamsSort.
 const (
-	ListSessionsParamsSortNewest ListSessionsParamsSort = "newest"
-	ListSessionsParamsSortOldest ListSessionsParamsSort = "oldest"
-	ListSessionsParamsSortRecent ListSessionsParamsSort = "recent"
+	ListSessionsParamsSortNewest    ListSessionsParamsSort = "newest"
+	ListSessionsParamsSortOldest    ListSessionsParamsSort = "oldest"
+	ListSessionsParamsSortProject   ListSessionsParamsSort = "project"
+	ListSessionsParamsSortRecent    ListSessionsParamsSort = "recent"
+	ListSessionsParamsSortRecentAsc ListSessionsParamsSort = "recent_asc"
+	ListSessionsParamsSortTitle     ListSessionsParamsSort = "title"
 )
 
 // Valid indicates whether the value is a known member of the ListSessionsParamsSort enum.
@@ -743,7 +746,13 @@ func (e ListSessionsParamsSort) Valid() bool {
 		return true
 	case ListSessionsParamsSortOldest:
 		return true
+	case ListSessionsParamsSortProject:
+		return true
 	case ListSessionsParamsSortRecent:
+		return true
+	case ListSessionsParamsSortRecentAsc:
+		return true
+	case ListSessionsParamsSortTitle:
 		return true
 	default:
 		return false
@@ -753,7 +762,12 @@ func (e ListSessionsParamsSort) Valid() bool {
 // Defines values for ListSessionsParamsFilter.
 const (
 	ListSessionsParamsFilterActive      ListSessionsParamsFilter = "active"
+	ListSessionsParamsFilterFailed      ListSessionsParamsFilter = "failed"
+	ListSessionsParamsFilterIdle        ListSessionsParamsFilter = "idle"
 	ListSessionsParamsFilterPullRequest ListSessionsParamsFilter = "pull_request"
+	ListSessionsParamsFilterRunning     ListSessionsParamsFilter = "running"
+	ListSessionsParamsFilterStarred     ListSessionsParamsFilter = "starred"
+	ListSessionsParamsFilterStarting    ListSessionsParamsFilter = "starting"
 	ListSessionsParamsFilterStopped     ListSessionsParamsFilter = "stopped"
 )
 
@@ -762,7 +776,17 @@ func (e ListSessionsParamsFilter) Valid() bool {
 	switch e {
 	case ListSessionsParamsFilterActive:
 		return true
+	case ListSessionsParamsFilterFailed:
+		return true
+	case ListSessionsParamsFilterIdle:
+		return true
 	case ListSessionsParamsFilterPullRequest:
+		return true
+	case ListSessionsParamsFilterRunning:
+		return true
+	case ListSessionsParamsFilterStarred:
+		return true
+	case ListSessionsParamsFilterStarting:
 		return true
 	case ListSessionsParamsFilterStopped:
 		return true
@@ -1695,11 +1719,25 @@ type SessionHarness string
 // SessionLifecycle Authoritative session lifecycle state: starting while provisioning, working while an agent turn runs, live when the harness is warm and ready, idle when ready with a stopped container, failed when the last start failed.
 type SessionLifecycle string
 
+// SessionLifecycleCounts defines model for SessionLifecycleCounts.
+type SessionLifecycleCounts struct {
+	All      int `json:"all"`
+	Failed   int `json:"failed"`
+	Idle     int `json:"idle"`
+	Running  int `json:"running"`
+	Starting int `json:"starting"`
+}
+
 // SessionList defines model for SessionList.
 type SessionList struct {
+	Counts *SessionLifecycleCounts `json:"counts,omitempty"`
+
 	// NextCursor Cursor for the next page; null on the last page.
 	NextCursor *string   `json:"next_cursor"`
 	Sessions   []Session `json:"sessions"`
+
+	// Total Total number of sessions matching the current query and filter.
+	Total *int `json:"total,omitempty"`
 }
 
 // SessionMetrics defines model for SessionMetrics.
@@ -2092,13 +2130,13 @@ type ListSessionsParams struct {
 	// ProjectId Optional 12-character project ID to scope the list.
 	ProjectId *string `form:"project_id,omitempty" json:"project_id,omitempty"`
 
-	// Query Case-insensitive text the session title must contain.
+	// Query Case-insensitive text the session title or project name must contain.
 	Query *string `form:"query,omitempty" json:"query,omitempty"`
 
-	// Sort recent orders by when sessions last changed, newest first; newest and oldest order by when sessions were created.
+	// Sort recent and recent_asc order by when sessions last changed; newest and oldest order by when sessions were created; title and project order alphabetically by session title or project name.
 	Sort *ListSessionsParamsSort `form:"sort,omitempty" json:"sort,omitempty"`
 
-	// Filter active keeps sessions that are starting or working; pull_request keeps sessions with an open or draft pull request; stopped keeps sessions that are neither starting nor working, including failed ones.
+	// Filter active keeps sessions that are starting or working; pull_request keeps sessions with an open or draft pull request; stopped keeps sessions that are neither starting nor working, including failed ones; running keeps sessions whose sandbox is live or working; starting, idle, failed, and starred filter by lifecycle or pin state.
 	Filter *ListSessionsParamsFilter `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// Limit Maximum number of sessions to return.

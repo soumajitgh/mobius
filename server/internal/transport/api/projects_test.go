@@ -690,8 +690,8 @@ func TestProjectSessionSearchSortFilter(t *testing.T) {
 	first := decodeBody[api.SessionList](t, f.expect(f.do("GET", route+"&limit=1", f.token, ""), 200, ""))
 	f.expect(f.do("GET", route+"&sort=oldest&cursor="+*first.NextCursor, f.token, ""), 400, "invalid_cursor")
 
-	f.expect(f.do("GET", route+"&sort=title", f.token, ""), 400, `"sort":"invalid"`)
-	f.expect(f.do("GET", route+"&filter=idle", f.token, ""), 400, `"filter":"invalid"`)
+	f.expect(f.do("GET", route+"&sort=bogus", f.token, ""), 400, `"sort":"invalid"`)
+	f.expect(f.do("GET", route+"&filter=bogus", f.token, ""), 400, `"filter":"invalid"`)
 	f.expect(f.do("GET", route+"&filter=active&filter=stopped", f.token, ""), 400, `"filter":"invalid"`)
 	f.expect(f.do("GET", route+"&query="+strings.Repeat("q", 201), f.token, ""), 400, `"query":"max"`)
 }

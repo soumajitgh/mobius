@@ -46,6 +46,7 @@ export type SandboxImage = Schemas["SandboxImage"];
 export type SandboxImageList = Schemas["SandboxImageList"];
 
 export type SessionLifecycle = Schemas["SessionLifecycle"];
+export type SessionLifecycleCounts = Schemas["SessionLifecycleCounts"];
 export type SessionApproval = Schemas["SessionApproval"];
 export type SessionHarness = Schemas["SessionHarness"];
 export type Session = Schemas["Session"];

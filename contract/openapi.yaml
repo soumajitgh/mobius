@@ -801,26 +801,29 @@ paths:
           schema:
             type: string
             maxLength: 200
-          description: Case-insensitive text the session title must contain.
+          description: Case-insensitive text the session title or project name must contain.
         - name: sort
           in: query
           schema:
             type: string
-            enum: [recent, newest, oldest]
+            enum: [recent, recent_asc, newest, oldest, title, project]
             default: recent
           description: >-
-            recent orders by when sessions last changed, newest first; newest
-            and oldest order by when sessions were created.
+            recent and recent_asc order by when sessions last changed; newest
+            and oldest order by when sessions were created; title and project
+            order alphabetically by session title or project name.
         - name: filter
           in: query
           schema:
             type: string
-            enum: [active, pull_request, stopped]
+            enum: [active, pull_request, stopped, running, starting, idle, failed, starred]
           description: >-
             active keeps sessions that are starting or working; pull_request
             keeps sessions with an open or draft pull request; stopped keeps
             sessions that are neither starting nor working, including failed
-            ones.
+            ones; running keeps sessions whose sandbox is live or working;
+            starting, idle, failed, and starred filter by lifecycle or pin
+            state.
         - name: limit
           in: query
           schema:
@@ -3055,6 +3058,26 @@ components:
           type: string
           format: date-time
 
+    SessionLifecycleCounts:
+      type: object
+      required: [all, running, starting, idle, failed]
+      properties:
+        all:
+          type: integer
+          minimum: 0
+        running:
+          type: integer
+          minimum: 0
+        starting:
+          type: integer
+          minimum: 0
+        idle:
+          type: integer
+          minimum: 0
+        failed:
+          type: integer
+          minimum: 0
+
     SessionList:
       type: object
       required: [sessions, next_cursor]
@@ -3067,6 +3090,13 @@ components:
           type: string
           nullable: true
           description: Cursor for the next page; null on the last page.
+        total:
+          type: integer
+          minimum: 0
+          description: Total number of sessions matching the current query and filter.
+        counts:
+          $ref: "#/components/schemas/SessionLifecycleCounts"
+          description: Per-lifecycle session counts matching project_id and query before applying filter.
 
     CreateSessionInput:
       type: object
