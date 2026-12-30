@@ -50,6 +50,6 @@ On the LLM configuration page, list harness versions under the default harness: 
 
 ## Implementation and verification
 
-The dashboard lives in `apps/web/` as a standalone React, Vite, TanStack Router, TanStack Query and shadcn/ui application that consumes `@mobius/api`. Routes under `apps/web/src/routes/` stay thin and delegate to feature modules under `apps/web/src/features/`.
+The dashboard lives in `apps/web/` as a React, Vite, TanStack Router, TanStack Query and shadcn/ui application that consumes `@mobius/api`. Routes under `apps/web/src/routes/` stay thin and delegate to feature modules under `apps/web/src/features/`.
 
 Run `make build-web` (or `pnpm --filter @mobius/web... build`) and `pnpm --filter @mobius/web lint` after changing the web app. Check the sign-in form, the expanded and collapsed sidebar and navigation on a narrow screen.

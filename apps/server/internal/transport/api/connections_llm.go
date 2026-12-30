@@ -52,7 +52,7 @@ func findLLMCatalogEntry(id string) (llmCatalogEntry, bool) {
 }
 
 // signInReturnPath is the dashboard page that closes a finished sign-in tab.
-const signInReturnPath = "/signin/return"
+const signInReturnPath = "/web/signin/return"
 
 var errAPIAuthSessionBusy = errors.New("too many auth sessions pending")
 

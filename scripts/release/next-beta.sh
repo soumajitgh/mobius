@@ -10,7 +10,8 @@ set -euo pipefail
 
 component=${1:?usage: next-beta.sh server|mobile}
 case "$component" in
-  server) manifest_path="apps/server" ;;
+  # The server embeds the web dashboard, so its component covers the repository root.
+  server) manifest_path="." ;;
   mobile) manifest_path="apps/mobile" ;;
   *) printf 'Unknown component: %s\n' "$component" >&2; exit 2 ;;
 esac
@@ -23,7 +24,7 @@ fail() {
 branch="release-please--branches--main--components--$component"
 pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --base main --state open \
   --json number --jq '.[0].number // empty')
-[[ -n "$pr" ]] || fail "No open Release Please pull request for $component, so there is nothing to release. Merge a releasable change under $manifest_path/ first."
+[[ -n "$pr" ]] || fail "No open Release Please pull request for $component, so there is nothing to release. Merge a releasable change to it first."
 
 git fetch --quiet --no-tags --depth=1 origin "$branch"
 version=$(git show FETCH_HEAD:.release-please-manifest.json | jq -r --arg path "$manifest_path" '.[$path] // empty')

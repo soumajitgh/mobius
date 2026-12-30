@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -25,6 +26,7 @@ import (
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
 	"github.com/soumajitgh/mobius/apps/server/internal/transport/api"
+	"github.com/soumajitgh/mobius/apps/server/internal/transport/spa"
 	"github.com/soumajitgh/mobius/apps/server/migrations"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -60,7 +62,7 @@ func TestRouterLogsReadableDevRequests(t *testing.T) {
 	}
 }
 
-func TestRouterIsAPIOnlyAndHandlesCORS(t *testing.T) {
+func TestRouterWithoutWebAndHandlesCORS(t *testing.T) {
 	journal := event.New(16)
 	svc := system.New(journal, time.Now)
 	if err := svc.Start(); err != nil {
@@ -73,7 +75,7 @@ func TestRouterIsAPIOnlyAndHandlesCORS(t *testing.T) {
 	}
 	router := Router(t.Context(), svc, journal, NewStream(journal, api.WriteProblem), nil, nil, nil, Projects{}, nil, cfg, zap.NewNop().Sugar())
 
-	// Non-API root and legacy /web/* paths return JSON 404 Problem Details.
+	// Builds without the embedded dashboard answer JSON 404 Problem Details.
 	for _, path := range []string{"/", "/web", "/web/settings"} {
 		req := httptest.NewRequest(http.MethodGet, "http://api.example.org"+path, nil)
 		req.RemoteAddr = "127.0.0.1:12345"
@@ -101,6 +103,43 @@ func TestRouterIsAPIOnlyAndHandlesCORS(t *testing.T) {
 	}
 	if got := preRec.Header().Get("Access-Control-Allow-Origin"); got != "https://app.example.org" {
 		t.Fatalf("Access-Control-Allow-Origin = %q", got)
+	}
+}
+
+func TestWebRoutes(t *testing.T) {
+	r := chi.NewRouter()
+	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
+		api.WriteProblem(w, http.StatusNotFound, "not_found")
+	})
+	webRoutes(r, spa.NewHandler(fstest.MapFS{
+		"index.html":     {Data: []byte("<div id='root'></div>")},
+		"assets/main.js": {Data: []byte("console.log('ok')")},
+	}))
+	get := func(method, path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		return rec
+	}
+
+	if rec := get(http.MethodGet, "/"); rec.Code != http.StatusFound || rec.Header().Get("Location") != "/web" {
+		t.Errorf("GET / = %d to %q, want a redirect to /web", rec.Code, rec.Header().Get("Location"))
+	}
+	for _, path := range []string{"/web", "/web/", "/web/settings/git", "/web/assets/main.js"} {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			if rec := get(method, path); rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "gzip" {
+				t.Errorf("%s %s = %d encoding %q, want 200 gzip", method, path, rec.Code, rec.Header().Get("Content-Encoding"))
+			}
+		}
+	}
+	for _, path := range []string{"/settings", "/website", "/api/v1/missing", "/editor/missing"} {
+		if rec := get(http.MethodGet, path); rec.Code != http.StatusNotFound || !strings.Contains(rec.Header().Get("Content-Type"), "application/problem+json") {
+			t.Errorf("GET %s = %d %q, want a JSON 404", path, rec.Code, rec.Header().Get("Content-Type"))
+		}
+	}
+	if rec := get(http.MethodPost, "/web/settings"); rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST /web/settings = %d, want 405", rec.Code)
 	}
 }
 

@@ -27,6 +27,7 @@ expo-env.d.ts
 /apps/server/bin/
 /apps/mobile/dist/
 /apps/web/dist/
+/apps/server/internal/transport/spa/dist/
 /packages/*/dist/
 coverage/
 *.log

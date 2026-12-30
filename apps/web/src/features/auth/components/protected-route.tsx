@@ -1,6 +1,6 @@
-import type { ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Navigate, Outlet, useLocation } from "@tanstack/react-router";
+import { Navigate, Outlet, useRouter } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { api, isApiError } from "@/lib/api-client";
 import { useAuthStore } from "../auth-store";
@@ -18,12 +18,25 @@ interface ProtectedRouteProps {
   requireCompletedOnboarding?: boolean;
 }
 
+// Navigate runs again whenever it renders with new props. Reading the location once,
+// without subscribing to it, keeps the redirect from triggering itself.
+const RedirectToSignIn = memo(function RedirectToSignIn() {
+  const router = useRouter();
+  const [redirect] = useState(() => router.state.location.href);
+  return (
+    <Navigate
+      to="/signin"
+      search={redirect && redirect !== "/" ? { redirect } : {}}
+      replace
+    />
+  );
+});
+
 export function ProtectedRoute({
   children,
   requiredRole = "admin",
   requireCompletedOnboarding = true,
 }: ProtectedRouteProps) {
-  const location = useLocation();
   const accessToken = useAuthStore((state) => state.accessToken);
   const cachedAccount = useAuthStore((state) => state.account);
   const logout = useLogoutMutation();
@@ -46,14 +59,7 @@ export function ProtectedRoute({
   }
 
   if (!accessToken) {
-    const redirect = location.href;
-    return (
-      <Navigate
-        to="/signin"
-        search={redirect && redirect !== "/" ? { redirect } : {}}
-        replace
-      />
-    );
+    return <RedirectToSignIn />;
   }
 
   const account = accountQuery.data ?? cachedAccount;
@@ -68,14 +74,7 @@ export function ProtectedRoute({
       : undefined;
 
     if (status === 401 || status === 403) {
-      const redirect = location.href;
-      return (
-        <Navigate
-          to="/signin"
-          search={redirect && redirect !== "/" ? { redirect } : {}}
-          replace
-        />
-      );
+      return <RedirectToSignIn />;
     }
 
     if (!account) {

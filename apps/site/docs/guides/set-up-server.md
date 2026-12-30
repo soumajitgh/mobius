@@ -47,7 +47,7 @@ Start the Go API server and React web dashboard on a host with Docker, complete 
 
    The API server listens on port `8080` and stores SQLite, credentials and project workspaces in `.mobius/` unless `MOBIUS_DATA_DIR` is set to another absolute path.
 
-   In production, run the compiled binary or container behind an HTTPS reverse proxy, set `MOBIUS_TRUSTED_PROXY` to the proxy CIDR, and set `MOBIUS_CORS_ORIGINS` if the web dashboard runs on a separate origin.
+   In production, run the compiled binary or container behind an HTTPS reverse proxy, and set `MOBIUS_TRUSTED_PROXY` to the proxy CIDR. Release images and binaries serve the web dashboard at `/web`, so you can skip the next step. Set `MOBIUS_CORS_ORIGINS` only if you host the dashboard on a separate origin.
 
 5. In a second terminal, start the React web dashboard:
 
@@ -55,7 +55,7 @@ Start the Go API server and React web dashboard on a host with Docker, complete 
    make dev-web
    ```
 
-   Open `http://localhost:5173/` in your browser. Vite proxies `/api` and `/editor` to `http://localhost:8080` by default.
+   Open `http://localhost:5173/web/` in your browser. Vite proxies `/api` and `/editor` to `http://localhost:8080` by default.
 
 6. Complete onboarding in the dashboard:
 

@@ -39,7 +39,7 @@ func (returnURLRecorder) Revoke(context.Context, llm.OAuthTokens) error {
 func TestChatGPTSignInReturnsToTheDashboard(t *testing.T) {
 	f := newProjectFixture(t)
 	for origin, want := range map[string]string{
-		"http://localhost:5173": "http://localhost:5173/signin/return",
+		"http://localhost:5173": "http://localhost:5173/web/signin/return",
 		"":                      "",
 	} {
 		store, err := filestore.New(filepath.Join(t.TempDir(), "credentials", "providers.json"), make([]byte, 32))

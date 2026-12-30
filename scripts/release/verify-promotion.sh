@@ -14,7 +14,9 @@ release=${3:?missing release ref}
 case "$component" in
   server)
     manifest_path="apps/server"
-    inputs=(apps/server packages/api/openapi.yaml infra/docker/server .dockerignore)
+    # The image embeds the web dashboard, built from apps/web and packages.
+    inputs=(apps/server apps/web packages package.json pnpm-lock.yaml pnpm-workspace.yaml
+      infra/docker/server .dockerignore)
     ;;
   mobile)
     manifest_path="apps/mobile"

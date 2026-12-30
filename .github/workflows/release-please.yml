@@ -1,7 +1,9 @@
 name: Release Please
 
 # On every push to main, Release Please opens or updates one release pull request per
-# component (apps/server/ and apps/mobile/). Merging one tags <component>-v<version> and creates
+# component. The server component covers the repository root, because the server embeds
+# the web dashboard; release-please-config.json excludes the paths it does not ship. The
+# mobile component covers apps/mobile/. Merging one tags <component>-v<version> and creates
 # the GitHub release. The promote job then pauses for approval on the production
 # environment and promotes the newest beta of that version without rebuilding it.
 # See docs/releasing.md.
@@ -12,10 +14,15 @@ name: Release Please
 on:
   push:
     branches: [main]
-    # Release Please only reads commits under the component paths, so other pushes
-    # cannot change a release pull request.
+    # Other pushes change nothing that a release ships.
     paths:
       - 'apps/server/**'
+      - 'apps/web/**'
+      - 'packages/**'
+      - 'infra/docker/server/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
       - 'apps/mobile/**'
       - 'release-please-config.json'
       - '.release-please-manifest.json'
@@ -37,11 +44,11 @@ jobs:
       contents: write
       issues: write
       pull-requests: write
-    # The action names outputs after each component's path, not its component name.
+    # The action prefixes outputs with the component's path, except at the root (the server).
     outputs:
-      server-released: ${{ steps.release.outputs['apps/server--release_created'] }}
-      server-version: ${{ steps.release.outputs['apps/server--version'] }}
-      server-tag: ${{ steps.release.outputs['apps/server--tag_name'] }}
+      server-released: ${{ steps.release.outputs.release_created }}
+      server-version: ${{ steps.release.outputs.version }}
+      server-tag: ${{ steps.release.outputs.tag_name }}
       mobile-released: ${{ steps.release.outputs['apps/mobile--release_created'] }}
       mobile-version: ${{ steps.release.outputs['apps/mobile--version'] }}
       mobile-tag: ${{ steps.release.outputs['apps/mobile--tag_name'] }}

@@ -19,6 +19,7 @@ import (
 	"github.com/soumajitgh/mobius/apps/server/internal/transport/api"
 	"github.com/soumajitgh/mobius/apps/server/internal/transport/editor"
 	identitymw "github.com/soumajitgh/mobius/apps/server/internal/transport/middleware"
+	"github.com/soumajitgh/mobius/apps/server/internal/transport/spa"
 	"go.uber.org/zap"
 )
 
@@ -200,7 +201,24 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 	}
 
 	r.Get("/api/v1/system/stream", stream.Handler(originAllowed))
+
+	// Only release builds embed the web dashboard.
+	if web := spa.Handler(); web != nil {
+		webRoutes(r, web)
+	}
 	return r
+}
+
+// webRoutes serves the web dashboard under spa.Prefix and sends visitors of the
+// root there. Every other unknown path keeps its JSON 404.
+func webRoutes(r chi.Router, web http.Handler) {
+	compressed := r.With(middleware.Compress(5, "text/html", "text/css", "text/javascript", "image/svg+xml"))
+	redirect := http.RedirectHandler(spa.Prefix, http.StatusFound)
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		r.Method(method, "/", redirect)
+		compressed.Method(method, spa.Prefix, web)
+		compressed.Method(method, spa.Prefix+"/*", web)
+	}
 }
 
 func requestRoute(req *http.Request) string {

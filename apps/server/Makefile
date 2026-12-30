@@ -2,9 +2,10 @@
 SHELL := /bin/sh
 .NOTPARALLEL:
 
+SPA_DIST := internal/transport/spa/dist
 GO_SOURCES := $(shell find cmd internal migrations -name '*.go' ! -name generated.go)
 
-.PHONY: help setup dev dev-tool generate generate-check build build-current \
+.PHONY: help setup dev dev-tool generate generate-check build build-current build-release web-dist \
 	lint fmt fmt-check check verify validate image clean
 
 help: ## Show server commands
@@ -34,6 +35,15 @@ build-current:
 	mkdir -p bin
 	CGO_ENABLED=1 go build -mod=readonly -trimpath -o bin/mobius ./cmd/mobius
 
+web-dist: ## Build the web dashboard and copy it where release builds embed it
+	cd ../.. && VITE_API_BASE_URL= pnpm --filter @mobius/web... build
+	rm -rf $(SPA_DIST)
+	cp -R ../web/dist $(SPA_DIST)
+
+build-release: generate web-dist ## Compile the API server with the web dashboard embedded
+	mkdir -p bin
+	CGO_ENABLED=1 go build -mod=readonly -trimpath -tags embedweb -o bin/mobius ./cmd/mobius
+
 lint: ## Run Go vet
 	CGO_ENABLED=1 go vet -mod=readonly ./...
 
@@ -58,4 +68,4 @@ image: ## Build the local API server container image
 	cd ../.. && docker build -f infra/docker/server/Dockerfile -t mobius-backend:local .
 
 clean: ## Remove compiled binaries, Air output and coverage
-	rm -rf bin coverage
+	rm -rf bin coverage $(SPA_DIST)
