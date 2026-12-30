@@ -21,6 +21,7 @@ func (a llmAdmin) onboardingRoutes(r chi.Router, limit func(http.Handler) http.H
 	if a.llm != nil {
 		r.With(limit).Post("/onboarding/llm", a.connectLLMOnboarding)
 		r.Get("/onboarding/llm/oauth/{attempt}", a.oauthStatus)
+		r.Get("/onboarding/llm/oauth/{attempt}/open", a.openSignIn)
 		r.With(limit).Post("/onboarding/llm/oauth/{attempt}/code", a.submitSignInCode)
 		r.Post("/onboarding/llm/oauth/{attempt}/cancel", a.cancelOAuth)
 	}

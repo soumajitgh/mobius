@@ -59,6 +59,9 @@ var formJS []byte
 //go:embed assets/js/dialog.js
 var dialogJS []byte
 
+//go:embed assets/js/signin.js
+var signInJS []byte
+
 //go:embed assets/js/session-list.js
 var sessionListJS []byte
 
@@ -141,6 +144,7 @@ var assets = map[string]struct {
 	"zxcvbn.js":          {"application/javascript", strengthJS},
 	"form.js":            {"application/javascript", formJS},
 	"dialog.js":          {"application/javascript", dialogJS},
+	"signin.js":          {"application/javascript", signInJS},
 	"session-list.js":    {"application/javascript", sessionListJS},
 	"dashboard.js":       {"application/javascript", dashboardJS},
 	"nav.js":             {"application/javascript", navJS},

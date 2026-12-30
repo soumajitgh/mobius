@@ -28,6 +28,7 @@ var errOAuthBusy = errors.New("too many provider sign-ins are pending")
 // code reads it from codes; codeWanted and codeSent track that exchange.
 type oauthAttempt struct {
 	id         string
+	path       string // the status page
 	provider   settingsview.ProviderOption
 	connection string
 	owner      uuid.UUID
@@ -35,6 +36,7 @@ type oauthAttempt struct {
 	cancel     context.CancelFunc
 	url        string
 	revision   int
+	opened     bool
 	finished   time.Time
 	err        error
 	codes      chan string
@@ -59,10 +61,41 @@ func (a *oauthAttempts) show(ctx context.Context, attempt *oauthAttempt, address
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	// A second page in one sign-in has to be opened as well.
+	if attempt.url != "" {
+		attempt.opened = false
+	}
 	attempt.url = address
 	attempt.codeWanted = wantCode
 	attempt.revision++
 	return nil
+}
+
+// open moves the status page to the step after opening the provider's page.
+func (a *oauthAttempts) open(p identity.Principal, id string) (oauthAttempt, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	attempt, ok := a.all[id]
+	if !ok || attempt.owner != p.User.ID || attempt.session != p.Session {
+		return oauthAttempt{}, false
+	}
+	// Opening the page again must not redraw a half-filled code form.
+	if attempt.finished.IsZero() && !attempt.opened {
+		attempt.opened = true
+		attempt.revision++
+	}
+	return *attempt, true
+}
+
+// statusPath returns the status page of an attempt, whoever asks.
+func (a *oauthAttempts) statusPath(id string) (string, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	attempt, ok := a.all[id]
+	if !ok {
+		return "", false
+	}
+	return attempt.path, true
 }
 
 // submitCode hands the attempt its one-time code. Only the first code counts.
@@ -81,7 +114,7 @@ func (a *oauthAttempts) submitCode(p identity.Principal, id, code string) (found
 	return true
 }
 
-func (a *oauthAttempts) start(p identity.Principal, provider settingsview.ProviderOption, connection string, run func(context.Context, *oauthAttempt) error) (string, error) {
+func (a *oauthAttempts) start(p identity.Principal, provider settingsview.ProviderOption, connection, base string, run func(context.Context, *oauthAttempt) error) (string, error) {
 	a.mu.Lock()
 	now := time.Now()
 	for id, attempt := range a.all {
@@ -99,7 +132,8 @@ func (a *oauthAttempts) start(p identity.Principal, provider settingsview.Provid
 		return "", errOAuthBusy
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, 5*time.Minute)
-	attempt := &oauthAttempt{id: nanoid.New(), provider: provider, codes: make(chan string, 1), connection: connection, owner: p.User.ID, session: p.Session, cancel: cancel}
+	id := nanoid.New()
+	attempt := &oauthAttempt{id: id, path: base + "/oauth/" + id, provider: provider, codes: make(chan string, 1), connection: connection, owner: p.User.ID, session: p.Session, cancel: cancel}
 	a.all[attempt.id] = attempt
 	a.mu.Unlock()
 
@@ -171,8 +205,12 @@ func validChatGPTPage(address string) bool {
 // beginSignIn starts a sign-in and redirects to its status page under base.
 func (a llmAdmin) beginSignIn(w http.ResponseWriter, r *http.Request, provider settingsview.ProviderOption, connection, name, base string) error {
 	p := middleware.Principal(r)
+	origin := "http://" + r.Host
+	if middleware.Secure(r) {
+		origin = "https://" + r.Host
+	}
 	checkSession := func(ctx context.Context) error { return a.identity.CheckSession(ctx, p) }
-	id, err := a.oauth.start(p, provider, connection, func(ctx context.Context, attempt *oauthAttempt) error {
+	id, err := a.oauth.start(p, provider, connection, base, func(ctx context.Context, attempt *oauthAttempt) error {
 		if provider.ID != llm.ProviderChatGPT {
 			_, err := a.llm.ConnectCLI(ctx, p.User.ID, llm.CLIConnectInput{
 				ID: connection, Name: name, Provider: provider.ID, BeforeSave: checkSession,
@@ -194,7 +232,7 @@ func (a llmAdmin) beginSignIn(w http.ResponseWriter, r *http.Request, provider s
 			return err
 		}
 		_, err := a.llm.ConnectChatGPTWithOptions(ctx, p.User.ID, llm.ChatGPTConnectInput{
-			ID: connection, Name: name, BeforeSave: checkSession,
+			ID: connection, Name: name, BeforeSave: checkSession, ReturnURL: origin + signInReturnPath + attempt.id,
 			Open: func(ctx context.Context, address string) error {
 				if !validChatGPTPage(address) {
 					return llm.ErrProviderUnavailable
@@ -259,6 +297,41 @@ func (a llmAdmin) signOutProvider(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// openSignIn sends the new tab to the provider's sign-in page, waiting for it
+// if the provider is still preparing it.
+func (a llmAdmin) openSignIn(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "attempt")
+	attempt, ok := a.oauth.read(middleware.Principal(r), id, false)
+	if !ok || attempt.provider.LocalOnly && !localOAuth(r) {
+		Error(w, r, http.StatusNotFound)
+		return
+	}
+	attempt, ok = a.oauth.open(middleware.Principal(r), id)
+	switch {
+	case !ok:
+		Error(w, r, http.StatusNotFound)
+	case !attempt.finished.IsZero():
+		redirectAdmin(w, r, oauthPath(r, id))
+	case attempt.url != "":
+		redirectAdmin(w, r, attempt.url)
+	case isHTMX(r):
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		a.render(w, r, http.StatusOK, settingsview.SignInWaiting(attempt.provider.SignIn, oauthPath(r, id)+"/open"))
+	}
+}
+
+// returnFromSignIn is where a provider that can redirect ends its tab.
+func (a llmAdmin) returnFromSignIn(w http.ResponseWriter, r *http.Request) {
+	path, ok := a.oauth.statusPath(chi.URLParam(r, "attempt"))
+	if !ok {
+		Error(w, r, http.StatusNotFound)
+		return
+	}
+	a.render(w, r, http.StatusOK, settingsview.SignInReturn(path))
+}
+
 // submitSignInCode passes the pasted one-time code to the waiting sign-in.
 func (a llmAdmin) submitSignInCode(w http.ResponseWriter, r *http.Request) {
 	if !parseForm(w, r) {
@@ -269,11 +342,15 @@ func (a llmAdmin) submitSignInCode(w http.ResponseWriter, r *http.Request) {
 		Error(w, r, http.StatusNotFound)
 		return
 	}
-	base := providersPath
+	redirectAdmin(w, r, oauthPath(r, id))
+}
+
+// oauthPath is the status page of a sign-in, inside setup or Settings like r.
+func oauthPath(r *http.Request, id string) string {
 	if duringOnboarding(r) {
-		base = onboardingLLMPath
+		return onboardingLLMPath + "/oauth/" + id
 	}
-	redirectAdmin(w, r, base+"/oauth/"+id)
+	return providersPath + "/oauth/" + id
 }
 
 // duringOnboarding reports whether r belongs to first-time setup, which cannot
@@ -307,12 +384,12 @@ func (a llmAdmin) oauthStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view := settingsview.OAuthStatus{
-		Path: providersPath + "/oauth/" + attempt.id, Revision: strconv.Itoa(attempt.revision),
-		Provider: attempt.provider.SignIn, URL: attempt.url, WantsCode: attempt.codeWanted, CodeSent: attempt.codeSent,
+		Path: oauthPath(r, attempt.id), Revision: strconv.Itoa(attempt.revision),
+		Provider: attempt.provider.SignIn, URL: attempt.url, Opened: attempt.opened, WantsCode: attempt.codeWanted, CodeSent: attempt.codeSent,
 		Error: oauthMessage(attempt.provider, attempt.err), Back: llmPagePath + "#providers",
 	}
 	if duringOnboarding(r) {
-		view.Path, view.Back = onboardingLLMPath+"/oauth/"+attempt.id, onboardingLLMPath
+		view.Back = onboardingLLMPath
 		w.Header().Add("Vary", "HX-Request")
 		if isHTMX(r) {
 			a.render(w, r, http.StatusOK, settingsview.OAuthProgress(view))

@@ -28,6 +28,9 @@ const (
 	onboardingPath    = "/web/onboarding"
 	onboardingGitPath = onboardingPath + "/git"
 	onboardingLLMPath = onboardingPath + "/llm"
+	// signInReturnPath is public: the browser withholds the strict session
+	// cookies from a page that another site redirects to.
+	signInReturnPath = "/web/signin/return/"
 )
 
 func browser(w http.ResponseWriter, r *http.Request, s *identity.Service) (identity.Principal, error) {
@@ -62,6 +65,10 @@ func forms(r chi.Router, s *identity.Service, limit func(http.Handler) http.Hand
 			path := r.URL.Path
 			asset, publicAssetPath := strings.CutPrefix(path, "/web/assets/")
 			if _, ok := assets[asset]; publicAssetPath && ok {
+				next.ServeHTTP(w, r)
+				return
+			}
+			if strings.HasPrefix(path, signInReturnPath) {
 				next.ServeHTTP(w, r)
 				return
 			}

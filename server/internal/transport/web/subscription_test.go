@@ -17,12 +17,20 @@ import (
 // fakeLogin is a provider CLI whose sign-in page is link.
 type fakeLogin struct {
 	link     string
+	ready    chan struct{} // delays the link when set
 	mu       sync.Mutex
 	signedIn map[string]bool
 	removed  int
 }
 
 func (c *fakeLogin) SignIn(ctx context.Context, _ uuid.UUID, id string, prompt llm.CodePrompt) error {
+	if c.ready != nil {
+		select {
+		case <-c.ready:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	code, err := prompt(ctx, c.link)
 	if err != nil {
 		return err
@@ -54,6 +62,23 @@ func (c *fakeLogin) Remove(uuid.UUID, string) error {
 	return nil
 }
 
+// The tab that the first click opens can be there before the provider's link.
+func TestSignInTabWaitsForLink(t *testing.T) {
+	f := setup(t, nil)
+	cli := &fakeLogin{link: "https://claude.ai/oauth/authorize?state=example", ready: make(chan struct{}), signedIn: map[string]bool{}}
+	f.sdk.CLIs = map[string]llm.CLILogin{llm.ProviderClaude: cli}
+	input := url.Values{"provider": {llm.ProviderClaude}, "name": {"Personal"}}
+	path := f.request("POST", "/web/settings/providers/connect", f.first, input, true).Header().Get("HX-Redirect")
+	expect(t, f.request("GET", path+"/open", f.first, nil, false), 200, "Preparing Claude sign-in…")
+	expect(t, f.request("GET", path+"/open", f.first, nil, true), 204, "")
+	close(cli.ready)
+	// The status page skips the button that opens the tab.
+	f.waitFor(t, path, "Sign-in code")
+	if w := f.request("GET", path+"/open", f.first, nil, true); w.Header().Get("HX-Redirect") != cli.link {
+		t.Fatal("the waiting tab did not reach the sign-in page", w.Code)
+	}
+}
+
 func TestAdminAntigravitySubscription(t *testing.T) {
 	f := setup(t, nil)
 	cli := &fakeLogin{link: "https://accounts.google.com/o/oauth2/auth?state=example", signedIn: map[string]bool{}}
@@ -64,7 +89,7 @@ func TestAdminAntigravitySubscription(t *testing.T) {
 	start := func(path string, form url.Values) string {
 		t.Helper()
 		location := f.request("POST", path, f.first, form, true).Header().Get("HX-Redirect")
-		f.waitFor(t, location, "https://accounts.google.com/o/oauth2/auth?state=example")
+		f.openSignIn(t, location, cli.link)
 		return location
 	}
 	path := start(providers+"/connect", input)
@@ -111,12 +136,18 @@ func TestAdminClaudeSubscription(t *testing.T) {
 		if w.Code != 200 || !strings.HasPrefix(location, providers+"/oauth/") {
 			t.Fatal("sign-in did not return a waiting page", w.Code)
 		}
-		f.waitFor(t, location, "Sign-in code")
+		f.openSignIn(t, location, cli.link)
 		return location
 	}
 
 	rejected := start(connect, input)
-	expect(t, f.request("GET", rejected, f.first, nil, true), 200, `href="https://claude.ai/oauth/authorize?state=example"`)
+	expect(t, f.request("GET", rejected+"/open", f.second, nil, false), 404, "")
+	// Opening the page again keeps the revision, so polling leaves a typed code alone.
+	page := f.request("GET", rejected, f.first, nil, true).Body.String()
+	expect(t, f.request("GET", rejected+"/open", f.first, nil, false), 303, "")
+	if f.request("GET", rejected, f.first, nil, true).Body.String() != page {
+		t.Fatal("opening the sign-in page again redrew the code form")
+	}
 	// Under no-referrer, browsers post the page's forms with "Origin: null",
 	// which the CSRF check rejects.
 	if policy := f.request("GET", rejected, f.first, nil, false).Header().Get("Referrer-Policy"); policy != "same-origin" {
@@ -168,7 +199,7 @@ func TestAdminClaudeSubscription(t *testing.T) {
 	}
 
 	// Both kinds appear in their own list, under names that tell them apart.
-	page := f.request("GET", settings, f.first, nil, false).Body.String()
+	page = f.request("GET", settings, f.first, nil, false).Body.String()
 	_, page, _ = strings.Cut(page, `aria-label="Subscriptions"`)
 	subscriptions, apiKeys, _ := strings.Cut(page, `aria-label="API keys"`)
 	if !strings.Contains(subscriptions, "Claude subscription") || strings.Contains(subscriptions, "Anthropic API") || !strings.Contains(apiKeys, "Anthropic API") {

@@ -25,7 +25,7 @@ type chatGPTAuthenticator struct {
 	refreshed atomic.Int32
 }
 
-func (*chatGPTAuthenticator) SignIn(context.Context, string, *llm.OAuthTokens, llm.BrowserOpener) (llm.OAuthTokens, error) {
+func (*chatGPTAuthenticator) SignIn(context.Context, string, *llm.OAuthTokens, llm.BrowserOpener, string) (llm.OAuthTokens, error) {
 	return llm.OAuthTokens{}, errors.New("unexpected sign-in")
 }
 

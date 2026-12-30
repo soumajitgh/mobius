@@ -55,7 +55,7 @@ The server keeps the credentials that the CLI writes in `credentials/antigravity
 ## Connect the provider
 
 1. During onboarding, select the provider. Later, open **Settings**, then **LLM configuration**, and select **Connect provider**.
-2. Paste the API key. For ChatGPT, select **Continue with ChatGPT**, finish in the new tab and return to Mobius. For a Claude subscription, select **Continue with Claude** twice, sign in on the new tab, then paste the code it shows into **Sign-in code**. For an Antigravity subscription, do the same with **Continue with Google**.
+2. Paste the API key. For ChatGPT, select **Continue with ChatGPT** and sign in on the new tab, which then returns to Mobius. For a Claude subscription, select **Continue with Claude**, sign in on the new tab, then go back to Mobius and paste the code the tab shows into **Sign-in code**. For an Antigravity subscription, do the same with **Continue with Google**. If your browser blocks the new tab, select the button again on the next page. If you closed the tab, select **Open it again**.
 3. Select **Verify and connect** during onboarding, or **Save connection** in Settings. Mobius checks the key with the provider and stores it encrypted. A sign-in expires after five minutes.
 
 ## Check the result
