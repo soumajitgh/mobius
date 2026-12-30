@@ -20,7 +20,7 @@ check_version() {
 }
 
 printf 'Required tools\n'
-for tool in git make go node npm bash curl; do
+for tool in git make go node pnpm bash curl; do
   require "$tool"
 done
 if [[ "$(make --version 2>/dev/null)" != 'GNU Make '* ]]; then
@@ -47,7 +47,8 @@ else
   printf '  Docker Engine: %s\n' "$docker_version"
 fi
 check_version Node "v$(cat .nvmrc)" "$(node --version 2>/dev/null)"
-check_version npm "$(node -p "require('./mobile/package.json').engines.npm" 2>/dev/null)" "$(npm --version 2>/dev/null)"
+expected_pnpm=$(node -p "require('./package.json').packageManager.replace(/^pnpm@/, '')" 2>/dev/null)
+check_version pnpm "$expected_pnpm" "$(pnpm --version 2>/dev/null)"
 
 printf '\nOptional tools\n'
 if docker compose version >/dev/null 2>&1; then

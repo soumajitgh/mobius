@@ -102,13 +102,13 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
 # Cross-compile the runner natively instead of emulating Go for each platform.
 FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine3.23@sha256:f70850ef6ce341e8b6427f677049145d63c0b7ce002d4d7e3d464828b1b96dcd AS build
 ARG TARGETOS TARGETARCH
-WORKDIR /src/server
+WORKDIR /src/apps/server
 ENV GOTOOLCHAIN=local
-COPY server/go.mod server/go.sum ./
-COPY server/cmd/runner ./cmd/runner
-COPY server/internal/runtime ./internal/runtime
-COPY server/internal/platform/nanoid ./internal/platform/nanoid
-COPY server/internal/platform/secretstore ./internal/platform/secretstore
+COPY apps/server/go.mod apps/server/go.sum ./
+COPY apps/server/cmd/runner ./cmd/runner
+COPY apps/server/internal/runtime ./internal/runtime
+COPY apps/server/internal/platform/nanoid ./internal/platform/nanoid
+COPY apps/server/internal/platform/secretstore ./internal/platform/secretstore
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=readonly -trimpath -o /mobius-runner ./cmd/runner
 
 FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
@@ -152,14 +152,14 @@ RUN set -- /opt/mobius/opencode/ld-musl-*.so.1 \
     && set -- /opt/mobius/claude-acp/node_modules/@anthropic-ai/claude-agent-sdk-linux-*/claude \
     && if [ -x "$1" ]; then ln -s "$1" /usr/local/bin/claude; \
        else printf '%s\n' '#!/bin/sh' 'exec /opt/mobius/node/bin/node /opt/mobius/claude-acp/node_modules/@anthropic-ai/claude-agent-sdk/cli.js "$@"' > /usr/local/bin/claude && chmod 0755 /usr/local/bin/claude; fi
-COPY --from=build /src/server/internal/runtime/runner/licenses/ /usr/share/licenses/mobius/
+COPY --from=build /src/apps/server/internal/runtime/runner/licenses/ /usr/share/licenses/mobius/
 COPY infra/docker/sandbox/mobius-prompt.sh /etc/profile.d/mobius-prompt.sh
 EXPOSE 8081
 # Mobius runs a project's own sandbox image only when it carries this label,
 # which images built FROM this one inherit.
 LABEL mobius.sandbox.base="v1"
 # The harness versions this image bundles, which must match
-# server/internal/modules/harness/catalog.json. make harness-catalog updates both.
+# apps/server/internal/modules/harness/catalog.json. make harness-catalog updates both.
 LABEL mobius.sandbox.harnesses="opencode=2.6.7,codex=2.18.0,claude=0.120.1,antigravity=1.6.4"
 USER mobius
 WORKDIR /workspace

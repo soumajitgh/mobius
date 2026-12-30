@@ -1,0 +1,35 @@
+{
+  "name": "@mobius/api",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "prettier": "@mobius/prettier-config",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "generate": "openapi-typescript openapi.yaml -o src/generated.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "fmt": "prettier --write .",
+    "fmt:check": "prettier --check .",
+    "clean": "rm -rf dist *.tsbuildinfo"
+  },
+  "dependencies": {
+    "axios": "^1.23.0"
+  },
+  "devDependencies": {
+    "@mobius/eslint-config": "workspace:*",
+    "@mobius/prettier-config": "workspace:*",
+    "@mobius/typescript-config": "workspace:*",
+    "eslint": "^10.17.0",
+    "openapi-typescript": "7.13.0",
+    "prettier": "3.10.3",
+    "typescript": "~6.0.3"
+  }
+}

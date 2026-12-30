@@ -1,7 +1,7 @@
 name: Release Please
 
 # On every push to main, Release Please opens or updates one release pull request per
-# component (server/ and mobile/). Merging one tags <component>-v<version> and creates
+# component (apps/server/ and apps/mobile/). Merging one tags <component>-v<version> and creates
 # the GitHub release. The promote job then pauses for approval on the production
 # environment and promotes the newest beta of that version without rebuilding it.
 # See docs/releasing.md.
@@ -15,8 +15,8 @@ on:
     # Release Please only reads commits under the component paths, so other pushes
     # cannot change a release pull request.
     paths:
-      - 'server/**'
-      - 'mobile/**'
+      - 'apps/server/**'
+      - 'apps/mobile/**'
       - 'release-please-config.json'
       - '.release-please-manifest.json'
 
@@ -37,13 +37,14 @@ jobs:
       contents: write
       issues: write
       pull-requests: write
+    # The action names outputs after each component's path, not its component name.
     outputs:
-      server-released: ${{ steps.release.outputs['server--release_created'] }}
-      server-version: ${{ steps.release.outputs['server--version'] }}
-      server-tag: ${{ steps.release.outputs['server--tag_name'] }}
-      mobile-released: ${{ steps.release.outputs['mobile--release_created'] }}
-      mobile-version: ${{ steps.release.outputs['mobile--version'] }}
-      mobile-tag: ${{ steps.release.outputs['mobile--tag_name'] }}
+      server-released: ${{ steps.release.outputs['apps/server--release_created'] }}
+      server-version: ${{ steps.release.outputs['apps/server--version'] }}
+      server-tag: ${{ steps.release.outputs['apps/server--tag_name'] }}
+      mobile-released: ${{ steps.release.outputs['apps/mobile--release_created'] }}
+      mobile-version: ${{ steps.release.outputs['apps/mobile--version'] }}
+      mobile-tag: ${{ steps.release.outputs['apps/mobile--tag_name'] }}
     steps:
       - id: app-token
         if: vars.RELEASE_APP_CLIENT_ID != ''
@@ -178,7 +179,7 @@ jobs:
         env:
           CODE: ${{ steps.beta.outputs.code }}
         run: |
-          PLAY_PACKAGE_NAME=$(jq -r .expo.android.package mobile/app.json)
+          PLAY_PACKAGE_NAME=$(jq -r .expo.android.package apps/mobile/app.json)
           export PLAY_PACKAGE_NAME
           node scripts/release/play.mjs promote "$CODE" production "$PLAY_RELEASE_STATUS" "$VERSION ($CODE)"
       - name: Record the promotion

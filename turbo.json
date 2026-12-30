@@ -1,0 +1,65 @@
+{
+  "$schema": "https://turborepo.dev/schema.v2.json",
+  "ui": "tui",
+  "globalDependencies": [
+    "packages/api/openapi.yaml",
+    ".nvmrc",
+    ".go-version"
+  ],
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "env": ["CI", "EXPO_PUBLIC_*", "VITE_*", "CGO_ENABLED"],
+      "outputs": [
+        "dist/**",
+        "build/**",
+        "bin/**",
+        ".docusaurus/**",
+        "docs/reference/**"
+      ]
+    },
+    "build:android": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "env": ["CI", "EXPO_PUBLIC_*"],
+      "outputs": ["dist/android/**"]
+    },
+    "build:ios": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "env": ["CI", "EXPO_PUBLIC_*"],
+      "outputs": ["dist/ios/**"]
+    },
+    "lint": {
+      "dependsOn": ["^lint"]
+    },
+    "typecheck": {
+      "dependsOn": ["^build"],
+      "outputs": ["docs/reference/**"]
+    },
+    "test": {
+      "dependsOn": ["^build"]
+    },
+    "@mobius/server#test": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/infra/docker/sandbox/**"]
+    },
+    "fmt": {
+      "cache": false
+    },
+    "fmt:check": {},
+    "generate": {
+      "cache": false
+    },
+    "doctor": {
+      "cache": false
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true
+    },
+    "clean": {
+      "cache": false
+    }
+  }
+}

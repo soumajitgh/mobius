@@ -1,0 +1,10 @@
+.expo/
+CHANGELOG.md
+coverage/
+dist/
+drizzle/
+expo-env.d.ts
+nativewind-env.d.ts
+react-native-css-env.d.ts
+src/core/api/generated.ts
+src/shared/ui/

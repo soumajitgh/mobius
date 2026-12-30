@@ -10,14 +10,15 @@ set -euo pipefail
 
 base=${1-}
 head=${2:?usage: changed-areas.sh BASE HEAD}
-areas=(server mobile docs)
+areas=(server web mobile docs)
 
 # Changes that affect every area.
-shared='^(Makefile|\.nvmrc|contract/.*|scripts/changed-areas\.sh|\.github/workflows/ci\.yml)$'
+shared='^(Makefile|\.nvmrc|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|turbo\.json|packages/api/openapi\.yaml|scripts/changed-areas\.sh|\.github/workflows/ci\.yml)$'
 declare -A patterns=(
-  [server]='^(server/.*|infra/docker/server/.*|\.go-version|scripts/generate-check\.sh|mobile/src/core/api/generated\.ts)$'
-  [mobile]='^mobile/.*$'
-  [docs]='^website/.*$'
+  [server]='^(apps/server/.*|infra/docker/server/.*|\.go-version|scripts/generate-check\.sh|packages/api/src/generated\.ts|apps/mobile/src/core/api/generated\.ts)$'
+  [web]='^(apps/web/.*|packages/.*)$'
+  [mobile]='^(apps/mobile/.*|packages/.*)$'
+  [docs]='^apps/site/.*$'
 )
 
 if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then

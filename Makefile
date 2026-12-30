@@ -4,9 +4,9 @@ SHELL := /bin/sh
 .NOTPARALLEL:
 
 .PHONY: help doctor setup hooks clean \
-	dev-backend dev-compose dev-mobile dev-android dev-ios web-watch \
-	build build-backend build-mobile backend-image sandbox-base sandbox-base-pull sandbox-base-version harness-catalog \
-	docs-setup docs docs-build docs-preview \
+	dev-backend dev-compose dev-web dev-mobile dev-android dev-ios \
+	build build-backend build-web build-mobile backend-image sandbox-base sandbox-base-pull sandbox-base-version harness-catalog \
+	docs docs-build docs-preview \
 	fmt fmt-check lint typecheck generate generate-check check server-check \
 	migrate-up migrate-status migrate-down
 
@@ -16,54 +16,55 @@ help: ## Show available commands
 doctor: ## Verify required tools and report optional tooling
 	bash scripts/doctor.sh
 
-setup: doctor ## Install locked dependencies and create missing local env files
-	+$(MAKE) -C server setup
-	+$(MAKE) -C mobile setup
-	+$(MAKE) docs-setup
-	@for path in .env server/.env mobile/.env; do \
+setup: doctor ## Install locked dependencies, git hooks, and create missing local env files
+	+$(MAKE) -C apps/server setup
+	pnpm install --frozen-lockfile
+	@for path in .env apps/server/.env apps/mobile/.env; do \
 		if [ ! -e "$$path" ] && [ ! -L "$$path" ]; then \
 			(set -C; cat "$$path.example" > "$$path") || exit $$?; \
 		fi; \
 	done
-	+$(MAKE) hooks
 
-hooks: ## Install the Lefthook commit message hook pinned in tools/go.mod
-	cd tools && go build -mod=readonly -o bin/lefthook github.com/evilmartians/lefthook/v2
-	tools/bin/lefthook install
+hooks: ## Install the Lefthook commit message hook
+	pnpm exec lefthook install
 
 dev-backend: export MOBIUS_DATA_DIR ?= $(CURDIR)/.mobius
 
-dev-backend: ## Run the Go server with Air hot reload
-	+$(MAKE) -C server dev
+dev-backend: ## Run the Go API server with Air hot reload
+	+$(MAKE) -C apps/server dev
 
-dev-compose: ## Run the server and sandbox runner with Compose Watch
+dev-compose: ## Run the API server and sandbox runner with Compose Watch
 	docker compose up --build --watch
 
+dev-web: ## Start the React web dashboard dev server
+	pnpm --filter @mobius/web dev
+
 dev-mobile: ## Start Expo Metro in the foreground
-	+$(MAKE) -C mobile dev
+	pnpm --filter @mobius/mobile dev
 
 dev-android: ## Start Expo and open Android
-	+$(MAKE) -C mobile android
+	pnpm --filter @mobius/mobile android
 
 dev-ios: ## Start Expo and open the iOS Simulator
-	+$(MAKE) -C mobile ios
+	pnpm --filter @mobius/mobile ios
 
-web-watch: ## Watch embedded dashboard assets in the foreground
-	+$(MAKE) -C server web-watch
+build: ## Build all apps and packages via Turborepo
+	pnpm run build
 
-build: build-backend build-mobile ## Build the Go binary and both Expo JS bundles
+build-backend: ## Compile the Go API server
+	+$(MAKE) -C apps/server build
 
-build-backend: ## Compile the Go server
-	+$(MAKE) -C server build
+build-web: ## Build @mobius/api and the React web app
+	pnpm --filter @mobius/web... build
 
 build-mobile: ## Export Android and iOS JavaScript and assets
-	+$(MAKE) -C mobile build
+	CI=1 pnpm --filter @mobius/mobile build
 
-backend-image: ## Build the local server container image
-	+$(MAKE) -C server image
+backend-image: ## Build the local API server container image
+	+$(MAKE) -C apps/server image
 
 # Bump SANDBOX_BASE_VERSION only for changes the server cannot run against;
-# keep it equal to sandbox.BaseImageTag in server/internal/runtime/sandbox/config.go.
+# keep it equal to sandbox.BaseImageTag in apps/server/internal/runtime/sandbox/config.go.
 SANDBOX_BASE_VERSION ?= v1
 SANDBOX_BASE_IMAGE ?= mobius/base:$(SANDBOX_BASE_VERSION)
 SANDBOX_BASE_REGISTRY ?= ghcr.io/soumajitgh/mobius-base
@@ -81,53 +82,50 @@ sandbox-base-version: ## Print the sandbox base image version
 harness-catalog: ## Update the harness versions the sandbox image bundles
 	node scripts/harness-catalog.mjs
 
-docs-setup: ## Install locked website dependencies
-	npm --prefix website ci
+docs: ## Start the Docusaurus docs site, including the API reference
+	pnpm --filter @mobius/site dev
 
-docs: ## Start the Docusaurus website, including docs and the API reference
-	npm --prefix website run dev
+docs-build: ## Typecheck and build the static docs site, failing on broken links
+	pnpm --filter @mobius/site typecheck
+	pnpm --filter @mobius/site build
 
-docs-build: ## Typecheck and build the static website, failing on broken links
-	npm --prefix website run typecheck
-	npm --prefix website run build
+docs-preview: ## Serve the built docs site locally
+	pnpm --filter @mobius/site preview
 
-docs-preview: ## Serve the built website locally
-	npm --prefix website run preview
+lint: ## Run Go vet and workspace ESLint checks via Turborepo
+	pnpm run lint
 
-lint: ## Run Go vet and Expo ESLint
-	+$(MAKE) -C server lint
-	+$(MAKE) -C mobile lint
+typecheck: ## Run TypeScript checks across workspace packages and apps
+	pnpm run typecheck
 
-typecheck: ## Run the mobile TypeScript compiler without emitting files
-	+$(MAKE) -C mobile typecheck
+fmt: ## Apply Go and workspace formatting
+	pnpm run fmt
 
-fmt: ## Apply Go, templ and mobile formatting
-	+$(MAKE) -C server fmt
-	+$(MAKE) -C mobile fmt
+fmt-check: ## Check Go and workspace formatting
+	pnpm run fmt:check
 
-fmt-check: ## Check Go and mobile formatting
-	+$(MAKE) -C server fmt-check
-	+$(MAKE) -C mobile fmt-check
-
-generate: ## Regenerate server artifacts and mobile OpenAPI bindings
-	+$(MAKE) -C server generate
-	+$(MAKE) -C mobile generate
+generate: ## Regenerate Go, @mobius/api, and mobile OpenAPI bindings
+	pnpm run generate
 
 generate-check: ## Regenerate artifacts and fail on missing, untracked or stale files
 	+bash scripts/generate-check.sh all "$(MAKE)"
 
 server-check: ## Check server generation, formatting, vet and build
-	+$(MAKE) -C server check
+	+$(MAKE) -C apps/server check
 
 .PHONY: architecture-check
 architecture-check: ## Check server and mobile import boundaries
-	cd server && go test ./internal/app/architecture_test.go -run '^TestImportBoundaries$$'
-	cd mobile && node --test tests/architecture.test.mjs
+	cd apps/server && go test ./internal/app/architecture_test.go -run '^TestImportBoundaries$$'
+	cd apps/mobile && node --test tests/architecture.test.mjs
 
-check: architecture-check generate-check test docs-build ## Verify generation, server, mobile and documentation
-	+$(MAKE) -C server verify
-	cd mobile && node --test tests/*.test.mjs
-	+$(MAKE) -C mobile fmt-check lint typecheck doctor build
+check: architecture-check generate-check ## Verify generation, server, web, mobile and docs
+	+$(MAKE) -C apps/server verify
+	pnpm run fmt:check
+	pnpm run lint
+	pnpm run typecheck
+	pnpm run test
+	CI=1 pnpm --filter @mobius/mobile run doctor
+	CI=1 pnpm run build
 
 migrate-up: ## Apply pending SQL migrations to the Compose database
 migrate-status: ## Show SQL migration status for the Compose database
@@ -139,32 +137,30 @@ migrate-up migrate-status migrate-down:
 	docker compose run --rm --no-deps --entrypoint /mobius-migrate server $(@:migrate-%=%)
 
 clean: ## Remove binaries, bundle exports, coverage and documentation output
-	+$(MAKE) -C server clean
-	+$(MAKE) -C mobile clean
-	rm -rf website/build website/.docusaurus website/docs/reference
+	pnpm run clean
 
 .PHONY: test test-integration test-sandbox test-browser vuln
 test: ## Run Go tests with the race detector
-	cd server && CGO_ENABLED=1 go test -race ./...
+	cd apps/server && CGO_ENABLED=1 go test -race ./...
 
 test-integration: ## Run the SQLite identity integration tests
-	cd server && CGO_ENABLED=1 go test -race -count=1 ./migrations ./internal/platform/database ./internal/modules/identity/sqlite ./internal/app
+	cd apps/server && CGO_ENABLED=1 go test -race -count=1 ./migrations ./internal/platform/database ./internal/modules/identity/sqlite ./internal/app
 
 test-sandbox: sandbox-base ## Run sandbox lifecycle and harness install tests against Docker
-	cd server && MOBIUS_TEST_DOCKER=1 go test -race -count=1 -v ./internal/runtime/sandbox ./internal/modules/harness
+	cd apps/server && MOBIUS_TEST_DOCKER=1 go test -race -count=1 -v ./internal/runtime/sandbox ./internal/modules/harness
 
 test-browser: sandbox-base ## Run the session browser tests inside the sandbox image
-	mkdir -p server/bin/browser-test/state && chmod 0777 server/bin/browser-test/state
-	cd server && GOOS=linux GOARCH=$$(docker info --format '{{.Architecture}}' | sed 's/x86_64/amd64/;s/aarch64/arm64/') \
+	mkdir -p apps/server/bin/browser-test/state && chmod 0777 apps/server/bin/browser-test/state
+	cd apps/server && GOOS=linux GOARCH=$$(docker info --format '{{.Architecture}}' | sed 's/x86_64/amd64/;s/aarch64/arm64/') \
 		CGO_ENABLED=0 go test -c -o bin/browser-test/browser.test ./internal/runtime/runner/browser
 	@set -e; for user in 10001:10001 501:20; do \
 		echo "Testing browser as $$user"; \
 		docker run --rm --user "$$user" --cap-drop ALL --security-opt no-new-privileges \
 			--memory 4g --memory-swap 4g --pids-limit 512 -e MOBIUS_TEST_BROWSER=1 -e HOME=/workspace \
-			-v "$(CURDIR)/server/bin/browser-test/state:/var/lib/mobius-session" \
-			-v "$(CURDIR)/server/bin/browser-test:/t:ro" \
+			-v "$(CURDIR)/apps/server/bin/browser-test/state:/var/lib/mobius-session" \
+			-v "$(CURDIR)/apps/server/bin/browser-test:/t:ro" \
 			--entrypoint /t/browser.test $(SANDBOX_BASE_IMAGE) -test.v -test.timeout 180s; \
 	done
 
 vuln: ## Check server dependencies against the Go vulnerability database
-	cd server && go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
+	cd apps/server && go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...

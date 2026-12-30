@@ -12,12 +12,12 @@ on:
     branches: [main]
     paths:
       - 'infra/docker/sandbox/**'
-      - 'server/cmd/runner/**'
-      - 'server/internal/runtime/runner/**'
-      - 'server/internal/runtime/protocol/**'
-      - 'server/internal/platform/**'
-      - 'server/go.mod'
-      - 'server/go.sum'
+      - 'apps/server/cmd/runner/**'
+      - 'apps/server/internal/runtime/runner/**'
+      - 'apps/server/internal/runtime/protocol/**'
+      - 'apps/server/internal/platform/**'
+      - 'apps/server/go.mod'
+      - 'apps/server/go.sum'
       - '.github/workflows/sandbox-base.yml'
   workflow_dispatch:
 

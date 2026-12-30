@@ -27,6 +27,7 @@ jobs:
     runs-on: ${{ vars.RUNNER_X64 || 'sengi-basic-2-ubuntu-2404' }}
     outputs:
       server: ${{ steps.areas.outputs.server }}
+      web: ${{ steps.areas.outputs.web }}
       mobile: ${{ steps.areas.outputs.mobile }}
       docs: ${{ steps.areas.outputs.docs }}
     steps:
@@ -55,21 +56,38 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: .go-version
-          cache-dependency-path: server/go.sum
+          cache-dependency-path: apps/server/go.sum
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: |
-            server/internal/transport/web/package-lock.json
-            mobile/package-lock.json
-      - run: |
-          make -C server setup
-          npm ci --prefix mobile --ignore-scripts
-      - run: make -C server fmt-check validate lint
+      - run: corepack enable && pnpm install --frozen-lockfile --ignore-scripts
+      - run: make -C apps/server setup
+      - run: make -C apps/server fmt-check validate lint
       - run: make generate-check
       # Includes the import boundary test and the SQLite integration packages.
       - run: make test
+
+  web:
+    name: Web and API client
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ${{ vars.RUNNER_X64 || 'sengi-basic-2-ubuntu-2404' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - run: pnpm --filter @mobius/api fmt:check
+      - run: pnpm --filter @mobius/api lint
+      - run: pnpm --filter @mobius/api typecheck
+      - run: pnpm --filter @mobius/api build
+      - run: pnpm --filter @mobius/web fmt:check
+      - run: pnpm --filter @mobius/web lint
+      - run: pnpm --filter @mobius/web typecheck
+      - run: pnpm --filter @mobius/web build
 
   mobile:
     name: Mobile
@@ -83,13 +101,14 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: mobile/package-lock.json
-      - run: make -C mobile setup
-      - run: make -C mobile fmt-check lint typecheck
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - run: pnpm --filter @mobius/mobile fmt:check
+      - run: pnpm --filter @mobius/mobile lint
+      - run: pnpm --filter @mobius/mobile typecheck
       # Includes the import boundary test.
-      - run: cd mobile && node --test tests/*.test.mjs
-      - run: make -C mobile doctor build
+      - run: pnpm --filter @mobius/mobile test
+      - run: CI=1 pnpm --filter @mobius/mobile run doctor
+      - run: CI=1 pnpm --filter @mobius/mobile build
 
   docs:
     name: Documentation
@@ -103,15 +122,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: website/package-lock.json
-      - run: make docs-setup
+      - run: corepack enable && pnpm install --frozen-lockfile
       - run: make docs-build
 
   passed:
     name: CI passed
     if: always()
-    needs: [changes, server, mobile, docs]
+    needs: [changes, server, web, mobile, docs]
     runs-on: ${{ vars.RUNNER_X64 || 'sengi-basic-2-ubuntu-2404' }}
     steps:
       - env:

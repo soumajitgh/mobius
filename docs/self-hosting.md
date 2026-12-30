@@ -1,52 +1,53 @@
 # Self-hosting
 
-Mobius runs as one Go binary that serves the web dashboard and the API, stores state in SQLite and starts sandbox containers through the local Docker daemon. Project sandboxes need a native server with access to Docker and the host workspaces. [Storage, migrations and the sandbox image](../infra/README.md)
+Mobius consists of a standalone Go API server (`apps/server`) and a separately hosted React web dashboard (`apps/web`). The API server stores state in SQLite, manages Docker sandbox containers on its host, and exposes a REST API, WebSocket streams, and the OpenVSCode editor tunnel. Project sandboxes require a native server with access to the local Docker daemon and host workspaces. See [infra/README.md](../infra/README.md) for Compose, storage, migrations, and sandbox images.
 
-## Configure the server
+## Configure the API server
 
-Set `MOBIUS_SECRET_TOKEN` to the standard padded base64 encoding of at least 32 cryptographically random bytes, such as the output of `openssl rand -base64 48`. The server reads a `.env` file in its working directory, and in a checkout's root when it runs from `server/`. Exported environment variables take precedence. Keep the same token available when you restore a backup, because it encrypts provider credentials. [Rotate the signing key](../infra/README.md#rotate-the-signing-key)
+Set `MOBIUS_SECRET_TOKEN` to the standard padded base64 encoding of at least 32 cryptographically random bytes (for example `openssl rand -base64 48`). The server reads `.env` from its working directory, falling back to the repository root `.env` when run from `apps/server/`. Process environment variables always take precedence. Keep the same token when restoring a backup because it encrypts stored Git and LLM credentials. [Rotate the signing key](../infra/README.md#rotate-the-signing-key)
 
-Mobius keeps its database and credentials in `MOBIUS_DATA_DIR`. Choose an absolute path on local persistent storage that the server account can write to. The binary applies SQLite migrations before it starts listening.
+Store SQLite, workspaces, and credentials in `MOBIUS_DATA_DIR` using an absolute path on local persistent storage writable by the server user. The server applies pending SQLite migrations automatically before listening.
 
-## Serve over HTTPS
+## Serve over HTTPS and host the web dashboard
 
-Production requires HTTPS. Terminate TLS at a reverse proxy, restrict direct access to the listener, configure `MOBIUS_TRUSTED_PROXY` with the proxy's IP prefix, preserve Host, and overwrite X-Forwarded-Proto. HTTP is enabled only with `APP_ENV=development`. Rate limits use the direct peer address, so clients behind one proxy share a bucket.
+Production requires HTTPS. Terminate TLS at a reverse proxy, restrict direct access to the Go listener, set `MOBIUS_TRUSTED_PROXY` to the proxy's IP CIDR prefix, preserve `Host`, and overwrite `X-Forwarded-Proto` and `X-Forwarded-For`. Plain HTTP is allowed only when `APP_ENV=development`.
 
-The public system endpoints expose process status and events. Bind to a private LAN address, or explicitly use `HOST=0.0.0.0` for device development on a trusted network. Keep a development server off the public internet.
+Host the built React web dashboard (`apps/web/dist`, produced by `make build-web`) in one of two ways:
+
+1. **Same origin (simplest):** serve `apps/web/dist` as static files with SPA fallback (`index.html`) from your reverse proxy, and forward `/api/`, `/editor/`, `/healthz`, and `/readyz` to the Go API server. Leave `VITE_API_BASE_URL` empty at build time.
+2. **Separate origins:** host `apps/web/dist` on its own origin (for example `https://app.example.com`) built with `VITE_API_BASE_URL=https://api.example.com`, and set `MOBIUS_CORS_ORIGINS=https://app.example.com` on the API server. `MOBIUS_CORS_ORIGINS` accepts a comma-separated list of `http(s)` origins (no paths or wildcards) and governs both HTTP CORS headers and WebSocket origin checks.
+
+The public system endpoints expose process readiness, version, and uptime. Bind to a loopback or private LAN address unless you intentionally expose your proxy over HTTPS. Keep development servers off the public internet.
 
 | Route | Purpose |
 | --- | --- |
-| `GET /`, `GET /web` | Redirect to `/web/` |
-| `GET /web/`, `GET /web/partials/system-status` | Dashboard and HTMX refresh fragment |
-| `GET or HEAD /web/assets/{app.css,htmx.min.js}` | Embedded assets |
-| `GET /healthz` | Legacy liveness check |
-| `GET /readyz` | Readiness check |
-| `GET /api/v1/system/status` | Process readiness, version and uptime |
-| `GET /api/v1/system/events` | Cursor-based replay |
-| `GET /api/v1/system/stream` | WebSocket upgrade and system event delivery |
+| `GET /healthz` | Liveness probe |
+| `GET /readyz` | Readiness probe |
+| `GET /api/v1/system/status` | Process readiness, version, and uptime |
+| `GET /api/v1/system/events` | Cursor-based system event replay |
+| `GET /api/v1/system/stream` | WebSocket stream for live system events |
+| `/api/v1/*` | Versioned REST and WebSocket API |
+| `/editor/{session}/*` | Authenticated OpenVSCode Server tunnel proxy |
 
-Release builds stamp their version, such as `0.1.0+beta.1`, which `GET /api/v1/system/status` reports. Other builds report the module version Go records, or `dev`.
+Release builds stamp their version (such as `0.1.0+beta.1`), reported by `GET /api/v1/system/status`. Local builds report the Go module version or `dev`.
 
-## Create the administrator
+## Create the administrator account
 
-During initial setup, restrict access to the server until the first administrator is created. Open `/web/onboarding`, enter your name, email (used as your login ID), and password, and confirm your password. The first account receives the admin role and uses your name and email as the default Git commit author identity (configurable under Settings). Mobius then signs you in and opens the Git step.
+Restrict access to the server until the installation account is created. Open the web dashboard (uninitialized servers redirect to `/onboarding`), enter your name, email, and password, and confirm your password. The first account becomes the sole administrator and sets the default Git commit author identity (configurable later under **Settings**).
 
-On **Set up a Git connection**, select a provider, paste its access token and select **Verify and connect**. Connect as many providers as you need, then select **Continue**.
+The dashboard then walks through optional setup steps:
 
-On **Set up an LLM connection**, connect an API key or, on a native server on the same computer, a ChatGPT account. Then select **Finish setup**.
+1. **Set up a Git connection (`/onboarding/git`):** choose GitHub, GitLab, or Gitea, paste an access token, and select **Verify and connect**.
+2. **Set up an LLM connection (`/onboarding/llm`):** connect an API key or subscription provider, then select **Finish setup**.
 
-Select **Skip for now** on either step to connect providers later under Settings. The dashboard opens after you finish or skip the last step, and later sign-ins at `/web/signin` go straight to it. If you create the account through the API, these steps appear the first time you sign in to the dashboard. Development root accounts and installations that already had an account skip them.
+Select **Skip for now** on either step to configure providers later under **Settings**. Later visits sign in at `/signin` using Bearer JWTs (the web client sends `X-Client-Platform: web` so browser sessions appear as web devices in **Connections**). Development root accounts (`MOBIUS_DEV_ROOT_EMAIL` / `MOBIUS_DEV_ROOT_PASSWORD`) skip interactive onboarding.
 
-Administrator pages require a current administrator session.
-
-API clients exchange credentials for an access token and an opaque refresh token at `/api/v1/auth/signin`. Serialize refresh requests per session and replace both tokens after each successful refresh. Reusing a previous refresh token revokes that session. [Authentication](https://mobius.soumajit.dev/docs/api/authentication)
+API clients exchange credentials at `POST /api/v1/auth/signin` for an access token and rotating refresh token. Serialize refresh calls per session and store both returned tokens; reusing a rotated refresh token revokes the session. [Authentication](https://mobius.soumajit.dev/docs/api/authentication)
 
 ## Reset the admin password
 
-1. Open your Mobius server over HTTPS and select **Forgot password?** on the sign-in page. For local development, you can also use HTTP on localhost.
-2. Check the server address. Paste the value of `MOBIUS_SECRET_TOKEN` from the server environment or `.env` file into the masked field and select **Verify token**. Keep this secret private. Anyone with it can reset the admin password.
-3. Enter and confirm a new password of 8 to 128 characters. Select **Reset password**, then sign in again. This signs out all devices and clears pending pairing codes.
+1. Open the web dashboard over HTTPS (or localhost in development) and select **Forgot password?** on `/signin` (opening `/forgot-password`).
+2. Paste the server's `MOBIUS_SECRET_TOKEN` and select **Verify token**. Keep this secret private; anyone holding it can reset the password.
+3. Enter and confirm a new password (8 to 128 characters) and select **Reset password**. This revokes all active sessions and clears pending pairing codes.
 
-Verification lasts five minutes and works once in the same browser. Verifying again replaces the previous reset request. Restarting Mobius clears pending requests. The server token itself stays the same.
-
-In development, if you configured `MOBIUS_DEV_ROOT_EMAIL` and `MOBIUS_DEV_ROOT_PASSWORD`, update the configured password too. Mobius syncs it at startup.
+Recovery tickets expire after five minutes, work once, and are cleared if the server restarts. `MOBIUS_SECRET_TOKEN` itself does not change. In development, if `MOBIUS_DEV_ROOT_EMAIL` and `MOBIUS_DEV_ROOT_PASSWORD` are set, update the configured password as well so startup sync does not overwrite it.

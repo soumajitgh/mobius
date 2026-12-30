@@ -20,11 +20,11 @@
     { "type": "style", "section": "Style", "hidden": true }
   ],
   "packages": {
-    "server": {
+    "apps/server": {
       "release-type": "go",
       "component": "server"
     },
-    "mobile": {
+    "apps/mobile": {
       "release-type": "expo",
       "component": "mobile"
     }

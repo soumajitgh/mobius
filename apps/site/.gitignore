@@ -1,0 +1,12 @@
+# Dependencies
+/node_modules
+
+# Production
+/build
+
+# Generated files
+.docusaurus
+.cache-loader
+
+# API reference pages generated from ../../packages/api/openapi.yaml by `pnpm run gen-api`
+/docs/reference

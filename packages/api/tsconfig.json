@@ -1,0 +1,4 @@
+{
+  "extends": "@mobius/typescript-config/library.json",
+  "include": ["src"]
+}
