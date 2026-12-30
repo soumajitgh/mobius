@@ -7,7 +7,7 @@ type BrandLogoProps = Omit<TextProps, "children"> & {
 };
 
 /**
- * Matches `.admin-brand` in server/internal/transport/web/styles/input.css:
+ * Matches the wordmark in apps/web/src/features/navigation/components/admin-sidebar.tsx:
  * Geist ExtraBold, lowercase "mobius", 22px (1.375rem), leading-none, -0.048em tracking.
  */
 export function BrandLogo({ size = 22, style, ...props }: BrandLogoProps) {

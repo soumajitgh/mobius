@@ -153,7 +153,7 @@ func (contractSessionStub) CancelTask(context.Context, uuid.UUID, string) error 
 func (contractSessionStub) SetTaskMode(context.Context, uuid.UUID, string) error { return nil }
 
 // TestRouterMatchesOpenAPIContract guarantees 1:1 parity between the registered
-// Chi routes and contract/openapi.yaml (plus the 3 documented WebSockets).
+// Chi routes and packages/api/openapi.yaml (plus the 3 documented WebSockets).
 func TestRouterMatchesOpenAPIContract(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()

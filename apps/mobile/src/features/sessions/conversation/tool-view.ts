@@ -1,7 +1,7 @@
 import type { SessionToolCall } from "./transcript";
 
-// Mirrors server/internal/transport/web/chat.go and diff.go so a tool call reads the
-// same on the phone as in the web dashboard.
+// The web dashboard's counterparts are transcript-view.tsx and tool-diff-view.tsx in
+// apps/web/src/features/sessions/components.
 
 /** Larger edits show the old and new text whole instead of the changed lines. */
 const DIFF_CELLS = 250_000;

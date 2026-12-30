@@ -22,7 +22,7 @@ logo=Image.open(BytesIO(check_output([
 logo.resize((512,512),Image.Resampling.LANCZOS).save(out/'icon.png')
 @lru_cache(None)
 def face(w):
- f=TTFont(root/'server/internal/transport/web/assets/fonts/geist.woff2')
+ f=TTFont(root/'apps/web/src/assets/fonts/geist.woff2')
  f=instantiateVariableFont(f,{'wght':w})
  f.flavor=None
  b=BytesIO()

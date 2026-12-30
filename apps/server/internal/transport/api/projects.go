@@ -45,7 +45,7 @@ const (
 	sandboxImagesPath = "/api/v1/sandbox-images"
 )
 
-// Field limits, as published in contract/openapi.yaml.
+// Field limits, as published in packages/api/openapi.yaml.
 const (
 	maxProjectName        = 200
 	maxProjectDescription = 2000
@@ -55,7 +55,7 @@ const (
 	maxSandboxImage       = sandbox.MaxImageName
 )
 
-// Page sizes, as published in contract/openapi.yaml.
+// Page sizes, as published in packages/api/openapi.yaml.
 const (
 	defaultProjectPage = 50
 	defaultSessionPage = 30
@@ -63,7 +63,7 @@ const (
 	maxSessionQuery    = 200
 )
 
-// List orders, as published in contract/openapi.yaml. Each order's name goes into
+// List orders, as published in packages/api/openapi.yaml. Each order's name goes into
 // its cursors.
 var (
 	projectOrder  = pageOrder{name: "p"}

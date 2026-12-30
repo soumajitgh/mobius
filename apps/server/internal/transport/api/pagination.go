@@ -13,7 +13,7 @@ import (
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
 )
 
-// maxCursor bounds the cursor parameter, as published in contract/openapi.yaml.
+// maxCursor bounds the cursor parameter, as published in packages/api/openapi.yaml.
 const maxCursor = 256
 
 // pageKey is an item's place in a list: pinned items first, then by time or
