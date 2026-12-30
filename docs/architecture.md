@@ -1,6 +1,6 @@
 # Mobius architecture
 
-Mobius is a pnpm + Turborepo monorepo combining a Go control-plane API server (`apps/server`), a standalone React web dashboard (`apps/web`), an Expo mobile app (`apps/mobile`), a Docusaurus documentation and marketing site (`apps/marketing`), and shared TypeScript packages (`packages/*`). Start with the [development guide](development.md) for setup and commands.
+Mobius is a pnpm + Turborepo monorepo combining a Go control-plane API server (`apps/server`), a standalone React web dashboard (`apps/web`), an Expo mobile app (`apps/mobile`), a Docusaurus documentation and marketing site (`apps/site`), and shared TypeScript packages (`packages/*`). Start with the [development guide](development.md) for setup and commands.
 
 ## Where a change belongs
 
@@ -10,7 +10,7 @@ Mobius is a pnpm + Turborepo monorepo combining a Go control-plane API server (`
 | Shared TypeScript, ESLint, and Prettier workspace configs | `packages/{typescript,eslint,prettier}-config` |
 | React web dashboard | `apps/web` |
 | Expo mobile app | `apps/mobile` |
-| Published marketing site, user docs, and generated API reference | `apps/marketing` |
+| Published marketing site, user docs, and generated API reference | `apps/site` |
 | Go process entry points and CLI flags | `apps/server/cmd/{mobius,runner,migrate}` |
 | Server wiring, startup hooks, recovery, and shutdown | `apps/server/internal/app` |
 | Accounts, projects, sessions, harness versions, tasks, monitoring, and system status | `apps/server/internal/modules` |

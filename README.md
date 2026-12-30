@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="apps/marketing/static/img/logo.svg" alt="Mobius" width="220">
+  <img src="apps/site/static/img/logo.svg" alt="Mobius" width="220">
 
   <p><strong>Run AI coding agents on your own machines, and follow them from the web or your phone.</strong></p>
 
@@ -40,7 +40,7 @@ Mobius is a pnpm + Turborepo monorepo:
 | `apps/server` | Standalone Go API server, sandbox runner, and SQLite migration CLI |
 | `apps/web` | React + Vite + TanStack Router/Query web dashboard (`@mobius/web`) |
 | `apps/mobile` | Expo / React Native mobile app (`@mobius/mobile`) |
-| `apps/marketing` | Docusaurus website and API reference (`@mobius/marketing`) |
+| `apps/site` | Docusaurus website and API reference (`@mobius/site`) |
 | `packages/api` | OpenAPI contract (`openapi.yaml`), typed REST client, and WebSocket streams (`@mobius/api`) |
 | `packages/*-config` | Shared TypeScript, ESLint, and Prettier workspace configs |
 | `infra` | Server and sandbox Dockerfiles and operational guides |

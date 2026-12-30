@@ -18,7 +18,7 @@ declare -A patterns=(
   [server]='^(apps/server/.*|infra/docker/server/.*|\.go-version|scripts/generate-check\.sh|packages/api/src/generated\.ts|apps/mobile/src/core/api/generated\.ts)$'
   [web]='^(apps/web/.*|packages/.*)$'
   [mobile]='^(apps/mobile/.*|packages/.*)$'
-  [docs]='^apps/marketing/.*$'
+  [docs]='^apps/site/.*$'
 )
 
 if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then

@@ -3,7 +3,7 @@ name: Update bundled harnesses
 # Servers install newer harness versions on their own. This keeps the versions in
 # the sandbox image, which new servers start with and every server falls back to,
 # from going stale. It opens or updates one pull request; the image publishes once
-# that merges. See apps/marketing/docs/guides/harness-versions.md.
+# that merges. See apps/site/docs/guides/harness-versions.md.
 #
 # GITHUB_TOKEN can open the pull request only when the repository allows GitHub
 # Actions to create pull requests. The app that opens release pull requests, when

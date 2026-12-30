@@ -18,61 +18,6 @@ importers:
         specifier: ^2.11.18
         version: 2.11.18
 
-  apps/marketing:
-    dependencies:
-      '@docusaurus/core':
-        specifier: 3.10.2
-        version: 3.10.2(@mdx-js/react@3.1.1(@types/react@19.3.3)(react@19.3.0))(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(debug@4.4.3(supports-color@10.2.2))(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.30.1)(postcss@8.5.35)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@10.2.2)(svgo@3.3.5)(typescript@5.9.3)
-      '@docusaurus/preset-classic':
-        specifier: 3.10.2
-        version: 3.10.2(@algolia/client-search@5.68.0)(@mdx-js/react@3.1.1(@types/react@19.3.3)(react@19.3.0))(@types/react@19.3.3)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(debug@4.4.3(supports-color@10.2.2))(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.30.1)(postcss@8.5.35)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(search-insights@2.17.3)(supports-color@10.2.2)(svgo@3.3.5)(typescript@5.9.3)
-      '@fontsource-variable/geist':
-        specifier: 5.3.1
-        version: 5.3.1
-      '@fontsource-variable/geist-mono':
-        specifier: 5.3.1
-        version: 5.3.1
-      '@mdx-js/react':
-        specifier: ^3.1.0
-        version: 3.1.1(@types/react@19.3.3)(react@19.3.0)
-      clsx:
-        specifier: ^2.1.1
-        version: 2.1.1
-      docusaurus-plugin-openapi-docs:
-        specifier: 5.2.0
-        version: 5.2.0(@docusaurus/plugin-content-docs@3.10.2(@mdx-js/react@3.1.1(@types/react@19.3.3)(react@19.3.0))(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(debug@4.4.3(supports-color@10.2.2))(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.30.1)(postcss@8.5.35)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@10.2.2)(svgo@3.3.5)(typescript@5.9.3))(@docusaurus/utils-validation@3.10.2(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.30.1)(postcss@8.5.35)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@10.2.2)(svgo@3.3.5))(@docusaurus/utils@3.10.2(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.30.1)(postcss@8.5.35)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@10.2.2)(svgo@3.3.5))(@types/json-schema@7.0.15)(react@19.3.0)
-      docusaurus-plugin-sass:
-        specifier: 0.2.7
-        version: 0.2.7(@docusaurus/core@3.10.2(@mdx-js/react@3.1.1(@types/react@19.3.3)(react@19.3.0))(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(debug@4.4.3(supports-color@10.2.2))(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.30.1)(postcss@8.5.35)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@10.2.2)(svgo@3.3.5)(typescript@5.9.3))(sass@1.109.0)(webpack@5.114.5(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.30.1)(postcss@8.5.35)(svgo@3.3.5))
-      docusaurus-theme-openapi-docs:
-        specifier: 5.2.0
-        version: 5.2.0(7358f034140e79f98131b398be430fd1)
-      prism-react-renderer:
-        specifier: ^2.4.1
-        version: 2.4.1(react@19.3.0)
-      react:
-        specifier: ^19.0.0
-        version: 19.3.0
-      react-dom:
-        specifier: ^19.0.0
-        version: 19.3.0(react@19.3.0)
-      sass:
-        specifier: 1.109.0
-        version: 1.109.0
-    devDependencies:
-      '@docusaurus/module-type-aliases':
-        specifier: 3.10.2
-        version: 3.10.2(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.30.1)(postcss@8.5.35)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@10.2.2)(svgo@3.3.5)
-      '@docusaurus/tsconfig':
-        specifier: 3.10.2
-        version: 3.10.2
-      '@docusaurus/types':
-        specifier: 3.10.2
-        version: 3.10.2(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.30.1)(postcss@8.5.35)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@10.2.2)(svgo@3.3.5)
-      typescript:
-        specifier: ~5.9.3
-        version: 5.9.3
-
   apps/mobile:
     dependencies:
       '@expo-google-fonts/geist':
@@ -234,6 +179,61 @@ importers:
         version: 5.9.3
 
   apps/server: {}
+
+  apps/site:
+    dependencies:
+      '@docusaurus/core':
+        specifier: 3.10.2
+        version: 3.10.2(@mdx-js/react@3.1.1(@types/react@19.3.3)(react@19.3.0))(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(debug@4.4.3(supports-color@10.2.2))(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.30.1)(postcss@8.5.35)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@10.2.2)(svgo@3.3.5)(typescript@5.9.3)
+      '@docusaurus/preset-classic':
+        specifier: 3.10.2
+        version: 3.10.2(@algolia/client-search@5.68.0)(@mdx-js/react@3.1.1(@types/react@19.3.3)(react@19.3.0))(@types/react@19.3.3)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(debug@4.4.3(supports-color@10.2.2))(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.30.1)(postcss@8.5.35)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(search-insights@2.17.3)(supports-color@10.2.2)(svgo@3.3.5)(typescript@5.9.3)
+      '@fontsource-variable/geist':
+        specifier: 5.3.1
+        version: 5.3.1
+      '@fontsource-variable/geist-mono':
+        specifier: 5.3.1
+        version: 5.3.1
+      '@mdx-js/react':
+        specifier: ^3.1.0
+        version: 3.1.1(@types/react@19.3.3)(react@19.3.0)
+      clsx:
+        specifier: ^2.1.1
+        version: 2.1.1
+      docusaurus-plugin-openapi-docs:
+        specifier: 5.2.0
+        version: 5.2.0(@docusaurus/plugin-content-docs@3.10.2(@mdx-js/react@3.1.1(@types/react@19.3.3)(react@19.3.0))(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(debug@4.4.3(supports-color@10.2.2))(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.30.1)(postcss@8.5.35)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@10.2.2)(svgo@3.3.5)(typescript@5.9.3))(@docusaurus/utils-validation@3.10.2(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.30.1)(postcss@8.5.35)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@10.2.2)(svgo@3.3.5))(@docusaurus/utils@3.10.2(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.30.1)(postcss@8.5.35)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@10.2.2)(svgo@3.3.5))(@types/json-schema@7.0.15)(react@19.3.0)
+      docusaurus-plugin-sass:
+        specifier: 0.2.7
+        version: 0.2.7(@docusaurus/core@3.10.2(@mdx-js/react@3.1.1(@types/react@19.3.3)(react@19.3.0))(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(debug@4.4.3(supports-color@10.2.2))(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.30.1)(postcss@8.5.35)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@10.2.2)(svgo@3.3.5)(typescript@5.9.3))(sass@1.109.0)(webpack@5.114.5(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.30.1)(postcss@8.5.35)(svgo@3.3.5))
+      docusaurus-theme-openapi-docs:
+        specifier: 5.2.0
+        version: 5.2.0(7358f034140e79f98131b398be430fd1)
+      prism-react-renderer:
+        specifier: ^2.4.1
+        version: 2.4.1(react@19.3.0)
+      react:
+        specifier: ^19.0.0
+        version: 19.3.0
+      react-dom:
+        specifier: ^19.0.0
+        version: 19.3.0(react@19.3.0)
+      sass:
+        specifier: 1.109.0
+        version: 1.109.0
+    devDependencies:
+      '@docusaurus/module-type-aliases':
+        specifier: 3.10.2
+        version: 3.10.2(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.30.1)(postcss@8.5.35)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@10.2.2)(svgo@3.3.5)
+      '@docusaurus/tsconfig':
+        specifier: 3.10.2
+        version: 3.10.2
+      '@docusaurus/types':
+        specifier: 3.10.2
+        version: 3.10.2(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.30.1)(postcss@8.5.35)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@10.2.2)(svgo@3.3.5)
+      typescript:
+        specifier: ~5.9.3
+        version: 5.9.3
 
   apps/web:
     dependencies:

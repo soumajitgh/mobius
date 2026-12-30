@@ -10,13 +10,13 @@ Follow the [quick start](../README.md#quick-start) for prerequisites and a first
 - **`make dev-web`** starts the React web dashboard (`apps/web`) on `http://localhost:5173`. By default Vite proxies `/api` and `/editor` to `http://localhost:8080` (`VITE_API_PROXY_TARGET`). Set `VITE_API_BASE_URL` to talk to a remote API server directly.
 - **`make dev-compose`** starts the API server and sandbox runner with Docker Compose Watch. Compose reads the root `.env` and stores SQLite in a named volume. See [infra/README.md](../infra/README.md).
 - **`make dev-mobile`** starts Expo Metro for `apps/mobile`. Set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` (use `10.0.2.2` for the Android emulator or a reachable LAN IP for a physical device) and restart Expo after changing it. Keep private credentials out of `EXPO_PUBLIC_*` variables.
-- **`make docs`** generates the API reference from `packages/api/openapi.yaml` and starts the Docusaurus site (`apps/marketing`).
+- **`make docs`** generates the API reference from `packages/api/openapi.yaml` and starts the Docusaurus site (`apps/site`).
 
 Run `make help` for all Make targets, or use Turborepo directly via `pnpm run <task>` (`build`, `dev`, `lint`, `typecheck`, `test`, `fmt`, `fmt:check`, `generate`, `clean`).
 
 ## Adding or changing an endpoint
 
-1. Describe the operation and its schemas in [`packages/api/openapi.yaml`](../packages/api/openapi.yaml). Update the matching guide in `apps/marketing/docs/api/`.
+1. Describe the operation and its schemas in [`packages/api/openapi.yaml`](../packages/api/openapi.yaml). Update the matching guide in `apps/site/docs/api/`.
 2. Implement the business logic in `apps/server/internal/modules/` and wire HTTP handlers in `apps/server/internal/transport/api/`. Add Go tests alongside the code.
 3. Run `make generate` (or `pnpm run generate`) to regenerate Go bindings (`apps/server/internal/transport/api/generated.go`), `@mobius/api` types (`packages/api/src/generated.ts`), and mobile types (`apps/mobile/src/core/api/generated.ts`).
 4. Expose new operations in `packages/api/src/endpoints/` and consume them from `apps/web` or `apps/mobile`.

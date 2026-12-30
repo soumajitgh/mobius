@@ -44,7 +44,7 @@ To the extent the law allows, the Mobius developers and contributors are not lia
 
 The app, the server software and this website may change, or stop being available, at any time and without notice. You can stop using Mobius at any time by uninstalling the app and shutting down your server.
 
-Changes to these terms appear on this page with a new effective date. The history of this page is public in the [Mobius repository](https://github.com/soumajitgh/mobius/commits/main/apps/marketing/src/pages/legal/terms.md). If you keep using Mobius after a change, you accept the new terms.
+Changes to these terms appear on this page with a new effective date. The history of this page is public in the [Mobius repository](https://github.com/soumajitgh/mobius/commits/main/apps/site/src/pages/legal/terms.md). If you keep using Mobius after a change, you accept the new terms.
 
 ## Contact
 

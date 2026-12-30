@@ -37,4 +37,4 @@ Run from the repository root with `pnpm --filter @mobius/web <script>` (or via T
 - `src/hooks/` — shared React hooks (`useSystemStream`, `useMobile`)
 - `src/stores/` — persisted client UI state (`useUIStore`)
 
-Follow the [Web design guide](../marketing/docs/design/web.md) when adding or updating screens.
+Follow the [Web design guide](../site/docs/design/web.md) when adding or updating screens.
