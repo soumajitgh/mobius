@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Navigate, Outlet, useLocation } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
-import { isAxiosError } from "@/lib/api-client";
+import { isApiError } from "@/lib/api-client";
 import { useAuthStore } from "../auth-store";
 import {
   accountQueryOptions,
@@ -55,8 +55,8 @@ export function ProtectedRoute({
   }
 
   if (accountQuery.isError) {
-    const status = isAxiosError(accountQuery.error)
-      ? accountQuery.error.response?.status
+    const status = isApiError(accountQuery.error)
+      ? accountQuery.error.status
       : undefined;
 
     if (status === 401 || status === 403) {

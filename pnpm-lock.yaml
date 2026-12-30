@@ -180,6 +180,9 @@ importers:
       '@hookform/resolvers':
         specifier: ^7.1.0
         version: 7.1.0(@standard-schema/spec@1.1.0)(ajv-formats@2.1.1(ajv@8.21.0))(ajv@8.21.0)(react-hook-form@7.94.0(@types/react@19.3.3)(react@19.3.0))(zod@4.6.7)
+      '@mobius/api':
+        specifier: workspace:*
+        version: link:../../packages/api
       '@shadcn/react':
         specifier: ^0.3.1
         version: 0.3.1(@types/react@19.3.3)(react@19.3.0)
@@ -189,9 +192,6 @@ importers:
       '@tanstack/react-router':
         specifier: ^1.172.1
         version: 1.172.1(@types/react@19.3.3)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      axios:
-        specifier: ^1.23.0
-        version: 1.23.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1

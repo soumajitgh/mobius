@@ -2040,6 +2040,12 @@ type GetAccountParams struct {
 	XMobiusDeviceModel *string `json:"X-Mobius-Device-Model,omitempty"`
 }
 
+// SignInParams defines parameters for SignIn.
+type SignInParams struct {
+	// XClientPlatform Optional client platform identifier (e.g. `web`, `mobile-ios`, `mobile-android`).
+	XClientPlatform *string `json:"X-Client-Platform,omitempty"`
+}
+
 // ListDevicesParams defines parameters for ListDevices.
 type ListDevicesParams struct {
 	// Filter Filter by client kind.

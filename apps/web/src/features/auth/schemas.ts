@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isAxiosError } from "@/lib/api-client";
+import { isApiError } from "@/lib/api-client";
 import type { ProblemDetails } from "./types";
 
 function hasNoControlChars(value: string): boolean {
@@ -76,26 +76,15 @@ export const recoveryResetSchema = z
 export type RecoveryResetFormValues = z.infer<typeof recoveryResetSchema>;
 
 export function extractProblem(error: unknown): ProblemDetails | null {
-  if (!isAxiosError(error)) {
-    return null;
-  }
-  const data = error.response?.data;
-  if (!data || typeof data !== "object") {
-    return null;
-  }
-  const record = data as Record<string, unknown>;
-  if (typeof record.code !== "string" || typeof record.status !== "number") {
+  if (!isApiError(error) || error.status === 0) {
     return null;
   }
   return {
-    type: typeof record.type === "string" ? record.type : "about:blank",
-    title: typeof record.title === "string" ? record.title : "Error",
-    status: record.status,
-    code: record.code,
-    fields:
-      record.fields && typeof record.fields === "object"
-        ? (record.fields as Record<string, string>)
-        : undefined,
+    type: "about:blank",
+    title: error.title,
+    status: error.status,
+    code: error.code,
+    fields: error.fields,
   };
 }
 

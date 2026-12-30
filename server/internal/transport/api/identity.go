@@ -148,7 +148,8 @@ func (h identityHandlers) signIn(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	pair, err := h.service.Login(r.Context(), identity.LoginInput(input), r.UserAgent(), middleware.IP(r), false)
+	webClient := strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Client-Platform")), identity.DeviceKindWeb)
+	pair, err := h.service.Login(r.Context(), identity.LoginInput(input), r.UserAgent(), middleware.IP(r), webClient)
 	if err != nil {
 		writeIdentityError(w, err, "")
 		return

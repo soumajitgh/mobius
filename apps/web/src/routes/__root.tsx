@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, Outlet } from "@tanstack/react-router";
+import { NotFoundPage, RouteErrorPage } from "@/components/route-error";
 import { Toaster } from "@/components/ui/sonner";
 
 const Devtools = import.meta.env.DEV
@@ -29,6 +30,8 @@ export interface RouterContext {
 
 export const Route = createRootRouteWithContext<RouterContext>()({
   component: RootLayout,
+  notFoundComponent: NotFoundPage,
+  errorComponent: RouteErrorPage,
 });
 
 function RootLayout() {

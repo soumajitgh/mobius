@@ -13,7 +13,7 @@ import {
   verifyRecoveryToken,
 } from "./api";
 import { useAuthStore } from "./auth-store";
-import type { LoginInput, SetupInput } from "./types";
+import type { LoginInput, RecoveryResetInput, SetupInput } from "./types";
 
 export const authKeys = {
   all: ["auth"] as const,
@@ -111,7 +111,6 @@ export function useVerifyRecoveryTokenMutation() {
 
 export function useResetRecoveryPasswordMutation() {
   return useMutation({
-    mutationFn: (input: { password: string; confirmation: string }) =>
-      resetRecoveryPassword(input.password, input.confirmation),
+    mutationFn: (input: RecoveryResetInput) => resetRecoveryPassword(input),
   });
 }

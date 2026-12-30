@@ -135,7 +135,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in
-         * @description Exchanges the account's credentials for an access token and a rotating refresh token.
+         * @description Exchanges the account's credentials for an access token and a rotating refresh token. When the `X-Client-Platform: web` header is sent, the session is recorded as a web browser device and requires an admin account.
          */
         post: operations["signIn"];
         delete?: never;
@@ -2634,7 +2634,10 @@ export interface operations {
     signIn: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional client platform identifier (e.g. `web`, `mobile-ios`, `mobile-android`). */
+                "X-Client-Platform"?: string;
+            };
             path?: never;
             cookie?: never;
         };

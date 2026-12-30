@@ -17,10 +17,10 @@
   "dependencies": {
     "@base-ui/react": "^1.10.0",
     "@hookform/resolvers": "^7.1.0",
+    "@mobius/api": "workspace:*",
     "@shadcn/react": "^0.3.1",
     "@tanstack/react-query": "^5.109.0",
     "@tanstack/react-router": "^1.172.1",
-    "axios": "^1.23.0",
     "class-variance-authority": "^0.7.1",
     "cmdk": "^1.1.1",
     "cn": "^0.5.2",

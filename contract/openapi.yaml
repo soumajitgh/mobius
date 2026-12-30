@@ -218,7 +218,19 @@ paths:
       operationId: signIn
       tags: [Identity]
       summary: Sign in
-      description: Exchanges the account's credentials for an access token and a rotating refresh token.
+      description: >-
+        Exchanges the account's credentials for an access token and a rotating
+        refresh token. When the `X-Client-Platform: web` header is sent, the
+        session is recorded as a web browser device and requires an admin
+        account.
+      parameters:
+        - name: X-Client-Platform
+          in: header
+          required: false
+          description: Optional client platform identifier (e.g. `web`, `mobile-ios`, `mobile-android`).
+          schema:
+            type: string
+            maxLength: 64
       requestBody:
         required: true
         content:

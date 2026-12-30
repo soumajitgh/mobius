@@ -3,7 +3,6 @@ export {
   getAccount,
   getOnboardingStatus,
   logoutSession,
-  RecoveryError,
   resetRecoveryPassword,
   signInWithPassword,
   verifyRecoveryToken,
@@ -50,6 +49,9 @@ export type {
   InstanceStatus,
   LoginInput,
   ProblemDetails,
+  RecoveryResetInput,
+  RecoveryTicket,
+  RecoveryVerifyInput,
   SetupInput,
   TokenPair,
 } from "./types";

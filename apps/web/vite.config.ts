@@ -30,10 +30,6 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           ws: true,
         },
-        "/web/forgot-password": {
-          target: proxyTarget,
-          changeOrigin: false,
-        },
       },
     },
   };

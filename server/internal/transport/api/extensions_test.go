@@ -346,3 +346,47 @@ func TestHarnessRoutes(t *testing.T) {
 		t.Fatalf("expected reverted version 1.1.0, got %s", mgr.statuses[session.HarnessCodex].Version)
 	}
 }
+
+func TestSignInWebPlatformHeaderClassifiesWebDevice(t *testing.T) {
+	f := newProjectFixture(t)
+
+	body, err := json.Marshal(map[string]string{
+		"email":    "admin@example.org",
+		"password": "correct horse battery staple",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "http://localhost:8080/api/v1/auth/signin", bytes.NewReader(body))
+	req.RemoteAddr = "127.0.0.1:43210"
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Client-Platform", "web")
+	rec := httptest.NewRecorder()
+	f.router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/auth/signin got %d: %s", rec.Code, rec.Body.String())
+	}
+	var tokens api.TokenPair
+	if err := json.NewDecoder(rec.Body).Decode(&tokens); err != nil {
+		t.Fatal(err)
+	}
+
+	listRec := doAuthedJSON(t, f.router, http.MethodGet, "/api/v1/devices?filter=web", tokens.AccessToken, nil)
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/devices?filter=web got %d: %s", listRec.Code, listRec.Body.String())
+	}
+	var listed api.DeviceList
+	if err := json.NewDecoder(listRec.Body).Decode(&listed); err != nil {
+		t.Fatal(err)
+	}
+	var foundCurrent bool
+	for _, dev := range listed.Devices {
+		if dev.Current && dev.Kind == api.DeviceKindWeb {
+			foundCurrent = true
+			break
+		}
+	}
+	if !foundCurrent {
+		t.Fatalf("expected current session to be classified as web device, got %+v", listed.Devices)
+	}
+}

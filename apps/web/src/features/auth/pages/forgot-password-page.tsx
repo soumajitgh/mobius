@@ -5,7 +5,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { RecoveryError } from "../api";
+import { isApiError } from "@/lib/api-client";
 import { useAuthStore } from "../auth-store";
 import { IdentityLayout } from "../components/identity-layout";
 import { PasswordField } from "../components/password-field";
@@ -31,7 +31,7 @@ function isSecureOrLocalConnection(): boolean {
 export function ForgotPasswordPage() {
   const navigate = useNavigate();
   const [secureAllowed, setSecureAllowed] = useState(isSecureOrLocalConnection);
-  const [verified, setVerified] = useState(false);
+  const [recoveryToken, setRecoveryToken] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   const verifyToken = useVerifyRecoveryTokenMutation();
@@ -55,43 +55,77 @@ export function ForgotPasswordPage() {
   const onVerifySubmit = tokenForm.handleSubmit(async (values) => {
     setFormError(null);
     try {
-      await verifyToken.mutateAsync(values.secret_token);
+      const ticket = await verifyToken.mutateAsync(values.secret_token);
       tokenForm.reset();
-      setVerified(true);
+      setRecoveryToken(ticket.recovery_token);
     } catch (error) {
-      if (error instanceof RecoveryError) {
-        if (error.status === 403) {
+      if (isApiError(error)) {
+        if (error.status === 403 || error.code === "https_required") {
           setSecureAllowed(false);
           return;
         }
-        setFormError(error.message);
-        return;
+        if (error.status === 401 || error.code === "invalid_credentials") {
+          setFormError("Token not accepted. Check the value on your server.");
+          return;
+        }
+        if (error.isRateLimited) {
+          setFormError(error.message);
+          return;
+        }
       }
       setFormError("Could not verify the server token. Try again.");
     }
   });
 
   const onResetSubmit = resetForm.handleSubmit(async (values) => {
+    if (!recoveryToken) {
+      setFormError("Verify your server token again to continue.");
+      return;
+    }
     setFormError(null);
     try {
       await resetPassword.mutateAsync({
+        recovery_token: recoveryToken,
         password: values.password,
-        confirmation: values.password_confirmation,
+        password_confirmation: values.password_confirmation,
       });
       useAuthStore.getState().clearSession();
       toast.success("Password updated. Sign in with your new password.");
       await navigate({ to: "/signin", replace: true });
     } catch (error) {
-      if (error instanceof RecoveryError) {
-        if (error.status === 403) {
+      if (isApiError(error)) {
+        if (error.status === 403 || error.code === "https_required") {
           setSecureAllowed(false);
           return;
         }
-        if (error.status === 401) {
-          setVerified(false);
+        if (error.status === 401 || error.code === "invalid_credentials") {
+          setRecoveryToken(null);
+          setFormError("Verify your server token again to continue.");
+          return;
         }
-        setFormError(error.message);
-        return;
+        if (error.fields) {
+          for (const [field, reason] of Object.entries(error.fields)) {
+            if (field === "password" || field === "password_confirmation") {
+              resetForm.setError(field, {
+                message: `Invalid value (${reason})`,
+              });
+            }
+          }
+          setFormError(
+            "Enter 8 to 128 characters and make sure both passwords match.",
+          );
+          return;
+        }
+        if (error.status === 400) {
+          setFormError(
+            "Enter 8 to 128 characters and make sure both passwords match.",
+          );
+          return;
+        }
+        if (error.isRateLimited) {
+          setFormError(error.message);
+          return;
+        }
       }
       setFormError("Could not reset your password. Try again.");
     }
@@ -120,7 +154,7 @@ export function ForgotPasswordPage() {
 
   return (
     <IdentityLayout>
-      {verified ? (
+      {recoveryToken ? (
         <form
           className="grid gap-5"
           onSubmit={onResetSubmit}
