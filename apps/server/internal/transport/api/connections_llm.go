@@ -51,6 +51,9 @@ func findLLMCatalogEntry(id string) (llmCatalogEntry, bool) {
 	return llmCatalogEntry{}, false
 }
 
+// signInReturnPath is the dashboard page that closes a finished sign-in tab.
+const signInReturnPath = "/signin/return"
+
 var errAPIAuthSessionBusy = errors.New("too many auth sessions pending")
 
 type llmAuthSessionRecord struct {
@@ -481,6 +484,13 @@ func (h llmConnectionHandlers) startAuthSession(w http.ResponseWriter, r *http.R
 		}
 	}
 
+	// Browsers always send the dashboard's origin with this request, so ChatGPT's
+	// tab can end on the dashboard. Other clients get a plain message instead.
+	var returnURL string
+	if origin := r.Header.Get("Origin"); origin != "" {
+		returnURL = origin + signInReturnPath
+	}
+
 	var checkSession func(context.Context) error
 	if h.identity != nil {
 		checkSession = func(ctx context.Context) error { return h.identity.CheckSession(ctx, p) }
@@ -514,6 +524,7 @@ func (h llmConnectionHandlers) startAuthSession(w http.ResponseWriter, r *http.R
 			ID:         connectionID,
 			Name:       name,
 			BeforeSave: checkSession,
+			ReturnURL:  returnURL,
 			Open: func(ctx context.Context, address string) error {
 				if !validOpenAIAuthorizeURL(address) {
 					return llm.ErrProviderUnavailable

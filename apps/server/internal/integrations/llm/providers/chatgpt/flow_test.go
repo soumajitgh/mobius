@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -258,6 +259,30 @@ func requestCallback(t *testing.T, ctx context.Context, address string, query ur
 	defer res.Body.Close()
 	if res.StatusCode != want {
 		t.Fatalf("callback returned %d, want %d", res.StatusCode, want)
+	}
+}
+
+func TestCallbackReturnsToMobius(t *testing.T) {
+	const host, returnURL = "127.0.0.1:1234", "http://localhost:8080/web/signin/return/example"
+	for query, denied := range map[string]bool{
+		"state=good&code=test-code": false, "state=good&error=access_denied": true,
+	} {
+		completed := make(chan authorization, 1)
+		handler := callbackHandler(host, "good", "oaiapp_test", returnURL, completed)
+		get := func(query string) *httptest.ResponseRecorder {
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://"+host+callbackPath+"?"+query, nil))
+			return w
+		}
+		if w := get("state=bad&code=test-code"); w.Code != 400 || w.Header().Get("Location") != "" {
+			t.Fatal("redirected a callback with a wrong state", w.Code)
+		}
+		if w := get(query); w.Code != 303 || w.Header().Get("Location") != returnURL {
+			t.Fatal("callback did not return to Mobius", w.Code)
+		}
+		if result := <-completed; (result.err != nil) != denied {
+			t.Fatal("unexpected authorization result", result.err)
+		}
 	}
 }
 

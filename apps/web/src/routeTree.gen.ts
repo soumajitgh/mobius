@@ -18,6 +18,7 @@ import { Route as AuthSigninRouteImport } from './routes/_auth/signin'
 import { Route as ProtectedIndexRouteImport } from './routes/_protected/index'
 import { Route as ProtectedDevicesRouteImport } from './routes/_protected/devices'
 import { Route as ProtectedMonitoringRouteImport } from './routes/_protected/monitoring'
+import { Route as AuthSigninReturnRouteImport } from './routes/_auth/signin_.return'
 import { Route as OnboardingOnboardingGitRouteImport } from './routes/_onboarding/onboarding.git'
 import { Route as OnboardingOnboardingLlmRouteImport } from './routes/_onboarding/onboarding.llm'
 import { Route as ProtectedProjectsIndexRouteImport } from './routes/_protected/projects/index'
@@ -69,6 +70,11 @@ const ProtectedMonitoringRoute = ProtectedMonitoringRouteImport.update({
   path: '/monitoring',
   getParentRoute: () => ProtectedRoute,
 } as any)
+const AuthSigninReturnRoute = AuthSigninReturnRouteImport.update({
+  id: '/signin_/return',
+  path: '/signin/return',
+  getParentRoute: () => AuthRoute,
+} as any)
 const OnboardingOnboardingGitRoute = OnboardingOnboardingGitRouteImport.update({
   id: '/onboarding/git',
   path: '/onboarding/git',
@@ -119,6 +125,7 @@ export interface FileRoutesByFullPath {
   '/signin': typeof AuthSigninRoute
   '/devices': typeof ProtectedDevicesRoute
   '/monitoring': typeof ProtectedMonitoringRoute
+  '/signin/return': typeof AuthSigninReturnRoute
   '/onboarding/git': typeof OnboardingOnboardingGitRoute
   '/onboarding/llm': typeof OnboardingOnboardingLlmRoute
   '/sessions/$sessionId': typeof ProtectedSessionsSessionIdRoute
@@ -135,6 +142,7 @@ export interface FileRoutesByTo {
   '/signin': typeof AuthSigninRoute
   '/devices': typeof ProtectedDevicesRoute
   '/monitoring': typeof ProtectedMonitoringRoute
+  '/signin/return': typeof AuthSigninReturnRoute
   '/onboarding/git': typeof OnboardingOnboardingGitRoute
   '/onboarding/llm': typeof OnboardingOnboardingLlmRoute
   '/sessions/$sessionId': typeof ProtectedSessionsSessionIdRoute
@@ -155,6 +163,7 @@ export interface FileRoutesById {
   '/_protected/devices': typeof ProtectedDevicesRoute
   '/_protected/monitoring': typeof ProtectedMonitoringRoute
   '/_protected/': typeof ProtectedIndexRoute
+  '/_auth/signin_/return': typeof AuthSigninReturnRoute
   '/_onboarding/onboarding/git': typeof OnboardingOnboardingGitRoute
   '/_onboarding/onboarding/llm': typeof OnboardingOnboardingLlmRoute
   '/_protected/sessions/$sessionId': typeof ProtectedSessionsSessionIdRoute
@@ -173,6 +182,7 @@ export interface FileRouteTypes {
     | '/signin'
     | '/devices'
     | '/monitoring'
+    | '/signin/return'
     | '/onboarding/git'
     | '/onboarding/llm'
     | '/sessions/$sessionId'
@@ -189,6 +199,7 @@ export interface FileRouteTypes {
     | '/signin'
     | '/devices'
     | '/monitoring'
+    | '/signin/return'
     | '/onboarding/git'
     | '/onboarding/llm'
     | '/sessions/$sessionId'
@@ -208,6 +219,7 @@ export interface FileRouteTypes {
     | '/_protected/devices'
     | '/_protected/monitoring'
     | '/_protected/'
+    | '/_auth/signin_/return'
     | '/_onboarding/onboarding/git'
     | '/_onboarding/onboarding/llm'
     | '/_protected/sessions/$sessionId'
@@ -289,6 +301,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectedMonitoringRouteImport
       parentRoute: typeof ProtectedRoute
     }
+    '/_auth/signin_/return': {
+      id: '/_auth/signin_/return'
+      path: '/signin/return'
+      fullPath: '/signin/return'
+      preLoaderRoute: typeof AuthSigninReturnRouteImport
+      parentRoute: typeof AuthRoute
+    }
     '/_onboarding/onboarding/git': {
       id: '/_onboarding/onboarding/git'
       path: '/onboarding/git'
@@ -352,12 +371,14 @@ interface AuthRouteChildren {
   AuthForgotPasswordRoute: typeof AuthForgotPasswordRoute
   AuthOnboardingRoute: typeof AuthOnboardingRoute
   AuthSigninRoute: typeof AuthSigninRoute
+  AuthSigninReturnRoute: typeof AuthSigninReturnRoute
 }
 
 const AuthRouteChildren: AuthRouteChildren = {
   AuthForgotPasswordRoute: AuthForgotPasswordRoute,
   AuthOnboardingRoute: AuthOnboardingRoute,
   AuthSigninRoute: AuthSigninRoute,
+  AuthSigninReturnRoute: AuthSigninReturnRoute,
 }
 
 const AuthRouteWithChildren = AuthRoute._addFileChildren(AuthRouteChildren)

@@ -30,7 +30,7 @@ type authorization struct {
 	err      error
 }
 
-func (c *Client) SignIn(ctx context.Context, hostID string, previous *llm.OAuthTokens, open llm.BrowserOpener) (llm.OAuthTokens, error) {
+func (c *Client) SignIn(ctx context.Context, hostID string, previous *llm.OAuthTokens, open llm.BrowserOpener, returnURL string) (llm.OAuthTokens, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	clientID := dynamicClient
@@ -38,7 +38,7 @@ func (c *Client) SignIn(ctx context.Context, hostID string, previous *llm.OAuthT
 		clientID = previous.ClientID
 	}
 	for attempt := range 2 {
-		next, issuedClientID, err := c.authorize(ctx, hostID, clientID, open)
+		next, issuedClientID, err := c.authorize(ctx, hostID, clientID, open, returnURL)
 		if err == nil {
 			if previous != nil && (next.Subject != previous.Subject || next.ClientID != previous.ClientID) {
 				return llm.OAuthTokens{}, llm.ErrConnectionConflict
@@ -54,7 +54,7 @@ func (c *Client) SignIn(ctx context.Context, hostID string, previous *llm.OAuthT
 	return llm.OAuthTokens{}, llm.ErrChatGPTSignInRequired
 }
 
-func (c *Client) authorize(ctx context.Context, hostID, clientID string, open llm.BrowserOpener) (llm.OAuthTokens, string, error) {
+func (c *Client) authorize(ctx context.Context, hostID, clientID string, open llm.BrowserOpener, returnURL string) (llm.OAuthTokens, string, error) {
 	var lc net.ListenConfig
 	listener, err := lc.Listen(ctx, "tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -82,7 +82,7 @@ func (c *Client) authorize(ctx context.Context, hostID, clientID string, open ll
 	}
 	callback := make(chan authorization, 1)
 	server := &http.Server{
-		Handler:           callbackHandler(host, state, clientID, callback),
+		Handler:           callbackHandler(host, state, clientID, returnURL, callback),
 		ReadHeaderTimeout: 3 * time.Second,
 		WriteTimeout:      3 * time.Second,
 		MaxHeaderBytes:    16 << 10,
@@ -107,7 +107,7 @@ func (c *Client) authorize(ctx context.Context, hostID, clientID string, open ll
 	}
 }
 
-func callbackHandler(host, state, requestedClient string, completed chan<- authorization) http.Handler {
+func callbackHandler(host, state, requestedClient, returnURL string, completed chan<- authorization) http.Handler {
 	var consumed atomic.Bool
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -127,7 +127,9 @@ func callbackHandler(host, state, requestedClient string, completed chan<- autho
 			return
 		}
 		result := readAuthorization(query, requestedClient)
-		if result.err != nil {
+		if returnURL != "" {
+			http.Redirect(w, r, returnURL, http.StatusSeeOther)
+		} else if result.err != nil {
 			http.Error(w, "ChatGPT authorization did not complete. Return to Mobius.", http.StatusBadRequest)
 		} else {
 			io.WriteString(w, "Authorization received. Return to Mobius to see the result.")

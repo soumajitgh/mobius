@@ -35,6 +35,10 @@ export function LLMOAuthFlow({
   const [code, setCode] = useState("");
   const [codeError, setCodeError] = useState<string | null>(null);
   const completedRef = useRef(false);
+  /** The provider page the browser was sent to, which moves on to step two. */
+  const [openedURL, setOpenedURL] = useState<string | null>(null);
+  /** The blank tab that waits for the provider's page. */
+  const waitingTabRef = useRef<Window | null>(null);
 
   const startMutation = useStartLLMAuthSessionMutation();
   const submitCodeMutation = useSubmitLLMAuthCodeMutation();
@@ -44,8 +48,30 @@ export function LLMOAuthFlow({
     llmAuthSessionQueryOptions(provider.id, session?.id ?? null),
   );
   const current = pollQuery.data ?? session;
+  const signInLabel = provider.sign_in_label || provider.name;
+  const authorizeURL = current?.authorize_url;
+  const ended =
+    current?.status === "succeeded" ||
+    current?.status === "failed" ||
+    current?.status === "cancelled";
+
+  function closeWaitingTab() {
+    waitingTabRef.current?.close();
+    waitingTabRef.current = null;
+  }
 
   async function beginSignIn() {
+    // Browsers only allow a new tab during the click, before the link is ready.
+    // If this one is blocked, the next step has a button that opens the page.
+    closeWaitingTab();
+    const tab = window.open("", "_blank");
+    if (tab) {
+      tab.opener = null;
+      tab.document.title = `${signInLabel} sign-in`;
+      tab.document.body.textContent = `Preparing ${signInLabel} sign-in…`;
+      waitingTabRef.current = tab;
+    }
+    setOpenedURL(null);
     setStartError(null);
     setCode("");
     setCodeError(null);
@@ -60,6 +86,7 @@ export function LLMOAuthFlow({
       });
       setSession(started);
     } catch (err) {
+      closeWaitingTab();
       if (isApiError(err)) {
         setStartError(err.title || err.message);
       } else {
@@ -77,12 +104,29 @@ export function LLMOAuthFlow({
     }
   }, [current?.status, onSuccess, qc]);
 
+  useEffect(() => {
+    const tab = waitingTabRef.current;
+    if (!tab) return;
+    if (ended) {
+      tab.close();
+      waitingTabRef.current = null;
+    } else if (authorizeURL) {
+      waitingTabRef.current = null;
+      if (!tab.closed) {
+        tab.location.replace(authorizeURL);
+        setOpenedURL(authorizeURL);
+      }
+    }
+  }, [authorizeURL, ended]);
+
+  useEffect(() => () => waitingTabRef.current?.close(), []);
+
   async function handleSubmitCode(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!current) return;
     const trimmed = code.trim();
     if (!trimmed) {
-      setCodeError("Paste the authorization code or callback URL.");
+      setCodeError("Paste the sign-in code.");
       return;
     }
     setCodeError(null);
@@ -104,6 +148,7 @@ export function LLMOAuthFlow({
   }
 
   async function handleCancel() {
+    closeWaitingTab();
     if (
       current &&
       (current.status === "pending" ||
@@ -122,8 +167,6 @@ export function LLMOAuthFlow({
     setSession(null);
     onCancel?.();
   }
-
-  const signInLabel = provider.sign_in_label || provider.name;
 
   if (!current) {
     return (
@@ -160,7 +203,7 @@ export function LLMOAuthFlow({
                 Starting sign-in…
               </>
             ) : (
-              `Sign in with ${signInLabel}`
+              `Continue with ${signInLabel}`
             )}
           </Button>
         </div>
@@ -191,50 +234,59 @@ export function LLMOAuthFlow({
     );
   }
 
+  const reopenLink = (
+    <a
+      href={authorizeURL}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="underline underline-offset-4 hover:text-foreground"
+    >
+      Open it again
+    </a>
+  );
+
   return (
     <div className="grid gap-4">
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2
-          className="size-4 shrink-0 animate-spin text-primary"
-          aria-hidden="true"
-        />
-        <span>
-          {current.code_submitted
-            ? `Finishing ${signInLabel} sign-in…`
-            : current.authorize_url
-              ? `Waiting for ${signInLabel} sign-in…`
+      {!authorizeURL || current.code_submitted ? (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2
+            className="size-4 shrink-0 animate-spin text-primary"
+            aria-hidden="true"
+          />
+          <span role="status">
+            {current.code_submitted
+              ? `Verifying your ${signInLabel} sign-in…`
               : `Preparing ${signInLabel} sign-in…`}
-        </span>
-      </div>
-
-      {current.authorize_url ? (
+          </span>
+        </div>
+      ) : openedURL !== authorizeURL ? (
         <Button asChild className="w-full">
           <a
-            href={current.authorize_url}
+            href={authorizeURL}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={() => setOpenedURL(authorizeURL)}
           >
-            Continue to {signInLabel}
+            Continue with {signInLabel}
             <ExternalLink className="size-4" aria-hidden="true" />
           </a>
         </Button>
-      ) : null}
-
-      {current.wants_code && !current.code_submitted ? (
-        <form
-          className="grid gap-3 rounded-xl border border-border bg-background p-4"
-          onSubmit={(e) => void handleSubmitCode(e)}
-        >
+      ) : current.wants_code ? (
+        <form className="grid gap-3" onSubmit={(e) => void handleSubmitCode(e)}>
           <div className="grid gap-1.5">
-            <Label htmlFor="oauth-code">Authorization code</Label>
+            <Label htmlFor="oauth-code">Sign-in code</Label>
             <Input
               id="oauth-code"
               type="text"
+              className="font-mono"
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              placeholder="Paste the code or callback URL"
+              maxLength={4096}
               autoComplete="off"
+              autoCapitalize="off"
               spellCheck={false}
+              autoFocus
+              aria-describedby="oauth-code-help"
               aria-invalid={Boolean(codeError)}
               disabled={submitCodeMutation.isPending}
             />
@@ -244,16 +296,22 @@ export function LLMOAuthFlow({
               </span>
             ) : null}
           </div>
-          <Button
-            type="submit"
-            size="sm"
-            variant="secondary"
-            disabled={submitCodeMutation.isPending}
-          >
-            {submitCodeMutation.isPending ? "Submitting…" : "Submit code"}
+          <p className="text-sm text-muted-foreground">
+            <span id="oauth-code-help">
+              Sign in on the new tab, then paste the code it shows.
+            </span>{" "}
+            {reopenLink}
+          </p>
+          <Button type="submit" disabled={submitCodeMutation.isPending}>
+            {submitCodeMutation.isPending ? "Verifying…" : "Verify and connect"}
           </Button>
         </form>
-      ) : null}
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          <span role="status">Finish in the new tab, then return here.</span>{" "}
+          {reopenLink}
+        </p>
+      )}
 
       <div className="flex justify-end">
         <Button
