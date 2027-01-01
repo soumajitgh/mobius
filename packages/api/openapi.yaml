@@ -5,9 +5,9 @@ info:
   description: |-
     The Mobius API is the versioned REST and WebSocket interface of a Mobius server. The Mobius mobile app and other clients use it to sign in, manage account preferences and LLM provider credentials, run coding sessions, queue follow-up tasks, follow system events live, and watch host and sandbox resource usage.
 
-    Every Mobius installation hosts its own API, so the base URL is the origin of your server, such as `http://192.168.1.10:8080` on a trusted network or `https://mobius.example.com` behind a TLS proxy. Paths under `/api/v1` are stable within major version 1.
+    Every Mobius installation hosts its own API, so the base URL is the origin of your server, such as `http://192.168.1.10:8080` on a trusted network or `https://mobius.example.com` behind a TLS proxy.
 
-    Requests and responses use JSON. Errors use RFC 9457 Problem Details with a machine-readable `code`. Authenticated operations take a short-lived access token in an `Authorization: Bearer` header.
+    Successful JSON responses wrap the result in `data`. Errors use RFC 9457 Problem Details with a machine-readable `code`. Authenticated operations take a short-lived access token in an `Authorization: Bearer` header.
   title: Mobius API
   version: 0.1.0
 servers:
@@ -52,7 +52,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Account'
+                $ref: '#/components/schemas/EnvelopeAccount'
           description: The signed-in account.
         default:
           $ref: '#/components/responses/Problem'
@@ -75,7 +75,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Account'
+                $ref: '#/components/schemas/EnvelopeAccount'
           description: Updated account.
         "400":
           $ref: '#/components/responses/Problem'
@@ -95,7 +95,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/OnboardingState'
+                $ref: '#/components/schemas/EnvelopeOnboardingState'
           description: Full onboarding state and provider catalogs.
         default:
           $ref: '#/components/responses/Problem'
@@ -113,7 +113,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/OnboardingState'
+                $ref: '#/components/schemas/EnvelopeOnboardingState'
           description: Updated onboarding state.
         default:
           $ref: '#/components/responses/Problem'
@@ -131,7 +131,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AccountPreferences'
+                $ref: '#/components/schemas/EnvelopeAccountPreferences'
           description: Current account preferences.
         default:
           $ref: '#/components/responses/Problem'
@@ -154,7 +154,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AccountPreferences'
+                $ref: '#/components/schemas/EnvelopeAccountPreferences'
           description: Updated account preferences.
         "400":
           $ref: '#/components/responses/Problem'
@@ -178,7 +178,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AgentCredentialList'
+                $ref: '#/components/schemas/EnvelopeAgentCredentialList'
           description: Provider connection metadata.
         default:
           $ref: '#/components/responses/Problem'
@@ -235,7 +235,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AgentCredential'
+                $ref: '#/components/schemas/EnvelopeAgentCredential'
           description: Saved provider connection metadata.
         "400":
           $ref: '#/components/responses/Problem'
@@ -274,7 +274,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TokenPair'
+                $ref: '#/components/schemas/EnvelopeTokenPair'
           description: Token pair for the signed-in session.
         "400":
           $ref: '#/components/responses/Problem'
@@ -315,7 +315,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PairingCodeResponse'
+                $ref: '#/components/schemas/EnvelopePairingCodeResponse'
           description: Active pairing code and deep-link URI.
         default:
           $ref: '#/components/responses/Problem'
@@ -339,7 +339,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TokenPair'
+                $ref: '#/components/schemas/EnvelopeTokenPair'
           description: Token pair for the paired device session.
         "400":
           $ref: '#/components/responses/Problem'
@@ -413,7 +413,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/RecoveryTicket'
+                $ref: '#/components/schemas/EnvelopeRecoveryTicket'
           description: Recovery token issued.
         "400":
           $ref: '#/components/responses/Problem'
@@ -441,7 +441,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TokenPair'
+                $ref: '#/components/schemas/EnvelopeTokenPair'
           description: Rotated token pair.
         "400":
           $ref: '#/components/responses/Problem'
@@ -472,7 +472,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DeviceList'
+                $ref: '#/components/schemas/EnvelopeDeviceList'
           description: Connected device sessions.
         "400":
           $ref: '#/components/responses/Problem'
@@ -529,7 +529,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Device'
+                $ref: '#/components/schemas/EnvelopeDevice'
           description: Updated device session.
         "400":
           $ref: '#/components/responses/Problem'
@@ -573,7 +573,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/InstanceStatus'
+                $ref: '#/components/schemas/EnvelopeInstanceStatus'
           description: Initialization state of the installation.
         default:
           $ref: '#/components/responses/Problem'
@@ -594,7 +594,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Account'
+                $ref: '#/components/schemas/EnvelopeAccount'
           description: Account created.
         "400":
           $ref: '#/components/responses/Problem'
@@ -614,7 +614,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/GitConnectionList'
+                $ref: '#/components/schemas/EnvelopeGitConnectionList'
           description: Git provider catalog and connections.
         default:
           $ref: '#/components/responses/Problem'
@@ -671,7 +671,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/GitConnection'
+                $ref: '#/components/schemas/EnvelopeGitConnection'
           description: Updated Git connection.
         "400":
           $ref: '#/components/responses/Problem'
@@ -708,7 +708,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/GitConnection'
+                $ref: '#/components/schemas/EnvelopeGitConnection'
           description: Saved Git connection.
         "400":
           $ref: '#/components/responses/Problem'
@@ -736,7 +736,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/LLMConnectionList'
+                $ref: '#/components/schemas/EnvelopeLLMConnectionList'
           description: LLM provider catalog and connections.
         default:
           $ref: '#/components/responses/Problem'
@@ -768,7 +768,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/LLMConnection'
+                $ref: '#/components/schemas/EnvelopeLLMConnection'
           description: LLM connection created.
         "400":
           $ref: '#/components/responses/Problem'
@@ -847,7 +847,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/LLMConnection'
+                $ref: '#/components/schemas/EnvelopeLLMConnection'
           description: LLM connection updated.
         "400":
           $ref: '#/components/responses/Problem'
@@ -920,7 +920,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/LLMAuthSession'
+                $ref: '#/components/schemas/EnvelopeLLMAuthSession'
           description: Subscription auth session started.
         "400":
           $ref: '#/components/responses/Problem'
@@ -989,7 +989,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/LLMAuthSession'
+                $ref: '#/components/schemas/EnvelopeLLMAuthSession'
           description: Current auth session state.
         "404":
           $ref: '#/components/responses/Problem'
@@ -1029,7 +1029,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/LLMAuthSession'
+                $ref: '#/components/schemas/EnvelopeLLMAuthSession'
           description: Updated auth session state.
         "400":
           $ref: '#/components/responses/Problem'
@@ -1053,7 +1053,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/GitSourceList'
+                $ref: '#/components/schemas/EnvelopeGitSourceList'
           description: Browsable Git providers.
         default:
           $ref: '#/components/responses/Problem'
@@ -1094,7 +1094,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/GitRepositoryList'
+                $ref: '#/components/schemas/EnvelopeGitRepositoryList'
           description: Matching repositories.
         "400":
           $ref: '#/components/responses/Problem'
@@ -1120,7 +1120,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HarnessList'
+                $ref: '#/components/schemas/EnvelopeHarnessList'
           description: Harness version statuses.
         default:
           $ref: '#/components/responses/Problem'
@@ -1151,7 +1151,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HarnessStatus'
+                $ref: '#/components/schemas/EnvelopeHarnessStatus'
           description: Updated harness status.
         "400":
           $ref: '#/components/responses/Problem'
@@ -1180,7 +1180,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HarnessStatus'
+                $ref: '#/components/schemas/EnvelopeHarnessStatus'
           description: Updated harness status.
         "404":
           $ref: '#/components/responses/Problem'
@@ -1209,7 +1209,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HarnessStatus'
+                $ref: '#/components/schemas/EnvelopeHarnessStatus'
           description: Harness update started.
         "404":
           $ref: '#/components/responses/Problem'
@@ -1231,7 +1231,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/LLMProfileList'
+                $ref: '#/components/schemas/EnvelopeLLMProfileList'
           description: Usable LLM profiles.
         default:
           $ref: '#/components/responses/Problem'
@@ -1263,7 +1263,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/LLMProfile'
+                $ref: '#/components/schemas/EnvelopeLLMProfile'
           description: Updated LLM profile.
         "400":
           $ref: '#/components/responses/Problem'
@@ -1305,7 +1305,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MonitoringSeries'
+                $ref: '#/components/schemas/EnvelopeMonitoringSeries'
           description: Aligned time-series metrics.
         "400":
           $ref: '#/components/responses/Problem'
@@ -1327,7 +1327,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MonitoringSummary'
+                $ref: '#/components/schemas/EnvelopeMonitoringSummary'
           description: Latest monitoring snapshot.
           headers:
             ETag:
@@ -1369,7 +1369,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProjectList'
+                $ref: '#/components/schemas/EnvelopeProjectList'
           description: A page of active projects.
         "400":
           $ref: '#/components/responses/Problem'
@@ -1394,7 +1394,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Project'
+                $ref: '#/components/schemas/EnvelopeProject'
           description: Project created.
           headers:
             Location:
@@ -1450,7 +1450,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Project'
+                $ref: '#/components/schemas/EnvelopeProject'
           description: The project.
         "404":
           $ref: '#/components/responses/Problem'
@@ -1483,7 +1483,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Project'
+                $ref: '#/components/schemas/EnvelopeProject'
           description: The updated project.
         "400":
           $ref: '#/components/responses/Problem'
@@ -1505,7 +1505,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SandboxImageList'
+                $ref: '#/components/schemas/EnvelopeSandboxImageList'
           description: Configured sandbox images.
         default:
           $ref: '#/components/responses/Problem'
@@ -1579,7 +1579,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SessionList'
+                $ref: '#/components/schemas/EnvelopeSessionList'
           description: A page of sessions.
         "400":
           $ref: '#/components/responses/Problem'
@@ -1606,7 +1606,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Session'
+                $ref: '#/components/schemas/EnvelopeSession'
           description: The newly created session.
           headers:
             Location:
@@ -1666,7 +1666,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Session'
+                $ref: '#/components/schemas/EnvelopeSession'
           description: The session.
         "404":
           $ref: '#/components/responses/Problem'
@@ -1699,7 +1699,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Session'
+                $ref: '#/components/schemas/EnvelopeSession'
           description: The updated session.
         "400":
           $ref: '#/components/responses/Problem'
@@ -1743,7 +1743,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SessionAttachment'
+                $ref: '#/components/schemas/EnvelopeSessionAttachment'
           description: Image attachment stored.
         "400":
           $ref: '#/components/responses/Problem'
@@ -1863,7 +1863,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SessionChanges'
+                $ref: '#/components/schemas/EnvelopeSessionChanges'
           description: Workspace changes.
         "400":
           $ref: '#/components/responses/Problem'
@@ -1895,7 +1895,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SessionCommandList'
+                $ref: '#/components/schemas/EnvelopeSessionCommandList'
           description: Available ACP slash commands for the session.
         "404":
           $ref: '#/components/responses/Problem'
@@ -1923,7 +1923,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SessionEditorLaunch'
+                $ref: '#/components/schemas/EnvelopeSessionEditorLaunch'
           description: Web editor launch URL.
         "404":
           $ref: '#/components/responses/Problem'
@@ -1971,7 +1971,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SessionEventPage'
+                $ref: '#/components/schemas/EnvelopeSessionEventPage'
           description: Transcript event page.
         "400":
           $ref: '#/components/responses/Problem'
@@ -2001,7 +2001,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SessionFileList'
+                $ref: '#/components/schemas/EnvelopeSessionFileList'
           description: Bounded listing of session workspace files.
         "404":
           $ref: '#/components/responses/Problem'
@@ -2078,7 +2078,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SessionMetrics'
+                $ref: '#/components/schemas/EnvelopeSessionMetrics'
           description: Session sandbox metrics.
         "400":
           $ref: '#/components/responses/Problem'
@@ -2150,7 +2150,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SessionPullRequestView'
+                $ref: '#/components/schemas/EnvelopeSessionPullRequestView'
           description: Pull request state and Git history.
         "404":
           $ref: '#/components/responses/Problem'
@@ -2213,7 +2213,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SessionPRDraft'
+                $ref: '#/components/schemas/EnvelopeSessionPRDraft'
           description: Generated pull request draft.
         "404":
           $ref: '#/components/responses/Problem'
@@ -2243,7 +2243,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SessionPullRequestSync'
+                $ref: '#/components/schemas/EnvelopeSessionPullRequestSync'
           description: Synced pull request metadata (or null if none exists).
         "404":
           $ref: '#/components/responses/Problem'
@@ -2308,7 +2308,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Session'
+                $ref: '#/components/schemas/EnvelopeSession'
           description: Session start initiated.
         "404":
           $ref: '#/components/responses/Problem'
@@ -2354,7 +2354,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/EventPage'
+                $ref: '#/components/schemas/EnvelopeEventPage'
           description: Replay page in ascending sequence.
         "400":
           $ref: '#/components/responses/Problem'
@@ -2374,7 +2374,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SystemStatus'
+                $ref: '#/components/schemas/EnvelopeSystemStatus'
           description: Current process status, including readiness.
         default:
           $ref: '#/components/responses/Problem'
@@ -2390,7 +2390,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TaskBoard'
+                $ref: '#/components/schemas/EnvelopeTaskBoard'
           description: Task board and queue capacity.
         default:
           $ref: '#/components/responses/Problem'
@@ -2413,7 +2413,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AgentTask'
+                $ref: '#/components/schemas/EnvelopeAgentTask'
           description: Follow-up task accepted.
         "400":
           $ref: '#/components/responses/Problem'
@@ -2463,7 +2463,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Health'
+                $ref: '#/components/schemas/EnvelopeHealth'
           description: The HTTP server is alive.
         default:
           $ref: '#/components/responses/Problem'
@@ -2479,7 +2479,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SystemStatus'
+                $ref: '#/components/schemas/EnvelopeSystemStatus'
           description: Initialization has completed.
         "503":
           $ref: '#/components/responses/Problem'
@@ -2495,7 +2495,7 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
-      description: Request error. Codes include invalid_input, invalid_cursor, invalid_credentials, forbidden, https_required, origin_forbidden, onboarding_required, already_initialized, not_found, method_not_allowed, rate_limited, stream_reset, stream_unavailable, not_ready, unavailable, internal_error, profile_required, session_busy, session_not_ready, permission_already_resolved, task_queue_full, message_too_large, attachment_too_large, unsupported_media_type, unsupported_capability, provider_key_rejected, provider_unavailable, provider_connection_in_use, provider_connection_active, provider_connection_managed, provider_connection_conflict, git_provider_not_connected, git_token_rejected, git_provider_unavailable and metrics_unavailable.
+      description: Request error. Codes include invalid_input, invalid_cursor, invalid_credentials, forbidden, https_required, origin_forbidden, onboarding_required, already_initialized, not_found, method_not_allowed, rate_limited, request_timeout, stream_reset, stream_unavailable, not_ready, unavailable, internal_error, profile_required, session_busy, session_not_ready, permission_already_resolved, task_queue_full, message_too_large, attachment_too_large, unsupported_media_type, unsupported_capability, provider_key_rejected, provider_unavailable, provider_connection_in_use, provider_connection_active, provider_connection_managed, provider_connection_conflict, git_provider_not_connected, git_token_rejected, git_provider_unavailable and metrics_unavailable.
   schemas:
     Account:
       properties:
@@ -2877,6 +2877,314 @@ components:
         - recent
         - idle
       type: string
+    EnvelopeAccount:
+      properties:
+        data:
+          $ref: '#/components/schemas/Account'
+      required:
+        - data
+      type: object
+    EnvelopeAccountPreferences:
+      properties:
+        data:
+          $ref: '#/components/schemas/AccountPreferences'
+      required:
+        - data
+      type: object
+    EnvelopeAgentCredential:
+      properties:
+        data:
+          $ref: '#/components/schemas/AgentCredential'
+      required:
+        - data
+      type: object
+    EnvelopeAgentCredentialList:
+      properties:
+        data:
+          $ref: '#/components/schemas/AgentCredentialList'
+      required:
+        - data
+      type: object
+    EnvelopeAgentTask:
+      properties:
+        data:
+          $ref: '#/components/schemas/AgentTask'
+      required:
+        - data
+      type: object
+    EnvelopeDevice:
+      properties:
+        data:
+          $ref: '#/components/schemas/Device'
+      required:
+        - data
+      type: object
+    EnvelopeDeviceList:
+      properties:
+        data:
+          $ref: '#/components/schemas/DeviceList'
+      required:
+        - data
+      type: object
+    EnvelopeEventPage:
+      properties:
+        data:
+          $ref: '#/components/schemas/EventPage'
+      required:
+        - data
+      type: object
+    EnvelopeGitConnection:
+      properties:
+        data:
+          $ref: '#/components/schemas/GitConnection'
+      required:
+        - data
+      type: object
+    EnvelopeGitConnectionList:
+      properties:
+        data:
+          $ref: '#/components/schemas/GitConnectionList'
+      required:
+        - data
+      type: object
+    EnvelopeGitRepositoryList:
+      properties:
+        data:
+          $ref: '#/components/schemas/GitRepositoryList'
+      required:
+        - data
+      type: object
+    EnvelopeGitSourceList:
+      properties:
+        data:
+          $ref: '#/components/schemas/GitSourceList'
+      required:
+        - data
+      type: object
+    EnvelopeHarnessList:
+      properties:
+        data:
+          $ref: '#/components/schemas/HarnessList'
+      required:
+        - data
+      type: object
+    EnvelopeHarnessStatus:
+      properties:
+        data:
+          $ref: '#/components/schemas/HarnessStatus'
+      required:
+        - data
+      type: object
+    EnvelopeHealth:
+      properties:
+        data:
+          $ref: '#/components/schemas/Health'
+      required:
+        - data
+      type: object
+    EnvelopeInstanceStatus:
+      properties:
+        data:
+          $ref: '#/components/schemas/InstanceStatus'
+      required:
+        - data
+      type: object
+    EnvelopeLLMAuthSession:
+      properties:
+        data:
+          $ref: '#/components/schemas/LLMAuthSession'
+      required:
+        - data
+      type: object
+    EnvelopeLLMConnection:
+      properties:
+        data:
+          $ref: '#/components/schemas/LLMConnection'
+      required:
+        - data
+      type: object
+    EnvelopeLLMConnectionList:
+      properties:
+        data:
+          $ref: '#/components/schemas/LLMConnectionList'
+      required:
+        - data
+      type: object
+    EnvelopeLLMProfile:
+      properties:
+        data:
+          $ref: '#/components/schemas/LLMProfile'
+      required:
+        - data
+      type: object
+    EnvelopeLLMProfileList:
+      properties:
+        data:
+          $ref: '#/components/schemas/LLMProfileList'
+      required:
+        - data
+      type: object
+    EnvelopeMonitoringSeries:
+      properties:
+        data:
+          $ref: '#/components/schemas/MonitoringSeries'
+      required:
+        - data
+      type: object
+    EnvelopeMonitoringSummary:
+      properties:
+        data:
+          $ref: '#/components/schemas/MonitoringSummary'
+      required:
+        - data
+      type: object
+    EnvelopeOnboardingState:
+      properties:
+        data:
+          $ref: '#/components/schemas/OnboardingState'
+      required:
+        - data
+      type: object
+    EnvelopePairingCodeResponse:
+      properties:
+        data:
+          $ref: '#/components/schemas/PairingCodeResponse'
+      required:
+        - data
+      type: object
+    EnvelopeProject:
+      properties:
+        data:
+          $ref: '#/components/schemas/Project'
+      required:
+        - data
+      type: object
+    EnvelopeProjectList:
+      properties:
+        data:
+          $ref: '#/components/schemas/ProjectList'
+      required:
+        - data
+      type: object
+    EnvelopeRecoveryTicket:
+      properties:
+        data:
+          $ref: '#/components/schemas/RecoveryTicket'
+      required:
+        - data
+      type: object
+    EnvelopeSandboxImageList:
+      properties:
+        data:
+          $ref: '#/components/schemas/SandboxImageList'
+      required:
+        - data
+      type: object
+    EnvelopeSession:
+      properties:
+        data:
+          $ref: '#/components/schemas/Session'
+      required:
+        - data
+      type: object
+    EnvelopeSessionAttachment:
+      properties:
+        data:
+          $ref: '#/components/schemas/SessionAttachment'
+      required:
+        - data
+      type: object
+    EnvelopeSessionChanges:
+      properties:
+        data:
+          $ref: '#/components/schemas/SessionChanges'
+      required:
+        - data
+      type: object
+    EnvelopeSessionCommandList:
+      properties:
+        data:
+          $ref: '#/components/schemas/SessionCommandList'
+      required:
+        - data
+      type: object
+    EnvelopeSessionEditorLaunch:
+      properties:
+        data:
+          $ref: '#/components/schemas/SessionEditorLaunch'
+      required:
+        - data
+      type: object
+    EnvelopeSessionEventPage:
+      properties:
+        data:
+          $ref: '#/components/schemas/SessionEventPage'
+      required:
+        - data
+      type: object
+    EnvelopeSessionFileList:
+      properties:
+        data:
+          $ref: '#/components/schemas/SessionFileList'
+      required:
+        - data
+      type: object
+    EnvelopeSessionList:
+      properties:
+        data:
+          $ref: '#/components/schemas/SessionList'
+      required:
+        - data
+      type: object
+    EnvelopeSessionMetrics:
+      properties:
+        data:
+          $ref: '#/components/schemas/SessionMetrics'
+      required:
+        - data
+      type: object
+    EnvelopeSessionPRDraft:
+      properties:
+        data:
+          $ref: '#/components/schemas/SessionPRDraft'
+      required:
+        - data
+      type: object
+    EnvelopeSessionPullRequestSync:
+      properties:
+        data:
+          $ref: '#/components/schemas/SessionPullRequestSync'
+      required:
+        - data
+      type: object
+    EnvelopeSessionPullRequestView:
+      properties:
+        data:
+          $ref: '#/components/schemas/SessionPullRequestView'
+      required:
+        - data
+      type: object
+    EnvelopeSystemStatus:
+      properties:
+        data:
+          $ref: '#/components/schemas/SystemStatus'
+      required:
+        - data
+      type: object
+    EnvelopeTaskBoard:
+      properties:
+        data:
+          $ref: '#/components/schemas/TaskBoard'
+      required:
+        - data
+      type: object
+    EnvelopeTokenPair:
+      properties:
+        data:
+          $ref: '#/components/schemas/TokenPair'
+      required:
+        - data
+      type: object
     EventPage:
       properties:
         events:

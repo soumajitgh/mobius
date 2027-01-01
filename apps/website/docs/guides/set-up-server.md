@@ -75,11 +75,13 @@ curl http://127.0.0.1:8080/api/v1/system/status
 
 ```json
 {
-  "status": "ok",
-  "ready": true,
-  "version": "dev",
-  "started_at": "2026-12-30T10:00:00Z",
-  "uptime_seconds": 12
+  "data": {
+    "status": "ok",
+    "ready": true,
+    "version": "dev",
+    "started_at": "2026-12-30T10:00:00Z",
+    "uptime_seconds": 12
+  }
 }
 ```
 

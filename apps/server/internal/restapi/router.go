@@ -97,12 +97,12 @@ func newRouter(ctx context.Context, s Services) (chi.Router, *Spec) {
 	}
 
 	fast := r.With(
-		middleware.Timeout(10*time.Second),
+		apiTimeout(10*time.Second),
 		identitymw.APISecurity,
 		middleware.Compress(5, "application/json", "application/problem+json"),
 	)
 	slow := r.With(
-		middleware.Timeout(30*time.Second),
+		apiTimeout(30*time.Second),
 		identitymw.APISecurity,
 		middleware.Compress(5, "application/json", "application/problem+json"),
 	)
@@ -272,4 +272,20 @@ func logHTTPRequest(logger *zap.SugaredLogger, production bool, requestID, metho
 	}
 	logf("HTTP request request_id=%s method=%q route=%q status=%d duration=%s",
 		requestID, method, route, status, formatDuration(elapsed))
+}
+
+// apiTimeout preserves a response already sent by a handler. Only an expired
+// request with no response left to send needs the fallback problem.
+func apiTimeout(limit time.Duration) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx, cancel := context.WithTimeout(r.Context(), limit)
+			defer cancel()
+			response := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+			next.ServeHTTP(response, r.WithContext(ctx))
+			if ctx.Err() == context.DeadlineExceeded && response.Status() == 0 {
+				WriteProblem(w, http.StatusGatewayTimeout, "request_timeout")
+			}
+		})
+	}
 }

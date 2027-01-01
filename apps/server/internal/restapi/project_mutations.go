@@ -56,7 +56,7 @@ func (h projectHandlers) create(ctx context.Context, in *bodyInput[CreateProject
 	if err != nil {
 		return nil, h.fail("create project", err)
 	}
-	return &created[Project]{Location: projectsPath + "/" + p.ID, Body: projectView(*p, sessionStats{})}, nil
+	return &created[Project]{Location: projectsPath + "/" + p.ID, Body: Envelope[Project]{Data: projectView(*p, sessionStats{})}}, nil
 }
 
 type updateProjectRequest struct {

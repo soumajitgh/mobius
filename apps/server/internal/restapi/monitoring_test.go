@@ -2,7 +2,6 @@ package restapi_test
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -152,7 +151,7 @@ func TestMonitoringSummaryAndETag(t *testing.T) {
 	}
 
 	var body restapi.MonitoringSummary
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+	if err := decodeData(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode summary: %v", err)
 	}
 	if !body.Available || !body.Sampled || body.Host == nil {
@@ -228,7 +227,7 @@ func TestMonitoringSeriesDownsamplingAndValidation(t *testing.T) {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
 	var res restapi.MonitoringSeries
-	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+	if err := decodeData(rec.Body.Bytes(), &res); err != nil {
 		t.Fatalf("decode series: %v", err)
 	}
 	if len(res.Timestamps) != 20 || len(res.Host.Cpu) != 20 {

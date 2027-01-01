@@ -2,7 +2,6 @@ package restapi_test
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -91,7 +90,7 @@ func TestGitConnectionRoutes(t *testing.T) {
 		t.Fatalf("PUT git connection got %d: %s", putRec.Code, putRec.Body.String())
 	}
 	var conn restapi.GitConnection
-	if err := json.NewDecoder(putRec.Body).Decode(&conn); err != nil {
+	if err := decodeData(putRec.Body.Bytes(), &conn); err != nil {
 		t.Fatal(err)
 	}
 	if conn.Provider != "github" || conn.Login == nil || *conn.Login != "octocat" {
@@ -103,7 +102,7 @@ func TestGitConnectionRoutes(t *testing.T) {
 		t.Fatalf("GET git connections got %d: %s", listRec.Code, listRec.Body.String())
 	}
 	var listed restapi.GitConnectionList
-	if err := json.NewDecoder(listRec.Body).Decode(&listed); err != nil {
+	if err := decodeData(listRec.Body.Bytes(), &listed); err != nil {
 		t.Fatal(err)
 	}
 	if len(listed.Connections) != 1 || len(listed.Providers) == 0 {

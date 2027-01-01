@@ -117,7 +117,7 @@ func (h sessionHandlers) acceptSessionSocket(w http.ResponseWriter, r *http.Requ
 
 	// Origin was already validated above via originAllowed (same-origin,
 	// MOBIUS_SERVER_CORS_ORIGINS, or dev loopback).
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	conn, err := acceptSocket(w, r)
 	if err != nil {
 		return fail()
 	}

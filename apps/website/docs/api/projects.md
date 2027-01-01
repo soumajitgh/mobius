@@ -74,7 +74,7 @@ For a project overview, request each filter with a small `limit`, such as `?proj
 
 ## Pagination
 
-Both lists come in pages. Pass `limit` to set the page size, up to 100; projects default to 50 per page and sessions to 30. When more results remain, the response's `next_cursor` is a string: pass it back as `cursor` to read the next page. On the last page `next_cursor` is `null`.
+Both lists come in pages. Pass `limit` to set the page size, up to 100; projects default to 50 per page and sessions to 30. When more results remain, the response's `data.next_cursor` is a string: pass it back as `cursor` to read the next page. On the last page `next_cursor` is `null`.
 
 ```bash
 curl "http://127.0.0.1:8080/api/v1/sessions?project_id=$PROJECT_ID&limit=20&cursor=$NEXT_CURSOR" \
@@ -122,7 +122,9 @@ curl http://127.0.0.1:8080/api/v1/sandbox-images -H "Authorization: Bearer $ACCE
 ```
 
 ```json
-{"images":[{"available":true,"name":"postgres","reference":"mobius-postgres:1"},{"available":false,"name":"ruby","reference":"registry.example.com/team/mobius-ruby:3.3"}]}
+{
+  "data": {"images":[{"available":true,"name":"postgres","reference":"mobius-postgres:1"},{"available":false,"name":"ruby","reference":"registry.example.com/team/mobius-ruby:3.3"}]}
+}
 ```
 
 - `name` is the value to send as the project's `sandbox_image`.

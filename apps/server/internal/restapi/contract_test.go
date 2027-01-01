@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -158,6 +159,65 @@ func TestProductionHidesAPIDocs(t *testing.T) {
 		router.ServeHTTP(rec, req)
 		if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"code":"not_found"`) {
 			t.Errorf("GET %s = %d %s, want a JSON 404", path, rec.Code, rec.Body)
+		}
+	}
+}
+
+func TestContractResponseFormats(t *testing.T) {
+	raw, err := Contract()
+	if err != nil {
+		t.Fatal(err)
+	}
+	type schema struct {
+		Ref        string         `yaml:"$ref"`
+		Required   []string       `yaml:"required"`
+		Properties map[string]any `yaml:"properties"`
+	}
+	type responseSpec struct {
+		Ref     string `yaml:"$ref"`
+		Content map[string]struct {
+			Schema schema `yaml:"schema"`
+		} `yaml:"content"`
+	}
+	var doc struct {
+		Paths map[string]map[string]struct {
+			Responses map[string]responseSpec `yaml:"responses"`
+		} `yaml:"paths"`
+		Components struct {
+			Schemas   map[string]schema       `yaml:"schemas"`
+			Responses map[string]responseSpec `yaml:"responses"`
+		} `yaml:"components"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Components.Responses["Problem"].Content["application/problem+json"].Schema.Ref != schemaPrefix+"Problem" {
+		t.Fatal("missing shared problem schema")
+	}
+	for path, methods := range doc.Paths {
+		for method, op := range methods {
+			if op.Responses["default"].Ref != problemRef {
+				t.Errorf("%s %s lacks default problem", method, path)
+			}
+			for status, res := range op.Responses {
+				switch {
+				case status == "default" || status >= "400":
+					if res.Ref != problemRef {
+						t.Errorf("%s %s %s lacks problem reference", method, path, status)
+					}
+				case status == "204" || status == "304":
+					if len(res.Content) > 0 {
+						t.Errorf("%s %s %s has a body", method, path, status)
+					}
+				default:
+					if media, ok := res.Content["application/json"]; ok {
+						body := doc.Components.Schemas[strings.TrimPrefix(media.Schema.Ref, schemaPrefix)]
+						if body.Properties["data"] == nil || !slices.Contains(body.Required, "data") {
+							t.Errorf("%s %s %s lacks required data", method, path, status)
+						}
+					}
+				}
+			}
 		}
 	}
 }

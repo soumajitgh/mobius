@@ -30,17 +30,19 @@ curl http://127.0.0.1:8080/api/v1/system/status
 
 ```json
 {
-  "status": "ok",
-  "ready": true,
-  "version": "0.1.0",
-  "started_at": "2026-12-11T08:00:00Z",
-  "uptime_seconds": 3600
+  "data": {
+    "status": "ok",
+    "ready": true,
+    "version": "0.1.0",
+    "started_at": "2026-12-11T08:00:00Z",
+    "uptime_seconds": 3600
+  }
 }
 ```
 
 ## Versioning
 
-Operations live under `/api/v1`. Changes within v1 are normally additive. The Auth and Account redesign is a breaking exception that replaces the previous Identity routes without aliases. Clients using the old routes must migrate before connecting to this version. Build clients that:
+Operations live under `/api/v1`. Changes within v1 are normally additive. This redesign makes two breaking changes. All JSON successes now wrap the result in `data`, and Auth and Account replace the previous Identity routes without aliases. Update clients before deploying this server. Build clients that:
 
 - ignore response fields they do not know,
 - skip event types they do not know, and
@@ -51,8 +53,9 @@ Operations live under `/api/v1`. Changes within v1 are normally additive. The Au
 ## Requests and responses
 
 - Send JSON request bodies as `application/json`. Request objects reject unknown fields, so do not send extra properties. Upload session image attachments as `multipart/form-data`.
-- Successful responses are `application/json`, except image attachment downloads which return the image's media type. Operations with nothing to return answer `204 No Content`.
-- Errors are `application/problem+json`. See [Errors](./errors.md).
+- Successful JSON responses use `application/json` with one top-level field, `data`. Read the result there, including pagination fields such as `data.next_cursor`. Send request bodies directly without a wrapper.
+- Responses with `204 No Content` or `304 Not Modified` have no body. Downloads keep their media type. WebSocket frames use the stream protocol.
+- Errors use `application/problem+json`. Read `code` and any validation `fields` directly from the problem object. See [Errors](./errors.md).
 - Timestamps are UTC RFC 3339 strings, such as `2026-12-11T08:00:00Z`.
 - Every response carries an `X-Request-ID` header. Include it when you report a problem; the server logs the same ID.
 - API responses send `Cache-Control: no-store`. The monitoring summary sends `Cache-Control: private, no-cache` and supports [conditional requests](./monitoring.md#conditional-requests) instead.
@@ -97,5 +100,7 @@ import createClient from 'openapi-fetch'
 import type { paths } from './api/generated'
 
 const api = createClient<paths>({ baseUrl: 'http://127.0.0.1:8080' })
-const { data, error } = await api.GET('/api/v1/system/status')
+const { data: body, error } = await api.GET('/api/v1/system/status')
+if (body) console.log(body.data.ready)
+if (error) console.error(error.code)
 ```

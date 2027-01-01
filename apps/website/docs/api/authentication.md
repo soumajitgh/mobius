@@ -9,7 +9,7 @@ Mobius uses short-lived bearer access tokens and rotating refresh tokens. A clie
 
 ## The installation account
 
-A Mobius installation has one account. Until it exists, [`GET /api/v1/auth/setup`](/docs/reference/get-setup-status) returns `{"initialized": false}` and authenticated operations answer `409 onboarding_required`. Restrict network access until you create the account. Send `name`, `email`, `password` and `password_confirmation` to [`POST /api/v1/auth/setup`](/docs/reference/setup-account). It returns the account with `201 Created`. Repeating setup returns `409 already_initialized`.
+A Mobius installation has one account. Until it exists, [`GET /api/v1/auth/setup`](/docs/reference/get-setup-status) returns `{"data": {"initialized": false}}` and authenticated operations answer `409 onboarding_required`. Restrict network access until you create the account. Send `name`, `email`, `password` and `password_confirmation` to [`POST /api/v1/auth/setup`](/docs/reference/setup-account). It returns the account with `201 Created`. Repeating setup returns `409 already_initialized`.
 
 Sign in separately. Read provider setup progress with [`GET /api/v1/account/onboarding`](/docs/reference/get-account-onboarding) and mark it complete with [`POST /api/v1/account/onboarding/complete`](/docs/reference/complete-account-onboarding). Your name and email serve as the default Git commit author identity. You can override them with [`PATCH /api/v1/account`](/docs/reference/update-account).
 
@@ -25,9 +25,11 @@ curl -X POST http://127.0.0.1:8080/api/v1/auth/login \
 
 ```json
 {
-  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "refresh_token": "3q2-7wE...",
-  "expires_in": 900
+  "data": {
+    "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "refresh_token": "3q2-7wE...",
+    "expires_in": 900
+  }
 }
 ```
 
@@ -93,7 +95,7 @@ function refreshOnce(refreshToken: string) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ refresh_token: refreshToken }),
   })
-    .then(async (res) => (res.ok ? ((await res.json()) as TokenPair) : null))
+    .then(async (res) => (res.ok ? ((await res.json()).data as TokenPair) : null))
     .finally(() => {
       inflight = null
     })
@@ -113,7 +115,7 @@ Send `{"password": "your new password"}` to [`PUT /api/v1/auth/password`](/docs/
 
 ## Manage authenticated sessions
 
-[`GET /api/v1/auth/sessions`](/docs/reference/list-auth-sessions) lists signed-in clients in the `devices` array. Use the session UUID with `PATCH /api/v1/auth/sessions/{sessionId}` to change its label or `DELETE /api/v1/auth/sessions/{sessionId}` to revoke access.
+[`GET /api/v1/auth/sessions`](/docs/reference/list-auth-sessions) lists signed-in clients in the `data.devices` array. Use the session UUID with `PATCH /api/v1/auth/sessions/{sessionId}` to change its label or `DELETE /api/v1/auth/sessions/{sessionId}` to revoke access.
 
 To report a device model, send `{"model": "Pixel 9 Pro"}` to [`PATCH /api/v1/auth/sessions/current`](/docs/reference/update-current-auth-session). Use a nonblank string of up to 80 characters without control characters. The server accepts the label with `204 No Content` and saves it on a best-effort basis. Reading the account no longer updates the label.
 

@@ -349,7 +349,7 @@ func requestTestJSON(t *testing.T, client *http.Client, base, method, route, bod
 		t.Fatalf("%s %s returned %d, want %d", method, route, response.StatusCode, status)
 	}
 	if out != nil {
-		if err := json.NewDecoder(response.Body).Decode(out); err != nil {
+		if err := json.NewDecoder(response.Body).Decode(&restapi.Envelope[any]{Data: out}); err != nil {
 			t.Fatal(err)
 		}
 	}
