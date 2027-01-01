@@ -9,9 +9,9 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/project"
-	"github.com/soumajitgh/mobius/apps/server/internal/platform/config"
+	"github.com/soumajitgh/mobius/apps/server/internal/config"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
+	"github.com/soumajitgh/mobius/apps/server/internal/project"
 	"github.com/soumajitgh/mobius/apps/server/migrations"
 )
 

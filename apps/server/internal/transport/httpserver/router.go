@@ -9,17 +9,25 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
-	"github.com/soumajitgh/mobius/apps/server/internal/integrations/gitprovider"
-	"github.com/soumajitgh/mobius/apps/server/internal/integrations/llm"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/system"
-	"github.com/soumajitgh/mobius/apps/server/internal/platform/config"
+	"github.com/soumajitgh/mobius/apps/server/internal/config"
+	"github.com/soumajitgh/mobius/apps/server/internal/gitprovider"
+	"github.com/soumajitgh/mobius/apps/server/internal/gitprovider/gitapi"
+	"github.com/soumajitgh/mobius/apps/server/internal/harness/harnessapi"
+	"github.com/soumajitgh/mobius/apps/server/internal/identity"
+	"github.com/soumajitgh/mobius/apps/server/internal/identity/identityapi"
+	"github.com/soumajitgh/mobius/apps/server/internal/llm"
+	"github.com/soumajitgh/mobius/apps/server/internal/llm/llmapi"
+	"github.com/soumajitgh/mobius/apps/server/internal/monitoring/monitoringapi"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
-	"github.com/soumajitgh/mobius/apps/server/internal/transport/api"
+	"github.com/soumajitgh/mobius/apps/server/internal/project/projectapi"
+	"github.com/soumajitgh/mobius/apps/server/internal/session/editor"
+	"github.com/soumajitgh/mobius/apps/server/internal/session/sessionapi"
+	"github.com/soumajitgh/mobius/apps/server/internal/system"
+	"github.com/soumajitgh/mobius/apps/server/internal/system/systemapi"
 	"github.com/soumajitgh/mobius/apps/server/internal/transport/apidocs"
-	"github.com/soumajitgh/mobius/apps/server/internal/transport/editor"
 	identitymw "github.com/soumajitgh/mobius/apps/server/internal/transport/middleware"
+	"github.com/soumajitgh/mobius/apps/server/internal/transport/rest"
 	"github.com/soumajitgh/mobius/apps/server/internal/transport/spa"
 	"go.uber.org/zap"
 )
@@ -49,8 +57,10 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 }
 
 // newRouter also returns the OpenAPI description of the routes it mounted.
-func newRouter(ctx context.Context, service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects Projects, monitor Monitor, cfg config.Config, logger *zap.SugaredLogger) (chi.Router, *api.Spec) {
-	spec := api.NewSpec()
+func newRouter(ctx context.Context, service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects Projects, monitor Monitor, cfg config.Config, logger *zap.SugaredLogger) (chi.Router, *rest.Spec) {
+	spec := rest.NewSpec()
+	systemapi.DescribeStream(spec)
+	sessionapi.DescribeStreams(spec)
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -66,7 +76,7 @@ func newRouter(ctx context.Context, service *system.Service, journal *event.Jour
 					}
 					logger.Errorf("HTTP handler panicked request_id=%s", requestID)
 					if response.Status() == 0 {
-						api.WriteProblem(response, http.StatusInternalServerError, "internal_error")
+						rest.WriteProblem(response, http.StatusInternalServerError, "internal_error")
 					}
 				}
 				status := response.Status()
@@ -80,7 +90,7 @@ func newRouter(ctx context.Context, service *system.Service, journal *event.Jour
 	})
 
 	r.NotFound(func(w http.ResponseWriter, req *http.Request) {
-		api.WriteProblem(w, http.StatusNotFound, "not_found")
+		rest.WriteProblem(w, http.StatusNotFound, "not_found")
 	})
 	r.MethodNotAllowed(func(w http.ResponseWriter, req *http.Request) {
 		for _, method := range allowedMethods {
@@ -88,7 +98,7 @@ func newRouter(ctx context.Context, service *system.Service, journal *event.Jour
 				w.Header().Add("Allow", method)
 			}
 		}
-		api.WriteProblem(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		rest.WriteProblem(w, http.StatusMethodNotAllowed, "method_not_allowed")
 	})
 
 	authLimit := identitymw.AuthLimit()
@@ -115,7 +125,7 @@ func newRouter(ctx context.Context, service *system.Service, journal *event.Jour
 	)
 
 	// Public probes and system journal endpoints.
-	api.SystemRoutes(spec.Public(fast), service, journal)
+	systemapi.Routes(spec.Public(fast), service, journal)
 
 	if identityService != nil {
 		onboardingLimited := spec.Public(fast.With(authLimit))
@@ -123,11 +133,11 @@ func newRouter(ctx context.Context, service *system.Service, journal *event.Jour
 		authLimited := spec.Public(initialized.With(authLimit))
 		refreshLimited := spec.Public(initialized.With(refreshLimit))
 
-		api.AuthPublicRoutes(spec.Public(fast), onboardingLimited, authLimited, refreshLimited, identityService)
-		api.RecoveryRoutes(authLimited, identityService)
+		identityapi.AuthPublicRoutes(spec.Public(fast), onboardingLimited, authLimited, refreshLimited, identityService)
+		identityapi.RecoveryRoutes(authLimited, identityService)
 		if !cfg.Production && cfg.DevAutolink {
 			logger.Warn("MOBIUS_SERVER_DEV_AUTOLINK is enabled; mobile dev clients can pair automatically without a QR code")
-			api.DevAutolink(authLimited, identityService)
+			identityapi.DevAutolink(authLimited, identityService)
 		}
 
 		fastAuthed := initialized.With(identitymw.Bearer(identityService))
@@ -141,19 +151,19 @@ func newRouter(ctx context.Context, service *system.Service, journal *event.Jour
 		slowReads := spec.Authenticated(slowAuthed.With(readLimit))
 		slowWrites := spec.Authenticated(slowAuthed.With(writeLimit))
 
-		var gitAPI api.GitService
-		var gitConns api.GitConnectionManager
+		var gitAPI gitapi.GitService
+		var gitConns gitapi.GitConnectionManager
 		if gitService != nil {
 			gitAPI = gitService
 			gitConns = gitService
 		}
 
-		var authSessions *api.LLMAuthSessionStore
+		var authSessions *llmapi.LLMAuthSessionStore
 		if llmService != nil {
-			authSessions = api.NewLLMAuthSessionStore(ctx)
+			authSessions = llmapi.NewLLMAuthSessionStore(ctx)
 		}
 
-		prefsDeps := api.PreferencesDependencies{
+		prefsDeps := identityapi.PreferencesDependencies{
 			LLM:    llmService,
 			Git:    gitAPI,
 			Logger: logger,
@@ -164,10 +174,10 @@ func newRouter(ctx context.Context, service *system.Service, journal *event.Jour
 			},
 		}
 		if projects.Sessions != nil {
-			if h, ok := projects.Sessions.(api.SessionHarnessPrefs); ok {
+			if h, ok := projects.Sessions.(harnessapi.SessionHarnessPrefs); ok {
 				prefsDeps.Harness = h
 			}
-			if t, ok := projects.Sessions.(api.SessionTaskQueue); ok {
+			if t, ok := projects.Sessions.(sessionapi.SessionTaskQueue); ok {
 				prefsDeps.Tasks = t
 			}
 		}
@@ -181,7 +191,7 @@ func newRouter(ctx context.Context, service *system.Service, journal *event.Jour
 			}
 		}
 
-		sessionDeps := api.SessionDependencies{
+		sessionDeps := sessionapi.SessionDependencies{
 			Projects:      projects.Manager,
 			Sessions:      projects.Sessions,
 			Conversations: projects.Conversations,
@@ -195,25 +205,25 @@ func newRouter(ctx context.Context, service *system.Service, journal *event.Jour
 			Logger:        logger,
 		}
 
-		api.AccountRoutes(fastReads, fastWrites, identityService, prefsDeps)
-		api.DeviceRoutes(fastReads, fastWrites, identityService, logger)
-		api.OnboardingStateRoutes(fastReads, fastWrites, api.OnboardingDependencies{
+		identityapi.AccountRoutes(fastReads, fastWrites, identityService, prefsDeps)
+		identityapi.DeviceRoutes(fastReads, fastWrites, identityService, logger)
+		identityapi.OnboardingStateRoutes(fastReads, fastWrites, identityapi.OnboardingDependencies{
 			Identity: identityService,
 			Git:      gitConns,
 			LLM:      llmService,
 			Logger:   logger,
 		})
-		api.MonitoringRoutes(fastReads, service, monitor, projects.Manager, projects.Sessions, logger)
-		api.AgentCredentialRoutes(fastReads, fastWrites, slowWrites, llmService)
-		api.LLMProfileRoutes(slowReads, fastWrites, llmService, logger)
-		api.GitRoutes(fastReads, slowReads, gitAPI, logger)
-		api.GitConnectionRoutes(fastReads, fastWrites, slowWrites, gitConns, logger)
-		api.LLMConnectionRoutes(fastReads, fastWrites, slowWrites, llmService, identityService, authSessions, logger)
-		api.HarnessRoutes(fastReads, fastWrites, projects.Harnesses, prefsDeps.Harness, logger)
-		api.ProjectRoutes(fastReads, fastWrites, slowWrites, projects.Manager, projects.Sessions, projects.Images, logger)
-		api.SessionRoutes(fastReads, fastWrites, slowReads, slowWrites, sessionDeps)
+		monitoringapi.Routes(fastReads, service, monitor, projects.Manager, projects.Sessions, logger)
+		llmapi.CredentialRoutes(fastReads, fastWrites, slowWrites, llmService)
+		llmapi.ProfileRoutes(slowReads, fastWrites, llmService, logger)
+		gitapi.Routes(fastReads, slowReads, gitAPI, logger)
+		gitapi.ConnectionRoutes(fastReads, fastWrites, slowWrites, gitConns, logger)
+		llmapi.ConnectionRoutes(fastReads, fastWrites, slowWrites, llmService, identityService, authSessions, logger)
+		harnessapi.Routes(fastReads, fastWrites, projects.Harnesses, prefsDeps.Harness, logger)
+		projectapi.Routes(fastReads, fastWrites, slowWrites, projects.Manager, projects.Sessions, projects.Images, logger)
+		sessionapi.Routes(fastReads, fastWrites, slowReads, slowWrites, sessionDeps)
 		if projects.Sessions != nil {
-			api.SessionStreamRoutes(r, sessionDeps)
+			sessionapi.StreamRoutes(r, sessionDeps)
 		}
 	}
 

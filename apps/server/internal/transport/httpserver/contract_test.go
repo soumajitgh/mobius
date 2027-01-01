@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/system"
-	"github.com/soumajitgh/mobius/apps/server/internal/platform/config"
+	"github.com/soumajitgh/mobius/apps/server/internal/config"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
-	"github.com/soumajitgh/mobius/apps/server/internal/transport/api"
+	"github.com/soumajitgh/mobius/apps/server/internal/system"
+	"github.com/soumajitgh/mobius/apps/server/internal/transport/rest"
 	"go.uber.org/zap"
 	"gopkg.in/yaml.v3"
 )
@@ -89,7 +89,7 @@ func TestContractHasRequestExamples(t *testing.T) {
 func docsRouter(t *testing.T, cfg config.Config) http.Handler {
 	t.Helper()
 	journal := event.New(16)
-	return Router(t.Context(), system.New(journal, time.Now), journal, NewStream(journal, api.WriteProblem),
+	return Router(t.Context(), system.New(journal, time.Now), journal, NewStream(journal, rest.WriteProblem),
 		nil, nil, nil, Projects{}, nil, cfg, zap.NewNop().Sugar())
 }
 

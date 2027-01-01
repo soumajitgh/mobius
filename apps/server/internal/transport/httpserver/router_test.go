@@ -14,18 +14,18 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/soumajitgh/mobius/apps/server/internal/integrations/gitprovider"
-	"github.com/soumajitgh/mobius/apps/server/internal/integrations/llm"
-	"github.com/soumajitgh/mobius/apps/server/internal/integrations/llm/filestore"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
-	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/modules/identity/sqlite"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/project"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/system"
-	"github.com/soumajitgh/mobius/apps/server/internal/platform/config"
+	"github.com/soumajitgh/mobius/apps/server/internal/config"
+	"github.com/soumajitgh/mobius/apps/server/internal/gitprovider"
+	"github.com/soumajitgh/mobius/apps/server/internal/identity"
+	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/identity/sqlite"
+	"github.com/soumajitgh/mobius/apps/server/internal/llm"
+	"github.com/soumajitgh/mobius/apps/server/internal/llm/filestore"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
-	"github.com/soumajitgh/mobius/apps/server/internal/transport/api"
+	"github.com/soumajitgh/mobius/apps/server/internal/project"
+	"github.com/soumajitgh/mobius/apps/server/internal/session"
+	"github.com/soumajitgh/mobius/apps/server/internal/system"
+	"github.com/soumajitgh/mobius/apps/server/internal/transport/rest"
 	"github.com/soumajitgh/mobius/apps/server/internal/transport/spa"
 	"github.com/soumajitgh/mobius/apps/server/migrations"
 	"go.uber.org/zap"
@@ -42,7 +42,7 @@ func TestRouterLogsReadableDevRequests(t *testing.T) {
 	if err := svc.Start(); err != nil {
 		t.Fatal(err)
 	}
-	router := Router(t.Context(), svc, journal, NewStream(journal, api.WriteProblem), nil, nil, nil, Projects{}, nil, config.Config{Production: false}, logger)
+	router := Router(t.Context(), svc, journal, NewStream(journal, rest.WriteProblem), nil, nil, nil, Projects{}, nil, config.Config{Production: false}, logger)
 
 	for _, path := range []string{"/healthz", "/api/v1/does-not-exist"} {
 		req := httptest.NewRequest(http.MethodGet, "http://example.org"+path, nil)
@@ -73,7 +73,7 @@ func TestRouterWithoutWebAndHandlesCORS(t *testing.T) {
 		Proxy:       netip.MustParsePrefix("127.0.0.1/32"),
 		CORSOrigins: []string{"https://app.example.org"},
 	}
-	router := Router(t.Context(), svc, journal, NewStream(journal, api.WriteProblem), nil, nil, nil, Projects{}, nil, cfg, zap.NewNop().Sugar())
+	router := Router(t.Context(), svc, journal, NewStream(journal, rest.WriteProblem), nil, nil, nil, Projects{}, nil, cfg, zap.NewNop().Sugar())
 
 	// Builds without the embedded dashboard answer JSON 404 Problem Details.
 	for _, path := range []string{"/", "/web", "/web/settings"} {
@@ -109,7 +109,7 @@ func TestRouterWithoutWebAndHandlesCORS(t *testing.T) {
 func TestWebRoutes(t *testing.T) {
 	r := chi.NewRouter()
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
-		api.WriteProblem(w, http.StatusNotFound, "not_found")
+		rest.WriteProblem(w, http.StatusNotFound, "not_found")
 	})
 	webRoutes(r, spa.NewHandler(fstest.MapFS{
 		"index.html":     {Data: []byte("<div id='root'></div>")},
@@ -152,7 +152,7 @@ func TestRouterLogsProductionFormat(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Config{Production: true, Proxy: netip.MustParsePrefix("127.0.0.1/32")}
-	router := Router(t.Context(), svc, journal, NewStream(journal, api.WriteProblem), nil, nil, nil, Projects{}, nil, cfg, logger)
+	router := Router(t.Context(), svc, journal, NewStream(journal, rest.WriteProblem), nil, nil, nil, Projects{}, nil, cfg, logger)
 
 	req := httptest.NewRequest(http.MethodGet, "http://example.org/healthz", nil)
 	req.RemoteAddr = "127.0.0.1:12345"
@@ -228,7 +228,7 @@ func TestRouterMatchesOpenAPIContract(t *testing.T) {
 	sysSvc := system.New(journal, time.Now)
 	_ = sysSvc.Start()
 
-	handler := Router(ctx, sysSvc, journal, NewStream(journal, api.WriteProblem), idSvc, llmSvc, gitSvc,
+	handler := Router(ctx, sysSvc, journal, NewStream(journal, rest.WriteProblem), idSvc, llmSvc, gitSvc,
 		Projects{Manager: projMgr, Sessions: contractSessionStub{}}, nil, config.Config{}, log)
 	routes, ok := handler.(chi.Routes)
 	if !ok {

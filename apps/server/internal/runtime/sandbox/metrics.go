@@ -3,7 +3,7 @@ package sandbox
 import (
 	"context"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/monitoring"
+	"github.com/soumajitgh/mobius/apps/server/internal/monitoring"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox/docker"
 )
 

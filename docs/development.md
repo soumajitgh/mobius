@@ -18,8 +18,8 @@ Run `make help` for all Make targets, or use Turborepo directly via `pnpm run <t
 
 ## Adding or changing an endpoint
 
-1. Implement the business logic in `apps/server/internal/modules/`.
-2. In `apps/server/internal/transport/api/`, add the request and response types to the matching `models_*.go` file, write a typed handler and mount it with `register`. The `operation` value holds the operation ID, tag, summary, description and responses. Struct tags such as `doc`, `maxLength`, `pattern` and `example` document fields; give request fields an `example`. The server enforces the tags of query parameters, except `pattern`. Handlers enforce patterns and the limits of body fields. Add Go tests alongside the code, and update the matching guide in `apps/website/docs/api/`.
+1. Implement the business logic in the feature's folder, such as `apps/server/internal/project/`.
+2. In the feature's API package, such as `project/projectapi/`, add the request and response types to `models.go`, write a typed handler and mount it with `rest.Register`. Mount the routes of a new feature in `transport/httpserver/router.go`. The `rest.Operation` value holds the operation ID, tag, summary, description and responses. Struct tags such as `doc`, `maxLength`, `pattern` and `example` document fields; give request fields an `example`. The server enforces the tags of query parameters, except `pattern`. Handlers enforce patterns and the limits of body fields. Add Go tests alongside the code, and update the matching guide in `apps/website/docs/api/`.
 3. Run `make generate` (or `pnpm run generate`) to export [`packages/api/openapi.yaml`](../packages/api/openapi.yaml) and regenerate `@mobius/api` types (`packages/api/src/generated.ts`), and mobile types (`apps/mobile/src/core/api/generated.ts`).
 4. Expose new operations in `packages/api/src/endpoints/` and consume them from `apps/web` or `apps/mobile`.
 5. Run `make generate-check` and `make architecture-check`. Every generated output must be tracked by Git for drift checking.

@@ -3,9 +3,11 @@ package httpserver
 import (
 	"time"
 
-	metrics "github.com/soumajitgh/mobius/apps/server/internal/modules/monitoring"
+	"github.com/soumajitgh/mobius/apps/server/internal/harness/harnessapi"
+	metrics "github.com/soumajitgh/mobius/apps/server/internal/monitoring"
+	"github.com/soumajitgh/mobius/apps/server/internal/project/projectapi"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox"
-	"github.com/soumajitgh/mobius/apps/server/internal/transport/api"
+	"github.com/soumajitgh/mobius/apps/server/internal/session/sessionapi"
 )
 
 // Monitor is the subset of metrics.Collector used by monitoring and session
@@ -20,9 +22,9 @@ type Monitor interface {
 // Projects groups the optional project, session, sandbox image, and harness
 // services mounted by the HTTP router.
 type Projects struct {
-	Manager       api.ProjectManager
-	Sessions      api.ProjectSessions
-	Conversations api.SessionConversation
+	Manager       projectapi.ProjectManager
+	Sessions      projectapi.ProjectSessions
+	Conversations sessionapi.SessionConversation
 	Images        sandbox.Catalog
-	Harnesses     api.HarnessManager
+	Harnesses     harnessapi.HarnessManager
 }

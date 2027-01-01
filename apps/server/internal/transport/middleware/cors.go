@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/platform/config"
+	"github.com/soumajitgh/mobius/apps/server/internal/config"
 )
 
 const (

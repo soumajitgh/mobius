@@ -10,32 +10,32 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/soumajitgh/mobius/apps/server/internal/integrations/gitprovider"
-	"github.com/soumajitgh/mobius/apps/server/internal/integrations/llm"
-	"github.com/soumajitgh/mobius/apps/server/internal/integrations/llm/filestore"
-	"github.com/soumajitgh/mobius/apps/server/internal/integrations/llm/providers"
-	"github.com/soumajitgh/mobius/apps/server/internal/integrations/llm/providers/antigravity"
-	"github.com/soumajitgh/mobius/apps/server/internal/integrations/llm/providers/chatgpt"
-	"github.com/soumajitgh/mobius/apps/server/internal/integrations/llm/providers/claude"
-	"github.com/soumajitgh/mobius/apps/server/internal/integrations/llm/sessionagent"
-	"github.com/soumajitgh/mobius/apps/server/internal/integrations/push"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/harness"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
-	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/modules/identity/sqlite"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/monitoring"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/project"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/system"
-	"github.com/soumajitgh/mobius/apps/server/internal/platform/config"
+	"github.com/soumajitgh/mobius/apps/server/internal/config"
+	"github.com/soumajitgh/mobius/apps/server/internal/gitprovider"
+	"github.com/soumajitgh/mobius/apps/server/internal/harness"
+	"github.com/soumajitgh/mobius/apps/server/internal/identity"
+	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/identity/sqlite"
+	"github.com/soumajitgh/mobius/apps/server/internal/llm"
+	"github.com/soumajitgh/mobius/apps/server/internal/llm/filestore"
+	"github.com/soumajitgh/mobius/apps/server/internal/llm/providers"
+	"github.com/soumajitgh/mobius/apps/server/internal/llm/providers/antigravity"
+	"github.com/soumajitgh/mobius/apps/server/internal/llm/providers/chatgpt"
+	"github.com/soumajitgh/mobius/apps/server/internal/llm/providers/claude"
+	"github.com/soumajitgh/mobius/apps/server/internal/llm/sessionagent"
+	"github.com/soumajitgh/mobius/apps/server/internal/monitoring"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/secretstore"
+	"github.com/soumajitgh/mobius/apps/server/internal/project"
+	"github.com/soumajitgh/mobius/apps/server/internal/push"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/protocol"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/runner"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox/docker"
-	"github.com/soumajitgh/mobius/apps/server/internal/transport/api"
+	"github.com/soumajitgh/mobius/apps/server/internal/session"
+	"github.com/soumajitgh/mobius/apps/server/internal/system"
 	"github.com/soumajitgh/mobius/apps/server/internal/transport/httpserver"
+	"github.com/soumajitgh/mobius/apps/server/internal/transport/rest"
 	"github.com/soumajitgh/mobius/apps/server/migrations"
 	"go.uber.org/zap"
 )
@@ -241,7 +241,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects httpserver.Projects, monitor httpserver.Monitor, logger *zap.SugaredLogger) error {
 	journal := event.New(cfg.EventRetention)
 	service := system.New(journal, time.Now)
-	stream := httpserver.NewStream(journal, api.WriteProblem)
+	stream := httpserver.NewStream(journal, rest.WriteProblem)
 	server := httpserver.New(httpserver.Router(ctx, service, journal, stream, identityService, llmService, gitService, projects, monitor, cfg, logger), logger)
 
 	if err := service.Start(); err != nil {

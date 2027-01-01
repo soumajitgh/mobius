@@ -13,11 +13,11 @@ Mobius is a pnpm + Turborepo monorepo combining a Go control-plane API server (`
 | Published marketing site, user docs, and generated API reference | `apps/website` |
 | Go process entry points and CLI flags | `apps/server/cmd/{mobius,runner,migrate}` |
 | Server wiring, startup hooks, recovery, and shutdown | `apps/server/internal/app` |
-| Accounts, projects, sessions, harness versions, tasks, monitoring, and system status | `apps/server/internal/modules` |
-| HTTP routing, CORS/auth middleware, JSON API, WebSocket streams, and editor proxy | `apps/server/internal/transport` |
+| One server feature: its logic, storage, and HTTP API | `apps/server/internal/{session,project,identity,harness,task,monitoring,system,gitprovider,llm,push}` |
+| HTTP router, CORS/auth middleware, shared REST helpers, API docs page, and embedded dashboard | `apps/server/internal/transport` |
 | Sandbox lifecycle, runner, and host communication protocol | `apps/server/internal/runtime` |
-| Git providers, LLM profiles, title/PR generation, and push notifications | `apps/server/internal/integrations` |
-| Configuration, SQLite connections, event journal, IDs, diffs, and encrypted storage | `apps/server/internal/platform` |
+| Server configuration from the environment | `apps/server/internal/config` |
+| SQLite connections, event journal, IDs, diffs, and encrypted storage | `apps/server/internal/platform` |
 | Server SQLite schema and embedded migrations | [apps/server/migrations](../apps/server/migrations/README.md) |
 | Container Dockerfiles and operational guides | [infra](../infra/README.md) |
 | Store listings and brand media assets | `assets` |
@@ -28,20 +28,32 @@ A single Go module (`github.com/soumajitgh/mobius/apps/server`) builds the API s
 
 Package import boundaries are enforced by `TestImportBoundaries` in `apps/server/internal/app/architecture_test.go`:
 
-- `modules` never import `transport`, `app`, or `integrations/llm/eino`.
-- `platform` never imports `modules`, `transport`, or `app`.
-- `transport/api` and `transport/editor` stay independent of each other; `app` and `httpserver` wire them together.
-- `runtime/runner` never imports `modules` or `transport`; host and runner communicate exclusively through `runtime/protocol`.
+- A feature's business logic never imports `transport`, `config`, `app`, or an API package. Only `llm` imports `llm/eino`.
+- A feature's API package uses only `transport/rest` and `transport/middleware` from `transport`. It may use other features' API packages, for shared types.
+- The API packages and the editor proxy in `session/editor` stay independent of each other; `transport/httpserver` mounts them together.
+- `transport/rest` never imports a feature, and `platform` never imports another layer.
+- `runtime/runner` never imports a feature or `transport`; host and runner communicate exclusively through `runtime/protocol`.
+
+### Feature folders
+
+Every folder in `apps/server/internal` is a feature, except `app`, `config`, `transport`, `runtime`, and `platform`. A feature with REST operations has the same shape:
+
+```text
+project/              business logic and storage
+└─ projectapi/        request and response types, routes, and handlers
+```
+
+The API package is separate because the authentication middleware and the configuration use features themselves, so one package would import itself. `gitprovider` names its API package `gitapi`. The Tasks operations live in `session/sessionapi`, because the session manager serves the queue, and `push` has none.
 
 ### From a request to a turn
 
 A session request enters through the versioned REST API (`/api/v1/*`) or WebSocket streams (`/api/v1/sessions/{sessionId}/stream`, `/browser/stream`). The transport validates input, checks Bearer authentication and CORS/origin policy, and delegates to the session manager. The manager coordinates workspace preparation, Docker container lifecycle, and agent turns. The runner executes inside each sandbox container and exchanges messages with the host over `runtime/protocol`. The session event log supplies replay and live subscriptions.
 
-The task service owns queue persistence, scheduling, and host admission control. Its runtime interface lets the session manager validate ownership in the enqueue transaction, and the final claim runs under the same lock as manual sends. A turn completion trigger records the task outcome in the event transaction. Keep the lock and transaction boundaries intact when changing either module.
+The task service owns queue persistence, scheduling, and host admission control. Its runtime interface lets the session manager validate ownership in the enqueue transaction, and the final claim runs under the same lock as manual sends. A turn completion trigger records the task outcome in the event transaction. Keep the lock and transaction boundaries intact when changing either feature.
 
-Session files that share manager state remain in one Go package. The `session/agent` package builds harness configuration and embeds the system prompt. The `session/workspace` package parses file listings and validates paths. Title and pull request generation use interfaces implemented by `integrations/llm/sessionagent`, wired in `app`.
+Session files that share manager state remain in one Go package. The `session/agent` package builds harness configuration and embeds the system prompt. The `session/workspace` package parses file listings and validates paths. Title and pull request generation use interfaces implemented by `llm/sessionagent`, wired in `app`.
 
-The `harness` module selects which installed version of OpenCode, Codex, Claude Code, or Antigravity a session starts. It owns `catalog.json`, automatic update scheduling, and fallback from broken versions. Sessions, the OpenVSCode editor, and CLI logins acquire a version and hold it until exit so updates never delete binaries in use. [Harness versions](../infra/README.md#harness-versions)
+The `harness` feature selects which installed version of OpenCode, Codex, Claude Code, or Antigravity a session starts. It owns `catalog.json`, automatic update scheduling, and fallback from broken versions. Sessions, the OpenVSCode editor, and CLI logins acquire a version and hold it until exit so updates never delete binaries in use. [Harness versions](../infra/README.md#harness-versions)
 
 ## Web dashboard (`apps/web`)
 
