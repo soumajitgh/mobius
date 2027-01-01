@@ -159,6 +159,27 @@ func (f *fakeSessionHub) Delete(_ context.Context, id string) error {
 	return nil
 }
 
+func (f *fakeSessionHub) Patch(ctx context.Context, id string, p session.Patch) error {
+	if p.Approval != nil {
+		if err := f.SetApproval(ctx, id, *p.Approval); err != nil {
+			return err
+		}
+	}
+	if p.ProfileID != nil {
+		if err := f.SetProfile(ctx, id, *p.ProfileID); err != nil {
+			return err
+		}
+	}
+	if p.Title != nil {
+		if err := f.Rename(ctx, id, *p.Title); err != nil {
+			return err
+		}
+	}
+	if p.Starred != nil {
+		return f.SetStarred(ctx, id, *p.Starred)
+	}
+	return nil
+}
 func (f *fakeSessionHub) Rename(_ context.Context, id, title string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -967,7 +988,13 @@ func TestAccountPreferences(t *testing.T) {
 	if rec := f.do("PATCH", "/api/v1/account/preferences", `{"default_profile_id":"missing"}`); rec.Code != http.StatusNotFound {
 		t.Fatalf("PATCH missing profile = %d %s, want 404", rec.Code, rec.Body.String())
 	}
-	rec = f.do("PATCH", "/api/v1/account/preferences", `{"default_harness":"claude","default_profile_id":"prof-mini"}`)
+	if w := f.do("PATCH", "/api/v1/account/preferences", `{"default_harness":"claude","default_profile_id":"prof-mini"}`); w.Code != 400 || f.hub.harness == "claude" {
+		t.Fatal("mixed preferences must fail before writing")
+	}
+	if w := f.do("PATCH", "/api/v1/account/preferences", `{"default_harness":"claude"}`); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	rec = f.do("PATCH", "/api/v1/account/preferences", `{"default_profile_id":"prof-mini"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PATCH preferences = %d %s", rec.Code, rec.Body.String())
 	}

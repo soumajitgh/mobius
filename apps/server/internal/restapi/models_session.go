@@ -50,6 +50,8 @@ func (SessionApproval) Schema(r huma.Registry) *huma.Schema {
 }
 
 type Session struct {
+	GitConnectionID    *string                    `json:"git_connection_id" doc:"Pinned Git connection, or null for anonymous access."`
+	RepositoryURL      string                     `json:"repository_url" doc:"Repository URL at session creation."`
 	Approval           SessionApproval            `json:"approval"`
 	Branch             string                     `json:"branch" doc:"Git branch name dedicated to this session."`
 	BrowserRunning     bool                       `json:"browser_running" doc:"True while the session's web browser runs. Watch it live on the WebSocket at /api/v1/sessions/{sessionId}/browser/stream; a transient browser_changed event reports each change."`

@@ -45,6 +45,7 @@ type CreateRequest struct {
 
 // UpdateRequest changes only the fields supplied. Empty strings clear optional fields.
 type UpdateRequest struct {
+	Starred           *bool
 	Name              *string
 	Description       *string
 	RepositoryURL     *string

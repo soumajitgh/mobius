@@ -5,7 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/gitprovider"
@@ -43,7 +45,7 @@ func (h accountHandlers) registerPreferences(reads, writes Group) {
 		ID: "updateAccountPreferences", Method: http.MethodPatch, Path: "/api/v1/account/preferences", Tag: "Account",
 		Summary: "Update account preferences",
 		Description: "Partially updates the account's default harness, default LLM profile, default Git connection or " +
-			"task queue mode. Only supplied fields change.",
+			"task queue mode. Update default_profile_id separately because profiles use independent storage.",
 		Returns: "Updated account preferences.",
 		Errors:  []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict},
 	}, h.updatePreferences)
@@ -129,12 +131,49 @@ func (h accountHandlers) updatePreferences(ctx context.Context, in *bodyInput[Up
 			fields["default_profile_id"] = "invalid"
 		}
 	}
+	if input.DefaultProfileId != nil && (input.DefaultHarness != nil || input.TaskMode != nil || input.DefaultGitConnectionID != nil) {
+		fields["default_profile_id"] = "separate_request"
+	}
 	if len(fields) > 0 {
 		return nil, invalid(fields)
 	}
 
 	owner := middleware.PrincipalFrom(ctx).User.ID
 
+	var harness, mode string
+	if input.DefaultHarness != nil {
+		harness = string(*input.DefaultHarness)
+	}
+	if input.TaskMode != nil {
+		mode = string(*input.TaskMode)
+	}
+	if (harness != "" && mode != "") || (gitConnectionID != "" && (harness != "" || mode != "")) {
+		store, ok := h.prefs.Harness.(interface {
+			SavePreferences(context.Context, uuid.UUID, string, string, string) error
+		})
+		if !ok {
+			return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		}
+		if gitConnectionID != "" {
+			if h.prefs.Git == nil {
+				return nil, problem(http.StatusServiceUnavailable, "unavailable")
+			}
+			list, err := h.prefs.Git.Connections(ctx, owner)
+			if err != nil {
+				return nil, problem(http.StatusInternalServerError, "internal_error")
+			}
+			if !slices.ContainsFunc(list, func(c gitprovider.Connection) bool { return c.ID == gitConnectionID && c.Usable(time.Now()) }) {
+				return nil, problem(http.StatusNotFound, "not_found")
+			}
+		}
+		if err := store.SavePreferences(ctx, owner, harness, gitConnectionID, mode); err != nil {
+			if errors.Is(err, session.ErrNotFound) {
+				return nil, problem(http.StatusNotFound, "not_found")
+			}
+			return nil, problem(http.StatusInternalServerError, "internal_error")
+		}
+		return h.getPreferences(ctx, &noInput{})
+	}
 	if input.DefaultHarness != nil {
 		if h.prefs.Harness == nil {
 			return nil, problem(http.StatusServiceUnavailable, "unavailable")

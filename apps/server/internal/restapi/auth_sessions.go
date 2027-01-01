@@ -26,7 +26,6 @@ func AuthSessionRoutes(reads, writes Group, s *identity.Service, logger *zap.Sug
 		Description: "Returns active paired mobile devices, web browsers, and API sessions for the signed-in account.",
 		Returns:     "Connected device sessions.",
 		Errors:      []int{http.StatusBadRequest},
-		RawQuery:    true,
 	}, h.list)
 	register(writes, operation{
 		ID: "renameAuthSession", Method: http.MethodPatch, Path: "/api/v1/auth/sessions/{sessionId}", Tag: "Auth",
@@ -71,9 +70,8 @@ type listAuthSessionsRequest struct {
 	Filter string `query:"filter" enum:"all,mobile,web,api" doc:"Filter by client kind."`
 }
 
-func (h deviceHandlers) list(ctx context.Context, _ *listAuthSessionsRequest) (*response[DeviceList], error) {
-	// Huma would read a filter without a value as the text "true".
-	filter := strings.ToLower(strings.TrimSpace(httpRequest(ctx).URL.Query().Get("filter")))
+func (h deviceHandlers) list(ctx context.Context, in *listAuthSessionsRequest) (*response[DeviceList], error) {
+	filter := in.Filter
 	switch filter {
 	case "", "all", identity.DeviceKindMobile, identity.DeviceKindWeb, identity.DeviceKindAPI:
 	default:

@@ -191,6 +191,7 @@ func checkQuery(schemas huma.Registry, raw string, op *huma.Operation) *Problem 
 		if p.In != "query" || !ok {
 			continue
 		}
+		delete(values, p.Name)
 		s := p.Schema
 		if s.Ref != "" {
 			s = schemas.SchemaFromRef(s.Ref)
@@ -206,6 +207,9 @@ func checkQuery(schemas huma.Registry, raw string, op *huma.Operation) *Problem 
 		default:
 			fields[p.Name] = reason
 		}
+	}
+	for key := range values {
+		fields[key] = "unknown"
 	}
 	switch {
 	case len(fields) > 0:

@@ -3,88 +3,130 @@ package session
 import (
 	"context"
 	"errors"
-	"fmt"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"gorm.io/gorm"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/llm"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/protocol"
 )
 
-// SetProfile switches the session to another LLM profile of its owner. The
-// next turn runs on it. It returns ErrBusy while the session starts, runs a
-// turn or switches, and ErrInvalid for a profile the harness cannot run.
+type Patch struct {
+	Title, ProfileID *string
+	Approval         *Approval
+	Starred          *bool
+}
+
 func (m *Manager) SetProfile(ctx context.Context, id, profileID string) error {
-	if !llm.ValidID(profileID) {
-		return fmt.Errorf("%w: choose an LLM profile", ErrInvalid)
-	}
-	s, err := m.Get(ctx, id)
-	if err != nil {
-		return err
-	}
-	if s.ProfileID == profileID {
-		return nil
-	}
-	resolved, err := m.profiles.ResolveProfile(ctx, s.OwnerID, profileID)
-	if err != nil {
-		return fmt.Errorf("%w: the LLM profile is unavailable", ErrInvalid)
-	}
-	h, err := m.harnessFor(*s)
-	if err != nil {
-		return err
-	}
-	if err := h.Supports(resolved.Connection.Metadata, resolved.Profile); err != nil {
-		return fmt.Errorf("%w: %s", ErrInvalid, err.Error())
-	}
-	launch, err := h.Launch(resolved, LaunchOptions{Approval: s.Approval})
-	if err != nil {
-		return fmt.Errorf("%w: the LLM profile cannot run in a sandbox: %s", ErrInvalid, err.Error())
-	}
-	return m.reconfigure(ctx, id, launch, "profile_id", profileID, Event{Type: EventProfileChanged, Profile: profileRef(resolved)})
+	return m.Patch(ctx, id, Patch{ProfileID: &profileID})
 }
-
-// SetApproval changes when the session's harness asks before acting. The
-// next turn runs with it. It returns ErrBusy as SetProfile does.
 func (m *Manager) SetApproval(ctx context.Context, id string, approval Approval) error {
-	if !approval.valid() {
-		return fmt.Errorf("%w: unknown approval policy", ErrInvalid)
-	}
+	return m.Patch(ctx, id, Patch{Approval: &approval})
+}
+
+// Patch validates the final configuration and persists the row and its
+// transcript events together before touching a live harness.
+func (m *Manager) Patch(ctx context.Context, id string, p Patch) error {
 	s, err := m.Get(ctx, id)
 	if err != nil {
 		return err
 	}
-	if s.Approval == approval {
+	original := *s
+	values := map[string]any{}
+	now := time.Now().UTC()
+	if p.Title != nil {
+		title := strings.Join(strings.Fields(*p.Title), " ")
+		if title == "" || utf8.RuneCountInString(title) > MaxTitleLength || strings.IndexFunc(title, unicode.IsControl) >= 0 {
+			return ErrInvalid
+		}
+		values["title"] = title
+	}
+	if p.Starred != nil {
+		values["starred_at"] = ""
+		if *p.Starred {
+			values["starred_at"] = gorm.Expr("CASE WHEN starred_at='' THEN ? ELSE starred_at END", formatTime(now))
+		}
+	}
+	var events []*Event
+	var launch protocol.StartRequest
+	if p.Approval != nil {
+		s.Approval = *p.Approval
+	}
+	if p.ProfileID != nil {
+		s.ProfileID = *p.ProfileID
+	}
+	changing := s.Approval != original.Approval || s.ProfileID != original.ProfileID
+	if changing {
+		hn, err := m.harnessFor(*s)
+		if err != nil {
+			return err
+		}
+		if !s.Approval.valid() || hn.Approves(s.Approval) != nil {
+			return ErrInvalid
+		}
+		if s.ProfileID != original.ProfileID {
+			if !llm.ValidID(s.ProfileID) {
+				return ErrInvalid
+			}
+			resolved, err := m.profiles.ResolveProfile(ctx, s.OwnerID, s.ProfileID)
+			if err != nil || hn.Supports(resolved.Connection.Metadata, resolved.Profile) != nil {
+				return ErrInvalid
+			}
+			launch, err = hn.Launch(resolved, LaunchOptions{Approval: s.Approval})
+			if err != nil {
+				return ErrInvalid
+			}
+			values["profile_id"] = s.ProfileID
+			events = append(events, &Event{Type: EventProfileChanged, Profile: profileRef(resolved)})
+		} else {
+			launch, _, _ = m.harnessLaunch(ctx, *s)
+		}
+		if s.Approval != original.Approval {
+			values["approval"] = string(s.Approval)
+			events = append(events, &Event{Type: EventApprovalChanged, Text: string(s.Approval)})
+		}
+	}
+	if len(values) == 0 {
 		return nil
 	}
-	h, err := m.harnessFor(*s)
-	if err != nil {
-		return err
-	}
-	if err := h.Approves(approval); err != nil {
-		return fmt.Errorf("%w: %s", ErrInvalid, err.Error())
-	}
-	s.Approval = approval
-	launch, _, problem := m.harnessLaunch(ctx, *s)
-	if problem != "" {
-		// The profile cannot run now; the policy still applies once it can.
-		launch = protocol.StartRequest{}
-	}
-	return m.reconfigure(ctx, id, launch, "approval", string(approval), Event{Type: EventApprovalChanged, Text: string(approval)})
-}
-
-// reconfigure changes one session setting between turns: it stores column
-// = value, records e, and moves a running harness to launch, in place when
-// only the model changes and by starting it again otherwise. An empty
-// launch stops a running harness.
-func (m *Manager) reconfigure(ctx context.Context, id string, launch protocol.StartRequest, column, value string, e Event) error {
+	values["updated_at"] = formatTime(now)
 	launch.Session = id
 	m.mu.Lock()
 	if m.ctx.Err() != nil {
 		m.mu.Unlock()
 		return errors.New("sessions are shutting down")
 	}
-	if m.busy(id) {
+	if changing && m.busy(id) {
 		m.mu.Unlock()
 		return ErrBusy
+	}
+	err = m.commitEvents(ctx, id, func(tx *gorm.DB) error {
+		q := tx.Model(&sessionRecord{}).Where("id=?", id)
+		if changing {
+			q = q.Where("profile_id=? AND approval=?", original.ProfileID, original.Approval)
+		}
+		result := q.Updates(values)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrBusy
+		}
+		return nil
+	}, events...)
+	if err != nil {
+		m.mu.Unlock()
+		return err
+	}
+	if title, ok := values["title"].(string); ok {
+		m.publish(id, Event{Type: EventTitleChanged, Text: title, Transient: true, Time: now})
+	}
+	if !changing {
+		m.mu.Unlock()
+		return nil
 	}
 	m.switching[id] = true
 	h := m.liveHost(id)
@@ -99,19 +141,6 @@ func (m *Manager) reconfigure(ctx context.Context, id string, launch protocol.St
 		m.mu.Unlock()
 	}()
 
-	// column is one of this package's constant names, never input.
-	if err := m.db.WithContext(ctx).
-		Model(&sessionRecord{}).
-		Where("id = ?", id).
-		Updates(map[string]any{
-			column:       value,
-			"updated_at": formatTime(time.Now()),
-		}).Error; err != nil {
-		return err
-	}
-	if _, err := m.record(ctx, id, e); err != nil {
-		return err
-	}
 	// Refresh any running web editor so it picks up the updated profile/model.
 	m.closeEditor(id)
 	if h == nil {

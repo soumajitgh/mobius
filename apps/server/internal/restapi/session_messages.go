@@ -24,18 +24,30 @@ func (h sessionHandlers) listEvents(ctx context.Context, in *listSessionEventsRe
 	if h.Conversations == nil {
 		return nil, problem(http.StatusServiceUnavailable, "unavailable")
 	}
-	transcript, err := h.Conversations.Transcript(ctx, s.ID)
-	if err != nil {
-		return nil, h.fail("load session transcript", err)
-	}
+	var filtered []session.Event
 	var latestSeq int64
-	filtered := make([]session.Event, 0, len(transcript.Events))
-	for _, e := range transcript.Events {
-		if e.Seq > latestSeq {
-			latestSeq = e.Seq
+	var running bool
+	if reader, ok := h.Conversations.(interface {
+		EventPage(context.Context, string, int64, int) ([]session.Event, int64, error)
+	}); ok {
+		filtered, latestSeq, err = reader.EventPage(ctx, s.ID, in.After, in.Limit)
+		if err != nil {
+			return nil, h.fail("load event page", err)
 		}
-		if e.Seq > in.After {
-			filtered = append(filtered, e)
+	} else {
+		transcript, err := h.Conversations.Transcript(ctx, s.ID)
+		if err != nil {
+			return nil, h.fail("load session transcript", err)
+		}
+		running = transcript.Running
+		filtered = make([]session.Event, 0, len(transcript.Events))
+		for _, e := range transcript.Events {
+			if e.Seq > latestSeq {
+				latestSeq = e.Seq
+			}
+			if e.Seq > in.After {
+				filtered = append(filtered, e)
+			}
 		}
 	}
 	hasMore := false
@@ -47,7 +59,7 @@ func (h sessionHandlers) listEvents(ctx context.Context, in *listSessionEventsRe
 	for _, e := range filtered {
 		out = append(out, sessionEventView(s.ID, e))
 	}
-	lifecycle := computeSessionLifecycle(*s, transcript.Running || h.isBusy(s.ID), h.isLive(s.ID), h.activity != nil || h.turns != nil)
+	lifecycle := computeSessionLifecycle(*s, running || h.isBusy(s.ID), h.isLive(s.ID), h.activity != nil || h.turns != nil)
 	return respond(SessionEventPage{
 		Events:    out,
 		LatestSeq: latestSeq,

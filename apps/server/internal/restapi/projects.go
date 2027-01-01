@@ -3,6 +3,7 @@ package restapi
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -192,12 +193,25 @@ func activeAt(p project.Project, stats sessionStats) time.Time {
 }
 
 type listProjectsRequest struct {
-	Cursor string `query:"cursor" maxLength:"256" pattern:"^[A-Za-z0-9_-]+$" doc:"Opaque cursor from a previous page's next_cursor. Omit it for the first page. A cursor that cannot be read fails with 400 invalid_cursor."`
-	Limit  int    `query:"limit" minimum:"1" maximum:"100" default:"50" doc:"Maximum number of projects to return."`
+	Query   string `query:"query" maxLength:"200" doc:"Case-insensitive project name search."`
+	Sort    string `query:"sort" enum:"recent,name,newest,oldest" default:"recent"`
+	Starred string `query:"starred" enum:"true,false" doc:"Filter by star state."`
+	Cursor  string `query:"cursor" maxLength:"1536" pattern:"^[A-Za-z0-9_-]+$" doc:"Opaque cursor from a previous page's next_cursor. Omit it for the first page. A cursor that cannot be read fails with 400 invalid_cursor."`
+	Limit   int    `query:"limit" minimum:"1" maximum:"100" default:"50" doc:"Maximum number of projects to return."`
 }
 
 func (h projectHandlers) list(ctx context.Context, in *listProjectsRequest) (*response[ProjectList], error) {
-	page, err := readPage(projectOrder, in.Cursor, in.Limit)
+	order := projectOrder
+	switch in.Sort {
+	case "name":
+		order = pageOrder{name: "pn", ascending: true, byLabel: true}
+	case "oldest", "newest":
+		order = pageOrder{name: in.Sort, ascending: in.Sort == "oldest"}
+	}
+	if in.Starred != "" && in.Starred != "true" && in.Starred != "false" {
+		return nil, invalid(fieldErrors{"starred": "invalid"})
+	}
+	page, err := readPage(order, in.Cursor, in.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -210,7 +224,20 @@ func (h projectHandlers) list(ctx context.Context, in *listProjectsRequest) (*re
 	if err != nil {
 		return nil, h.fail("list sessions for projects", err)
 	}
-	items, next := paginate(projects, func(p project.Project) pageKey {
+	q := strings.ToLower(strings.TrimSpace(in.Query))
+	filtered := make([]project.Project, 0, len(projects))
+	for _, p := range projects {
+		if strings.Contains(strings.ToLower(p.Name), q) && (in.Starred == "" || p.Starred() == (in.Starred == "true")) {
+			filtered = append(filtered, p)
+		}
+	}
+	items, next := paginate(filtered, func(p project.Project) pageKey {
+		if order.byLabel {
+			return pageKey{label: strings.ToLower(p.Name), id: p.ID}
+		}
+		if in.Sort == "oldest" || in.Sort == "newest" {
+			return pageKey{at: p.CreatedAt, id: p.ID}
+		}
 		return pageKey{pinned: p.Starred(), at: activeAt(p, stats[p.ID]), id: p.ID}
 	}, page)
 	out := ProjectList{Projects: make([]Project, 0, len(items)), NextCursor: next}

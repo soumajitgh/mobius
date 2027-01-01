@@ -95,6 +95,15 @@ func (s *stubProjectSessions) Get(_ context.Context, id string) (*session.Sessio
 	}
 	return nil, session.ErrNotFound
 }
+func (s *stubProjectSessions) Patch(ctx context.Context, id string, p session.Patch) error {
+	if p.Approval != nil || p.ProfileID != nil || p.Title != nil {
+		return session.ErrInvalid
+	}
+	if p.Starred != nil {
+		return s.SetStarred(ctx, id, *p.Starred)
+	}
+	return nil
+}
 func (s *stubProjectSessions) SetStarred(ctx context.Context, id string, starred bool) error {
 	item, err := s.Get(ctx, id)
 	if err != nil {

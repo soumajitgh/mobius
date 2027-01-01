@@ -196,11 +196,14 @@ func (m *Service) TaskMode(ctx context.Context, owner uuid.UUID) (string, error)
 var ErrQueueFull = errors.New("task queue full")
 
 func (m *Service) SetTaskMode(ctx context.Context, owner uuid.UUID, mode string) error {
+	return SaveMode(ctx, m.db, owner, mode)
+}
+func SaveMode(ctx context.Context, db *gorm.DB, owner uuid.UUID, mode string) error {
 	if _, ok := taskModes[mode]; !ok {
 		return sessionerr.ErrInvalid
 	}
 	rec := taskSettingsRecord{OwnerID: owner.String(), Mode: mode}
-	return m.db.WithContext(ctx).
+	return db.WithContext(ctx).
 		Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "owner_id"}},
 			DoUpdates: clause.AssignmentColumns([]string{"mode"}),

@@ -27,7 +27,7 @@ func TestDevicesAndPairingCodeAPI(t *testing.T) {
 	}
 	deviceID := listed.Devices[0].Id.String()
 
-	if rec := doAuthedJSON(t, f.router, http.MethodGet, "/api/v1/auth/sessions?filter", f.token, nil); rec.Code != http.StatusOK {
+	if rec := doAuthedJSON(t, f.router, http.MethodGet, "/api/v1/auth/sessions?filter", f.token, nil); rec.Code != http.StatusBadRequest {
 		t.Fatalf("GET /api/v1/auth/sessions?filter got %d: %s", rec.Code, rec.Body.String())
 	}
 

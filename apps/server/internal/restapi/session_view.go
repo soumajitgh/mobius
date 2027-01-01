@@ -48,20 +48,26 @@ func (h sessionHandlers) sessionView(s session.Session, projectName string) Sess
 	if approval == "" {
 		approval = SessionApprovalAuto
 	}
+	var connection *string
+	if s.GitConnectionID != "" {
+		connection = &s.GitConnectionID
+	}
 	view := Session{
-		Id:             s.ID,
-		ProjectId:      s.ProjectID,
-		Title:          s.Title,
-		Lifecycle:      computeSessionLifecycle(s, busy, live, h.activity != nil || h.turns != nil),
-		BrowserRunning: browserRunning,
-		Starred:        s.Starred(),
-		Branch:         protocol.Branch(s.ID),
-		Harness:        SessionHarness(sessionHarnessKind(s)),
-		HarnessVersion: s.Harness,
-		Approval:       approval,
-		LastError:      s.LastError,
-		CreatedAt:      s.CreatedAt.UTC(),
-		UpdatedAt:      s.UpdatedAt.UTC(),
+		GitConnectionID: connection,
+		RepositoryURL:   s.RepositoryURL,
+		Id:              s.ID,
+		ProjectId:       s.ProjectID,
+		Title:           s.Title,
+		Lifecycle:       computeSessionLifecycle(s, busy, live, h.activity != nil || h.turns != nil),
+		BrowserRunning:  browserRunning,
+		Starred:         s.Starred(),
+		Branch:          protocol.Branch(s.ID),
+		Harness:         SessionHarness(sessionHarnessKind(s)),
+		HarnessVersion:  s.Harness,
+		Approval:        approval,
+		LastError:       s.LastError,
+		CreatedAt:       s.CreatedAt.UTC(),
+		UpdatedAt:       s.UpdatedAt.UTC(),
 	}
 	if s.ProfileID != "" {
 		pid := s.ProfileID

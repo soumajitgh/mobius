@@ -137,7 +137,7 @@ paths:
       tags:
         - Account
     patch:
-      description: Partially updates the account's default harness, default LLM profile, default Git connection or task queue mode. Only supplied fields change.
+      description: Partially updates the account's default harness, default LLM profile, default Git connection or task queue mode. Update default_profile_id separately because profiles use independent storage.
       operationId: updateAccountPreferences
       requestBody:
         content:
@@ -755,11 +755,35 @@ paths:
       description: 'Lists active projects. Starred projects come first; within each group projects are most recently active first: by the time any of their sessions last changed, or when the project itself last changed if that is later. Each project carries its session count. Results come in pages; pass next_cursor as cursor to read the next one.'
       operationId: listProjects
       parameters:
+        - description: Case-insensitive project name search.
+          in: query
+          name: query
+          schema:
+            maxLength: 200
+            type: string
+        - in: query
+          name: sort
+          schema:
+            default: recent
+            enum:
+              - recent
+              - name
+              - newest
+              - oldest
+            type: string
+        - description: Filter by star state.
+          in: query
+          name: starred
+          schema:
+            enum:
+              - "true"
+              - "false"
+            type: string
         - description: Opaque cursor from a previous page's next_cursor. Omit it for the first page. A cursor that cannot be read fails with 400 invalid_cursor.
           in: query
           name: cursor
           schema:
-            maxLength: 256
+            maxLength: 1536
             pattern: ^[A-Za-z0-9_-]+$
             type: string
         - description: Maximum number of projects to return.
@@ -1442,7 +1466,7 @@ paths:
           in: query
           name: cursor
           schema:
-            maxLength: 256
+            maxLength: 1536
             pattern: ^[A-Za-z0-9_-]+$
             type: string
         - description: Optional 12-character project ID to scope the list.
@@ -4136,6 +4160,10 @@ components:
         created_at:
           format: date-time
           type: string
+        git_connection_id:
+          description: Pinned Git connection, or null for anonymous access.
+          nullable: true
+          type: string
         harness:
           $ref: '#/components/schemas/SessionHarness'
         harness_version:
@@ -4165,6 +4193,9 @@ components:
             - $ref: '#/components/schemas/SessionPullRequest'
           description: Pull request opened from the session's branch, if any.
           nullable: true
+        repository_url:
+          description: Repository URL at session creation.
+          type: string
         starred:
           description: True when the session is pinned under its project.
           type: boolean
@@ -4180,6 +4211,8 @@ components:
           format: date-time
           type: string
       required:
+        - git_connection_id
+        - repository_url
         - approval
         - branch
         - browser_running

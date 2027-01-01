@@ -74,6 +74,7 @@ func (h projectHandlers) update(ctx context.Context, in *updateProjectRequest) (
 	id := in.ProjectID
 	input := in.Body
 	req := project.UpdateRequest{
+		Starred:           input.Starred,
 		Name:              trimmedPtr(input.Name),
 		Description:       trimmedPtr(input.Description),
 		RepositoryURL:     trimmedPtr(input.RepositoryUrl),
@@ -114,11 +115,6 @@ func (h projectHandlers) update(ctx context.Context, in *updateProjectRequest) (
 	}
 	if err := h.projects.Update(ctx, id, req); err != nil {
 		return nil, h.fail("update project", err)
-	}
-	if input.Starred != nil {
-		if err := h.projects.SetStarred(ctx, id, *input.Starred); err != nil {
-			return nil, h.fail("star project", err)
-		}
 	}
 	p, err := h.projects.Get(ctx, id)
 	if err != nil {
