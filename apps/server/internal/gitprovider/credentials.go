@@ -4,108 +4,121 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
 )
 
-// Disconnect deletes the owner's token for a provider. A token managed by the
-// environment can only be removed by clearing its variable.
-func (s *Service) Disconnect(ctx context.Context, owner uuid.UUID, kind Kind) error {
-	if _, err := s.registry.Get(kind); err != nil {
-		return err
-	}
-	var rec gitProviderTokenRecord
-	err := s.db.WithContext(ctx).
-		Select("managed").
-		Where("owner_id = ? AND provider = ?", owner.String(), string(kind)).
-		Take(&rec).Error
-	switch {
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		return ErrNotConnected
-	case err != nil:
-		return err
-	case rec.Managed:
-		return ErrManaged
-	}
-	if err := s.db.WithContext(ctx).
-		Where("owner_id = ? AND provider = ? AND managed = 0", owner.String(), string(kind)).
-		Delete(&gitProviderTokenRecord{}).Error; err != nil {
-		return err
-	}
-	return s.db.WithContext(ctx).
-		Model(&userSettingsRecord{}).
-		Where("owner_id = ? AND default_git_provider = ?", owner.String(), string(kind)).
-		Updates(map[string]any{
-			"default_git_provider": "",
-			"updated_at":           s.now().UTC().Format(time.RFC3339Nano),
-		}).Error
+type connectionKey struct{}
+
+// WithConnection pins every Git lookup for this operation, including sandbox
+// secrets and PR lookups. An explicitly empty ID means anonymous access.
+func WithConnection(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, connectionKey{}, id)
 }
 
-// token returns the host-scoped provider for a Git host and the owner's usable
-// token for it. Matches both default provider hosts and custom self-hosted
-// hosts saved in git_provider_tokens. A token the provider refused counts as
-// not connected.
+func (c Connection) Usable(now time.Time) bool {
+	return c.Status != StatusInvalid && (c.ExpiresAt == nil || c.ExpiresAt.After(now))
+}
+
+// SelectConnection resolves an omitted ID once, before persisting a project.
+// An explicit selection can never fall back to another matching account.
+func (s *Service) SelectConnection(ctx context.Context, owner uuid.UUID, remote string, selection *string) (string, error) {
+	if selection != nil && *selection == "" {
+		return "", nil
+	}
+	if remote == "" && selection == nil {
+		return "", nil
+	}
+	u, err := url.Parse(remote)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return "", ErrInvalidHost
+	}
+	c, err := s.selectAccount(ctx, owner, u.Host, "", selection)
+	if selection == nil && errors.Is(err, ErrNotConnected) {
+		return "", nil
+	}
+	return c.ID, err
+}
+
+func (s *Service) selectAccount(ctx context.Context, owner uuid.UUID, host string, kind Kind, selection *string) (Connection, error) {
+	if selection != nil && *selection == "" {
+		return Connection{}, ErrNotConnected
+	}
+	list, err := s.Connections(ctx, owner)
+	if err != nil {
+		return Connection{}, err
+	}
+	var match Connection
+	n := 0
+	for _, c := range list {
+		if selection != nil && *selection != c.ID {
+			continue
+		}
+		if kind != "" && c.Provider != kind || host != "" && !strings.EqualFold(c.Host, host) {
+			continue
+		}
+		if !c.Usable(s.now()) {
+			continue
+		}
+		if c.Default || selection != nil {
+			return c, nil
+		}
+		n++
+		match = c
+	}
+	if selection != nil {
+		return Connection{}, ErrUnavailableConnection
+	}
+	if n == 0 {
+		return Connection{}, ErrNotConnected
+	}
+	if n > 1 {
+		return Connection{}, ErrAmbiguous
+	}
+	return match, nil
+}
+
+func (s *Service) selected(ctx context.Context, owner uuid.UUID, host string, kind Kind) (Connection, error) {
+	if id, ok := ctx.Value(connectionKey{}).(string); ok {
+		return s.selectAccount(ctx, owner, host, kind, &id)
+	}
+	return s.selectAccount(ctx, owner, host, kind, nil)
+}
+
 func (s *Service) token(ctx context.Context, owner uuid.UUID, host string) (Provider, string, bool, error) {
-	host = strings.ToLower(strings.TrimSpace(host))
 	if host == "" {
 		return nil, "", false, ErrNotConnected
 	}
-	var recs []gitProviderTokenRecord
-	if err := s.db.WithContext(ctx).
-		Select("provider, host, sealed_token, managed").
-		Where("owner_id = ? AND status <> ?", owner.String(), StatusInvalid).
-		Order("provider").
-		Find(&recs).Error; err != nil {
-		return nil, "", false, err
-	}
-	for _, rec := range recs {
-		p, err := s.registry.Get(Kind(rec.Provider))
-		if err != nil {
-			continue
-		}
-		effectiveHost := p.Host()
-		if rec.Host != "" {
-			effectiveHost = rec.Host
-		}
-		if !strings.EqualFold(effectiveHost, host) {
-			continue
-		}
-		scoped, _, err := scopeProvider(p, rec.Host)
-		if err != nil {
-			return nil, "", false, err
-		}
-		plain, err := s.aead.Open(nil, nil, rec.SealedToken, tokenAAD(owner.String(), rec.Provider))
-		if err != nil {
-			return nil, "", false, fmt.Errorf("decrypt %s token: check MOBIUS_SERVER_SECRET_TOKEN", scoped.Name())
-		}
-		return scoped, string(plain), rec.Managed, nil
-	}
-	return nil, "", false, ErrNotConnected
+	return s.credential(ctx, owner, host, "")
 }
 
-// tokenFor returns the host-scoped provider and the owner's usable token for it.
-func (s *Service) tokenFor(ctx context.Context, owner uuid.UUID, provider Provider) (Provider, string, bool, error) {
-	var rec gitProviderTokenRecord
-	err := s.db.WithContext(ctx).
-		Select("host, sealed_token, managed").
-		Where("owner_id = ? AND provider = ? AND status <> ?", owner.String(), string(provider.Kind()), StatusInvalid).
-		Take(&rec).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, "", false, ErrNotConnected
-	}
+func (s *Service) tokenFor(ctx context.Context, owner uuid.UUID, p Provider) (Provider, string, bool, error) {
+	return s.credential(ctx, owner, "", p.Kind())
+}
+
+func (s *Service) credential(ctx context.Context, owner uuid.UUID, host string, kind Kind) (Provider, string, bool, error) {
+	c, err := s.selected(ctx, owner, host, kind)
 	if err != nil {
 		return nil, "", false, err
 	}
-	scoped, _, err := scopeProvider(provider, rec.Host)
+	r, err := s.record(ctx, owner, c.Provider, c.ID)
+	if err != nil || r.Status == StatusInvalid || r.Host != c.Host {
+		return nil, "", false, ErrUnavailableConnection
+	}
+	p, err := s.registry.Get(c.Provider)
 	if err != nil {
 		return nil, "", false, err
 	}
-	plain, err := s.aead.Open(nil, nil, rec.SealedToken, tokenAAD(owner.String(), string(provider.Kind())))
+	scoped, _, err := scopeProvider(p, r.Host)
+	if err != nil {
+		return nil, "", false, err
+	}
+	plain, err := s.aead.Open(nil, nil, r.SealedToken, r.aad())
 	if err != nil {
 		return nil, "", false, fmt.Errorf("decrypt %s token: check MOBIUS_SERVER_SECRET_TOKEN", scoped.Name())
 	}
-	return scoped, string(plain), rec.Managed, nil
+	return scoped, string(plain), r.Managed, nil
 }

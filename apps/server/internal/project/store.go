@@ -14,6 +14,7 @@ type projectRecord struct {
 	ID                string  `gorm:"column:id;primaryKey"`
 	Name              string  `gorm:"column:name"`
 	Description       string  `gorm:"column:description"`
+	GitConnectionID   string  `gorm:"column:git_connection_id;default:null"`
 	RepositoryURL     string  `gorm:"column:repository_url"`
 	DefaultBranch     string  `gorm:"column:default_branch"`
 	SetupInstructions string  `gorm:"column:setup_instructions"`
@@ -32,6 +33,7 @@ func (r projectRecord) toProject() (*Project, error) {
 		Name:              r.Name,
 		Description:       r.Description,
 		RepositoryURL:     r.RepositoryURL,
+		GitConnectionID:   r.GitConnectionID,
 		DefaultBranch:     r.DefaultBranch,
 		SetupInstructions: r.SetupInstructions,
 		SandboxImage:      r.SandboxImage,
@@ -89,6 +91,7 @@ func insertProject(ctx context.Context, tx *gorm.DB, p *Project) error {
 		Name:              p.Name,
 		Description:       p.Description,
 		RepositoryURL:     p.RepositoryURL,
+		GitConnectionID:   p.GitConnectionID,
 		DefaultBranch:     p.DefaultBranch,
 		SetupInstructions: p.SetupInstructions,
 		SandboxImage:      p.SandboxImage,
@@ -106,6 +109,7 @@ func updateProject(ctx context.Context, tx *gorm.DB, p *Project) error {
 			"name":               p.Name,
 			"description":        p.Description,
 			"repository_url":     p.RepositoryURL,
+			"git_connection_id":  gorm.Expr("NULLIF(?, '')", p.GitConnectionID),
 			"default_branch":     p.DefaultBranch,
 			"setup_instructions": p.SetupInstructions,
 			"sandbox_image":      p.SandboxImage,
@@ -118,7 +122,7 @@ func (s store) delete(ctx context.Context, id string) error {
 	res := s.db.WithContext(ctx).
 		Model(&projectRecord{}).
 		Where("id = ? AND deleted_at IS NULL", id).
-		Updates(map[string]any{"deleted_at": now, "updated_at": now})
+		Updates(map[string]any{"git_connection_id": nil, "deleted_at": now, "updated_at": now})
 	if res.Error != nil {
 		return res.Error
 	}

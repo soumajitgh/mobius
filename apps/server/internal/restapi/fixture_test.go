@@ -29,6 +29,7 @@ import (
 	"go.uber.org/zap"
 )
 
+const workToken = "ghp_work1234567890"
 const browserToken = "ghp_example1234567890"
 
 // browserStub is a GitHub-like provider that lists a fixed set of repositories.
@@ -42,16 +43,22 @@ func (browserStub) ParseRepository(u *url.URL) (gitprovider.Repository, error) {
 	return gitprovider.Repository{Owner: owner, Name: name}, nil
 }
 func (browserStub) Verify(_ context.Context, token string) (gitprovider.Account, error) {
+	if token == workToken {
+		return gitprovider.Account{ID: "2", Login: "work"}, nil
+	}
 	if token != browserToken {
 		return gitprovider.Account{}, gitprovider.ErrRejected
 	}
-	return gitprovider.Account{Login: "octocat", Scopes: []string{"repo", "workflow"}}, nil
+	return gitprovider.Account{ID: "1", Login: "octocat", Scopes: []string{"repo", "workflow"}}, nil
 }
 func (browserStub) Repository(context.Context, string, gitprovider.Repository) (gitprovider.RepositoryInfo, error) {
 	return gitprovider.RepositoryInfo{DefaultBranch: "main"}, nil
 }
 func (browserStub) AuthHeader(token string) string { return "Authorization: Bearer " + token }
-func (browserStub) Repositories(_ context.Context, _ string, query string, limit int) ([]gitprovider.RepositorySummary, error) {
+func (browserStub) Repositories(_ context.Context, token string, query string, limit int) ([]gitprovider.RepositorySummary, error) {
+	if token == workToken {
+		return []gitprovider.RepositorySummary{{Name: "work-only"}}, nil
+	}
 	if query == "down" {
 		return nil, gitprovider.ErrUnavailable
 	}

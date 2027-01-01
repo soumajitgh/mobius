@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/soumajitgh/mobius/apps/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/apps/server/internal/project"
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/session"
@@ -52,6 +53,11 @@ func (h projectHandlers) create(ctx context.Context, in *bodyInput[CreateProject
 	if len(fields) > 0 {
 		return nil, invalid(fields)
 	}
+	connection, err := h.resolveGit(ctx, req.RepositoryURL, input.GitConnectionID)
+	if err != nil {
+		return nil, err
+	}
+	req.GitConnectionID = connection
 	p, err := h.projects.Create(ctx, req)
 	if err != nil {
 		return nil, h.fail("create project", err)
@@ -82,6 +88,29 @@ func (h projectHandlers) update(ctx context.Context, in *updateProjectRequest) (
 	}
 	if len(fields) > 0 {
 		return nil, invalid(fields)
+	}
+	if req.RepositoryURL != nil || input.GitConnectionID.Set {
+		old, err := h.projects.Get(ctx, id)
+		if err != nil {
+			return nil, h.fail("read project Git connection", err)
+		}
+		remote := old.RepositoryURL
+		if req.RepositoryURL != nil {
+			remote = *req.RepositoryURL
+		}
+		selection := input.GitConnectionID
+		if !selection.Set && old.RepositoryURL != "" {
+			selection.Set = true
+			if remote != "" && old.GitConnectionID != "" {
+				selection.ID = &old.GitConnectionID
+			}
+		}
+		connection, err := h.resolveGit(ctx, remote, selection)
+		if err != nil {
+			return nil, err
+		}
+		req.ExpectedGit = old
+		req.GitConnectionID = &connection
 	}
 	if err := h.projects.Update(ctx, id, req); err != nil {
 		return nil, h.fail("update project", err)
@@ -129,6 +158,8 @@ func (h projectHandlers) delete(ctx context.Context, in *ProjectPath) (*noConten
 func (h projectHandlers) fail(action string, err error) error {
 	var field *project.FieldError
 	switch {
+	case errors.Is(err, project.ErrGitChanged):
+		return problem(http.StatusConflict, "provider_connection_conflict")
 	case errors.As(err, &field):
 		return invalid(fieldErrors{field.Field: "invalid"})
 	case errors.Is(err, session.ErrNotFound), errors.Is(err, project.ErrNotFound), errors.Is(err, project.ErrInvalid):
@@ -203,4 +234,27 @@ func repositoryName(raw string) string {
 	}
 	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
 	return strings.TrimSuffix(parts[len(parts)-1], ".git")
+}
+
+func (h projectHandlers) resolveGit(ctx context.Context, remote string, selection OptionalGitConnection) (string, error) {
+	if selection.Set && selection.ID == nil {
+		return "", nil
+	}
+	if selection.ID != nil && (*selection.ID == "" || h.git == nil) {
+		return "", invalid(fieldErrors{"git_connection_id": "invalid"})
+	}
+	if h.git == nil {
+		return "", nil
+	}
+	id, err := h.git.SelectConnection(ctx, middleware.PrincipalFrom(ctx).User.ID, remote, selection.ID)
+	switch {
+	case err == nil:
+		return id, nil
+	case errors.Is(err, gitprovider.ErrAmbiguous):
+		return "", problem(http.StatusConflict, "git_connection_required")
+	case errors.Is(err, gitprovider.ErrUnavailableConnection), errors.Is(err, gitprovider.ErrInvalidHost):
+		return "", invalid(fieldErrors{"git_connection_id": "invalid"})
+	default:
+		return "", h.fail("select Git connection", err)
+	}
 }

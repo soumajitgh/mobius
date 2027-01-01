@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/apps/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/apps/server/internal/project"
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox"
@@ -61,12 +62,13 @@ func ProjectRoutes(
 	projects ProjectManager,
 	sessions ProjectSessions,
 	images sandbox.Catalog,
+	git *gitprovider.Service,
 	logger *zap.SugaredLogger,
 ) {
 	if projects == nil {
 		return
 	}
-	h := projectHandlers{projects: projects, sessions: sessions, images: images, logger: logger}
+	h := projectHandlers{projects: projects, sessions: sessions, images: images, git: git, logger: logger}
 	register(reads, operation{
 		ID: "listProjects", Method: http.MethodGet, Path: projectsPath, Tag: "Projects",
 		Summary: "List projects",
@@ -85,7 +87,7 @@ func ProjectRoutes(
 			"repository_url. Fields that fail validation are named in the invalid_input problem's fields.",
 		Status:  http.StatusCreated,
 		Returns: "Project created.",
-		Errors:  []int{http.StatusBadRequest},
+		Errors:  []int{http.StatusBadRequest, http.StatusConflict},
 	}, h.create)
 	register(reads, operation{
 		ID: "getProject", Method: http.MethodGet, Path: projectsPath + "/{projectId}", Tag: "Projects",
@@ -101,7 +103,7 @@ func ProjectRoutes(
 			"A new repository_url or default_branch applies to sessions created afterwards. Starring or " +
 			"unstarring a project does not change its updated_at.",
 		Returns: "The updated project.",
-		Errors:  []int{http.StatusBadRequest, http.StatusNotFound},
+		Errors:  []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict},
 	}, h.update)
 	register(slowWrites, operation{
 		ID: "deleteProject", Method: http.MethodDelete, Path: projectsPath + "/{projectId}", Tag: "Projects",
@@ -126,6 +128,7 @@ type projectHandlers struct {
 	projects ProjectManager
 	sessions ProjectSessions
 	images   sandbox.Catalog
+	git      *gitprovider.Service
 	logger   *zap.SugaredLogger
 }
 
@@ -170,6 +173,9 @@ func projectView(p project.Project, stats sessionStats) Project {
 		SessionCount:      stats.count,
 		CreatedAt:         p.CreatedAt,
 		UpdatedAt:         p.UpdatedAt,
+	}
+	if p.GitConnectionID != "" {
+		view.GitConnectionID = &p.GitConnectionID
 	}
 	if !stats.last.IsZero() {
 		last := stats.last

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
@@ -41,7 +42,7 @@ func (h accountHandlers) registerPreferences(reads, writes Group) {
 	register(writes, operation{
 		ID: "updateAccountPreferences", Method: http.MethodPatch, Path: "/api/v1/account/preferences", Tag: "Account",
 		Summary: "Update account preferences",
-		Description: "Partially updates the account's default harness, default LLM profile, default Git provider or " +
+		Description: "Partially updates the account's default harness, default LLM profile, default Git connection or " +
 			"task queue mode. Only supplied fields change.",
 		Returns: "Updated account preferences.",
 		Errors:  []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict},
@@ -74,8 +75,8 @@ func (h accountHandlers) readPreferences(ctx context.Context, owner uuid.UUID) (
 		}
 		for _, c := range connections {
 			if c.Default && c.Status != gitprovider.StatusInvalid {
-				p := string(c.Provider)
-				out.DefaultGitProvider = &p
+				p := c.ID
+				out.DefaultGitConnectionID = &p
 				break
 			}
 		}
@@ -103,6 +104,8 @@ func (h accountHandlers) getPreferences(ctx context.Context, _ *noInput) (*respo
 	return respond(prefs), nil
 }
 
+var connectionIDPattern = regexp.MustCompile(`^[a-z0-9_-]{1,36}$`)
+
 func (h accountHandlers) updatePreferences(ctx context.Context, in *bodyInput[UpdateAccountPreferencesInput]) (*response[AccountPreferences], error) {
 	input := in.Body
 	fields := fieldErrors{}
@@ -112,11 +115,11 @@ func (h accountHandlers) updatePreferences(ctx context.Context, in *bodyInput[Up
 	if input.TaskMode != nil && !input.TaskMode.Valid() {
 		fields["task_mode"] = "invalid"
 	}
-	var gitProvider string
-	if input.DefaultGitProvider != nil {
-		gitProvider = strings.TrimSpace(*input.DefaultGitProvider)
-		if !providerID.MatchString(gitProvider) {
-			fields["default_git_provider"] = "invalid"
+	var gitConnectionID string
+	if input.DefaultGitConnectionID != nil {
+		gitConnectionID = strings.TrimSpace(*input.DefaultGitConnectionID)
+		if !connectionIDPattern.MatchString(gitConnectionID) {
+			fields["default_git_connection_id"] = "invalid"
 		}
 	}
 	var profileID string
@@ -161,12 +164,12 @@ func (h accountHandlers) updatePreferences(ctx context.Context, in *bodyInput[Up
 			return nil, problem(http.StatusInternalServerError, "internal_error")
 		}
 	}
-	if input.DefaultGitProvider != nil {
+	if input.DefaultGitConnectionID != nil {
 		if h.prefs.Git == nil {
 			return nil, problem(http.StatusServiceUnavailable, "unavailable")
 		}
-		if err := h.prefs.Git.SetDefaultProvider(ctx, owner, gitprovider.Kind(gitProvider)); err != nil {
-			return nil, failGit(h.prefs.Logger, gitProvider, err)
+		if err := h.prefs.Git.SetDefaultConnection(ctx, owner, gitConnectionID); err != nil {
+			return nil, failGit(h.prefs.Logger, gitConnectionID, err)
 		}
 	}
 	if input.TaskMode != nil {

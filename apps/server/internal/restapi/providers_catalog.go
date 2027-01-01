@@ -36,7 +36,7 @@ func (h *providerHandlers) catalog(ctx context.Context, category string) ([]Prov
 			out = append(out, Provider{
 				ID: g.ID, Name: g.Name, Category: "git", Available: available,
 				Connected: counts[g.ID] > 0, ConnectionCount: counts[g.ID], AuthMethods: []string{"token"},
-				Capabilities: ProviderCapabilities{CustomHost: available && h.Git.SupportsCustomHost(gitprovider.Kind(g.ID))},
+				Capabilities: ProviderCapabilities{MultipleConnections: available, CustomHost: available && h.Git.SupportsCustomHost(gitprovider.Kind(g.ID))},
 				DefaultHost:  g.DefaultHost, HostPlaceholder: g.HostPlaceholder,
 				TokenLabel: g.TokenLabel, TokenPlaceholder: g.TokenPlaceholder, TokenURL: g.TokenURL,
 			})

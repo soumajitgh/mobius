@@ -71,7 +71,8 @@ func (g *GitHubProvider) Verify(ctx context.Context, token string) (Account, err
 		}
 	}
 	var user struct {
-		Login string `json:"login"`
+		ID    json.Number `json:"id"`
+		Login string      `json:"login"`
 	}
 	header, err := g.get(ctx, token, "/user", &user)
 	if errors.Is(err, ErrRepositoryAccess) {
@@ -88,7 +89,7 @@ func (g *GitHubProvider) Verify(ctx context.Context, token string) (Account, err
 	if granted == nil {
 		return Account{}, ErrTokenType
 	}
-	account := Account{Login: user.Login}
+	account := Account{ID: user.ID.String(), Login: user.Login}
 	for _, scope := range strings.Split(strings.Join(granted, ","), ",") {
 		if scope = strings.TrimSpace(scope); scope != "" {
 			account.Scopes = append(account.Scopes, scope)

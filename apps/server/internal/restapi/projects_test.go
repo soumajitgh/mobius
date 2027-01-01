@@ -28,8 +28,8 @@ func TestProjectsRequireBearer(t *testing.T) {
 		{"DELETE", "/api/v1/sessions/abcdefghijkl"},
 		{"GET", "/api/v1/account"},
 		{"GET", "/api/v1/account/preferences"},
-		{"GET", "/api/v1/git/sources"},
-		{"GET", "/api/v1/git/sources/github/repositories"},
+		{"GET", "/api/v1/providers/connections"},
+		{"GET", "/api/v1/providers/github/connections/test/repositories"},
 	} {
 		rec := f.do(c.method, c.path, "", "")
 		if rec.Code != http.StatusUnauthorized || !strings.HasPrefix(rec.Header().Get("WWW-Authenticate"), "Bearer") {

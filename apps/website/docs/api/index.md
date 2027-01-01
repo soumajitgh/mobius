@@ -77,14 +77,13 @@ When a browser client (such as the React web dashboard in `apps/web`) runs on a 
 | [System](/docs/reference/system) | Liveness, readiness, process status and the system event journal |
 | [Auth](/docs/reference/auth) | Setup, sign-in, pairing, password management, token refresh and authenticated sessions |
 | [Account](/docs/reference/account) | Profile, preferences and onboarding progress |
-| [Providers](/docs/reference/providers) | Git and LLM provider discovery, connections and subscription sign-in |
+| [Providers](/docs/reference/providers) | Git and LLM provider discovery, connections, repository search and subscription sign-in |
 | [LLM Profiles](/docs/reference/llm-profiles) | Discovered models, saved presets and starred models |
 | [Harnesses](/docs/reference/harnesses) | Installed harness versions, manual updates, rollbacks and auto-update settings |
 | [Monitoring](/docs/reference/monitoring) | Host, server and sandbox resource usage |
 | [Projects](/docs/reference/projects) | Projects and sandbox images, with session counts and last activity |
 | [Sessions](/docs/reference/sessions) | Session lifecycle, transcripts, slash commands, workspace files, image attachments, pull requests and web editor launch |
 | [Tasks](/docs/reference/tasks) | Queued follow-up tasks across sessions |
-| [Git](/docs/reference/git) | Repository sources and search for choosing a project's repository |
 
 ## Generated clients
 

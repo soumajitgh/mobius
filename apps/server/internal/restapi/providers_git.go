@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/gitprovider"
@@ -18,9 +20,10 @@ type GitConnectionManager interface {
 	Providers() []gitprovider.Provider
 	SupportsCustomHost(kind gitprovider.Kind) bool
 	Connections(ctx context.Context, owner uuid.UUID) ([]gitprovider.Connection, error)
-	ConnectWithHost(ctx context.Context, owner uuid.UUID, kind gitprovider.Kind, token, host string) (gitprovider.Connection, error)
-	SetDefaultProvider(ctx context.Context, owner uuid.UUID, kind gitprovider.Kind) error
-	Disconnect(ctx context.Context, owner uuid.UUID, kind gitprovider.Kind) error
+	CreateConnection(ctx context.Context, owner uuid.UUID, kind gitprovider.Kind, token, host, name string) (gitprovider.Connection, error)
+	UpdateConnection(ctx context.Context, owner uuid.UUID, kind gitprovider.Kind, id string, name, token *string) error
+	SetDefaultConnection(ctx context.Context, owner uuid.UUID, id string) error
+	Disconnect(ctx context.Context, owner uuid.UUID, kind gitprovider.Kind, id string) error
 }
 
 type gitCatalogEntry struct {
@@ -66,15 +69,14 @@ var apiGitProviderCatalog = []gitCatalogEntry{
 
 func (h *providerHandlers) disconnect(ctx context.Context, in *ProviderConnectionPath) (*noContent, error) {
 	provider := in.Provider
-	if provider != in.ConnectionID {
-		return nil, problem(http.StatusNotFound, "not_found")
-	}
-	err := h.Git.Disconnect(ctx, middleware.PrincipalFrom(ctx).User.ID, gitprovider.Kind(provider))
+	err := h.Git.Disconnect(ctx, middleware.PrincipalFrom(ctx).User.ID, gitprovider.Kind(provider), in.ConnectionID)
 	switch {
 	case err == nil:
 		return nil, nil
 	case errors.Is(err, gitprovider.ErrNotConnected):
 		return nil, problem(http.StatusNotFound, "not_found")
+	case errors.Is(err, gitprovider.ErrInUse):
+		return nil, problem(http.StatusConflict, "provider_connection_in_use")
 	case errors.Is(err, gitprovider.ErrManaged):
 		return nil, problem(http.StatusConflict, "provider_connection_managed")
 	default:
@@ -133,7 +135,7 @@ func buildGitConnectionView(c gitprovider.Connection, now time.Time) ProviderCon
 		problem += " Update " + envVar + " and restart the server."
 	}
 
-	out := GitConnectionDetails{Default: c.Default, UpdatedAt: c.UpdatedAt.UTC()}
+	out := GitConnectionDetails{AccountID: c.AccountID, Default: c.Default, UpdatedAt: c.UpdatedAt.UTC()}
 	if c.Login != "" {
 		v := c.Login
 		out.Login = &v
@@ -161,7 +163,7 @@ func buildGitConnectionView(c gitprovider.Connection, now time.Time) ProviderCon
 		out.ExpiresAt = &exp
 	}
 	return ProviderConnection{
-		ID: string(c.Provider), ProviderID: string(c.Provider), Category: "git", Name: name,
+		ID: c.ID, ProviderID: string(c.Provider), Category: "git", Name: c.Name,
 		AuthMethod: "token", Status: status, StatusLabel: statusLabel, Warning: warning, Managed: c.Managed, Git: &out,
 	}
 }
@@ -191,6 +193,10 @@ func failGitConnectionWrite(logger *zap.SugaredLogger, provider string, err erro
 	switch {
 	case errors.Is(err, gitprovider.ErrManaged):
 		return problem(http.StatusConflict, "provider_connection_managed")
+	case errors.Is(err, gitprovider.ErrConflict):
+		return problem(http.StatusConflict, "provider_connection_conflict")
+	case errors.Is(err, gitprovider.ErrNotConnected):
+		return problem(http.StatusNotFound, "not_found")
 	case errors.Is(err, gitprovider.ErrInvalidHost):
 		return invalid(fieldErrors{"host": "invalid"})
 	case errors.Is(err, gitprovider.ErrInvalidToken):
@@ -223,56 +229,50 @@ func (h *providerHandlers) supportsGit(id string) bool {
 	return false
 }
 
-func (h *providerHandlers) saveGit(ctx context.Context, id string, create bool, in UpdateProviderConnectionInput) (*response[ProviderConnection], error) {
+func (h *providerHandlers) saveGit(ctx context.Context, provider, id string, in CreateProviderConnectionInput, makeDefault *bool) (*response[ProviderConnection], error) {
+	owner := middleware.PrincipalFrom(ctx).User.ID
+	kind := gitprovider.Kind(provider)
 	if in.APIKey != nil {
 		return nil, invalid(fieldErrors{"api_key": "invalid"})
 	}
-	if in.Name != nil {
-		return nil, invalid(fieldErrors{"name": "invalid"})
-	}
-	kind := gitprovider.Kind(id)
-	if in.Host != nil && !h.Git.SupportsCustomHost(kind) {
+	if in.Host != nil && (id != "" || !h.Git.SupportsCustomHost(kind)) {
 		return nil, invalid(fieldErrors{"host": "invalid"})
 	}
-	if in.Default != nil && (!*in.Default || in.Host != nil || in.Token != nil) {
-		return nil, invalid(fieldErrors{"default": "invalid"})
+	name := trimmedPtr(in.Name)
+	if name != nil && (*name == "" || utf8.RuneCountInString(*name) > 100 || strings.IndexFunc(*name, unicode.IsControl) >= 0) {
+		return nil, invalid(fieldErrors{"name": "invalid"})
 	}
-	if in.Default == nil && trimmed(in.Token) == "" {
+	token := trimmedPtr(in.Token)
+	if token != nil && *token == "" {
 		return nil, invalid(fieldErrors{"token": "required"})
 	}
-	h.gitWrite.Lock()
-	defer h.gitWrite.Unlock()
-	owner := middleware.PrincipalFrom(ctx).User.ID
-	existing, err := h.Git.Connections(ctx, owner)
-	if err != nil {
-		return nil, problem(http.StatusInternalServerError, "internal_error")
-	}
-	var current *gitprovider.Connection
-	for i := range existing {
-		if existing[i].Provider == kind {
-			current = &existing[i]
-			break
+	switch {
+	case id == "":
+		if token == nil {
+			return nil, invalid(fieldErrors{"token": "required"})
+		}
+		c, err := h.Git.CreateConnection(ctx, owner, kind, *token, trimmed(in.Host), trimmed(name))
+		if err != nil {
+			return nil, failGitConnectionWrite(h.Logger, provider, err)
+		}
+		id = c.ID
+	case makeDefault != nil:
+		if !*makeDefault || name != nil || token != nil {
+			return nil, invalid(fieldErrors{"default": "invalid"})
+		}
+		if _, err := h.getConnection(ctx, &ProviderConnectionPath{Provider: provider, ConnectionID: id}); err != nil {
+			return nil, err
+		}
+		if err := h.Git.SetDefaultConnection(ctx, owner, id); err != nil {
+			return nil, failGit(h.Logger, provider, err)
+		}
+	default:
+		if token == nil && name == nil {
+			return nil, invalid(fieldErrors{"body": "required"})
+		}
+		if err := h.Git.UpdateConnection(ctx, owner, kind, id, name, token); err != nil {
+			return nil, failGitConnectionWrite(h.Logger, provider, err)
 		}
 	}
-	if current == nil && !create {
-		return nil, problem(http.StatusNotFound, "not_found")
-	}
-	if current != nil && create {
-		return nil, problem(http.StatusConflict, "provider_connection_conflict")
-	}
-	if in.Default != nil {
-		if err := h.Git.SetDefaultProvider(ctx, owner, kind); err != nil {
-			return nil, failGit(h.Logger, id, err)
-		}
-	} else {
-		host := trimmed(in.Host)
-		if current != nil && in.Host == nil && h.Git.SupportsCustomHost(kind) {
-			host = current.Host
-		}
-		if _, err := h.Git.ConnectWithHost(ctx, owner, kind, trimmed(in.Token), host); err != nil {
-			return nil, failGitConnectionWrite(h.Logger, id, err)
-		}
-	}
-	// The saved token does not include the resolved account default.
-	return h.getConnection(ctx, &ProviderConnectionPath{Provider: id, ConnectionID: id})
+	return h.getConnection(ctx, &ProviderConnectionPath{Provider: provider, ConnectionID: id})
 }

@@ -69,6 +69,9 @@ func (s *Service) resolveProviderToken(ctx context.Context, owner uuid.UUID, rem
 		}
 		return provider, token, nil
 	}
+	if _, pinned := ctx.Value(connectionKey{}).(string); pinned {
+		return nil, "", nil
+	}
 	def, err := s.DefaultProvider(ctx, owner)
 	if err != nil || def == "" {
 		return nil, "", err
@@ -98,36 +101,20 @@ func (s *Service) GitIdentity(ctx context.Context, owner uuid.UUID, remote strin
 	if err != nil || u.Scheme != "https" || u.Host == "" {
 		return "", ""
 	}
-	var recs []gitProviderTokenRecord
-	if err := s.db.WithContext(ctx).
-		Select("provider, host, account_login").
-		Where("owner_id = ? AND status <> ?", owner.String(), StatusInvalid).
-		Find(&recs).Error; err != nil {
+	c, err := s.selected(ctx, owner, u.Host, "")
+	if err != nil || c.Login == "" {
 		return "", ""
 	}
-	for _, rec := range recs {
-		if rec.AccountLogin == "" {
-			continue
-		}
-		p, err := s.registry.Get(Kind(rec.Provider))
-		if err != nil {
-			continue
-		}
-		effectiveHost := p.Host()
-		if rec.Host != "" {
-			effectiveHost = rec.Host
-		}
-		if !strings.EqualFold(effectiveHost, u.Host) {
-			continue
-		}
-		scoped, _, err := scopeProvider(p, rec.Host)
-		if err != nil {
-			continue
-		}
-		if formatter, ok := scoped.(IdentityFormatter); ok {
-			return formatter.GitIdentity(rec.AccountLogin)
-		}
-		return rec.AccountLogin, ""
+	p, err := s.registry.Get(c.Provider)
+	if err != nil {
+		return "", ""
 	}
-	return "", ""
+	scoped, _, err := scopeProvider(p, c.Host)
+	if err != nil {
+		return "", ""
+	}
+	if formatter, ok := scoped.(IdentityFormatter); ok {
+		return formatter.GitIdentity(c.Login)
+	}
+	return c.Login, ""
 }

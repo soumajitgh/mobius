@@ -59,17 +59,17 @@ func TestIdentityLifecycle(t *testing.T) {
 		router.ServeHTTP(w, r)
 		return w
 	}
-	if w := request("GET", "/api/v1/onboarding/status", "", "", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"initialized":false`) {
-		t.Fatalf("GET /api/v1/onboarding/status got %d %s", w.Code, w.Body.String())
+	if w := request("GET", "/api/v1/auth/setup", "", "", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"initialized":false`) {
+		t.Fatalf("GET /api/v1/auth/setup got %d %s", w.Code, w.Body.String())
 	}
-	if w := request("POST", "/api/v1/auth/signin", "{}", "", nil); w.Code != 409 {
+	if w := request("POST", "/api/v1/auth/login", "{}", "", nil); w.Code != 409 {
 		t.Fatal(w.Code)
 	}
 	i := identity.BootstrapInput{Name: " Ada Lovelace ", Email: " ada@Example.com ", Password: " an adequate 🔐 password ", Confirmation: " an adequate 🔐 password "}
-	if w := request("POST", "/api/v1/onboarding", `{"email":"ada@example.com","password":"an adequate password","password_confirmation":"an adequate password"}`, "", nil); w.Code != http.StatusBadRequest {
+	if w := request("POST", "/api/v1/auth/setup", `{"email":"ada@example.com","password":"an adequate password","password_confirmation":"an adequate password"}`, "", nil); w.Code != http.StatusBadRequest {
 		t.Fatalf("missing name got status %d", w.Code)
 	}
-	if w := request("POST", "/api/v1/onboarding", `{"name":"Ada Lovelace","email":"ada@example.com","password":"an adequate password","password_confirmation":"mismatch"}`, "", nil); w.Code != http.StatusBadRequest {
+	if w := request("POST", "/api/v1/auth/setup", `{"name":"Ada Lovelace","email":"ada@example.com","password":"an adequate password","password_confirmation":"mismatch"}`, "", nil); w.Code != http.StatusBadRequest {
 		t.Fatalf("mismatched confirmation got status %d", w.Code)
 	}
 	results := make(chan error, 2)
@@ -86,8 +86,8 @@ func TestIdentityLifecycle(t *testing.T) {
 	if ok, e := s.Initialized(c); !ok || e != nil {
 		t.Fatal(ok, e)
 	}
-	if w := request("GET", "/api/v1/onboarding/status", "", "", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"initialized":true`) {
-		t.Fatalf("GET /api/v1/onboarding/status after bootstrap got %d %s", w.Code, w.Body.String())
+	if w := request("GET", "/api/v1/auth/setup", "", "", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"initialized":true`) {
+		t.Fatalf("GET /api/v1/auth/setup after bootstrap got %d %s", w.Code, w.Body.String())
 	}
 	if done, e := s.OnboardingCompleted(c); done || e != nil {
 		t.Fatal(done, e)
@@ -101,7 +101,7 @@ func TestIdentityLifecycle(t *testing.T) {
 		t.Fatal(done, e)
 	}
 	for _, body := range []string{`{"role":"admin"}`, `{broken`, `{} {}`} {
-		if w := request("POST", "/api/v1/auth/signin", body, "", nil); w.Code != 400 {
+		if w := request("POST", "/api/v1/auth/login", body, "", nil); w.Code != 400 {
 			t.Fatal(w.Code)
 		}
 	}
@@ -110,12 +110,12 @@ func TestIdentityLifecycle(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	signIn := request("POST", "/api/v1/auth/signin", string(loginBody), "", nil)
-	var tokens restapi.TokenPair
-	if signIn.Code != http.StatusOK || json.Unmarshal(signIn.Body.Bytes(), &tokens) != nil || tokens.AccessToken == "" || tokens.RefreshToken == "" || tokens.ExpiresIn != 900 {
+	signIn := request("POST", "/api/v1/auth/login", string(loginBody), "", nil)
+	var tokens restapi.Envelope[restapi.TokenPair]
+	if signIn.Code != http.StatusOK || json.Unmarshal(signIn.Body.Bytes(), &tokens) != nil || tokens.Data.AccessToken == "" || tokens.Data.RefreshToken == "" || tokens.Data.ExpiresIn != 900 {
 		t.Fatalf("API sign-in returned status %d or an invalid token pair: %s", signIn.Code, signIn.Body.String())
 	}
-	pair := identity.Pair{Access: tokens.AccessToken, Refresh: tokens.RefreshToken}
+	pair := identity.Pair{Access: tokens.Data.AccessToken, Refresh: tokens.Data.RefreshToken}
 	p, e := s.Authenticate(c, pair.Access)
 	if e != nil {
 		t.Fatal(e)
@@ -205,14 +205,14 @@ func TestIdentityLifecycle(t *testing.T) {
 	if _, e = s.Refresh(c, expiring.Refresh); !errors.Is(e, identity.ErrDenied) {
 		t.Fatalf("expired session refresh: %v", e)
 	}
-	if w := request("PATCH", "/api/v1/account", `{"password":"new instance password"}`, pair.Access, nil); w.Code != 401 {
+	if w := request("PUT", "/api/v1/auth/password", `{"password":"new instance password"}`, pair.Access, nil); w.Code != 401 {
 		t.Fatal(w.Code)
 	}
 	updated, err := s.Login(c, login, "", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w := request("PATCH", "/api/v1/account", `{"password":"new instance password"}`, updated.Access, nil); w.Code != 200 {
+	if w := request("PUT", "/api/v1/auth/password", `{"password":"new instance password"}`, updated.Access, nil); w.Code != 204 {
 		t.Fatal(w.Code)
 	}
 	if _, err = s.Authenticate(c, updated.Access); !errors.Is(err, identity.ErrDenied) {
@@ -299,7 +299,7 @@ func TestBaselineAccountAndSettings(t *testing.T) {
 	repo := identitysqlite.New(db.DB)
 	var harness, gitProvider, gitName, gitEmail string
 	if err := db.Pool.QueryRowContext(ctx, `
-		SELECT default_harness, default_git_provider, git_author_name, git_author_email
+		SELECT default_harness, default_git_connection_id, git_author_name, git_author_email
 		FROM user_settings WHERE owner_id=?
 	`, owner.String()).Scan(&harness, &gitProvider, &gitName, &gitEmail); err != nil {
 		t.Fatalf("read user_settings: %v", err)

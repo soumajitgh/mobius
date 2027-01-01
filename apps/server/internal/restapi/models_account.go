@@ -39,17 +39,17 @@ type UpdateAccountInput struct {
 }
 
 type AccountPreferences struct {
-	DefaultGitProvider *string        `json:"default_git_provider" doc:"Connected default Git provider ID (such as github, gitlab or gitea), or null when none is connected."`
-	DefaultHarness     SessionHarness `json:"default_harness"`
-	DefaultProfileId   *string        `json:"default_profile_id" doc:"Account's default LLM profile ID, or null when none is selected."`
-	TaskMode           TaskMode       `json:"task_mode"`
+	DefaultGitConnectionID *string        `json:"default_git_connection_id" doc:"Default Git connection ID, or null when no default is available."`
+	DefaultHarness         SessionHarness `json:"default_harness"`
+	DefaultProfileId       *string        `json:"default_profile_id" doc:"Account's default LLM profile ID, or null when none is selected."`
+	TaskMode               TaskMode       `json:"task_mode"`
 }
 
 type UpdateAccountPreferencesInput struct {
-	DefaultGitProvider *string         `json:"default_git_provider,omitempty" pattern:"^[a-z0-9_-]{1,32}$" example:"github"`
-	DefaultHarness     *SessionHarness `json:"default_harness,omitempty"`
-	DefaultProfileId   *string         `json:"default_profile_id,omitempty" pattern:"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$" example:"my-model"`
-	TaskMode           *TaskMode       `json:"task_mode,omitempty"`
+	DefaultGitConnectionID *string         `json:"default_git_connection_id,omitempty" pattern:"^[a-z0-9_-]{1,36}$" example:"d5fc5d06-c8f8-433f-8447-d77949d15fc6"`
+	DefaultHarness         *SessionHarness `json:"default_harness,omitempty"`
+	DefaultProfileId       *string         `json:"default_profile_id,omitempty" pattern:"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$" example:"my-model"`
+	TaskMode               *TaskMode       `json:"task_mode,omitempty"`
 }
 
 type OnboardingStepStatus struct {

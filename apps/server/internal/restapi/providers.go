@@ -3,7 +3,6 @@ package restapi
 import (
 	"context"
 	"net/http"
-	"sync"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/identity"
 	"github.com/soumajitgh/mobius/apps/server/internal/llm"
@@ -27,9 +26,6 @@ type ProviderDependencies struct {
 
 type providerHandlers struct {
 	ProviderDependencies
-
-	// The Git service upserts. Serialize the existence check and write for this installation.
-	gitWrite sync.Mutex
 }
 
 func ProviderRoutes(reads, writes, slowWrites Group, deps ProviderDependencies) {
@@ -72,7 +68,7 @@ func ProviderRoutes(reads, writes, slowWrites Group, deps ProviderDependencies) 
 	register(slowWrites, operation{
 		ID: "createProviderConnection", Method: http.MethodPost, Path: providerConnectionsPath, Tag: "Providers",
 		Summary:     "Connect a provider",
-		Description: "Send token and optional host for Git, or api_key and optional name for LLM API keys. A second Git connection returns 409. Use auth-sessions for subscriptions.",
+		Description: "Send token and optional name and host for Git, or api_key and optional name for LLM API keys. Use a different account for each Git connection on the same host. Use auth-sessions for subscriptions.",
 		Status:      http.StatusCreated,
 		Returns:     "Created connection.",
 		Errors:      []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusBadGateway},
@@ -80,7 +76,7 @@ func ProviderRoutes(reads, writes, slowWrites Group, deps ProviderDependencies) 
 	register(slowWrites, operation{
 		ID: "updateProviderConnection", Method: http.MethodPatch, Path: providerConnectionPath, Tag: "Providers",
 		Summary:     "Update a connection",
-		Description: "Replace a Git token (optionally changing host), set default to true alone, or replace an LLM API key with an optional name. Omitted hosts and names are retained.",
+		Description: "Rename a Git connection, rotate its token for the same account and host, set default to true alone, or replace an LLM key with an optional name.",
 		Returns:     "Updated connection.",
 		Errors:      []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusBadGateway},
 	}, h.update)
@@ -109,17 +105,14 @@ type updateProviderRequest struct {
 
 func (h *providerHandlers) create(ctx context.Context, in *createProviderRequest) (*response[ProviderConnection], error) {
 	if h.supportsGit(in.Provider) {
-		return h.saveGit(ctx, in.Provider, true, UpdateProviderConnectionInput{CreateProviderConnectionInput: in.Body})
+		return h.saveGit(ctx, in.Provider, "", in.Body, nil)
 	}
 	return h.saveKey(ctx, in.Provider, "", in.Body)
 }
 
 func (h *providerHandlers) update(ctx context.Context, in *updateProviderRequest) (*response[ProviderConnection], error) {
 	if h.supportsGit(in.Provider) {
-		if in.ConnectionID != in.Provider {
-			return nil, problem(http.StatusNotFound, "not_found")
-		}
-		return h.saveGit(ctx, in.Provider, false, in.Body)
+		return h.saveGit(ctx, in.Provider, in.ConnectionID, CreateProviderConnectionInput{Token: in.Body.Token, Name: in.Body.Name, APIKey: in.Body.APIKey}, in.Body.Default)
 	}
 	if in.Body.Default != nil {
 		return nil, invalid(fieldErrors{"default": "invalid"})
@@ -127,13 +120,11 @@ func (h *providerHandlers) update(ctx context.Context, in *updateProviderRequest
 	if !llm.ValidID(in.ConnectionID) {
 		return nil, problem(http.StatusNotFound, "not_found")
 	}
-	return h.saveKey(ctx, in.Provider, in.ConnectionID, in.Body.CreateProviderConnectionInput)
+	return h.saveKey(ctx, in.Provider, in.ConnectionID, CreateProviderConnectionInput{APIKey: in.Body.APIKey, Name: in.Body.Name, Token: in.Body.Token})
 }
 
 func (h *providerHandlers) remove(ctx context.Context, in *ProviderConnectionPath) (*noContent, error) {
 	if h.supportsGit(in.Provider) {
-		h.gitWrite.Lock()
-		defer h.gitWrite.Unlock()
 		return h.disconnect(ctx, in)
 	}
 	if h.LLM == nil {

@@ -26,8 +26,6 @@ tags:
     name: Account
   - description: Configured LLM model profiles available for starting or switching coding sessions.
     name: LLM Profiles
-  - description: Connected Git hosting accounts, and repository search for choosing a project's repository. Tokens are connected from the server dashboard.
-    name: Git
   - description: Projects pair a Git repository with the setup instructions its coding sessions follow, plus configured sandbox images. Each project lists its session count and last activity.
     name: Projects
   - description: First-class coding sessions. Each session owns an isolated Git clone on its own branch, a dedicated sandbox container, an authoritative event transcript, a live WebSocket event stream, workspace diffs, and pull request workflows.
@@ -139,7 +137,7 @@ paths:
       tags:
         - Account
     patch:
-      description: Partially updates the account's default harness, default LLM profile, default Git provider or task queue mode. Only supplied fields change.
+      description: Partially updates the account's default harness, default LLM profile, default Git connection or task queue mode. Only supplied fields change.
       operationId: updateAccountPreferences
       requestBody:
         content:
@@ -520,73 +518,6 @@ paths:
       summary: Create the installation account
       tags:
         - Auth
-  /api/v1/git/sources:
-    get:
-      description: Lists the Git providers whose repositories can be browsed when creating a project, whether the signed-in account has connected each one, and which connected provider is the default. Connect providers from the server dashboard's settings.
-      operationId: listGitSources
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/EnvelopeGitSourceList'
-          description: Browsable Git providers.
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: List repository sources
-      tags:
-        - Git
-  /api/v1/git/sources/{provider}/repositories:
-    get:
-      description: Lists repositories the account's token for a provider can read, best match first. Without a query it lists recently updated repositories. Pass a repository's clone_url as repository_url when creating a project. Fails with 409 git_provider_not_connected when the provider has no usable token.
-      operationId: listGitRepositories
-      parameters:
-        - description: Git provider slug, such as github, gitlab or gitea.
-          in: path
-          name: provider
-          required: true
-          schema:
-            pattern: ^[a-z0-9_-]{1,32}$
-            type: string
-        - description: Text to match against repository names.
-          in: query
-          name: query
-          schema:
-            maxLength: 200
-            type: string
-        - description: Maximum number of repositories to return.
-          in: query
-          name: limit
-          schema:
-            default: 20
-            format: int64
-            maximum: 50
-            minimum: 1
-            type: integer
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/EnvelopeGitRepositoryList'
-          description: Matching repositories.
-        "400":
-          $ref: '#/components/responses/Problem'
-        "404":
-          $ref: '#/components/responses/Problem'
-        "409":
-          $ref: '#/components/responses/Problem'
-        "502":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Search repositories
-      tags:
-        - Git
   /api/v1/harnesses:
     get:
       description: Returns the account's default harness and version/update status for every supported harness.
@@ -879,6 +810,8 @@ paths:
                 type: string
         "400":
           $ref: '#/components/responses/Problem'
+        "409":
+          $ref: '#/components/responses/Problem'
         default:
           $ref: '#/components/responses/Problem'
       security:
@@ -964,6 +897,8 @@ paths:
         "400":
           $ref: '#/components/responses/Problem'
         "404":
+          $ref: '#/components/responses/Problem'
+        "409":
           $ref: '#/components/responses/Problem'
         default:
           $ref: '#/components/responses/Problem'
@@ -1212,7 +1147,7 @@ paths:
       tags:
         - Providers
     post:
-      description: Send token and optional host for Git, or api_key and optional name for LLM API keys. A second Git connection returns 409. Use auth-sessions for subscriptions.
+      description: Send token and optional name and host for Git, or api_key and optional name for LLM API keys. Use a different account for each Git connection on the same host. Use auth-sessions for subscriptions.
       operationId: createProviderConnection
       parameters:
         - description: Provider ID from the catalog.
@@ -1318,7 +1253,7 @@ paths:
       tags:
         - Providers
     patch:
-      description: Replace a Git token (optionally changing host), set default to true alone, or replace an LLM API key with an optional name. Omitted hosts and names are retained.
+      description: Rename a Git connection, rotate its token for the same account and host, set default to true alone, or replace an LLM key with an optional name.
       operationId: updateProviderConnection
       parameters:
         - description: Provider ID from the catalog.
@@ -1362,6 +1297,61 @@ paths:
       security:
         - Bearer: []
       summary: Update a connection
+      tags:
+        - Providers
+  /api/v1/providers/{providerId}/connections/{connectionId}/repositories:
+    get:
+      description: Lists repositories the account's token for a provider can read, best match first. Without a query it lists recently updated repositories. Send clone_url and the selected git_connection_id when creating a project. The connection must belong to this provider and account.
+      operationId: listGitRepositories
+      parameters:
+        - description: Provider ID from the catalog.
+          in: path
+          name: providerId
+          required: true
+          schema:
+            pattern: ^[a-z0-9_-]{1,32}$
+            type: string
+        - description: Connection identifier.
+          in: path
+          name: connectionId
+          required: true
+          schema:
+            type: string
+        - description: Text to match against repository names.
+          in: query
+          name: query
+          schema:
+            maxLength: 200
+            type: string
+        - description: Maximum number of repositories to return.
+          in: query
+          name: limit
+          schema:
+            default: 20
+            format: int64
+            maximum: 50
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeGitRepositoryList'
+          description: Matching repositories.
+        "400":
+          $ref: '#/components/responses/Problem'
+        "404":
+          $ref: '#/components/responses/Problem'
+        "409":
+          $ref: '#/components/responses/Problem'
+        "502":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Search repositories
       tags:
         - Providers
   /api/v1/providers/{providerId}/connections/{connectionId}/signout:
@@ -2463,8 +2453,8 @@ components:
       type: object
     AccountPreferences:
       properties:
-        default_git_provider:
-          description: Connected default Git provider ID (such as github, gitlab or gitea), or null when none is connected.
+        default_git_connection_id:
+          description: Default Git connection ID, or null when no default is available.
           nullable: true
           type: string
         default_harness:
@@ -2476,7 +2466,7 @@ components:
         task_mode:
           $ref: '#/components/schemas/TaskMode'
       required:
-        - default_git_provider
+        - default_git_connection_id
         - default_harness
         - default_profile_id
         - task_mode
@@ -2642,6 +2632,10 @@ components:
           example: Example project
           maxLength: 2000
           type: string
+        git_connection_id:
+          description: Connection ID for the repository host. Send null to use anonymous access.
+          nullable: true
+          type: string
         name:
           description: Defaults to the repository name from repository_url. Required without one.
           example: Hello World
@@ -2673,7 +2667,7 @@ components:
           example: git.example.com
           type: string
         name:
-          description: Optional label for API keys.
+          description: Optional connection label.
           example: Work
           maxLength: 100
           type: string
@@ -2832,13 +2826,6 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/GitRepositoryList'
-      required:
-        - data
-      type: object
-    EnvelopeGitSourceList:
-      properties:
-        data:
-          $ref: '#/components/schemas/GitSourceList'
       required:
         - data
       type: object
@@ -3108,6 +3095,9 @@ components:
       type: object
     GitConnectionDetails:
       properties:
+        account_id:
+          description: Stable upstream account ID when available.
+          type: string
         default:
           type: boolean
         environment_variable:
@@ -3181,40 +3171,6 @@ components:
           type: array
       required:
         - repositories
-      type: object
-    GitSource:
-      properties:
-        connected:
-          description: Whether the account has a usable token for this provider.
-          type: boolean
-        default:
-          description: Whether this connected provider is the account's default Git source.
-          type: boolean
-        host:
-          description: Git host served by this provider, including any configured self-hosted hostname.
-          type: string
-        login:
-          description: Account the token belongs to, when connected.
-          type: string
-        name:
-          description: Display name, such as GitHub, GitLab or Gitea.
-          type: string
-        provider:
-          description: Provider ID used in repository search paths, such as github, gitlab or gitea.
-          type: string
-      required:
-        - connected
-        - name
-        - provider
-      type: object
-    GitSourceList:
-      properties:
-        sources:
-          items:
-            $ref: '#/components/schemas/GitSource'
-          type: array
-      required:
-        - sources
       type: object
     HarnessList:
       properties:
@@ -3845,6 +3801,10 @@ components:
           type: string
         description:
           type: string
+        git_connection_id:
+          description: Git connection used for new sessions, or null for anonymous access.
+          nullable: true
+          type: string
         id:
           description: 12-character project ID.
           type: string
@@ -3876,6 +3836,7 @@ components:
           format: date-time
           type: string
       required:
+        - git_connection_id
         - created_at
         - default_branch
         - description
@@ -5190,9 +5151,9 @@ components:
     UpdateAccountPreferencesInput:
       additionalProperties: false
       properties:
-        default_git_provider:
-          example: github
-          pattern: ^[a-z0-9_-]{1,32}$
+        default_git_connection_id:
+          example: d5fc5d06-c8f8-433f-8447-d77949d15fc6
+          pattern: ^[a-z0-9_-]{1,36}$
           type: string
         default_harness:
           $ref: '#/components/schemas/SessionHarness'
@@ -5243,6 +5204,10 @@ components:
           example: Example project
           maxLength: 2000
           type: string
+        git_connection_id:
+          description: Connection ID for the repository host. Send null to use anonymous access.
+          nullable: true
+          type: string
         name:
           example: Hello World
           maxLength: 200
@@ -5269,24 +5234,18 @@ components:
       additionalProperties: false
       properties:
         api_key:
-          description: Required for API key providers.
           example: YOUR_API_KEY
           type: string
         default:
-          description: Send true alone to make this Git provider the default.
+          description: Send true alone to make this Git connection the default.
           example: true
           type: boolean
-        host:
-          description: Only for Git providers supporting a custom host.
-          example: git.example.com
-          type: string
         name:
-          description: Optional label for API keys.
           example: Work
           maxLength: 100
           type: string
         token:
-          description: Required for Git.
+          description: Replacement token for the same Git account.
           example: YOUR_ACCESS_TOKEN
           type: string
       type: object

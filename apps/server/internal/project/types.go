@@ -18,6 +18,7 @@ type Project struct {
 	Name              string
 	Description       string
 	RepositoryURL     string
+	GitConnectionID   string
 	DefaultBranch     string
 	SetupInstructions string
 	// SandboxImage names the sandbox image the project's sessions run, as the
@@ -36,6 +37,7 @@ type CreateRequest struct {
 	Name              string
 	Description       string
 	RepositoryURL     string
+	GitConnectionID   string
 	DefaultBranch     string
 	SetupInstructions string
 	SandboxImage      string
@@ -46,6 +48,8 @@ type UpdateRequest struct {
 	Name              *string
 	Description       *string
 	RepositoryURL     *string
+	GitConnectionID   *string
+	ExpectedGit       *Project
 	DefaultBranch     *string
 	SetupInstructions *string
 	SandboxImage      *string

@@ -60,6 +60,7 @@ type LLMConnectionDetails struct {
 }
 
 type GitConnectionDetails struct {
+	AccountID           string     `json:"account_id,omitempty" doc:"Stable upstream account ID when available."`
 	Default             bool       `json:"default"`
 	EnvironmentVariable *string    `json:"environment_variable,omitempty"`
 	ExpiresAt           *time.Time `json:"expires_at,omitempty"`
@@ -75,12 +76,14 @@ type CreateProviderConnectionInput struct {
 	Token  *string `json:"token,omitempty" example:"YOUR_ACCESS_TOKEN" doc:"Required for Git."`
 	Host   *string `json:"host,omitempty" example:"git.example.com" doc:"Only for Git providers supporting a custom host."`
 	APIKey *string `json:"api_key,omitempty" example:"YOUR_API_KEY" doc:"Required for API key providers."`
-	Name   *string `json:"name,omitempty" maxLength:"100" example:"Work" doc:"Optional label for API keys."`
+	Name   *string `json:"name,omitempty" maxLength:"100" example:"Work" doc:"Optional connection label."`
 }
 
 type UpdateProviderConnectionInput struct {
-	CreateProviderConnectionInput
-	Default *bool `json:"default,omitempty" example:"true" doc:"Send true alone to make this Git provider the default."`
+	Token   *string `json:"token,omitempty" example:"YOUR_ACCESS_TOKEN" doc:"Replacement token for the same Git account."`
+	APIKey  *string `json:"api_key,omitempty" example:"YOUR_API_KEY"`
+	Name    *string `json:"name,omitempty" maxLength:"100" example:"Work"`
+	Default *bool   `json:"default,omitempty" example:"true" doc:"Send true alone to make this Git connection the default."`
 }
 
 type StartLLMAuthSessionInput struct {
