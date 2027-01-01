@@ -41,8 +41,8 @@ type ProjectPath struct {
 	ProjectID string `path:"projectId" pattern:"^[0-9a-z]{12}$" doc:"12-character project ID."`
 }
 
-type DevicePath struct {
-	DeviceID string `path:"deviceId" format:"uuid" doc:"UUID of the connected device session."`
+type AuthSessionPath struct {
+	SessionID string `path:"sessionId" format:"uuid" doc:"UUID of the connected device session."`
 }
 
 type HarnessPath struct {

@@ -49,8 +49,8 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 	var originalTokens restapi.TokenPair
 	t.Run("onboard", func(t *testing.T) {
 		startTestServer(t, client, cfg)
-		requestTestJSON(t, client, base, "POST", "/api/v1/onboarding", bootstrap, "", 201, &original)
-		requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", credentials, "", 200, &originalTokens)
+		requestTestJSON(t, client, base, "POST", "/api/v1/auth/setup", bootstrap, "", 201, &original)
+		requestTestJSON(t, client, base, "POST", "/api/v1/auth/login", credentials, "", 200, &originalTokens)
 		requestTestJSON(t, client, base, "GET", "/api/v1/account", "", originalTokens.AccessToken, 200, &original)
 		if original.Name != "Ada Lovelace" {
 			t.Fatalf("unexpected onboarded name: %q", original.Name)
@@ -64,7 +64,7 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 	})
 	t.Run("restart", func(t *testing.T) {
 		startTestServer(t, client, cfg)
-		requestTestJSON(t, client, base, "POST", "/api/v1/onboarding", bootstrap, "", 409, nil)
+		requestTestJSON(t, client, base, "POST", "/api/v1/auth/setup", bootstrap, "", 409, nil)
 		var rotated restapi.TokenPair
 		requestTestJSON(t, client, base, "POST", "/api/v1/auth/refresh", `{"refresh_token":"`+originalTokens.RefreshToken+`"}`, "", 200, &rotated)
 		var current restapi.Account
@@ -73,7 +73,7 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 			t.Fatalf("unexpected account on restart: %+v", current)
 		}
 		var fresh restapi.TokenPair
-		requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", credentials, "", 200, &fresh)
+		requestTestJSON(t, client, base, "POST", "/api/v1/auth/login", credentials, "", 200, &fresh)
 		requestTestJSON(t, client, base, "GET", "/api/v1/account", "", fresh.AccessToken, 200, &current)
 		if current.Id != original.Id || current.Role != original.Role {
 			t.Fatalf("unexpected account on sign-in: %+v", current)
@@ -163,11 +163,11 @@ func TestDevelopmentRootUserSyncedOnStartup(t *testing.T) {
 			var status struct {
 				Initialized bool `json:"initialized"`
 			}
-			requestTestJSON(t, client, base, "GET", "/api/v1/onboarding/status", "", "", 200, &status)
+			requestTestJSON(t, client, base, "GET", "/api/v1/auth/setup", "", "", 200, &status)
 			if !status.Initialized {
 				t.Fatal("expected initialized=true")
 			}
-			requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", `{"email":"root@example.org","password":"first-dev-password"}`, "", 200, &initialTokens)
+			requestTestJSON(t, client, base, "POST", "/api/v1/auth/login", `{"email":"root@example.org","password":"first-dev-password"}`, "", 200, &initialTokens)
 			var account restapi.Account
 			requestTestJSON(t, client, base, "GET", "/api/v1/account", "", initialTokens.AccessToken, 200, &account)
 			if string(account.Email) != "root@example.org" || account.Role != "admin" || account.Name != "Administrator" {
@@ -201,8 +201,8 @@ func TestDevelopmentRootUserSyncedOnStartup(t *testing.T) {
 			}
 			base := startTestServer(t, client, cfg)
 			requestTestJSON(t, client, base, "POST", "/api/v1/auth/refresh", `{"refresh_token":"`+initialTokens.RefreshToken+`"}`, "", 401, nil)
-			requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", `{"email":"root@example.org","password":"first-dev-password"}`, "", 401, nil)
-			requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", `{"email":"root@example.org","password":"second-dev-password"}`, "", 200, nil)
+			requestTestJSON(t, client, base, "POST", "/api/v1/auth/login", `{"email":"root@example.org","password":"first-dev-password"}`, "", 401, nil)
+			requestTestJSON(t, client, base, "POST", "/api/v1/auth/login", `{"email":"root@example.org","password":"second-dev-password"}`, "", 200, nil)
 		})
 
 		t.Run("restart with new email renames the sole account", func(t *testing.T) {
@@ -216,8 +216,8 @@ func TestDevelopmentRootUserSyncedOnStartup(t *testing.T) {
 				DevRootUser:    &config.DevRootUser{Email: "other@example.org", Password: "different password"},
 			}
 			base := startTestServer(t, client, cfg)
-			requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", `{"email":"other@example.org","password":"different password"}`, "", 200, nil)
-			requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", `{"email":"root@example.org","password":"second-dev-password"}`, "", 401, nil)
+			requestTestJSON(t, client, base, "POST", "/api/v1/auth/login", `{"email":"other@example.org","password":"different password"}`, "", 200, nil)
+			requestTestJSON(t, client, base, "POST", "/api/v1/auth/login", `{"email":"root@example.org","password":"second-dev-password"}`, "", 401, nil)
 		})
 	})
 
@@ -240,7 +240,7 @@ func TestDevelopmentRootUserSyncedOnStartup(t *testing.T) {
 		var status struct {
 			Initialized bool `json:"initialized"`
 		}
-		requestTestJSON(t, client, base, "GET", "/api/v1/onboarding/status", "", "", 200, &status, "https")
+		requestTestJSON(t, client, base, "GET", "/api/v1/auth/setup", "", "", 200, &status, "https")
 		if status.Initialized {
 			t.Fatal("expected initialized=false in production")
 		}

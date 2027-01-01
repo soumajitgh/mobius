@@ -20,7 +20,7 @@ func RecoveryRoutes(authLimited Group, s *identity.Service) {
 	}
 	h := recoveryHandlers{service: s}
 	register(authLimited, operation{
-		ID: "verifyRecoveryToken", Method: http.MethodPost, Path: "/api/v1/auth/recovery/verify", Tag: "Identity",
+		ID: "verifyRecoveryToken", Method: http.MethodPost, Path: "/api/v1/auth/recovery/verify", Tag: "Auth",
 		Summary: "Verify server recovery token",
 		Description: "Verifies MOBIUS_SERVER_SECRET_TOKEN over HTTPS or localhost and issues a single-use recovery " +
 			"token valid for five minutes.",
@@ -29,7 +29,7 @@ func RecoveryRoutes(authLimited Group, s *identity.Service) {
 		Before:  requireSecureOrLocal,
 	}, h.verify)
 	register(authLimited, operation{
-		ID: "resetPassword", Method: http.MethodPost, Path: "/api/v1/auth/recovery/reset", Tag: "Identity",
+		ID: "resetPassword", Method: http.MethodPost, Path: "/api/v1/auth/recovery/reset", Tag: "Auth",
 		Summary: "Reset password with recovery token",
 		Description: "Consumes a verified recovery token over HTTPS or localhost, updates the account password, and " +
 			"revokes all existing sessions.",
@@ -108,6 +108,24 @@ func (h recoveryHandlers) reset(ctx context.Context, in *bodyInput[RecoveryReset
 		default:
 			return nil, problem(http.StatusInternalServerError, "internal_error")
 		}
+	}
+	return nil, nil
+}
+
+func (h authHandlers) registerPassword(writes Group) {
+	register(writes, operation{
+		ID: "changePassword", Method: http.MethodPut, Path: "/api/v1/auth/password", Tag: "Auth",
+		Summary:     "Change password",
+		Description: "Changes the signed-in account's password and revokes all sessions, including the current session.",
+		Status:      http.StatusNoContent, Returns: "Password changed. Sign in again.",
+		Errors: []int{http.StatusBadRequest},
+	}, h.changePassword)
+}
+
+func (h authHandlers) changePassword(ctx context.Context, in *bodyInput[ChangePasswordInput]) (*noContent, error) {
+	owner := middleware.PrincipalFrom(ctx).User.ID
+	if err := h.service.Update(ctx, owner, identity.UpdateAccountInput{Password: &in.Body.Password}); err != nil {
+		return nil, identityError(err, "conflict")
 	}
 	return nil, nil
 }

@@ -40,13 +40,13 @@ curl http://127.0.0.1:8080/api/v1/system/status
 
 ## Versioning
 
-Operations live under `/api/v1`. Within version 1, changes are additive: new operations, new optional request fields, new response fields and new enum values. Build clients that:
+Operations live under `/api/v1`. Changes within v1 are normally additive. The Auth and Account redesign is a breaking exception that replaces the previous Identity routes without aliases. Clients using the old routes must migrate before connecting to this version. Build clients that:
 
 - ignore response fields they do not know,
 - skip event types they do not know, and
 - treat unknown enum values as a generic case.
 
-A breaking change ships under a new prefix such as `/api/v2`. `/healthz` and `/readyz` sit outside the version prefix for infrastructure probes.
+`/healthz` and `/readyz` sit outside the version prefix for infrastructure probes.
 
 ## Requests and responses
 
@@ -61,7 +61,7 @@ A breaking change ships under a new prefix such as `/api/v2`. `/healthz` and `/r
 
 Most operations need an access token in an `Authorization: Bearer` header. Get one by signing in with email and password or by pairing a device with a code from the dashboard. See [Authentication](./authentication.md).
 
-Public operations need no token: `/healthz`, `/readyz`, system status, system events and the system stream, and the onboarding, sign-in and password recovery operations themselves.
+These operations require no bearer access token: `/healthz`, `/readyz`, system status, system events and the system stream, and setup, sign-in, pairing code exchange, token refresh and password recovery.
 
 ## Cross-origin requests
 
@@ -72,7 +72,8 @@ When a browser client (such as the React web dashboard in `apps/web`) runs on a 
 | Group | What it covers |
 | --- | --- |
 | [System](/docs/reference/system) | Liveness, readiness, process status and the system event journal |
-| [Identity](/docs/reference/identity) | Onboarding, sign-in, pairing, password recovery, token refresh, devices and account preferences |
+| [Auth](/docs/reference/auth) | Setup, sign-in, pairing, password management, token refresh and authenticated sessions |
+| [Account](/docs/reference/account) | Profile, preferences and onboarding progress |
 | [Agent Credentials](/docs/reference/agent-credentials) | LLM provider API keys |
 | [LLM Profiles](/docs/reference/llm-profiles) | Discovered models, saved presets and starred models |
 | [Connections](/docs/reference/connections) | Git provider connections and LLM OAuth or subscription connections |

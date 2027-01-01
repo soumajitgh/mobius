@@ -15,7 +15,7 @@ Mobius limits request rates to protect sign-in from guessing and to keep a small
 
 | Requests | Keyed by | Sustained rate | Burst |
 | --- | --- | --- | --- |
-| Unauthenticated auth `POST` operations: onboarding, sign-in and pairing | Client IP address | 1 request every 5 seconds | 10 |
+| Unauthenticated auth `POST` operations: setup, sign-in, pairing code exchange and recovery | Client IP address | 1 request every 5 seconds | 10 |
 | Token refresh (`POST /api/v1/auth/refresh`) | Client IP address | 1 request per second | 10 |
 | Authenticated mutating operations (`POST`, `PUT`, `PATCH`, `DELETE`) | Account | 2 requests per second | 20 |
 | Authenticated read operations (`GET`, including monitoring) | Account | 5 requests per second | 30 |
