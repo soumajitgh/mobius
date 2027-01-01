@@ -27,15 +27,20 @@ func Contract() ([]byte, error) {
 	defer cancel()
 	journal := event.New(1)
 	// The services are empty. Registering a route only asks whether one exists.
-	_, spec := newRouter(ctx, system.New(journal, time.Now), journal, NewSystemStream(journal),
-		new(identity.Service), new(llm.Service), new(gitprovider.Service),
-		Projects{
-			Manager:       struct{ project.Manager }{},
-			Sessions:      new(session.Manager),
-			Conversations: new(session.Manager),
-			Harnesses:     new(harness.Service),
-		},
-		nil, config.Config{Production: true}, zap.NewNop().Sugar())
+	_, spec := newRouter(ctx, Services{
+		System:        system.New(journal, time.Now),
+		Journal:       journal,
+		SystemStream:  NewSystemStream(journal),
+		Identity:      new(identity.Service),
+		LLM:           new(llm.Service),
+		Git:           new(gitprovider.Service),
+		Projects:      struct{ project.Manager }{},
+		Sessions:      new(session.Manager),
+		Conversations: new(session.Manager),
+		Harnesses:     new(harness.Service),
+		Config:        config.Config{Production: true},
+		Logger:        zap.NewNop().Sugar(),
+	})
 	document, err := spec.YAML()
 	if err != nil {
 		return nil, err

@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/soumajitgh/mobius/apps/server/internal/config"
 	"github.com/soumajitgh/mobius/apps/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/apps/server/internal/identity"
 	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/identity/sqlite"
@@ -165,8 +164,17 @@ func newProjectFixture(t *testing.T) *projectFixture {
 	journal := event.New(16)
 	svc := system.New(journal, time.Now)
 	_ = svc.Start()
-	router := restapi.Router(ctx, svc, journal, restapi.NewSystemStream(journal), users, nil, git,
-		restapi.Projects{Manager: projects, Sessions: sessions, Images: stubImages{}}, nil, config.Config{}, log)
+	router := restapi.Router(ctx, restapi.Services{
+		System:        svc,
+		Journal:       journal,
+		SystemStream:  restapi.NewSystemStream(journal),
+		Identity:      users,
+		Git:           git,
+		Projects:      projects,
+		Sessions:      sessions,
+		SandboxImages: stubImages{},
+		Logger:        log,
+	})
 	return &projectFixture{t: t, router: router, users: users, token: pair.Access, owner: principal.User.ID, git: git, projects: projects, sessions: sessions}
 }
 

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/soumajitgh/mobius/apps/server/internal/config"
 	"github.com/soumajitgh/mobius/apps/server/internal/identity"
 	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/identity/sqlite"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
@@ -40,7 +39,13 @@ func TestIdentityLifecycle(t *testing.T) {
 	repo := identitysqlite.New(db.DB)
 	s := identity.New(repo, make([]byte, 32), zap.NewNop().Sugar())
 	journal := event.New(100)
-	router := restapi.Router(t.Context(), system.New(journal, time.Now), journal, restapi.NewSystemStream(journal), s, nil, nil, restapi.Projects{}, nil, config.Config{}, zap.NewNop().Sugar())
+	router := restapi.Router(t.Context(), restapi.Services{
+		System:       system.New(journal, time.Now),
+		Journal:      journal,
+		SystemStream: restapi.NewSystemStream(journal),
+		Identity:     s,
+		Logger:       zap.NewNop().Sugar(),
+	})
 	request := func(method, path, body, token string, cookies []*http.Cookie) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "http://example.org"+path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")

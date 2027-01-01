@@ -88,7 +88,6 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if err != nil {
 		return fmt.Errorf("initialize projects: %w", err)
 	}
-	projectServices := restapi.Projects{Manager: projects}
 	gitService, err := gitprovider.New(db.DB, cfg.Secret, nil)
 	if err != nil {
 		return fmt.Errorf("configure Git providers: %w", err)
@@ -156,7 +155,6 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	}
 	claudeCLI.Program = program(session.HarnessClaude, "claude")
 	antigravityCLI.Program = program(session.HarnessAntigravity, "antigravity")
-	projectServices.Harnesses = harnesses
 	devices := push.NewDevices(db.DB)
 	var notifier session.Notifier
 	if cfg.ExpoPush {
@@ -184,9 +182,6 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	// Closing cancels running turns and records them before the database closes.
 	defer sessions.Close()
 	llmService.ClearSessionModel = sessions.ClearSessionModel
-	projectServices.Sessions = sessions
-	projectServices.Conversations = sessions
-	projectServices.Images = sandboxes
 
 	restore, cancel := context.WithTimeout(ctx, 5*time.Second)
 	err = collector.Restore(restore)
@@ -234,16 +229,25 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 		return fmt.Errorf("listen on %s: %w", cfg.Address(), err)
 	}
 	defer listener.Close()
-	return runListener(ctx, listener, cfg, identityService, llmService, gitService, projectServices, collector, logger)
+	return runListener(ctx, listener, restapi.Services{
+		Config: cfg, Logger: logger,
+		Identity: identityService, LLM: llmService, Git: gitService,
+		Projects: projects, Sessions: sessions, Conversations: sessions,
+		SandboxImages: sandboxes, Harnesses: harnesses, Monitor: collector,
+	})
 }
 
-func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects restapi.Projects, monitor restapi.Monitor, logger *zap.SugaredLogger) error {
-	journal := event.New(cfg.EventRetention)
-	service := system.New(journal, time.Now)
+// runListener serves the API on listener until ctx ends. It adds the system
+// status and its event journal, which live as long as the listener, to services.
+func runListener(ctx context.Context, listener net.Listener, services restapi.Services) error {
+	logger := services.Logger
+	journal := event.New(services.Config.EventRetention)
+	status := system.New(journal, time.Now)
 	stream := restapi.NewSystemStream(journal)
-	server := restapi.NewServer(restapi.Router(ctx, service, journal, stream, identityService, llmService, gitService, projects, monitor, cfg, logger), logger)
+	services.Journal, services.System, services.SystemStream = journal, status, stream
+	server := restapi.NewServer(restapi.Router(ctx, services), logger)
 
-	if err := service.Start(); err != nil {
+	if err := status.Start(); err != nil {
 		return fmt.Errorf("initialize system: %w", err)
 	}
 	logger.Infof("HTTP server listening address=%s", listener.Addr())
@@ -258,7 +262,7 @@ func runListener(ctx context.Context, listener net.Listener, cfg config.Config, 
 		served = true
 	case <-ctx.Done():
 	}
-	service.Stop()
+	status.Stop()
 	stream.Stop()
 
 	shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)

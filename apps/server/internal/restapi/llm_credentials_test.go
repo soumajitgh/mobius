@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/config"
 	"github.com/soumajitgh/mobius/apps/server/internal/identity"
 	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/identity/sqlite"
 	"github.com/soumajitgh/mobius/apps/server/internal/llm"
@@ -78,7 +77,14 @@ func TestOpenAIProviderConnection(t *testing.T) {
 		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader("example-upstream-detail"))}, nil
 	}))
 	journal := event.New(100)
-	router := restapi.Router(ctx, system.New(journal, time.Now), journal, restapi.NewSystemStream(journal), users, llm.NewService(store, validator, nil), nil, restapi.Projects{}, nil, config.Config{}, log)
+	router := restapi.Router(ctx, restapi.Services{
+		System:       system.New(journal, time.Now),
+		Journal:      journal,
+		SystemStream: restapi.NewSystemStream(journal),
+		Identity:     users,
+		LLM:          llm.NewService(store, validator, nil),
+		Logger:       log,
+	})
 
 	const route = "/api/v1/agent-credentials"
 	check := func(method, path, input, token string, status int, body string) {

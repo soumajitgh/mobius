@@ -11,10 +11,9 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/soumajitgh/mobius/apps/server/internal/config"
 	"github.com/soumajitgh/mobius/apps/server/internal/identity"
 	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/identity/sqlite"
-	"github.com/soumajitgh/mobius/apps/server/internal/monitoring"
+	metrics "github.com/soumajitgh/mobius/apps/server/internal/monitoring"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
 	"github.com/soumajitgh/mobius/apps/server/internal/project"
@@ -288,7 +287,14 @@ func TestMonitoringAuthLifecycle(t *testing.T) {
 		snap:   metrics.Snapshot{At: time.Now(), Host: &metrics.Host{Source: "test-host", CPU: 12}},
 		series: metrics.Series{Now: time.Now(), MemTotal: 8 << 30},
 	}
-	router := restapi.Router(ctx, svc, journal, restapi.NewSystemStream(journal), users, nil, nil, restapi.Projects{}, mon, config.Config{}, log)
+	router := restapi.Router(ctx, restapi.Services{
+		System:       svc,
+		Journal:      journal,
+		SystemStream: restapi.NewSystemStream(journal),
+		Identity:     users,
+		Monitor:      mon,
+		Logger:       log,
+	})
 
 	do := func(method, path, token, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))

@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/config"
 	"github.com/soumajitgh/mobius/apps/server/internal/llm"
 	"github.com/soumajitgh/mobius/apps/server/internal/llm/filestore"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
@@ -47,8 +46,14 @@ func TestChatGPTSignInReturnsToTheDashboard(t *testing.T) {
 		}
 		recorder := make(returnURLRecorder, 1)
 		journal := event.New(16)
-		router := restapi.Router(t.Context(), system.New(journal, time.Now), journal, restapi.NewSystemStream(journal),
-			f.users, llm.NewService(store, nil, recorder), nil, restapi.Projects{}, nil, config.Config{}, zap.NewNop().Sugar())
+		router := restapi.Router(t.Context(), restapi.Services{
+			System:       system.New(journal, time.Now),
+			Journal:      journal,
+			SystemStream: restapi.NewSystemStream(journal),
+			Identity:     f.users,
+			LLM:          llm.NewService(store, nil, recorder),
+			Logger:       zap.NewNop().Sugar(),
+		})
 		req := httptest.NewRequest(http.MethodPost, "http://localhost:8080/api/v1/connections/llm/chatgpt/auth-sessions", strings.NewReader("{}"))
 		req.RemoteAddr = "127.0.0.1:43210"
 		req.Header.Set("Authorization", "Bearer "+f.token)

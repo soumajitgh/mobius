@@ -41,7 +41,13 @@ func TestRouterLogsReadableDevRequests(t *testing.T) {
 	if err := svc.Start(); err != nil {
 		t.Fatal(err)
 	}
-	router := Router(t.Context(), svc, journal, NewSystemStream(journal), nil, nil, nil, Projects{}, nil, config.Config{Production: false}, logger)
+	router := Router(t.Context(), Services{
+		System:       svc,
+		Journal:      journal,
+		SystemStream: NewSystemStream(journal),
+		Config:       config.Config{Production: false},
+		Logger:       logger,
+	})
 
 	for _, path := range []string{"/healthz", "/api/v1/does-not-exist"} {
 		req := httptest.NewRequest(http.MethodGet, "http://example.org"+path, nil)
@@ -72,7 +78,13 @@ func TestRouterWithoutWebAndHandlesCORS(t *testing.T) {
 		Proxy:       netip.MustParsePrefix("127.0.0.1/32"),
 		CORSOrigins: []string{"https://app.example.org"},
 	}
-	router := Router(t.Context(), svc, journal, NewSystemStream(journal), nil, nil, nil, Projects{}, nil, cfg, zap.NewNop().Sugar())
+	router := Router(t.Context(), Services{
+		System:       svc,
+		Journal:      journal,
+		SystemStream: NewSystemStream(journal),
+		Config:       cfg,
+		Logger:       zap.NewNop().Sugar(),
+	})
 
 	// Builds without the embedded dashboard answer JSON 404 Problem Details.
 	for _, path := range []string{"/", "/web", "/web/settings"} {
@@ -151,7 +163,13 @@ func TestRouterLogsProductionFormat(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Config{Production: true, Proxy: netip.MustParsePrefix("127.0.0.1/32")}
-	router := Router(t.Context(), svc, journal, NewSystemStream(journal), nil, nil, nil, Projects{}, nil, cfg, logger)
+	router := Router(t.Context(), Services{
+		System:       svc,
+		Journal:      journal,
+		SystemStream: NewSystemStream(journal),
+		Config:       cfg,
+		Logger:       logger,
+	})
 
 	req := httptest.NewRequest(http.MethodGet, "http://example.org/healthz", nil)
 	req.RemoteAddr = "127.0.0.1:12345"
@@ -227,8 +245,17 @@ func TestRouterMatchesOpenAPIContract(t *testing.T) {
 	sysSvc := system.New(journal, time.Now)
 	_ = sysSvc.Start()
 
-	handler := Router(ctx, sysSvc, journal, NewSystemStream(journal), idSvc, llmSvc, gitSvc,
-		Projects{Manager: projMgr, Sessions: contractSessionStub{}}, nil, config.Config{}, log)
+	handler := Router(ctx, Services{
+		System:       sysSvc,
+		Journal:      journal,
+		SystemStream: NewSystemStream(journal),
+		Identity:     idSvc,
+		LLM:          llmSvc,
+		Git:          gitSvc,
+		Projects:     projMgr,
+		Sessions:     contractSessionStub{},
+		Logger:       log,
+	})
 	routes, ok := handler.(chi.Routes)
 	if !ok {
 		t.Fatalf("expected chi.Routes, got %T", handler)

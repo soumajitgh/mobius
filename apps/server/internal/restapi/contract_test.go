@@ -88,8 +88,13 @@ func TestContractHasRequestExamples(t *testing.T) {
 func docsRouter(t *testing.T, cfg config.Config) http.Handler {
 	t.Helper()
 	journal := event.New(16)
-	return Router(t.Context(), system.New(journal, time.Now), journal, NewSystemStream(journal),
-		nil, nil, nil, Projects{}, nil, cfg, zap.NewNop().Sugar())
+	return Router(t.Context(), Services{
+		System:       system.New(journal, time.Now),
+		Journal:      journal,
+		SystemStream: NewSystemStream(journal),
+		Config:       cfg,
+		Logger:       zap.NewNop().Sugar(),
+	})
 }
 
 func TestDevelopmentServesAPIDocs(t *testing.T) {

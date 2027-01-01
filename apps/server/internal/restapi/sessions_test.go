@@ -15,12 +15,11 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/google/uuid"
-	"github.com/soumajitgh/mobius/apps/server/internal/config"
 	"github.com/soumajitgh/mobius/apps/server/internal/identity"
 	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/identity/sqlite"
 	"github.com/soumajitgh/mobius/apps/server/internal/llm"
 	"github.com/soumajitgh/mobius/apps/server/internal/llm/filestore"
-	"github.com/soumajitgh/mobius/apps/server/internal/monitoring"
+	metrics "github.com/soumajitgh/mobius/apps/server/internal/monitoring"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/gitdiff"
@@ -520,9 +519,18 @@ func newSessionsFixture(t *testing.T) *sessionsFixture {
 	journal := event.New(64)
 	sys := system.New(journal, time.Now)
 	stream := restapi.NewSystemStream(journal)
-	handler := restapi.Router(ctx, sys, journal, stream, idSvc, llmSvc, nil,
-		restapi.Projects{Manager: projMgr, Sessions: hub, Conversations: hub},
-		fakeSessionMonitor{}, config.Config{}, zap.NewNop().Sugar())
+	handler := restapi.Router(ctx, restapi.Services{
+		System:        sys,
+		Journal:       journal,
+		SystemStream:  stream,
+		Identity:      idSvc,
+		LLM:           llmSvc,
+		Projects:      projMgr,
+		Sessions:      hub,
+		Conversations: hub,
+		Monitor:       fakeSessionMonitor{},
+		Logger:        zap.NewNop().Sugar(),
+	})
 
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
