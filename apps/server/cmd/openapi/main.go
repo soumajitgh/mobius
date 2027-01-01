@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/transport/httpserver"
+	"github.com/soumajitgh/mobius/apps/server/internal/restapi"
 )
 
 func main() {
@@ -20,7 +20,7 @@ func run(args []string) error {
 	if len(args) != 1 {
 		return fmt.Errorf("usage: openapi FILE")
 	}
-	contract, err := httpserver.Contract()
+	contract, err := restapi.Contract()
 	if err != nil {
 		return err
 	}

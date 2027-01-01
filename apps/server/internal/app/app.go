@@ -22,20 +22,19 @@ import (
 	"github.com/soumajitgh/mobius/apps/server/internal/llm/providers/chatgpt"
 	"github.com/soumajitgh/mobius/apps/server/internal/llm/providers/claude"
 	"github.com/soumajitgh/mobius/apps/server/internal/llm/sessionagent"
-	"github.com/soumajitgh/mobius/apps/server/internal/monitoring"
+	metrics "github.com/soumajitgh/mobius/apps/server/internal/monitoring"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/secretstore"
 	"github.com/soumajitgh/mobius/apps/server/internal/project"
 	"github.com/soumajitgh/mobius/apps/server/internal/push"
+	"github.com/soumajitgh/mobius/apps/server/internal/restapi"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/protocol"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/runner"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox/docker"
 	"github.com/soumajitgh/mobius/apps/server/internal/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/system"
-	"github.com/soumajitgh/mobius/apps/server/internal/transport/httpserver"
-	"github.com/soumajitgh/mobius/apps/server/internal/transport/rest"
 	"github.com/soumajitgh/mobius/apps/server/migrations"
 	"go.uber.org/zap"
 )
@@ -89,7 +88,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if err != nil {
 		return fmt.Errorf("initialize projects: %w", err)
 	}
-	projectServices := httpserver.Projects{Manager: projects}
+	projectServices := restapi.Projects{Manager: projects}
 	gitService, err := gitprovider.New(db.DB, cfg.Secret, nil)
 	if err != nil {
 		return fmt.Errorf("configure Git providers: %w", err)
@@ -238,11 +237,11 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	return runListener(ctx, listener, cfg, identityService, llmService, gitService, projectServices, collector, logger)
 }
 
-func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects httpserver.Projects, monitor httpserver.Monitor, logger *zap.SugaredLogger) error {
+func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects restapi.Projects, monitor restapi.Monitor, logger *zap.SugaredLogger) error {
 	journal := event.New(cfg.EventRetention)
 	service := system.New(journal, time.Now)
-	stream := httpserver.NewStream(journal, rest.WriteProblem)
-	server := httpserver.New(httpserver.Router(ctx, service, journal, stream, identityService, llmService, gitService, projects, monitor, cfg, logger), logger)
+	stream := restapi.NewSystemStream(journal)
+	server := restapi.NewServer(restapi.Router(ctx, service, journal, stream, identityService, llmService, gitService, projects, monitor, cfg, logger), logger)
 
 	if err := service.Start(); err != nil {
 		return fmt.Errorf("initialize system: %w", err)

@@ -14,13 +14,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/config"
 	"github.com/soumajitgh/mobius/apps/server/internal/identity"
-	"github.com/soumajitgh/mobius/apps/server/internal/identity/identityapi"
 	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/identity/sqlite"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
+	"github.com/soumajitgh/mobius/apps/server/internal/restapi"
 	"github.com/soumajitgh/mobius/apps/server/internal/system"
-	"github.com/soumajitgh/mobius/apps/server/internal/transport/httpserver"
-	"github.com/soumajitgh/mobius/apps/server/internal/transport/rest"
 	"github.com/soumajitgh/mobius/apps/server/migrations"
 	"go.uber.org/zap"
 )
@@ -42,7 +40,7 @@ func TestIdentityLifecycle(t *testing.T) {
 	repo := identitysqlite.New(db.DB)
 	s := identity.New(repo, make([]byte, 32), zap.NewNop().Sugar())
 	journal := event.New(100)
-	router := httpserver.Router(t.Context(), system.New(journal, time.Now), journal, httpserver.NewStream(journal, rest.WriteProblem), s, nil, nil, httpserver.Projects{}, nil, config.Config{}, zap.NewNop().Sugar())
+	router := restapi.Router(t.Context(), system.New(journal, time.Now), journal, restapi.NewSystemStream(journal), s, nil, nil, restapi.Projects{}, nil, config.Config{}, zap.NewNop().Sugar())
 	request := func(method, path, body, token string, cookies []*http.Cookie) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "http://example.org"+path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
@@ -108,7 +106,7 @@ func TestIdentityLifecycle(t *testing.T) {
 		t.Fatal(e)
 	}
 	signIn := request("POST", "/api/v1/auth/signin", string(loginBody), "", nil)
-	var tokens identityapi.TokenPair
+	var tokens restapi.TokenPair
 	if signIn.Code != http.StatusOK || json.Unmarshal(signIn.Body.Bytes(), &tokens) != nil || tokens.AccessToken == "" || tokens.RefreshToken == "" || tokens.ExpiresIn != 900 {
 		t.Fatalf("API sign-in returned status %d or an invalid token pair: %s", signIn.Code, signIn.Body.String())
 	}

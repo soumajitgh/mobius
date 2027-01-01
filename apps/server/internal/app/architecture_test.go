@@ -12,7 +12,7 @@ import (
 )
 
 // layers are the packages in internal that are not features.
-var layers = []string{"app", "config", "platform", "runtime", "transport"}
+var layers = []string{"app", "config", "platform", "restapi", "runtime", "transport"}
 
 func within(pkg, root string) bool { return pkg == root || strings.HasPrefix(pkg, root+"/") }
 
@@ -21,35 +21,25 @@ func isFeature(pkg string) bool {
 	return !slices.ContainsFunc(layers, func(layer string) bool { return within(pkg, layer) })
 }
 
-// isHTTP reports whether pkg serves a feature over HTTP: its API package, such
-// as project/projectapi, or the session editor proxy.
-func isHTTP(pkg string) bool {
-	return isFeature(pkg) && strings.HasSuffix(pkg, "api") || within(pkg, "session/editor")
-}
-
 // boundary names the rule that pkg breaks by importing dep, or returns "".
 func boundary(pkg, dep string) string {
 	in := func(roots ...string) bool {
 		return slices.ContainsFunc(roots, func(root string) bool { return within(dep, root) })
 	}
 	switch {
-	case in("transport/apitest"):
-		return "only tests use transport/apitest"
-	case isFeature(pkg) && in("app"):
-		return "features do not know the application"
-	case isHTTP(pkg) && in("transport") && !in("transport/rest", "transport/middleware"):
-		return "a feature's HTTP package uses only transport/rest and transport/middleware"
-	case isFeature(pkg) && !isHTTP(pkg) && (in("transport", "config") || isHTTP(dep)):
-		return "business logic does not depend on HTTP or configuration"
-	case within(pkg, "session/editor") && isHTTP(dep), isHTTP(pkg) && in("session/editor"):
-		return "the API and the editor proxy are independent"
+	case isFeature(pkg) && in("app", "config", "restapi", "transport"):
+		return "features do not depend on HTTP, configuration or the application"
 	case isFeature(pkg) && !within(pkg, "llm") && in("llm/eino"):
 		return "only llm uses its Eino adapter"
-	case within(pkg, "transport/rest") && (isFeature(dep) || in("config")):
-		return "transport/rest knows no feature"
+	case within(pkg, "restapi") && in("app"):
+		return "the API does not know the application"
+	case strings.HasPrefix(pkg, "restapi/") && in("restapi") && !in("restapi/middleware"):
+		return "the editor proxy and the middleware are independent of the API"
 	case within(pkg, "platform") && !in("platform"):
 		return "platform depends on no other layer"
-	case within(pkg, "runtime/runner") && (isFeature(dep) || in("transport", "config", "app")):
+	case within(pkg, "runtime") && in("app", "config", "restapi", "transport"):
+		return "the runtime does not depend on HTTP, configuration or the application"
+	case within(pkg, "runtime/runner") && isFeature(dep):
 		return "the runner talks to the host only through runtime/protocol"
 	}
 	return ""
@@ -60,18 +50,20 @@ func TestBoundaryRules(t *testing.T) {
 		pkg, dep string
 		ok       bool
 	}{
-		{"project", "transport/rest", false},
-		{"project", "project/projectapi", false},
-		{"project/projectapi", "transport/rest", true},
-		{"project/projectapi", "transport/httpserver", false},
-		{"gitprovider", "transport/middleware", false},
-		{"gitprovider/gitapi", "transport/middleware", true},
-		{"identity/identityapi", "llm/llmapi", true},
-		{"session/sessionapi", "session/editor", false},
-		{"session/editor", "session/sessionapi", false},
+		{"project", "restapi", false},
+		{"identity", "restapi/middleware", false},
+		{"gitprovider", "config", false},
+		{"session", "project", true},
 		{"session", "llm/eino", false},
-		{"llm/sessionagent", "llm/eino", true},
+		{"llm/filestore", "llm", true},
+		{"restapi", "project", true},
+		{"restapi", "restapi/editorproxy", true},
+		{"restapi", "app", false},
+		{"restapi/editorproxy", "restapi/middleware", true},
+		{"restapi/editorproxy", "restapi", false},
+		{"restapi/middleware", "restapi", false},
 		{"platform/database", "session", false},
+		{"runtime/sandbox", "project", true},
 		{"runtime/runner/browser", "session", false},
 		{"runtime/runner/browser", "runtime/protocol", true},
 	} {

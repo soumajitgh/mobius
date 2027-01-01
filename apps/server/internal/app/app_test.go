@@ -13,10 +13,9 @@ import (
 
 	"github.com/soumajitgh/mobius/apps/server/internal/config"
 	"github.com/soumajitgh/mobius/apps/server/internal/gitprovider"
-	"github.com/soumajitgh/mobius/apps/server/internal/identity/identityapi"
 	"github.com/soumajitgh/mobius/apps/server/internal/llm"
-	"github.com/soumajitgh/mobius/apps/server/internal/llm/llmapi"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
+	"github.com/soumajitgh/mobius/apps/server/internal/restapi"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox"
 	"github.com/soumajitgh/mobius/apps/server/migrations"
 	"go.uber.org/zap"
@@ -46,8 +45,8 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 	base := "http://" + cfg.Address()
 	const credentials = `{"email":"admin@example.org","password":"test-only password"}`
 	const bootstrap = `{"name":"Ada Lovelace","email":"admin@example.org","password":"test-only password","password_confirmation":"test-only password"}`
-	var original identityapi.Account
-	var originalTokens identityapi.TokenPair
+	var original restapi.Account
+	var originalTokens restapi.TokenPair
 	t.Run("onboard", func(t *testing.T) {
 		startTestServer(t, client, cfg)
 		requestTestJSON(t, client, base, "POST", "/api/v1/onboarding", bootstrap, "", 201, &original)
@@ -56,7 +55,7 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 		if original.Name != "Ada Lovelace" {
 			t.Fatalf("unexpected onboarded name: %q", original.Name)
 		}
-		var connections llmapi.AgentCredentialList
+		var connections restapi.AgentCredentialList
 		requestTestJSON(t, client, base, "GET", "/api/v1/agent-credentials", "", originalTokens.AccessToken, 200, &connections)
 		if len(connections.Credentials) != 1 || connections.Credentials[0].Id != "env-openai" {
 			t.Fatal("onboarding did not sync the provider connection")
@@ -66,14 +65,14 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 	t.Run("restart", func(t *testing.T) {
 		startTestServer(t, client, cfg)
 		requestTestJSON(t, client, base, "POST", "/api/v1/onboarding", bootstrap, "", 409, nil)
-		var rotated identityapi.TokenPair
+		var rotated restapi.TokenPair
 		requestTestJSON(t, client, base, "POST", "/api/v1/auth/refresh", `{"refresh_token":"`+originalTokens.RefreshToken+`"}`, "", 200, &rotated)
-		var current identityapi.Account
+		var current restapi.Account
 		requestTestJSON(t, client, base, "GET", "/api/v1/account", "", rotated.AccessToken, 200, &current)
 		if current.Id != original.Id || current.Role != original.Role || current.Role != "admin" {
 			t.Fatalf("unexpected account on restart: %+v", current)
 		}
-		var fresh identityapi.TokenPair
+		var fresh restapi.TokenPair
 		requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", credentials, "", 200, &fresh)
 		requestTestJSON(t, client, base, "GET", "/api/v1/account", "", fresh.AccessToken, 200, &current)
 		if current.Id != original.Id || current.Role != original.Role {
@@ -149,7 +148,7 @@ func TestDevelopmentRootUserSyncedOnStartup(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var initialTokens identityapi.TokenPair
+		var initialTokens restapi.TokenPair
 		t.Run("initial boot creates root admin", func(t *testing.T) {
 			cfg := config.Config{SandboxLimits: sandbox.DefaultLimits(),
 				Host:           "127.0.0.1",
@@ -169,7 +168,7 @@ func TestDevelopmentRootUserSyncedOnStartup(t *testing.T) {
 				t.Fatal("expected initialized=true")
 			}
 			requestTestJSON(t, client, base, "POST", "/api/v1/auth/signin", `{"email":"root@example.org","password":"first-dev-password"}`, "", 200, &initialTokens)
-			var account identityapi.Account
+			var account restapi.Account
 			requestTestJSON(t, client, base, "GET", "/api/v1/account", "", initialTokens.AccessToken, 200, &account)
 			if string(account.Email) != "root@example.org" || account.Role != "admin" || account.Name != "Administrator" {
 				t.Fatalf("unexpected bootstrapped account: %+v", account)
