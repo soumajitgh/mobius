@@ -34,7 +34,7 @@ EXPOSE 8080
 ENTRYPOINT ["/mobius"]
 
 FROM source AS build
-COPY --from=web /src/apps/web/dist ./internal/transport/spa/dist
+COPY --from=web /src/apps/web/dist ./internal/webui/dist
 # Release workflows stamp the version, such as 0.1.0+beta.1. Local builds report "dev".
 ARG MOBIUS_VERSION=
 RUN CGO_ENABLED=1 go build -mod=readonly -trimpath -tags embedweb \

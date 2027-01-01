@@ -12,7 +12,7 @@ import (
 	"syscall"
 
 	"github.com/pressly/goose/v3"
-	"github.com/soumajitgh/mobius/apps/server/internal/platform/config"
+	"github.com/soumajitgh/mobius/apps/server/internal/config"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/apps/server/migrations"
 )

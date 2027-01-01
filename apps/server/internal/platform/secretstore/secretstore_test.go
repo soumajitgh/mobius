@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/soumajitgh/mobius/apps/server/internal/platform/config"
+	"github.com/soumajitgh/mobius/apps/server/internal/config"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/secretstore"
 	"github.com/soumajitgh/mobius/apps/server/migrations"

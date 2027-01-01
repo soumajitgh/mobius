@@ -10,32 +10,31 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/soumajitgh/mobius/apps/server/internal/integrations/gitprovider"
-	"github.com/soumajitgh/mobius/apps/server/internal/integrations/llm"
-	"github.com/soumajitgh/mobius/apps/server/internal/integrations/llm/filestore"
-	"github.com/soumajitgh/mobius/apps/server/internal/integrations/llm/providers"
-	"github.com/soumajitgh/mobius/apps/server/internal/integrations/llm/providers/antigravity"
-	"github.com/soumajitgh/mobius/apps/server/internal/integrations/llm/providers/chatgpt"
-	"github.com/soumajitgh/mobius/apps/server/internal/integrations/llm/providers/claude"
-	"github.com/soumajitgh/mobius/apps/server/internal/integrations/llm/sessionagent"
-	"github.com/soumajitgh/mobius/apps/server/internal/integrations/push"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/harness"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
-	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/modules/identity/sqlite"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/monitoring"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/project"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/system"
-	"github.com/soumajitgh/mobius/apps/server/internal/platform/config"
+	"github.com/soumajitgh/mobius/apps/server/internal/config"
+	"github.com/soumajitgh/mobius/apps/server/internal/gitprovider"
+	"github.com/soumajitgh/mobius/apps/server/internal/harness"
+	"github.com/soumajitgh/mobius/apps/server/internal/identity"
+	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/identity/sqlite"
+	"github.com/soumajitgh/mobius/apps/server/internal/llm"
+	"github.com/soumajitgh/mobius/apps/server/internal/llm/drafts"
+	"github.com/soumajitgh/mobius/apps/server/internal/llm/filestore"
+	"github.com/soumajitgh/mobius/apps/server/internal/llm/providers"
+	"github.com/soumajitgh/mobius/apps/server/internal/llm/providers/antigravity"
+	"github.com/soumajitgh/mobius/apps/server/internal/llm/providers/chatgpt"
+	"github.com/soumajitgh/mobius/apps/server/internal/llm/providers/claude"
+	"github.com/soumajitgh/mobius/apps/server/internal/monitoring"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/secretstore"
+	"github.com/soumajitgh/mobius/apps/server/internal/project"
+	"github.com/soumajitgh/mobius/apps/server/internal/push"
+	"github.com/soumajitgh/mobius/apps/server/internal/restapi"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/protocol"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/runner"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox/docker"
-	"github.com/soumajitgh/mobius/apps/server/internal/transport/api"
-	"github.com/soumajitgh/mobius/apps/server/internal/transport/httpserver"
+	"github.com/soumajitgh/mobius/apps/server/internal/session"
+	"github.com/soumajitgh/mobius/apps/server/internal/system"
 	"github.com/soumajitgh/mobius/apps/server/migrations"
 	"go.uber.org/zap"
 )
@@ -89,7 +88,6 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if err != nil {
 		return fmt.Errorf("initialize projects: %w", err)
 	}
-	projectServices := httpserver.Projects{Manager: projects}
 	gitService, err := gitprovider.New(db.DB, cfg.Secret, nil)
 	if err != nil {
 		return fmt.Errorf("configure Git providers: %w", err)
@@ -157,7 +155,6 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	}
 	claudeCLI.Program = program(session.HarnessClaude, "claude")
 	antigravityCLI.Program = program(session.HarnessAntigravity, "antigravity")
-	projectServices.Harnesses = harnesses
 	devices := push.NewDevices(db.DB)
 	var notifier session.Notifier
 	if cfg.ExpoPush {
@@ -166,17 +163,17 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 		notifier = expo
 	}
 	// The collector only reads host counters and Docker stats; it never runs commands.
-	collector := metrics.New(metrics.Options{
+	collector := monitoring.New(monitoring.Options{
 		DataDir: cfg.DataDir.ProjectsPath(), Containers: sandboxes.Metrics(), CPULimit: cfg.SandboxLimits.CPUs,
-		Store: metrics.NewStore(db.DB), Logger: logger,
+		Store: monitoring.NewStore(db.DB), Logger: logger,
 	})
 	sessions, err := session.New(ctx, db.DB, session.Options{
 		TaskHost: &session.TaskHost{Latest: collector.Latest, Cores: runtime.GOMAXPROCS(0), SandboxCPUs: cfg.SandboxLimits.CPUs, SandboxBytes: cfg.SandboxLimits.MemoryBytes},
 		Runtime:  sandboxes, Workspace: workspace, Projects: projects, Git: gitService,
 		GitIdentity: identityStore.GitIdentity,
 		Secrets:     secretRegistry, Profiles: llmService, Versions: harnesses,
-		TitleGenerator:   sessionagent.NewEinoTitleGenerator(llmService, llmService.WorkflowDefaults()),
-		PRDraftGenerator: sessionagent.NewEinoPRDraftGenerator(llmService, llmService.WorkflowDefaults()),
+		TitleGenerator:   drafts.NewEinoTitleGenerator(llmService, llmService.WorkflowDefaults()),
+		PRDraftGenerator: drafts.NewEinoPRDraftGenerator(llmService, llmService.WorkflowDefaults()),
 		Notifier:         notifier, Logger: logger,
 	})
 	if err != nil {
@@ -185,9 +182,6 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	// Closing cancels running turns and records them before the database closes.
 	defer sessions.Close()
 	llmService.ClearSessionModel = sessions.ClearSessionModel
-	projectServices.Sessions = sessions
-	projectServices.Conversations = sessions
-	projectServices.Images = sandboxes
 
 	restore, cancel := context.WithTimeout(ctx, 5*time.Second)
 	err = collector.Restore(restore)
@@ -235,16 +229,25 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 		return fmt.Errorf("listen on %s: %w", cfg.Address(), err)
 	}
 	defer listener.Close()
-	return runListener(ctx, listener, cfg, identityService, llmService, gitService, projectServices, collector, logger)
+	return runListener(ctx, listener, restapi.Services{
+		Config: cfg, Logger: logger,
+		Identity: identityService, LLM: llmService, Git: gitService,
+		Projects: projects, Sessions: sessions, Conversations: sessions,
+		SandboxImages: sandboxes, Harnesses: harnesses, Monitor: collector,
+	})
 }
 
-func runListener(ctx context.Context, listener net.Listener, cfg config.Config, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects httpserver.Projects, monitor httpserver.Monitor, logger *zap.SugaredLogger) error {
-	journal := event.New(cfg.EventRetention)
-	service := system.New(journal, time.Now)
-	stream := httpserver.NewStream(journal, api.WriteProblem)
-	server := httpserver.New(httpserver.Router(ctx, service, journal, stream, identityService, llmService, gitService, projects, monitor, cfg, logger), logger)
+// runListener serves the API on listener until ctx ends. It adds the system
+// status and its event journal, which live as long as the listener, to services.
+func runListener(ctx context.Context, listener net.Listener, services restapi.Services) error {
+	logger := services.Logger
+	journal := event.New(services.Config.EventRetention)
+	status := system.New(journal, time.Now)
+	stream := restapi.NewSystemStream(journal)
+	services.Journal, services.System, services.SystemStream = journal, status, stream
+	server := restapi.NewServer(restapi.Router(ctx, services), logger)
 
-	if err := service.Start(); err != nil {
+	if err := status.Start(); err != nil {
 		return fmt.Errorf("initialize system: %w", err)
 	}
 	logger.Infof("HTTP server listening address=%s", listener.Addr())
@@ -259,7 +262,7 @@ func runListener(ctx context.Context, listener net.Listener, cfg config.Config, 
 		served = true
 	case <-ctx.Done():
 	}
-	service.Stop()
+	status.Stop()
 	stream.Stop()
 
 	shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)

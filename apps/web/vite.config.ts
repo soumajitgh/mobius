@@ -18,7 +18,7 @@ export default defineConfig(({ mode }) => {
   return {
     envDir,
     envPrefix,
-    // The API server serves release builds under this path (transport/spa).
+    // The API server serves release builds under this path (internal/webui).
     base: "/web/",
     plugins: [
       tanstackRouter({

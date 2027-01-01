@@ -8,7 +8,7 @@ import (
 	"syscall"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/app"
-	"github.com/soumajitgh/mobius/apps/server/internal/platform/config"
+	"github.com/soumajitgh/mobius/apps/server/internal/config"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 )

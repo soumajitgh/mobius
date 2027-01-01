@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/containerd/errdefs"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/project"
+	"github.com/soumajitgh/mobius/apps/server/internal/project"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox/docker"
 	"gorm.io/gorm"
 )
