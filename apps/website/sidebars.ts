@@ -34,6 +34,7 @@ const sidebars: SidebarsConfig = {
       link: { type: 'doc', id: 'api/index' },
       items: [
         'api/authentication',
+        'api/providers',
         'api/errors',
         'api/rate-limits',
         'api/pagination',

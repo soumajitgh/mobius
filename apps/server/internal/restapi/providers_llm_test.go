@@ -86,8 +86,8 @@ func TestOpenAIProviderConnection(t *testing.T) {
 		Logger:       log,
 	})
 
-	const route = "/api/v1/agent-credentials"
-	check := func(method, path, input, token string, status int, body string) {
+	const route = "/api/v1/providers/openai/connections"
+	check := func(method, path, input, token string, status int, body string) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, path, strings.NewReader(input))
 		if token != "" {
@@ -103,16 +103,41 @@ func TestOpenAIProviderConnection(t *testing.T) {
 				t.Error("response disclosed provider secret or upstream body")
 			}
 		}
+		return w
 	}
 	check("GET", route, "", "", 401, "invalid_credentials")
-	check("PUT", route+"/personal", `{"provider":"openai","api_key":"example-valid-key"}`, admin.Access, 200, `"auth_type":"api_key"`)
-	check("PUT", route+"/personal", `{"provider":"openai","api_key":"example-invalid-key"}`, admin.Access, 422, "provider_key_rejected")
-	check("GET", route, "", admin.Access, 200, `"credentials":[{"auth_type":"api_key","id":"personal","provider":"openai"}]`)
-	if got, err := store.GetConnection(ctx, principal.User.ID, "personal"); err != nil || got.APIKey != "example-valid-key" {
+	for _, path := range []string{"/api/v1/connections/llm", "/api/v1/connections/git", "/api/v1/agent-credentials"} {
+		check("GET", path, "", admin.Access, 404, "not_found")
+	}
+	created := check("POST", route, `{"name":"Work","api_key":"example-valid-key"}`, admin.Access, 201, `"auth_method":"api_key"`)
+	var first restapi.ProviderConnection
+	if err := decodeData(created.Body.Bytes(), &first); err != nil || first.ID == "" {
+		t.Fatalf("connection: %v, %v", first, err)
+	}
+	path := route + "/" + first.ID
+	check("POST", route, `{"api_key":"example-valid-key"}`, admin.Access, 201, `"provider_id":"openai"`)
+	check("GET", "/api/v1/providers/openai", "", admin.Access, 200, `"connection_count":2`)
+	check("GET", route, "", admin.Access, 200, first.ID)
+	check("GET", "/api/v1/providers/anthropic/connections/"+first.ID, "", admin.Access, 404, "not_found")
+	check("PATCH", path, `{"api_key":"example-valid-key"}`, admin.Access, 200, `"name":"Work"`)
+	check("PATCH", path, `{"api_key":"example-invalid-key"}`, admin.Access, 422, "provider_key_rejected")
+	if got, err := store.GetConnection(ctx, principal.User.ID, first.ID); err != nil || got.APIKey != "example-valid-key" {
 		t.Fatal("rejected replacement changed the previously accepted key", err)
 	}
-	check("DELETE", route+"/personal", "", admin.Access, 204, "")
-	if _, err := store.GetConnection(ctx, principal.User.ID, "personal"); !errors.Is(err, llm.ErrNotFound) {
-		t.Fatal("delete did not remove the stored key", err)
+	check("DELETE", path, "", admin.Access, 204, "")
+	if _, err := store.GetConnection(ctx, principal.User.ID, first.ID); !errors.Is(err, llm.ErrNotFound) {
+		t.Fatal("delete did not remove key", err)
 	}
+	check("GET", "/api/v1/providers/openai", "", admin.Access, 200, `"connection_count":1`)
+
+	managed := llm.Connection{Metadata: llm.ConnectionMetadata{ID: "env-ollama", Provider: llm.ProviderOllama, AuthType: llm.AuthAPIKey}, BaseURL: "http://localhost:11434", APIKey: "example-valid-key"}
+	if err := store.SyncEnvironmentKeys(ctx, principal.User.ID, []llm.Connection{managed}); err != nil {
+		t.Fatal(err)
+	}
+	check("GET", "/api/v1/providers/ollama", "", admin.Access, 200, `"auth_methods":[]`)
+	check("GET", "/api/v1/providers/ollama/connections/env-ollama", "", admin.Access, 200, `"managed":true`)
+	check("DELETE", "/api/v1/providers/ollama/connections/env-ollama", "", admin.Access, 409, "provider_connection_managed")
+	check("GET", "/api/v1/providers/connections?category=git", "", admin.Access, 200, `"connections":[]`)
+	check("POST", route, `{"token":"example-invalid-key"}`, admin.Access, 400, "invalid_input")
+	check("GET", "/api/v1/providers?connected=false&category=git", "", admin.Access, 200, `"category":"git"`)
 }

@@ -49,10 +49,6 @@ type HarnessPath struct {
 	Kind SessionHarness `path:"kind" doc:"Harness identifier."`
 }
 
-type AgentCredentialPath struct {
-	ID string `path:"id" pattern:"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$" doc:"Connection identifier."`
-}
-
 type LLMProfilePath struct {
 	ProfileID string `path:"profileId" pattern:"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$" doc:"LLM profile or discovered model choice ID."`
 }
@@ -61,16 +57,16 @@ type GitProviderPath struct {
 	Provider string `path:"provider" pattern:"^[a-z0-9_-]{1,32}$" doc:"Git provider slug, such as github, gitlab or gitea."`
 }
 
-type LLMProviderPath struct {
-	Provider string `path:"provider" pattern:"^[a-z0-9_-]{1,32}$" doc:"LLM provider ID from the connections list, such as openai, chatgpt or claude-subscription."`
+type ProviderPath struct {
+	Provider string `path:"providerId" pattern:"^[a-z0-9_-]{1,32}$" doc:"Provider ID from the catalog."`
 }
 
-type LLMConnectionPath struct {
-	Provider     string `path:"provider" pattern:"^[a-z0-9_-]{1,32}$" doc:"LLM provider ID from the connections list, such as openai, chatgpt or claude-subscription."`
+type ProviderConnectionPath struct {
+	Provider     string `path:"providerId" pattern:"^[a-z0-9_-]{1,32}$" doc:"Provider ID from the catalog."`
 	ConnectionID string `path:"connectionId" doc:"Connection identifier."`
 }
 
 type LLMAuthSessionPath struct {
-	Provider  string `path:"provider" pattern:"^[a-z0-9_-]{1,32}$" doc:"LLM provider ID from the connections list, such as openai, chatgpt or claude-subscription."`
+	Provider  string `path:"providerId" pattern:"^[a-z0-9_-]{1,32}$" doc:"Provider ID from the catalog."`
 	SessionID string `path:"sessionId" doc:"Auth session identifier."`
 }

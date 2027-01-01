@@ -199,11 +199,9 @@ func newRouter(ctx context.Context, s Services) (chi.Router, *Spec) {
 			Logger:   s.Logger,
 		})
 		MonitoringRoutes(fastReads, s.System, s.Monitor, s.Projects, s.Sessions, s.Logger)
-		AgentCredentialRoutes(fastReads, fastWrites, slowWrites, s.LLM)
 		LLMProfileRoutes(slowReads, fastWrites, s.LLM, s.Logger)
 		GitRoutes(fastReads, slowReads, gitAPI, s.Logger)
-		GitConnectionRoutes(fastReads, fastWrites, slowWrites, gitConns, s.Logger)
-		LLMConnectionRoutes(fastReads, fastWrites, slowWrites, s.LLM, s.Identity, authSessions, s.Logger)
+		ProviderRoutes(fastReads, fastWrites, slowWrites, ProviderDependencies{Git: gitConns, LLM: s.LLM, Identity: s.Identity, AuthSessions: authSessions, Logger: s.Logger})
 		HarnessRoutes(fastReads, fastWrites, s.Harnesses, prefsDeps.Harness, s.Logger)
 		ProjectRoutes(fastReads, fastWrites, slowWrites, s.Projects, s.Sessions, s.SandboxImages, s.Logger)
 		SessionRoutes(fastReads, fastWrites, slowReads, slowWrites, sessionDeps)

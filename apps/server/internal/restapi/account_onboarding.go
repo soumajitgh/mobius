@@ -3,7 +3,6 @@ package restapi
 import (
 	"context"
 	"net/http"
-	"time"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/apps/server/internal/identity"
@@ -30,10 +29,9 @@ func OnboardingStateRoutes(reads, writes Group, deps OnboardingDependencies) {
 	h := onboardingStateHandlers{OnboardingDependencies: deps}
 	register(reads, operation{
 		ID: "getAccountOnboarding", Method: http.MethodGet, Path: "/api/v1/account/onboarding", Tag: "Account",
-		Summary: "Get full onboarding state",
-		Description: "Returns the full onboarding progress, step states, and available Git and LLM provider catalogs " +
-			"for completing initial setup.",
-		Returns: "Full onboarding state and provider catalogs.",
+		Summary:     "Get full onboarding state",
+		Description: "Returns onboarding progress and connection counts. Discover providers with GET /api/v1/providers.",
+		Returns:     "Onboarding progress.",
 	}, h.state)
 	register(writes, operation{
 		ID: "completeAccountOnboarding", Method: http.MethodPost, Path: "/api/v1/account/onboarding/complete", Tag: "Account",
@@ -92,7 +90,6 @@ func (h onboardingStateHandlers) buildState(ctx context.Context) (OnboardingStat
 			return OnboardingState{}, problem(http.StatusServiceUnavailable, "unavailable")
 		}
 	}
-	gitList := buildGitConnectionList(h.Git, gitConns, time.Now().UTC())
 
 	var llmConns []llm.ConnectionMetadata
 	if h.LLM != nil {
@@ -104,10 +101,9 @@ func (h onboardingStateHandlers) buildState(ctx context.Context) (OnboardingStat
 			return OnboardingState{}, problem(http.StatusServiceUnavailable, "unavailable")
 		}
 	}
-	llmList := buildLLMConnectionList(llmConns, isDirectLoopback(httpRequest(ctx)))
 
-	gitCount := len(gitList.Connections)
-	llmCount := len(llmList.Connections)
+	gitCount := len(gitConns)
+	llmCount := len(llmConns)
 	currentStep := OnboardingStateCurrentStepDone
 	switch {
 	case !initialized:
@@ -135,7 +131,5 @@ func (h onboardingStateHandlers) buildState(ctx context.Context) (OnboardingStat
 				ConnectedCount: &llmCount,
 			},
 		},
-		GitProviders: gitList.Providers,
-		LlmProviders: llmList.Providers,
 	}, nil
 }

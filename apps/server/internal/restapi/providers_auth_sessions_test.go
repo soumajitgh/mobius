@@ -54,7 +54,15 @@ func TestChatGPTSignInReturnsToTheDashboard(t *testing.T) {
 			LLM:          llm.NewService(store, nil, recorder),
 			Logger:       zap.NewNop().Sugar(),
 		})
-		req := httptest.NewRequest(http.MethodPost, "http://localhost:8080/api/v1/connections/llm/chatgpt/auth-sessions", strings.NewReader("{}"))
+		const authPath = "/api/v1/providers/chatgpt/auth-sessions"
+		remote := httptest.NewRequest(http.MethodPost, "https://example.org"+authPath, strings.NewReader("{}"))
+		remote.Header.Set("Authorization", "Bearer "+f.token)
+		denied := httptest.NewRecorder()
+		router.ServeHTTP(denied, remote)
+		if denied.Code != http.StatusForbidden || !strings.Contains(denied.Body.String(), "local_server_only") {
+			t.Fatalf("remote sign-in: %d %s", denied.Code, denied.Body)
+		}
+		req := httptest.NewRequest(http.MethodPost, "http://localhost:8080"+authPath, strings.NewReader("{}"))
 		req.RemoteAddr = "127.0.0.1:43210"
 		req.Header.Set("Authorization", "Bearer "+f.token)
 		req.Header.Set("Content-Type", "application/json")
@@ -65,6 +73,14 @@ func TestChatGPTSignInReturnsToTheDashboard(t *testing.T) {
 		router.ServeHTTP(rec, req)
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("start sign-in from %q got %d: %s", origin, rec.Code, rec.Body)
+		}
+		var session restapi.LLMAuthSession
+		if err := decodeData(rec.Body.Bytes(), &session); err != nil || session.Provider != "chatgpt" || session.ConnectionId == "" {
+			t.Fatalf("unexpected sign-in session: %+v, %v", session, err)
+		}
+		poll := doAuthedJSON(t, router, http.MethodGet, authPath+"/"+session.Id, f.token, nil)
+		if poll.Code != http.StatusOK {
+			t.Fatalf("poll: %d %s", poll.Code, poll.Body)
 		}
 		select {
 		case got := <-recorder:

@@ -83,33 +83,60 @@ func TestGitConnectionRoutes(t *testing.T) {
 		})
 	})
 	group := restapi.NewSpec().Authenticated(r)
-	restapi.GitConnectionRoutes(group, group, group, stub, zap.NewNop().Sugar())
+	restapi.ProviderRoutes(group, group, group, restapi.ProviderDependencies{Git: stub, Logger: zap.NewNop().Sugar()})
 
-	putRec := doAuthedJSON(t, r, http.MethodPut, "/api/v1/connections/git/github", "", map[string]string{"token": "ghp_test_token"})
-	if putRec.Code != http.StatusOK {
-		t.Fatalf("PUT git connection got %d: %s", putRec.Code, putRec.Body.String())
+	putRec := doAuthedJSON(t, r, http.MethodPost, "/api/v1/providers/github/connections", "", map[string]string{"token": "ghp_test_token"})
+	if putRec.Code != http.StatusCreated {
+		t.Fatalf("POST git connection got %d: %s", putRec.Code, putRec.Body.String())
 	}
-	var conn restapi.GitConnection
+	var conn restapi.ProviderConnection
 	if err := decodeData(putRec.Body.Bytes(), &conn); err != nil {
 		t.Fatal(err)
 	}
-	if conn.Provider != "github" || conn.Login == nil || *conn.Login != "octocat" {
+	if conn.ProviderID != "github" || conn.ID != "github" || conn.Git == nil || conn.Git.Login == nil || *conn.Git.Login != "octocat" {
 		t.Fatalf("unexpected git connection: %+v", conn)
 	}
 
-	listRec := doAuthedJSON(t, r, http.MethodGet, "/api/v1/connections/git", "", nil)
+	listRec := doAuthedJSON(t, r, http.MethodGet, "/api/v1/providers/connections", "", nil)
 	if listRec.Code != http.StatusOK {
 		t.Fatalf("GET git connections got %d: %s", listRec.Code, listRec.Body.String())
 	}
-	var listed restapi.GitConnectionList
+	var listed restapi.ProviderConnectionList
 	if err := decodeData(listRec.Body.Bytes(), &listed); err != nil {
 		t.Fatal(err)
 	}
-	if len(listed.Connections) != 1 || len(listed.Providers) == 0 {
+	if len(listed.Connections) != 1 || listed.Connections[0].Category != "git" {
 		t.Fatalf("unexpected git connection list: %+v", listed)
 	}
 
-	delRec := doAuthedJSON(t, r, http.MethodDelete, "/api/v1/connections/git/github", "", nil)
+	const base = "/api/v1/providers/github/connections"
+	for _, tc := range []struct {
+		method, path string
+		body         any
+		status       int
+	}{
+		{"POST", base, map[string]string{"token": "other"}, 409},
+		{"PATCH", base + "/wrong", map[string]string{"token": "other"}, 404},
+		{"DELETE", base + "/wrong", nil, 404},
+		{"PATCH", base + "/github", map[string]bool{"default": true}, 200},
+		{"PATCH", base + "/github", map[string]string{"token": "updated"}, 200},
+		{"POST", base, map[string]string{"api_key": "wrong"}, 400},
+		{"GET", "/api/v1/providers?category=unknown", nil, 400},
+		{"GET", "/api/v1/providers?connected=maybe", nil, 400},
+		{"GET", "/api/v1/providers/missing", nil, 404},
+		{"GET", "/api/v1/providers/github/connections/github", nil, 200},
+	} {
+		rec := doAuthedJSON(t, r, tc.method, tc.path, "", tc.body)
+		if rec.Code != tc.status {
+			t.Fatalf("%s %s got %d %s", tc.method, tc.path, rec.Code, rec.Body)
+		}
+	}
+	catalog := doAuthedJSON(t, r, "GET", "/api/v1/providers?category=git&connected=true", "", nil)
+	var items restapi.ProviderList
+	if err := decodeData(catalog.Body.Bytes(), &items); err != nil || len(items.Providers) != 1 || items.Providers[0].ID != "github" || items.Providers[0].Capabilities.MultipleConnections {
+		t.Fatalf("catalog: %s, %v", catalog.Body, err)
+	}
+	delRec := doAuthedJSON(t, r, http.MethodDelete, "/api/v1/providers/github/connections/github", "", nil)
 	if delRec.Code != http.StatusNoContent {
 		t.Fatalf("DELETE git connection got %d: %s", delRec.Code, delRec.Body.String())
 	}

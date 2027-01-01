@@ -40,11 +40,6 @@ var apiTags = []*huma.Tag{
 		Description: "The signed-in account's profile, preferences and onboarding progress.",
 	},
 	{
-		Name: "Agent Credentials",
-		Description: "API keys for the LLM providers that coding sessions run on. Keys are validated with the " +
-			"provider before they are saved and are never returned.",
-	},
-	{
 		Name:        "LLM Profiles",
 		Description: "Configured LLM model profiles available for starting or switching coding sessions.",
 	},
@@ -75,7 +70,7 @@ var apiTags = []*huma.Tag{
 			"for mobile clients.",
 	},
 	{
-		Name: "Connections",
+		Name: "Providers",
 		Description: "External Git hosting and LLM provider connections, including subscription sign-in " +
 			"sessions.",
 	},

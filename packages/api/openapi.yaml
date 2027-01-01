@@ -24,8 +24,6 @@ tags:
     name: Auth
   - description: The signed-in account's profile, preferences and onboarding progress.
     name: Account
-  - description: API keys for the LLM providers that coding sessions run on. Keys are validated with the provider before they are saved and are never returned.
-    name: Agent Credentials
   - description: Configured LLM model profiles available for starting or switching coding sessions.
     name: LLM Profiles
   - description: Connected Git hosting accounts, and repository search for choosing a project's repository. Tokens are connected from the server dashboard.
@@ -39,7 +37,7 @@ tags:
   - description: Host, server and sandbox resource usage, as a current snapshot and as time series sized for mobile clients.
     name: Monitoring
   - description: External Git hosting and LLM provider connections, including subscription sign-in sessions.
-    name: Connections
+    name: Providers
   - description: Coding agent harness version status, updates, rollbacks and automatic update preferences.
     name: Harnesses
 paths:
@@ -88,7 +86,7 @@ paths:
         - Account
   /api/v1/account/onboarding:
     get:
-      description: Returns the full onboarding progress, step states, and available Git and LLM provider catalogs for completing initial setup.
+      description: Returns onboarding progress and connection counts. Discover providers with GET /api/v1/providers.
       operationId: getAccountOnboarding
       responses:
         "200":
@@ -96,7 +94,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/EnvelopeOnboardingState'
-          description: Full onboarding state and provider catalogs.
+          description: Onboarding progress.
         default:
           $ref: '#/components/responses/Problem'
       security:
@@ -169,89 +167,6 @@ paths:
       summary: Update account preferences
       tags:
         - Account
-  /api/v1/agent-credentials:
-    get:
-      description: Lists the signed-in account's provider connections. API keys are never returned.
-      operationId: listAgentCredentials
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/EnvelopeAgentCredentialList'
-          description: Provider connection metadata.
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: List credentials
-      tags:
-        - Agent Credentials
-  /api/v1/agent-credentials/{id}:
-    delete:
-      description: Deletes a provider connection owned by the signed-in account.
-      operationId: deleteAgentCredential
-      parameters:
-        - description: Connection identifier.
-          in: path
-          name: id
-          required: true
-          schema:
-            pattern: ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$
-            type: string
-      responses:
-        "204":
-          description: Deleted.
-        "404":
-          $ref: '#/components/responses/Problem'
-        "409":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Delete credential
-      tags:
-        - Agent Credentials
-    put:
-      description: Validates a provider API key with the provider and saves or replaces the connection with this ID.
-      operationId: saveAgentCredential
-      parameters:
-        - description: Connection identifier.
-          in: path
-          name: id
-          required: true
-          schema:
-            pattern: ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SaveAgentCredentialInput'
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/EnvelopeAgentCredential'
-          description: Saved provider connection metadata.
-        "400":
-          $ref: '#/components/responses/Problem'
-        "409":
-          $ref: '#/components/responses/Problem'
-        "422":
-          $ref: '#/components/responses/Problem'
-        "502":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Save credential
-      tags:
-        - Agent Credentials
   /api/v1/auth/login:
     post:
       description: 'Exchanges the account''s credentials for an access token and a rotating refresh token. When the `X-Client-Platform: web` header is sent, the session is recorded as a web browser device and requires an admin account.'
@@ -605,445 +520,6 @@ paths:
       summary: Create the installation account
       tags:
         - Auth
-  /api/v1/connections/git:
-    get:
-      description: Returns the Git provider catalog and all configured Git connections for the signed-in account.
-      operationId: listGitConnections
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/EnvelopeGitConnectionList'
-          description: Git provider catalog and connections.
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: List Git providers and connections
-      tags:
-        - Connections
-  /api/v1/connections/git/{provider}:
-    delete:
-      description: Removes a saved Git provider connection. Environment-managed connections cannot be removed via the API.
-      operationId: deleteGitConnection
-      parameters:
-        - description: Git provider slug, such as github, gitlab or gitea.
-          in: path
-          name: provider
-          required: true
-          schema:
-            pattern: ^[a-z0-9_-]{1,32}$
-            type: string
-      responses:
-        "204":
-          description: Git provider disconnected.
-        "404":
-          $ref: '#/components/responses/Problem'
-        "409":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Disconnect a Git provider
-      tags:
-        - Connections
-    patch:
-      description: Updates settings for a connected Git provider, such as making it the default provider.
-      operationId: updateGitConnection
-      parameters:
-        - description: Git provider slug, such as github, gitlab or gitea.
-          in: path
-          name: provider
-          required: true
-          schema:
-            pattern: ^[a-z0-9_-]{1,32}$
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateGitConnectionInput'
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/EnvelopeGitConnection'
-          description: Updated Git connection.
-        "400":
-          $ref: '#/components/responses/Problem'
-        "404":
-          $ref: '#/components/responses/Problem'
-        "409":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Update a Git connection
-      tags:
-        - Connections
-    put:
-      description: Validates a personal access token (and optional custom host) with the Git provider and saves the connection.
-      operationId: upsertGitConnection
-      parameters:
-        - description: Git provider slug, such as github, gitlab or gitea.
-          in: path
-          name: provider
-          required: true
-          schema:
-            pattern: ^[a-z0-9_-]{1,32}$
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpsertGitConnectionInput'
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/EnvelopeGitConnection'
-          description: Saved Git connection.
-        "400":
-          $ref: '#/components/responses/Problem'
-        "404":
-          $ref: '#/components/responses/Problem'
-        "409":
-          $ref: '#/components/responses/Problem'
-        "422":
-          $ref: '#/components/responses/Problem'
-        "502":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Connect or replace a Git provider token
-      tags:
-        - Connections
-  /api/v1/connections/llm:
-    get:
-      description: Returns the supported LLM provider catalog (subscriptions and API key providers) and all configured LLM connections.
-      operationId: listLLMConnections
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/EnvelopeLLMConnectionList'
-          description: LLM provider catalog and connections.
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: List LLM providers and connections
-      tags:
-        - Connections
-  /api/v1/connections/llm/{provider}:
-    post:
-      description: Validates an API key with the LLM provider and creates a new connection.
-      operationId: createLLMConnection
-      parameters:
-        - description: LLM provider ID from the connections list, such as openai, chatgpt or claude-subscription.
-          in: path
-          name: provider
-          required: true
-          schema:
-            pattern: ^[a-z0-9_-]{1,32}$
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateLLMConnectionInput'
-        required: true
-      responses:
-        "201":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/EnvelopeLLMConnection'
-          description: LLM connection created.
-        "400":
-          $ref: '#/components/responses/Problem'
-        "404":
-          $ref: '#/components/responses/Problem'
-        "409":
-          $ref: '#/components/responses/Problem'
-        "422":
-          $ref: '#/components/responses/Problem'
-        "502":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Create an API-key LLM connection
-      tags:
-        - Connections
-  /api/v1/connections/llm/{provider}/{connectionId}:
-    delete:
-      description: Deletes a saved LLM connection owned by the signed-in account.
-      operationId: deleteLLMConnection
-      parameters:
-        - description: LLM provider ID from the connections list, such as openai, chatgpt or claude-subscription.
-          in: path
-          name: provider
-          required: true
-          schema:
-            pattern: ^[a-z0-9_-]{1,32}$
-            type: string
-        - description: Connection identifier.
-          in: path
-          name: connectionId
-          required: true
-          schema:
-            type: string
-      responses:
-        "204":
-          description: Connection deleted.
-        "404":
-          $ref: '#/components/responses/Problem'
-        "409":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Delete an LLM connection
-      tags:
-        - Connections
-    put:
-      description: Validates a replacement API key and updates the connection's key and optional label.
-      operationId: updateLLMConnection
-      parameters:
-        - description: LLM provider ID from the connections list, such as openai, chatgpt or claude-subscription.
-          in: path
-          name: provider
-          required: true
-          schema:
-            pattern: ^[a-z0-9_-]{1,32}$
-            type: string
-        - description: Connection identifier.
-          in: path
-          name: connectionId
-          required: true
-          schema:
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateLLMConnectionInput'
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/EnvelopeLLMConnection'
-          description: LLM connection updated.
-        "400":
-          $ref: '#/components/responses/Problem'
-        "404":
-          $ref: '#/components/responses/Problem'
-        "409":
-          $ref: '#/components/responses/Problem'
-        "422":
-          $ref: '#/components/responses/Problem'
-        "502":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Replace an API-key LLM connection
-      tags:
-        - Connections
-  /api/v1/connections/llm/{provider}/{connectionId}/signout:
-    post:
-      description: Revokes credentials for a subscription-backed LLM connection while keeping its registration for later reconnection.
-      operationId: signOutLLMConnection
-      parameters:
-        - description: LLM provider ID from the connections list, such as openai, chatgpt or claude-subscription.
-          in: path
-          name: provider
-          required: true
-          schema:
-            pattern: ^[a-z0-9_-]{1,32}$
-            type: string
-        - description: Connection identifier.
-          in: path
-          name: connectionId
-          required: true
-          schema:
-            type: string
-      responses:
-        "204":
-          description: Signed out of subscription connection.
-        "404":
-          $ref: '#/components/responses/Problem'
-        "502":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Sign out of an LLM subscription connection
-      tags:
-        - Connections
-  /api/v1/connections/llm/{provider}/auth-sessions:
-    post:
-      description: Starts an asynchronous OAuth or CLI-backed subscription sign-in flow for the provider (or reconnects an existing connection when connection_id is supplied). Poll the returned auth session until authorize_url is ready or status reaches a terminal state.
-      operationId: startLLMAuthSession
-      parameters:
-        - description: LLM provider ID from the connections list, such as openai, chatgpt or claude-subscription.
-          in: path
-          name: provider
-          required: true
-          schema:
-            pattern: ^[a-z0-9_-]{1,32}$
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/StartLLMAuthSessionInput'
-      responses:
-        "201":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/EnvelopeLLMAuthSession'
-          description: Subscription auth session started.
-        "400":
-          $ref: '#/components/responses/Problem'
-        "403":
-          $ref: '#/components/responses/Problem'
-        "404":
-          $ref: '#/components/responses/Problem'
-        "409":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Start an LLM subscription sign-in session
-      tags:
-        - Connections
-  /api/v1/connections/llm/{provider}/auth-sessions/{sessionId}:
-    delete:
-      description: Cancels an in-flight subscription sign-in session.
-      operationId: cancelLLMAuthSession
-      parameters:
-        - description: LLM provider ID from the connections list, such as openai, chatgpt or claude-subscription.
-          in: path
-          name: provider
-          required: true
-          schema:
-            pattern: ^[a-z0-9_-]{1,32}$
-            type: string
-        - description: Auth session identifier.
-          in: path
-          name: sessionId
-          required: true
-          schema:
-            type: string
-      responses:
-        "204":
-          description: Auth session cancelled.
-        "404":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Cancel an LLM subscription sign-in session
-      tags:
-        - Connections
-    get:
-      description: Returns the current state of an in-flight or recently completed subscription auth session.
-      operationId: getLLMAuthSession
-      parameters:
-        - description: LLM provider ID from the connections list, such as openai, chatgpt or claude-subscription.
-          in: path
-          name: provider
-          required: true
-          schema:
-            pattern: ^[a-z0-9_-]{1,32}$
-            type: string
-        - description: Auth session identifier.
-          in: path
-          name: sessionId
-          required: true
-          schema:
-            type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/EnvelopeLLMAuthSession'
-          description: Current auth session state.
-        "404":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Poll an LLM subscription sign-in session
-      tags:
-        - Connections
-  /api/v1/connections/llm/{provider}/auth-sessions/{sessionId}/code:
-    post:
-      description: Submits the authorization code pasted by the user for a CLI-backed subscription sign-in session.
-      operationId: submitLLMAuthCode
-      parameters:
-        - description: LLM provider ID from the connections list, such as openai, chatgpt or claude-subscription.
-          in: path
-          name: provider
-          required: true
-          schema:
-            pattern: ^[a-z0-9_-]{1,32}$
-            type: string
-        - description: Auth session identifier.
-          in: path
-          name: sessionId
-          required: true
-          schema:
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SubmitLLMAuthCodeInput'
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/EnvelopeLLMAuthSession'
-          description: Updated auth session state.
-        "400":
-          $ref: '#/components/responses/Problem'
-        "404":
-          $ref: '#/components/responses/Problem'
-        "409":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Submit a one-time authorization code
-      tags:
-        - Connections
   /api/v1/git/sources:
     get:
       description: Lists the Git providers whose repositories can be browsed when creating a project, whether the signed-in account has connected each one, and which connected provider is the default. Connect providers from the server dashboard's settings.
@@ -1496,6 +972,459 @@ paths:
       summary: Update project
       tags:
         - Projects
+  /api/v1/providers:
+    get:
+      description: Filter the catalog by category or whether the account has saved connections. Availability reflects this request's origin and server configuration.
+      operationId: listProviders
+      parameters:
+        - description: Restrict results to Git or LLM providers.
+          in: query
+          name: category
+          schema:
+            enum:
+              - git
+              - llm
+            type: string
+        - description: Filter by presence of saved connections.
+          in: query
+          name: connected
+          schema:
+            enum:
+              - "true"
+              - "false"
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeProviderList'
+          description: Provider catalog and connection counts.
+        "400":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: List providers
+      tags:
+        - Providers
+  /api/v1/providers/{providerId}:
+    get:
+      description: Returns the supported sign-in methods, capabilities and number of saved connections.
+      operationId: getProvider
+      parameters:
+        - description: Provider ID from the catalog.
+          in: path
+          name: providerId
+          required: true
+          schema:
+            pattern: ^[a-z0-9_-]{1,32}$
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeProvider'
+          description: Provider details.
+        "404":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Get provider details
+      tags:
+        - Providers
+  /api/v1/providers/{providerId}/auth-sessions:
+    post:
+      description: Starts an asynchronous OAuth or CLI-backed subscription sign-in flow for the provider (or reconnects an existing connection when connection_id is supplied). Poll the returned auth session until authorize_url is ready or status reaches a terminal state.
+      operationId: startProviderAuthSession
+      parameters:
+        - description: Provider ID from the catalog.
+          in: path
+          name: providerId
+          required: true
+          schema:
+            pattern: ^[a-z0-9_-]{1,32}$
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartLLMAuthSessionInput'
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeLLMAuthSession'
+          description: Subscription auth session started.
+        "400":
+          $ref: '#/components/responses/Problem'
+        "403":
+          $ref: '#/components/responses/Problem'
+        "404":
+          $ref: '#/components/responses/Problem'
+        "409":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Start an LLM subscription sign-in session
+      tags:
+        - Providers
+  /api/v1/providers/{providerId}/auth-sessions/{sessionId}:
+    delete:
+      description: Cancels an in-flight subscription sign-in session.
+      operationId: cancelProviderAuthSession
+      parameters:
+        - description: Provider ID from the catalog.
+          in: path
+          name: providerId
+          required: true
+          schema:
+            pattern: ^[a-z0-9_-]{1,32}$
+            type: string
+        - description: Auth session identifier.
+          in: path
+          name: sessionId
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Auth session cancelled.
+        "404":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Cancel an LLM subscription sign-in session
+      tags:
+        - Providers
+    get:
+      description: Returns the current state of an in-flight or recently completed subscription auth session.
+      operationId: getProviderAuthSession
+      parameters:
+        - description: Provider ID from the catalog.
+          in: path
+          name: providerId
+          required: true
+          schema:
+            pattern: ^[a-z0-9_-]{1,32}$
+            type: string
+        - description: Auth session identifier.
+          in: path
+          name: sessionId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeLLMAuthSession'
+          description: Current auth session state.
+        "404":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Poll an LLM subscription sign-in session
+      tags:
+        - Providers
+  /api/v1/providers/{providerId}/auth-sessions/{sessionId}/code:
+    post:
+      description: Submits the authorization code pasted by the user for a CLI-backed subscription sign-in session.
+      operationId: submitProviderAuthCode
+      parameters:
+        - description: Provider ID from the catalog.
+          in: path
+          name: providerId
+          required: true
+          schema:
+            pattern: ^[a-z0-9_-]{1,32}$
+            type: string
+        - description: Auth session identifier.
+          in: path
+          name: sessionId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitLLMAuthCodeInput'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeLLMAuthSession'
+          description: Updated auth session state.
+        "400":
+          $ref: '#/components/responses/Problem'
+        "404":
+          $ref: '#/components/responses/Problem'
+        "409":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Submit a one-time authorization code
+      tags:
+        - Providers
+  /api/v1/providers/{providerId}/connections:
+    get:
+      description: Lists all saved connections for this provider, including connections that need attention.
+      operationId: listConnectionsForProvider
+      parameters:
+        - description: Provider ID from the catalog.
+          in: path
+          name: providerId
+          required: true
+          schema:
+            pattern: ^[a-z0-9_-]{1,32}$
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeProviderConnectionList'
+          description: Provider connections.
+        "404":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: List connections for one provider
+      tags:
+        - Providers
+    post:
+      description: Send token and optional host for Git, or api_key and optional name for LLM API keys. A second Git connection returns 409. Use auth-sessions for subscriptions.
+      operationId: createProviderConnection
+      parameters:
+        - description: Provider ID from the catalog.
+          in: path
+          name: providerId
+          required: true
+          schema:
+            pattern: ^[a-z0-9_-]{1,32}$
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProviderConnectionInput'
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeProviderConnection'
+          description: Created connection.
+        "400":
+          $ref: '#/components/responses/Problem'
+        "404":
+          $ref: '#/components/responses/Problem'
+        "409":
+          $ref: '#/components/responses/Problem'
+        "422":
+          $ref: '#/components/responses/Problem'
+        "502":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Connect a provider
+      tags:
+        - Providers
+  /api/v1/providers/{providerId}/connections/{connectionId}:
+    delete:
+      description: Removes a saved connection. Managed, active subscription or referenced connections can require additional steps.
+      operationId: deleteProviderConnection
+      parameters:
+        - description: Provider ID from the catalog.
+          in: path
+          name: providerId
+          required: true
+          schema:
+            pattern: ^[a-z0-9_-]{1,32}$
+            type: string
+        - description: Connection identifier.
+          in: path
+          name: connectionId
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Connection removed.
+        "404":
+          $ref: '#/components/responses/Problem'
+        "409":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Remove a connection
+      tags:
+        - Providers
+    get:
+      description: Returns the connection metadata for this account and provider.
+      operationId: getProviderConnection
+      parameters:
+        - description: Provider ID from the catalog.
+          in: path
+          name: providerId
+          required: true
+          schema:
+            pattern: ^[a-z0-9_-]{1,32}$
+            type: string
+        - description: Connection identifier.
+          in: path
+          name: connectionId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeProviderConnection'
+          description: Connection details.
+        "404":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Get a connection
+      tags:
+        - Providers
+    patch:
+      description: Replace a Git token (optionally changing host), set default to true alone, or replace an LLM API key with an optional name. Omitted hosts and names are retained.
+      operationId: updateProviderConnection
+      parameters:
+        - description: Provider ID from the catalog.
+          in: path
+          name: providerId
+          required: true
+          schema:
+            pattern: ^[a-z0-9_-]{1,32}$
+            type: string
+        - description: Connection identifier.
+          in: path
+          name: connectionId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProviderConnectionInput'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeProviderConnection'
+          description: Updated connection.
+        "400":
+          $ref: '#/components/responses/Problem'
+        "404":
+          $ref: '#/components/responses/Problem'
+        "409":
+          $ref: '#/components/responses/Problem'
+        "422":
+          $ref: '#/components/responses/Problem'
+        "502":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Update a connection
+      tags:
+        - Providers
+  /api/v1/providers/{providerId}/connections/{connectionId}/signout:
+    post:
+      description: Revokes credentials for a subscription-backed LLM connection while keeping its registration for later reconnection.
+      operationId: signOutProviderConnection
+      parameters:
+        - description: Provider ID from the catalog.
+          in: path
+          name: providerId
+          required: true
+          schema:
+            pattern: ^[a-z0-9_-]{1,32}$
+            type: string
+        - description: Connection identifier.
+          in: path
+          name: connectionId
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Signed out of subscription connection.
+        "404":
+          $ref: '#/components/responses/Problem'
+        "502":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Sign out of an LLM subscription connection
+      tags:
+        - Providers
+  /api/v1/providers/connections:
+    get:
+      description: Lists saved Git and LLM connections without credentials.
+      operationId: listProviderConnections
+      parameters:
+        - description: Restrict results to Git or LLM providers.
+          in: query
+          name: category
+          schema:
+            enum:
+              - git
+              - llm
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeProviderConnectionList'
+          description: Account connections.
+        "400":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: List account connections
+      tags:
+        - Providers
   /api/v1/sandbox-images:
     get:
       description: Lists the sandbox images the server administrator configured in MOBIUS_SERVER_SANDBOX_IMAGES, which a project can choose instead of the Mobius base image. The list is empty when none are configured.
@@ -2552,33 +2481,6 @@ components:
         - default_profile_id
         - task_mode
       type: object
-    AgentCredential:
-      properties:
-        auth_type:
-          description: cli credentials are held by the provider's own command-line tool, such as a Claude or Antigravity subscription, and are connected in the dashboard.
-          enum:
-            - api_key
-            - oauth
-            - cli
-          type: string
-        id:
-          type: string
-        provider:
-          type: string
-      required:
-        - auth_type
-        - id
-        - provider
-      type: object
-    AgentCredentialList:
-      properties:
-        credentials:
-          items:
-            $ref: '#/components/schemas/AgentCredential'
-          type: array
-      required:
-        - credentials
-      type: object
     AgentTask:
       properties:
         created_at:
@@ -2729,20 +2631,6 @@ components:
       required:
         - password
       type: object
-    CreateLLMConnectionInput:
-      additionalProperties: false
-      properties:
-        api_key:
-          example: YOUR_API_KEY
-          minLength: 1
-          type: string
-        name:
-          example: Work key
-          maxLength: 100
-          type: string
-      required:
-        - api_key
-      type: object
     CreateProjectInput:
       additionalProperties: false
       properties:
@@ -2771,6 +2659,27 @@ components:
         setup_instructions:
           example: Run npm install before the tests.
           maxLength: 8000
+          type: string
+      type: object
+    CreateProviderConnectionInput:
+      additionalProperties: false
+      properties:
+        api_key:
+          description: Required for API key providers.
+          example: YOUR_API_KEY
+          type: string
+        host:
+          description: Only for Git providers supporting a custom host.
+          example: git.example.com
+          type: string
+        name:
+          description: Optional label for API keys.
+          example: Work
+          maxLength: 100
+          type: string
+        token:
+          description: Required for Git.
+          example: YOUR_ACCESS_TOKEN
           type: string
       type: object
     CreateSessionInput:
@@ -2891,20 +2800,6 @@ components:
       required:
         - data
       type: object
-    EnvelopeAgentCredential:
-      properties:
-        data:
-          $ref: '#/components/schemas/AgentCredential'
-      required:
-        - data
-      type: object
-    EnvelopeAgentCredentialList:
-      properties:
-        data:
-          $ref: '#/components/schemas/AgentCredentialList'
-      required:
-        - data
-      type: object
     EnvelopeAgentTask:
       properties:
         data:
@@ -2930,20 +2825,6 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/EventPage'
-      required:
-        - data
-      type: object
-    EnvelopeGitConnection:
-      properties:
-        data:
-          $ref: '#/components/schemas/GitConnection'
-      required:
-        - data
-      type: object
-    EnvelopeGitConnectionList:
-      properties:
-        data:
-          $ref: '#/components/schemas/GitConnectionList'
       required:
         - data
       type: object
@@ -2993,20 +2874,6 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/LLMAuthSession'
-      required:
-        - data
-      type: object
-    EnvelopeLLMConnection:
-      properties:
-        data:
-          $ref: '#/components/schemas/LLMConnection'
-      required:
-        - data
-      type: object
-    EnvelopeLLMConnectionList:
-      properties:
-        data:
-          $ref: '#/components/schemas/LLMConnectionList'
       required:
         - data
       type: object
@@ -3063,6 +2930,34 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/ProjectList'
+      required:
+        - data
+      type: object
+    EnvelopeProvider:
+      properties:
+        data:
+          $ref: '#/components/schemas/Provider'
+      required:
+        - data
+      type: object
+    EnvelopeProviderConnection:
+      properties:
+        data:
+          $ref: '#/components/schemas/ProviderConnection'
+      required:
+        - data
+      type: object
+    EnvelopeProviderConnectionList:
+      properties:
+        data:
+          $ref: '#/components/schemas/ProviderConnectionList'
+      required:
+        - data
+      type: object
+    EnvelopeProviderList:
+      properties:
+        data:
+          $ref: '#/components/schemas/ProviderList'
       required:
         - data
       type: object
@@ -3211,7 +3106,7 @@ components:
         - oldest_sequence
         - stream_id
       type: object
-    GitConnection:
+    GitConnectionDetails:
       properties:
         default:
           type: boolean
@@ -3224,98 +3119,20 @@ components:
           type: string
         login:
           type: string
-        managed:
-          type: boolean
-        name:
-          type: string
         problem:
-          type: string
-        provider:
           type: string
         scopes:
           items:
             type: string
           type: array
-        status:
-          $ref: '#/components/schemas/GitConnectionStatus'
-        status_label:
-          type: string
         token_hint:
           type: string
         updated_at:
           format: date-time
           type: string
-        warning:
-          type: boolean
       required:
         - default
-        - managed
-        - name
-        - provider
-        - status
         - updated_at
-        - warning
-      type: object
-    GitConnectionList:
-      properties:
-        connections:
-          items:
-            $ref: '#/components/schemas/GitConnection'
-          type: array
-        providers:
-          items:
-            $ref: '#/components/schemas/GitProviderCatalogItem'
-          type: array
-      required:
-        - connections
-        - providers
-      type: object
-    GitConnectionStatus:
-      enum:
-        - connected
-        - expiring_soon
-        - expired
-        - invalid
-        - unverified
-        - managed
-      type: string
-    GitProviderCatalogItem:
-      properties:
-        available:
-          type: boolean
-        connected:
-          type: boolean
-        default_host:
-          type: string
-        host_placeholder:
-          type: string
-        id:
-          type: string
-        login:
-          type: string
-        managed:
-          type: boolean
-        name:
-          type: string
-        status:
-          type: string
-        supports_custom_host:
-          type: boolean
-        token_label:
-          type: string
-        token_placeholder:
-          type: string
-        token_url:
-          type: string
-        warning:
-          type: boolean
-      required:
-        - available
-        - connected
-        - id
-        - name
-        - supports_custom_host
-        - token_label
       type: object
     GitRepository:
       properties:
@@ -3483,7 +3300,7 @@ components:
           type: string
         id:
           type: string
-        provider:
+        provider_id:
           type: string
         revision:
           format: int64
@@ -3497,7 +3314,7 @@ components:
         - connection_id
         - expires_at
         - id
-        - provider
+        - provider_id
         - revision
         - status
         - wants_code
@@ -3511,68 +3328,18 @@ components:
         - failed
         - cancelled
       type: string
-    LLMConnection:
+    LLMConnectionDetails:
       properties:
         auth_type:
-          enum:
-            - api_key
-            - oauth
-            - cli
           type: string
         disabled:
           type: boolean
-        environment_managed:
-          type: boolean
-        id:
-          type: string
-        local_only:
-          type: boolean
-        method:
-          enum:
-            - subscription
-            - api_key
-          type: string
-        name:
-          type: string
         needs_sign_in:
-          type: boolean
-        provider:
-          type: string
-        provider_name:
-          type: string
-        sign_in_label:
-          type: string
-        status:
-          type: string
-        warning:
           type: boolean
       required:
         - auth_type
-        - disabled
-        - environment_managed
-        - id
-        - local_only
-        - method
-        - name
         - needs_sign_in
-        - provider
-        - provider_name
-        - status
-        - warning
-      type: object
-    LLMConnectionList:
-      properties:
-        connections:
-          items:
-            $ref: '#/components/schemas/LLMConnection'
-          type: array
-        providers:
-          items:
-            $ref: '#/components/schemas/LLMProviderCatalogItem'
-          type: array
-      required:
-        - connections
-        - providers
+        - disabled
       type: object
     LLMProfile:
       properties:
@@ -3618,44 +3385,6 @@ components:
           type: array
       required:
         - profiles
-      type: object
-    LLMProviderCatalogItem:
-      properties:
-        available:
-          type: boolean
-        connected:
-          type: boolean
-        id:
-          type: string
-        key_url:
-          type: string
-        local_only:
-          type: boolean
-        method:
-          enum:
-            - subscription
-            - api_key
-          type: string
-        name:
-          type: string
-        sign_in_label:
-          type: string
-        status:
-          type: string
-        subscription:
-          type: boolean
-        unavailable_reason:
-          type: string
-        warning:
-          type: boolean
-      required:
-        - available
-        - connected
-        - id
-        - local_only
-        - method
-        - name
-        - subscription
       type: object
     LoginInput:
       additionalProperties: false
@@ -4015,24 +3744,14 @@ components:
             - llm
             - done
           type: string
-        git_providers:
-          items:
-            $ref: '#/components/schemas/GitProviderCatalogItem'
-          type: array
         initialized:
           type: boolean
-        llm_providers:
-          items:
-            $ref: '#/components/schemas/LLMProviderCatalogItem'
-          type: array
         steps:
           $ref: '#/components/schemas/OnboardingStepsSummary'
       required:
         - completed
         - current_step
-        - git_providers
         - initialized
-        - llm_providers
         - steps
       type: object
     OnboardingStepStatus:
@@ -4184,6 +3903,137 @@ components:
         - next_cursor
         - projects
       type: object
+    Provider:
+      properties:
+        auth_methods:
+          items:
+            type: string
+          type: array
+        available:
+          type: boolean
+        capabilities:
+          $ref: '#/components/schemas/ProviderCapabilities'
+        category:
+          enum:
+            - git
+            - llm
+          type: string
+        connected:
+          description: True when at least one connection is saved, even if it needs attention.
+          type: boolean
+        connection_count:
+          format: int64
+          type: integer
+        default_host:
+          type: string
+        host_placeholder:
+          type: string
+        id:
+          type: string
+        key_url:
+          type: string
+        name:
+          type: string
+        sign_in_label:
+          type: string
+        token_label:
+          type: string
+        token_placeholder:
+          type: string
+        token_url:
+          type: string
+      required:
+        - id
+        - name
+        - category
+        - available
+        - connected
+        - connection_count
+        - auth_methods
+        - capabilities
+      type: object
+    ProviderCapabilities:
+      properties:
+        custom_host:
+          type: boolean
+        local_only:
+          type: boolean
+        multiple_connections:
+          type: boolean
+      required:
+        - multiple_connections
+        - custom_host
+        - local_only
+      type: object
+    ProviderConnection:
+      properties:
+        auth_method:
+          enum:
+            - token
+            - api_key
+            - subscription
+            - none
+          type: string
+        category:
+          enum:
+            - git
+            - llm
+          type: string
+        git:
+          $ref: '#/components/schemas/GitConnectionDetails'
+        id:
+          type: string
+        llm:
+          $ref: '#/components/schemas/LLMConnectionDetails'
+        managed:
+          type: boolean
+        name:
+          type: string
+        provider_id:
+          type: string
+        status:
+          enum:
+            - connected
+            - expiring_soon
+            - expired
+            - invalid
+            - unverified
+            - disabled
+            - reconnect_required
+          type: string
+        status_label:
+          type: string
+        warning:
+          type: boolean
+      required:
+        - id
+        - provider_id
+        - category
+        - name
+        - status
+        - status_label
+        - warning
+        - managed
+        - auth_method
+      type: object
+    ProviderConnectionList:
+      properties:
+        connections:
+          items:
+            $ref: '#/components/schemas/ProviderConnection'
+          type: array
+      required:
+        - connections
+      type: object
+    ProviderList:
+      properties:
+        providers:
+          items:
+            $ref: '#/components/schemas/Provider'
+          type: array
+      required:
+        - providers
+      type: object
     PushBranchInput:
       additionalProperties: false
       properties:
@@ -4292,28 +4142,6 @@ components:
           type: array
       required:
         - images
-      type: object
-    SaveAgentCredentialInput:
-      additionalProperties: false
-      properties:
-        api_key:
-          example: YOUR_API_KEY
-          format: password
-          maxLength: 8192
-          minLength: 1
-          type: string
-          writeOnly: true
-        provider:
-          enum:
-            - openai
-            - anthropic
-            - gemini
-            - openrouter
-          example: openai
-          type: string
-      required:
-        - api_key
-        - provider
       type: object
     SendMessageInput:
       additionalProperties: false
@@ -5386,15 +5214,6 @@ components:
       required:
         - model
       type: object
-    UpdateGitConnectionInput:
-      additionalProperties: false
-      properties:
-        default:
-          example: true
-          type: boolean
-      required:
-        - default
-      type: object
     UpdateHarnessSettingsInput:
       additionalProperties: false
       properties:
@@ -5403,20 +5222,6 @@ components:
           type: boolean
       required:
         - auto_update
-      type: object
-    UpdateLLMConnectionInput:
-      additionalProperties: false
-      properties:
-        api_key:
-          example: YOUR_API_KEY
-          minLength: 1
-          type: string
-        name:
-          example: Work key
-          maxLength: 100
-          type: string
-      required:
-        - api_key
       type: object
     UpdateLLMProfileInput:
       additionalProperties: false
@@ -5460,6 +5265,31 @@ components:
           example: true
           type: boolean
       type: object
+    UpdateProviderConnectionInput:
+      additionalProperties: false
+      properties:
+        api_key:
+          description: Required for API key providers.
+          example: YOUR_API_KEY
+          type: string
+        default:
+          description: Send true alone to make this Git provider the default.
+          example: true
+          type: boolean
+        host:
+          description: Only for Git providers supporting a custom host.
+          example: git.example.com
+          type: string
+        name:
+          description: Optional label for API keys.
+          example: Work
+          maxLength: 100
+          type: string
+        token:
+          description: Required for Git.
+          example: YOUR_ACCESS_TOKEN
+          type: string
+      type: object
     UpdateSessionInput:
       additionalProperties: false
       properties:
@@ -5478,19 +5308,6 @@ components:
           maxLength: 80
           minLength: 1
           type: string
-      type: object
-    UpsertGitConnectionInput:
-      additionalProperties: false
-      properties:
-        host:
-          example: github.com
-          type: string
-        token:
-          example: YOUR_ACCESS_TOKEN
-          minLength: 1
-          type: string
-      required:
-        - token
       type: object
   securitySchemes:
     Bearer:

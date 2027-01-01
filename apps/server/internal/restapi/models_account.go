@@ -64,12 +64,10 @@ type OnboardingStepsSummary struct {
 }
 
 type OnboardingState struct {
-	Completed    bool                       `json:"completed"`
-	CurrentStep  OnboardingStateCurrentStep `json:"current_step"`
-	GitProviders []GitProviderCatalogItem   `json:"git_providers"`
-	Initialized  bool                       `json:"initialized"`
-	LlmProviders []LLMProviderCatalogItem   `json:"llm_providers"`
-	Steps        OnboardingStepsSummary     `json:"steps"`
+	Completed   bool                       `json:"completed"`
+	CurrentStep OnboardingStateCurrentStep `json:"current_step"`
+	Initialized bool                       `json:"initialized"`
+	Steps       OnboardingStepsSummary     `json:"steps"`
 }
 
 type OnboardingStateCurrentStep string
