@@ -253,7 +253,7 @@ func (s *Service) RedeemPairingCode(ctx context.Context, rawCode, agent, ip stri
 }
 
 // DevAutolink opens a session for the sole owner account without a pairing
-// code. Callers must only invoke this in development when MOBIUS_DEV_AUTOLINK
+// code. Callers must only invoke this in development when MOBIUS_SERVER_DEV_AUTOLINK
 // is explicitly enabled.
 func (s *Service) DevAutolink(ctx context.Context, agent, ip string) (pair Pair, err error) {
 	defer func() { s.log.Infow("dev autolink attempt", "success", err == nil, "ip", ip) }()

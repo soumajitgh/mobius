@@ -27,7 +27,7 @@ func Rekey(ctx context.Context, tx *gorm.DB, old, next []byte) error {
 		aad := tokenAAD(r.OwnerID, r.Provider)
 		plain, err := from.Open(nil, nil, r.SealedToken, aad)
 		if err != nil {
-			return errors.New("cannot decrypt Git provider tokens with the current MOBIUS_SECRET_TOKEN")
+			return errors.New("cannot decrypt Git provider tokens with the current MOBIUS_SERVER_SECRET_TOKEN")
 		}
 		sealed := to.Seal(nil, nil, plain, aad)
 		clear(plain)

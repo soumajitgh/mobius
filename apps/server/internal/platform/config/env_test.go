@@ -27,7 +27,7 @@ func TestLoadDotEnvUsesCurrentDirectory(t *testing.T) {
 	assertEnvValue(t, "MOBIUS_DOTENV_EMPTY_ENV", "", true)
 }
 
-func TestLoadDotEnvServerFallback(t *testing.T) {
+func TestLoadDotEnvFromServerUsesOnlyRoot(t *testing.T) {
 	root := t.TempDir()
 	serverDir := filepath.Join(root, "apps", "server")
 	if err := os.MkdirAll(serverDir, 0o755); err != nil {
@@ -36,21 +36,12 @@ func TestLoadDotEnvServerFallback(t *testing.T) {
 	writeTestFile(t, filepath.Join(serverDir, "go.mod"), "module example.com/test\n")
 	writeTestFile(t, filepath.Join(serverDir, ".env"), ""+
 		"MOBIUS_DOTENV_SERVER_ONLY=server-only\n"+
-		"MOBIUS_DOTENV_SHARED=from-server\n"+
-		"MOBIUS_DOTENV_BLANK_FALLBACK=\n"+
-		"MOBIUS_DOTENV_PROC=from-server\n")
+		"MOBIUS_DOTENV_SHARED=from-server\n")
 	writeTestFile(t, filepath.Join(root, ".env"), ""+
-		"MOBIUS_DOTENV_ROOT_ONLY=root-only\n"+
 		"MOBIUS_DOTENV_SHARED=from-root\n"+
-		"MOBIUS_DOTENV_BLANK_FALLBACK=from-root\n"+
 		"MOBIUS_DOTENV_PROC=from-root\n")
 
-	unsetTestEnv(t,
-		"MOBIUS_DOTENV_SERVER_ONLY",
-		"MOBIUS_DOTENV_ROOT_ONLY",
-		"MOBIUS_DOTENV_SHARED",
-		"MOBIUS_DOTENV_BLANK_FALLBACK",
-	)
+	unsetTestEnv(t, "MOBIUS_DOTENV_SERVER_ONLY", "MOBIUS_DOTENV_SHARED")
 	t.Setenv("MOBIUS_DOTENV_PROC", "from-process")
 	t.Chdir(serverDir)
 
@@ -58,29 +49,9 @@ func TestLoadDotEnvServerFallback(t *testing.T) {
 		t.Fatalf("LoadDotEnv() error = %v", err)
 	}
 
-	assertEnvValue(t, "MOBIUS_DOTENV_SERVER_ONLY", "server-only", true)
-	assertEnvValue(t, "MOBIUS_DOTENV_ROOT_ONLY", "root-only", true)
-	assertEnvValue(t, "MOBIUS_DOTENV_SHARED", "from-server", true)
-	assertEnvValue(t, "MOBIUS_DOTENV_BLANK_FALLBACK", "from-root", true)
+	assertEnvValue(t, "MOBIUS_DOTENV_SERVER_ONLY", "", false)
+	assertEnvValue(t, "MOBIUS_DOTENV_SHARED", "from-root", true)
 	assertEnvValue(t, "MOBIUS_DOTENV_PROC", "from-process", true)
-}
-
-func TestLoadDotEnvServerWithoutLocalDotEnvUsesRoot(t *testing.T) {
-	root := t.TempDir()
-	serverDir := filepath.Join(root, "apps", "server")
-	if err := os.MkdirAll(serverDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	writeTestFile(t, filepath.Join(serverDir, "go.mod"), "module example.com/test\n")
-	writeTestFile(t, filepath.Join(root, ".env"), "MOBIUS_DOTENV_ROOT_ONLY=from-root\n")
-
-	unsetTestEnv(t, "MOBIUS_DOTENV_ROOT_ONLY")
-	t.Chdir(serverDir)
-
-	if err := LoadDotEnv(); err != nil {
-		t.Fatalf("LoadDotEnv() error = %v", err)
-	}
-	assertEnvValue(t, "MOBIUS_DOTENV_ROOT_ONLY", "from-root", true)
 }
 
 func TestLoadDotEnvNoParentFallbackOutsideServer(t *testing.T) {

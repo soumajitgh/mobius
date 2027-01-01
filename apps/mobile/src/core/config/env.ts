@@ -3,10 +3,10 @@ import { URL } from "react-native-url-polyfill";
 type ApiConfig = { url: string } | { error: string };
 
 export function readApiConfig(): ApiConfig {
-  const value = process.env.EXPO_PUBLIC_API_URL?.trim();
+  const value = process.env.EXPO_PUBLIC_MOBIUS_MOBILE_API_URL?.trim();
   if (!value) {
     return {
-      error: "Set EXPO_PUBLIC_API_URL in mobile/.env, then restart Expo.",
+      error: "Set MOBIUS_MOBILE_API_URL in .env, then restart Expo.",
     };
   }
 
@@ -19,7 +19,7 @@ export function readApiConfig(): ApiConfig {
   } catch {
     return {
       error:
-        "Set EXPO_PUBLIC_API_URL in mobile/.env to an HTTP or HTTPS origin, then restart Expo.",
+        "Set MOBIUS_MOBILE_API_URL in .env to an HTTP or HTTPS origin, then restart Expo.",
     };
   }
 }

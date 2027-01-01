@@ -109,7 +109,7 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 		api.AuthPublicRoutes(fast, onboardingLimited, authLimited, refreshLimited, identityService)
 		api.RecoveryRoutes(authLimited, identityService)
 		if !cfg.Production && cfg.DevAutolink {
-			logger.Warn("MOBIUS_DEV_AUTOLINK is enabled; mobile dev clients can pair automatically without a QR code")
+			logger.Warn("MOBIUS_SERVER_DEV_AUTOLINK is enabled; mobile dev clients can pair automatically without a QR code")
 			api.DevAutolink(authLimited, identityService)
 		}
 

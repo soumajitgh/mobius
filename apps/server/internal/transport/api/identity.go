@@ -66,7 +66,7 @@ func AuthPublicRoutes(
 }
 
 // DevAutolink mounts the development-only auto-pairing endpoint. Callers must
-// only register this when APP_ENV=development and MOBIUS_DEV_AUTOLINK=true.
+// only register this when MOBIUS_SERVER_APP_ENV=development and MOBIUS_SERVER_DEV_AUTOLINK=true.
 func DevAutolink(authLimited chi.Router, s *identity.Service) {
 	if s == nil {
 		return

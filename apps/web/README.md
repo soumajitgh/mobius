@@ -14,12 +14,12 @@ The app lives under `/web/` (`base` in `vite.config.ts`). Release builds of `app
 
 ## Configuration
 
-Copy `.env.example` (or create `.env.local`) when pointing the dashboard at a non-default API server:
+Set these in the `.env` in the repository root when pointing the dashboard at a non-default API server. Vite puts only `MOBIUS_WEB_*` variables in the browser bundle:
 
-| Variable                | Default                         | Purpose                                                                                                                                                                       |
-| ----------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `VITE_API_BASE_URL`     | `""` (same origin / Vite proxy) | Full origin of the Go API server when hosted separately (for example `https://api.example.com`). Configure `MOBIUS_CORS_ORIGINS` on `apps/server` to match this app's origin. |
-| `VITE_API_PROXY_TARGET` | `http://localhost:8080`         | Dev-only Vite proxy target for `/api` and `/editor` when `VITE_API_BASE_URL` is empty.                                                                                        |
+| Variable                      | Default                         | Purpose                                                                                                                                                                              |
+| ----------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `MOBIUS_WEB_API_BASE_URL`     | `""` (same origin / Vite proxy) | Full origin of the Go API server when hosted separately (for example `https://api.example.com`). Configure `MOBIUS_SERVER_CORS_ORIGINS` on `apps/server` to match this app's origin. |
+| `MOBIUS_WEB_API_PROXY_TARGET` | `http://localhost:8080`         | Dev-only Vite proxy target for `/api` and `/editor` when `MOBIUS_WEB_API_BASE_URL` is empty.                                                                                         |
 
 ## Scripts
 
@@ -41,4 +41,4 @@ Run from the repository root with `pnpm --filter @mobius/web <script>` (or via T
 - `src/hooks/` — shared React hooks (`useSystemStream`, `useMobile`)
 - `src/stores/` — persisted client UI state (`useUIStore`)
 
-Follow the [Web design guide](../site/docs/design/web.md) when adding or updating screens.
+Follow the [Web design guide](../website/docs/design/web.md) when adding or updating screens.

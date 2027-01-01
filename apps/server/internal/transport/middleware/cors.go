@@ -19,7 +19,7 @@ const (
 )
 
 // OriginAllowed reports whether a request's browser Origin header is allowed by
-// same-origin rules, configured MOBIUS_CORS_ORIGINS, or loopback origins in
+// same-origin rules, configured MOBIUS_SERVER_CORS_ORIGINS, or loopback origins in
 // development mode. Non-browser requests without an Origin header are allowed.
 func OriginAllowed(r *http.Request, cfg config.Config) bool {
 	origins := r.Header.Values("Origin")
@@ -43,7 +43,7 @@ func OriginAllowed(r *http.Request, cfg config.Config) bool {
 }
 
 // CORS handles cross-origin browser requests and preflight OPTIONS checks for
-// the standalone API server using MOBIUS_CORS_ORIGINS (plus localhost in dev).
+// the standalone API server using MOBIUS_SERVER_CORS_ORIGINS (plus localhost in dev).
 func CORS(cfg config.Config) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

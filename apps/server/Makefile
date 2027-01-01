@@ -15,7 +15,7 @@ setup: ## Download locked Go dependencies
 	go mod download
 
 dev: dev-tool ## Run the API server with Air hot reload
-	APP_ENV="$${APP_ENV-development}" exec ./bin/tools/air -c .air.toml
+	MOBIUS_SERVER_APP_ENV="$${MOBIUS_SERVER_APP_ENV-development}" exec ./bin/tools/air -c .air.toml
 
 dev-tool:
 	mkdir -p bin/tools
@@ -36,7 +36,7 @@ build-current:
 	CGO_ENABLED=1 go build -mod=readonly -trimpath -o bin/mobius ./cmd/mobius
 
 web-dist: ## Build the web dashboard and copy it where release builds embed it
-	cd ../.. && VITE_API_BASE_URL= pnpm --filter @mobius/web... build
+	cd ../.. && MOBIUS_WEB_API_BASE_URL= pnpm --filter @mobius/web... build
 	rm -rf $(SPA_DIST)
 	cp -R ../web/dist $(SPA_DIST)
 

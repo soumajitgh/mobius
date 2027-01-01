@@ -353,12 +353,12 @@ export async function verifyOrRefreshSession(
 export function isDevAutolinkEnabled(): boolean {
   if (!__DEV__) return false;
   const flag =
-    process.env.EXPO_PUBLIC_MOBIUS_DEV_AUTOLINK?.trim().toLowerCase();
+    process.env.EXPO_PUBLIC_MOBIUS_MOBILE_DEV_AUTOLINK?.trim().toLowerCase();
   return flag === "true" || flag === "1";
 }
 
 export function resolveDevAutolinkServerUrl(): string {
-  const configured = process.env.EXPO_PUBLIC_API_URL?.trim();
+  const configured = process.env.EXPO_PUBLIC_MOBIUS_MOBILE_API_URL?.trim();
   if (configured) {
     try {
       return normalizeServerUrl(configured);

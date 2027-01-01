@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="apps/site/static/img/logo.svg" alt="Mobius" width="220">
+  <img src="apps/website/static/img/logo.svg" alt="Mobius" width="220">
 
   <p><strong>Run AI coding agents on your own machines, and follow them from the web or your phone.</strong></p>
 
@@ -40,7 +40,7 @@ Mobius is a pnpm + Turborepo monorepo:
 | `apps/server` | Go API server (release builds include the web dashboard), sandbox runner, and SQLite migration CLI |
 | `apps/web` | React + Vite + TanStack Router/Query web dashboard (`@mobius/web`) |
 | `apps/mobile` | Expo / React Native mobile app (`@mobius/mobile`) |
-| `apps/site` | Docusaurus website and API reference (`@mobius/site`) |
+| `apps/website` | Docusaurus website and API reference (`@mobius/website`) |
 | `packages/api` | OpenAPI contract (`openapi.yaml`), typed REST client, and WebSocket streams (`@mobius/api`) |
 | `packages/*-config` | Shared TypeScript, ESLint, and Prettier workspace configs |
 | `infra` | Server and sandbox Dockerfiles and operational guides |
@@ -53,20 +53,20 @@ You need Docker, Git, GNU Make, Bash, curl, Go 1.27.4, a C compiler, Node.js 24.
 ```sh
 git clone https://github.com/soumajitgh/mobius.git
 cd mobius
-make setup              # install dependencies, git hooks, and .env files
+make setup              # install dependencies, git hooks, and .env
 make sandbox-base-pull  # download the sandbox base image
-openssl rand -base64 48 # copy the output into .env as MOBIUS_SECRET_TOKEN
-make dev-backend        # start the Go API server on http://127.0.0.1:8080
+openssl rand -base64 48 # copy the output into .env as MOBIUS_SERVER_SECRET_TOKEN
+make dev-server         # start the Go API server on http://127.0.0.1:8080
 make dev-web            # start the React web dashboard on http://localhost:5173/web/
 ```
 
-Open [http://localhost:5173/web/](http://localhost:5173/web/), create your administrator account, and connect Git and LLM providers during onboarding or under **Settings**. To use the mobile app on a trusted LAN, start the API server with `HOST=0.0.0.0 make dev-backend`, then scan the pairing QR code on **Dashboard** or **Connections**.
+Open [http://localhost:5173/web/](http://localhost:5173/web/), create your administrator account, and connect Git and LLM providers during onboarding or under **Settings**. To use the mobile app on a trusted LAN, start the API server with `MOBIUS_SERVER_HOST=0.0.0.0 make dev-server`, then scan the pairing QR code on **Dashboard** or **Connections**.
 
 This runs Mobius in development mode on your computer. To run it in production behind HTTPS, read [Self-hosting](docs/self-hosting.md).
 
 ## Mobile app
 
-Set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` and run `make dev-mobile` (or `pnpm --filter @mobius/mobile dev`) to open the app in Expo on Android or iOS.
+Set `MOBIUS_MOBILE_API_URL` in `.env` and run `make dev-mobile` (or `pnpm --filter @mobius/mobile dev`) to open the app in Expo on Android or iOS.
 
 ## Documentation
 

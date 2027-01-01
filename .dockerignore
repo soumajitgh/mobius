@@ -32,7 +32,7 @@
 !infra/docker/sandbox/*/package*.json
 **/node_modules
 **/node_modules/**
-# Local builds, and settings such as VITE_API_BASE_URL that would end up in the image.
+# Local builds, and settings such as MOBIUS_WEB_API_BASE_URL that would end up in the image.
 packages/*/dist
 apps/web/dist
 apps/web/.tanstack

@@ -248,7 +248,7 @@ func TestServiceStoresSealedTokenAndResolvesByHost(t *testing.T) {
 }
 
 func TestLoadEnvironmentTokens(t *testing.T) {
-	env := map[string]string{"MOBIUS_GITHUB_TOKEN": "  " + token + " "}
+	env := map[string]string{"MOBIUS_SERVER_GITHUB_TOKEN": "  " + token + " "}
 	lookup := func(name string) (string, bool) { v, ok := env[name]; return v, ok }
 	tokens, err := gitprovider.LoadEnvironmentTokens(lookup)
 	if err != nil || tokens[gitprovider.GitHub] != token {
@@ -257,11 +257,11 @@ func TestLoadEnvironmentTokens(t *testing.T) {
 	if s := fmt.Sprintf("%v %#v %+v", tokens, tokens, struct{ T gitprovider.EnvironmentTokens }{tokens}); strings.Contains(s, token) {
 		t.Fatalf("formatted tokens leaked: %s", s)
 	}
-	env["MOBIUS_GITHUB_TOKEN"] = "has space"
+	env["MOBIUS_SERVER_GITHUB_TOKEN"] = "has space"
 	if _, err := gitprovider.LoadEnvironmentTokens(lookup); err == nil || strings.Contains(err.Error(), "has space") {
 		t.Fatalf("invalid token error = %v", err)
 	}
-	env["MOBIUS_GITHUB_TOKEN"] = ""
+	env["MOBIUS_SERVER_GITHUB_TOKEN"] = ""
 	if tokens, err := gitprovider.LoadEnvironmentTokens(lookup); err != nil || len(tokens) != 0 {
 		t.Fatalf("blank variable = %v, %v", tokens, err)
 	}

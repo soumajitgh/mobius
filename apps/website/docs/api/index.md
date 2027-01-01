@@ -20,7 +20,7 @@ Every Mobius installation serves its own API, so there is no shared host. The ba
 | Phone or emulator on a trusted LAN | `http://192.168.1.10:8080` |
 | Production behind a TLS proxy | `https://mobius.example.com` |
 
-Production servers accept only HTTPS. Plain HTTP is enabled only when the server runs with `APP_ENV=development`.
+Production servers accept only HTTPS. Plain HTTP is enabled only when the server runs with `MOBIUS_SERVER_APP_ENV=development`.
 
 Check that a client can reach the server before it signs in:
 
@@ -65,7 +65,7 @@ Public operations need no token: `/healthz`, `/readyz`, system status, system ev
 
 ## Cross-origin requests
 
-When a browser client (such as the React web dashboard in `apps/web`) runs on a different origin from the API server, configure `MOBIUS_CORS_ORIGINS` on the server with a comma-separated list of allowed `http(s)` origins (without paths or wildcards). The server applies the same origin allowlist to HTTP CORS headers, `OPTIONS` preflight requests and WebSocket upgrades. In `APP_ENV=development`, loopback origins (`localhost`, `127.0.0.1` and `[::1]`) are allowed automatically.
+When a browser client (such as the React web dashboard in `apps/web`) runs on a different origin from the API server, configure `MOBIUS_SERVER_CORS_ORIGINS` on the server with a comma-separated list of allowed `http(s)` origins (without paths or wildcards). The server applies the same origin allowlist to HTTP CORS headers, `OPTIONS` preflight requests and WebSocket upgrades. In `MOBIUS_SERVER_APP_ENV=development`, loopback origins (`localhost`, `127.0.0.1` and `[::1]`) are allowed automatically.
 
 ## Operation groups
 

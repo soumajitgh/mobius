@@ -44,4 +44,4 @@ The provider shows **Connected** with your account name.
 | The provider rejected the token. | The token expired, was revoked or was copied incompletely. | Create another token and paste it again. |
 | The token is missing a scope. | The token does not have the scope Mobius requires. | Edit the token on the provider, add the scope and save again. |
 | The provider could not verify the token. | The server could not reach the provider. | Check the hostname and the network access of the server, then try again. |
-| The provider is managed by an environment variable. | The server sets `MOBIUS_GITHUB_TOKEN`, `MOBIUS_GITLAB_TOKEN` or `MOBIUS_GITEA_TOKEN`. | Change the variable and restart the server. |
+| The provider is managed by an environment variable. | The server sets `MOBIUS_SERVER_GITHUB_TOKEN`, `MOBIUS_SERVER_GITLAB_TOKEN` or `MOBIUS_SERVER_GITEA_TOKEN`. | Change the variable and restart the server. |

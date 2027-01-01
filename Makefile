@@ -4,7 +4,7 @@ SHELL := /bin/sh
 .NOTPARALLEL:
 
 .PHONY: help doctor setup hooks clean \
-	dev-backend dev-compose dev-web dev-mobile dev-android dev-ios \
+	dev-server dev-compose dev-web dev-mobile dev-android dev-ios \
 	build build-backend build-release build-web build-mobile backend-image sandbox-base sandbox-base-pull sandbox-base-version harness-catalog \
 	docs docs-build docs-preview \
 	fmt fmt-check lint typecheck generate generate-check check server-check \
@@ -16,21 +16,17 @@ help: ## Show available commands
 doctor: ## Verify required tools and report optional tooling
 	bash scripts/doctor.sh
 
-setup: doctor ## Install locked dependencies, git hooks, and create missing local env files
+setup: doctor ## Install locked dependencies, git hooks, and create .env when missing
 	+$(MAKE) -C apps/server setup
 	pnpm install --frozen-lockfile
-	@for path in .env apps/server/.env apps/mobile/.env; do \
-		if [ ! -e "$$path" ] && [ ! -L "$$path" ]; then \
-			(set -C; cat "$$path.example" > "$$path") || exit $$?; \
-		fi; \
-	done
+	@if [ ! -e .env ] && [ ! -L .env ]; then (set -C; cat .env.example > .env); fi
 
 hooks: ## Install the Lefthook commit message hook
 	pnpm exec lefthook install
 
-dev-backend: export MOBIUS_DATA_DIR ?= $(CURDIR)/.mobius
+dev-server: export MOBIUS_SERVER_DATA_DIR ?= $(CURDIR)/.mobius
 
-dev-backend: ## Run the Go API server with Air hot reload
+dev-server: ## Run the Go API server with Air hot reload
 	+$(MAKE) -C apps/server dev
 
 dev-compose: ## Run the API server and sandbox runner with Compose Watch
@@ -86,14 +82,14 @@ harness-catalog: ## Update the harness versions the sandbox image bundles
 	node scripts/harness-catalog.mjs
 
 docs: ## Start the Docusaurus docs site, including the API reference
-	pnpm --filter @mobius/site dev
+	pnpm --filter @mobius/website dev
 
 docs-build: ## Typecheck and build the static docs site, failing on broken links
-	pnpm --filter @mobius/site typecheck
-	pnpm --filter @mobius/site build
+	pnpm --filter @mobius/website typecheck
+	pnpm --filter @mobius/website build
 
 docs-preview: ## Serve the built docs site locally
-	pnpm --filter @mobius/site preview
+	pnpm --filter @mobius/website preview
 
 lint: ## Run Go vet and workspace ESLint checks via Turborepo
 	pnpm run lint

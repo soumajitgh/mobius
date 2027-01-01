@@ -9,12 +9,12 @@ import (
 
 func TestLoadEnvironmentKeys(t *testing.T) {
 	env := map[string]string{
-		"OPENAI_API_KEY":     " key ",
-		"ANTHROPIC_API_KEY":  "key",
-		"GEMINI_API_KEY":     "key",
-		"OPENROUTER_API_KEY": "key",
-		"OLLAMA_API_KEY":     "key",
-		"OLLAMA_BASE_URL":    "https://ollama.example.org",
+		"MOBIUS_SERVER_OPENAI_API_KEY":     " key ",
+		"MOBIUS_SERVER_ANTHROPIC_API_KEY":  "key",
+		"MOBIUS_SERVER_GEMINI_API_KEY":     "key",
+		"MOBIUS_SERVER_OPENROUTER_API_KEY": "key",
+		"MOBIUS_SERVER_OLLAMA_API_KEY":     "key",
+		"MOBIUS_SERVER_OLLAMA_BASE_URL":    "https://ollama.example.org",
 	}
 	// Retired variables can remain in existing deployments.
 	env["OPENAI_COMPATIBLE_API_KEY"] = "old-key"
@@ -29,7 +29,7 @@ func TestLoadEnvironmentKeys(t *testing.T) {
 			t.Fatal("invalid configured connection")
 		}
 	}
-	env["OLLAMA_BASE_URL"] = "https://user:private@example.org"
+	env["MOBIUS_SERVER_OLLAMA_BASE_URL"] = "https://user:private@example.org"
 	if _, err := llm.LoadEnvironmentKeys(lookup); err == nil || strings.Contains(err.Error(), "private") {
 		t.Fatal("expected base URL error without credentials")
 	}

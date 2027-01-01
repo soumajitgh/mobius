@@ -281,8 +281,8 @@ func (s *Service) SyncEnvironment(ctx context.Context, owner uuid.UUID, tokens E
 }
 
 // SyncEnvironmentWithHosts behaves like SyncEnvironment and additionally
-// applies optional custom host overrides (such as MOBIUS_GITLAB_HOST or
-// MOBIUS_GITEA_HOST) for self-hosted instances.
+// applies optional custom host overrides (such as MOBIUS_SERVER_GITLAB_HOST or
+// MOBIUS_SERVER_GITEA_HOST) for self-hosted instances.
 func (s *Service) SyncEnvironmentWithHosts(ctx context.Context, owner uuid.UUID, tokens EnvironmentTokens, hosts EnvironmentHosts) ([]Connection, error) {
 	var synced []Connection
 	for _, provider := range s.registry.Providers() {

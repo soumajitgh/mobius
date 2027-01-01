@@ -216,9 +216,9 @@ func TestGiteaSelfHostedAndEnvironmentSync(t *testing.T) {
 
 	envLookup := func(key string) (string, bool) {
 		switch key {
-		case "MOBIUS_GITEA_TOKEN":
+		case "MOBIUS_SERVER_GITEA_TOKEN":
 			return giteaToken, true
-		case "MOBIUS_GITEA_HOST":
+		case "MOBIUS_SERVER_GITEA_HOST":
 			return "https://git.company.example:8443/", true
 		default:
 			return "", false

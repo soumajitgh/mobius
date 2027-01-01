@@ -9,8 +9,8 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", ".env*"],
-      "env": ["CI", "EXPO_PUBLIC_*", "VITE_*", "CGO_ENABLED"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/.env*"],
+      "env": ["CI", "MOBIUS_MOBILE_*", "MOBIUS_WEB_*", "CGO_ENABLED"],
       "outputs": [
         "dist/**",
         "build/**",
@@ -21,14 +21,14 @@
     },
     "build:android": {
       "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", ".env*"],
-      "env": ["CI", "EXPO_PUBLIC_*"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/.env*"],
+      "env": ["CI", "MOBIUS_MOBILE_*"],
       "outputs": ["dist/android/**"]
     },
     "build:ios": {
       "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", ".env*"],
-      "env": ["CI", "EXPO_PUBLIC_*"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/.env*"],
+      "env": ["CI", "MOBIUS_MOBILE_*"],
       "outputs": ["dist/ios/**"]
     },
     "lint": {

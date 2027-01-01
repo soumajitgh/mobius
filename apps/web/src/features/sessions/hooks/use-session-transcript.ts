@@ -156,7 +156,7 @@ export function useSessionTranscript(sessionId: string, enabled: boolean) {
     if (!enabled || !eventsQuery.isSuccess) return;
 
     const baseUrl =
-      env.VITE_API_BASE_URL ||
+      env.MOBIUS_WEB_API_BASE_URL ||
       (typeof window !== "undefined" ? window.location.origin : "");
     if (!baseUrl) return;
 

@@ -4,9 +4,9 @@ description: <One sentence that says what the page lets the reader do, ending wi
 ---
 
 <!--
-API guide template. See apps/site/STYLE_GUIDE.md#document-types.
-Golden examples: apps/site/docs/api/authentication.md, apps/site/docs/api/pagination.md.
-Copy this file to apps/site/docs/api/<topic>.md, add it to apps/site/sidebars.ts,
+API guide template. See apps/website/STYLE_GUIDE.md#document-types.
+Golden examples: apps/website/docs/api/authentication.md, apps/website/docs/api/pagination.md.
+Copy this file to apps/website/docs/api/<topic>.md, add it to apps/website/sidebars.ts,
 and delete every comment and placeholder. Drop sections that do not apply;
 do not add filler to keep them.
 -->

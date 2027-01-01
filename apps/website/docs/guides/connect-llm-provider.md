@@ -72,4 +72,4 @@ The provider shows **Saved**, or **Connected** for subscriptions.
 | A session reports that Claude or Antigravity is signed out. | You signed out of the connection. | Open the actions of the connection in **LLM configuration** and select **Reconnect**. |
 | A session reports that Antigravity could not use its Google sign-in. | Google ended the sign-in, for example because you removed the access of Antigravity from your account. | Open the actions of the connection in **LLM configuration**, select **Sign out of Google**, then **Reconnect**. |
 | ChatGPT shows **Local server only**. | The server does not run on this computer, or a proxy forwards the request. | Connect an API key instead. |
-| The provider shows **Managed by environment**. | The server sets `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `OPENROUTER_API_KEY`. | Change the variable and restart the server. |
+| The provider shows **Managed by environment**. | The server sets `MOBIUS_SERVER_OPENAI_API_KEY`, `MOBIUS_SERVER_ANTHROPIC_API_KEY`, `MOBIUS_SERVER_GEMINI_API_KEY` or `MOBIUS_SERVER_OPENROUTER_API_KEY`. | Change the variable and restart the server. |

@@ -20,7 +20,7 @@ export function useSystemStream(enabled: boolean): SystemStreamState {
     }
 
     const baseUrl =
-      env.VITE_API_BASE_URL ||
+      env.MOBIUS_WEB_API_BASE_URL ||
       (typeof window !== "undefined" ? window.location.origin : "");
     if (!baseUrl) {
       return;

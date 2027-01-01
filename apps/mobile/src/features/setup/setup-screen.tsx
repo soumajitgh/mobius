@@ -62,7 +62,7 @@ export function SetupScreen() {
   const [scanTarget, setScanTarget] = useState<ScanTarget | null>(null);
 
   const [serverUrl, setServerUrl] = useState(
-    () => process.env.EXPO_PUBLIC_API_URL?.trim() ?? "",
+    () => process.env.EXPO_PUBLIC_MOBIUS_MOBILE_API_URL?.trim() ?? "",
   );
   const [pairingCode, setPairingCode] = useState("");
   const [email, setEmail] = useState("");

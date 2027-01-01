@@ -4,7 +4,7 @@ Keep versioned Goose SQL files here. Name each file `YYYYMMDDHHMMSS_feature_chan
 
 Mobius embeds these migrations and applies pending versions before opening the HTTP listener. Apply schema changes through Goose. The baseline rollback fails explicitly and retains the applied version and identity data. Restore from a backup to roll back the baseline.
 
-Stop the server before running a standalone migration command. From the repository root, use `make migrate-status`, `make migrate-up`, and `make migrate-down` against the Compose volume. For a native server, run `CGO_ENABLED=1 go run -mod=readonly ./cmd/migrate status` from `apps/server/` with the same `MOBIUS_DATA_DIR` as the server. The migration CLI does not need the signing key. [Goose SQL syntax](https://pressly.github.io/goose/documentation/annotations/)
+Stop the server before running a standalone migration command. From the repository root, use `make migrate-status`, `make migrate-up`, and `make migrate-down` against the Compose volume. For a native server, run `CGO_ENABLED=1 go run -mod=readonly ./cmd/migrate status` from `apps/server/` with the same `MOBIUS_SERVER_DATA_DIR` as the server. The migration CLI does not need the signing key. [Goose SQL syntax](https://pressly.github.io/goose/documentation/annotations/)
 
 ## Pre-launch databases
 
@@ -22,7 +22,7 @@ python3 scripts/convert-prelaunch.py .mobius/db/mobius.db "$next/db/mobius.db"
 for folder in credentials projects; do
   if [ -d ".mobius/$folder" ]; then cp -Rp ".mobius/$folder" "$next/"; fi
 done
-(cd server && MOBIUS_DATA_DIR="$next" CGO_ENABLED=1 go run -mod=readonly ./cmd/migrate status)
+(cd apps/server && MOBIUS_SERVER_DATA_DIR="$next" CGO_ENABLED=1 go run -mod=readonly ./cmd/migrate status)
 printf 'Converted data directory %s\n' "$next"
 ```
 

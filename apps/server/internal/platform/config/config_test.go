@@ -11,7 +11,7 @@ import (
 func TestRequiredSecret(t *testing.T) {
 	for _, raw := range []string{"", "broken", base64.StdEncoding.EncodeToString(make([]byte, 31))} {
 		_, e := Load(func(k string) (string, bool) {
-			if k == "MOBIUS_SECRET_TOKEN" {
+			if k == "MOBIUS_SERVER_SECRET_TOKEN" {
 				return raw, true
 			}
 			return "", false
@@ -48,12 +48,12 @@ func TestLoadDataDir(t *testing.T) {
 	}
 	checkLayout(nil, filepath.Join(home, ".mobius"))
 	root := filepath.Join(t.TempDir(), ".mobius")
-	checkLayout(map[string]string{"MOBIUS_DATA_DIR": root}, root)
+	checkLayout(map[string]string{"MOBIUS_SERVER_DATA_DIR": root}, root)
 	if _, err := os.Stat(root); !os.IsNotExist(err) {
 		t.Errorf("loading configuration should leave the data directory absent, got %v", err)
 	}
 	for _, path := range []string{"", "relative", "~/.mobius"} {
-		if _, err := LoadDataDir(lookup(map[string]string{"MOBIUS_DATA_DIR": path})); err == nil {
+		if _, err := LoadDataDir(lookup(map[string]string{"MOBIUS_SERVER_DATA_DIR": path})); err == nil {
 			t.Errorf("accepted data directory %q", path)
 		}
 	}
@@ -64,8 +64,8 @@ func TestLoadDevRootUser(t *testing.T) {
 	dataDir := filepath.Join(t.TempDir(), ".mobius")
 	load := func(overrides map[string]string) (Config, error) {
 		values := map[string]string{
-			"MOBIUS_SECRET_TOKEN": secret,
-			"MOBIUS_DATA_DIR":     dataDir,
+			"MOBIUS_SERVER_SECRET_TOKEN": secret,
+			"MOBIUS_SERVER_DATA_DIR":     dataDir,
 		}
 		for k, v := range overrides {
 			values[k] = v
@@ -76,7 +76,7 @@ func TestLoadDevRootUser(t *testing.T) {
 		})
 	}
 
-	cfg, err := load(map[string]string{"APP_ENV": "development"})
+	cfg, err := load(map[string]string{"MOBIUS_SERVER_APP_ENV": "development"})
 	if err != nil {
 		t.Fatalf("development without dev root user: %v", err)
 	}
@@ -85,9 +85,9 @@ func TestLoadDevRootUser(t *testing.T) {
 	}
 
 	cfg, err = load(map[string]string{
-		"APP_ENV":                  "development",
-		"MOBIUS_DEV_ROOT_EMAIL":    "  ",
-		"MOBIUS_DEV_ROOT_PASSWORD": "",
+		"MOBIUS_SERVER_APP_ENV":           "development",
+		"MOBIUS_SERVER_DEV_ROOT_EMAIL":    "  ",
+		"MOBIUS_SERVER_DEV_ROOT_PASSWORD": "",
 	})
 	if err != nil {
 		t.Fatalf("development with empty dev root user: %v", err)
@@ -97,9 +97,9 @@ func TestLoadDevRootUser(t *testing.T) {
 	}
 
 	cfg, err = load(map[string]string{
-		"APP_ENV":                  "development",
-		"MOBIUS_DEV_ROOT_EMAIL":    "  Admin@Example.org ",
-		"MOBIUS_DEV_ROOT_PASSWORD": "test-only password",
+		"MOBIUS_SERVER_APP_ENV":           "development",
+		"MOBIUS_SERVER_DEV_ROOT_EMAIL":    "  Admin@Example.org ",
+		"MOBIUS_SERVER_DEV_ROOT_PASSWORD": "test-only password",
 	})
 	if err != nil {
 		t.Fatalf("development with valid dev root user: %v", err)
@@ -109,11 +109,11 @@ func TestLoadDevRootUser(t *testing.T) {
 	}
 
 	for _, invalid := range []map[string]string{
-		{"APP_ENV": "development", "MOBIUS_DEV_ROOT_EMAIL": "admin@example.org"},
-		{"APP_ENV": "development", "MOBIUS_DEV_ROOT_PASSWORD": "test-only password"},
-		{"APP_ENV": "development", "MOBIUS_DEV_ROOT_EMAIL": "not-an-email", "MOBIUS_DEV_ROOT_PASSWORD": "test-only password"},
-		{"APP_ENV": "development", "MOBIUS_DEV_ROOT_EMAIL": "admin@example.org", "MOBIUS_DEV_ROOT_PASSWORD": "short"},
-		{"APP_ENV": "development", "MOBIUS_DEV_ROOT_EMAIL": "admin@example.org", "MOBIUS_DEV_ROOT_PASSWORD": strings.Repeat("a", 129)},
+		{"MOBIUS_SERVER_APP_ENV": "development", "MOBIUS_SERVER_DEV_ROOT_EMAIL": "admin@example.org"},
+		{"MOBIUS_SERVER_APP_ENV": "development", "MOBIUS_SERVER_DEV_ROOT_PASSWORD": "test-only password"},
+		{"MOBIUS_SERVER_APP_ENV": "development", "MOBIUS_SERVER_DEV_ROOT_EMAIL": "not-an-email", "MOBIUS_SERVER_DEV_ROOT_PASSWORD": "test-only password"},
+		{"MOBIUS_SERVER_APP_ENV": "development", "MOBIUS_SERVER_DEV_ROOT_EMAIL": "admin@example.org", "MOBIUS_SERVER_DEV_ROOT_PASSWORD": "short"},
+		{"MOBIUS_SERVER_APP_ENV": "development", "MOBIUS_SERVER_DEV_ROOT_EMAIL": "admin@example.org", "MOBIUS_SERVER_DEV_ROOT_PASSWORD": strings.Repeat("a", 129)},
 	} {
 		if _, err := load(invalid); err == nil {
 			t.Errorf("expected error for invalid dev root config %+v", invalid)
@@ -122,11 +122,11 @@ func TestLoadDevRootUser(t *testing.T) {
 
 	for _, env := range []string{"", "production"} {
 		overrides := map[string]string{
-			"MOBIUS_DEV_ROOT_EMAIL":    "not-an-email",
-			"MOBIUS_DEV_ROOT_PASSWORD": "short",
+			"MOBIUS_SERVER_DEV_ROOT_EMAIL":    "not-an-email",
+			"MOBIUS_SERVER_DEV_ROOT_PASSWORD": "short",
 		}
 		if env != "" {
-			overrides["APP_ENV"] = env
+			overrides["MOBIUS_SERVER_APP_ENV"] = env
 		}
 		cfg, err := load(overrides)
 		if err != nil {
@@ -141,9 +141,9 @@ func TestLoadDevRootUser(t *testing.T) {
 func TestLoadPush(t *testing.T) {
 	load := func(push string) (Config, error) {
 		values := map[string]string{
-			"MOBIUS_SECRET_TOKEN": base64.StdEncoding.EncodeToString(make([]byte, 32)),
-			"MOBIUS_DATA_DIR":     t.TempDir(),
-			"MOBIUS_PUSH":         push,
+			"MOBIUS_SERVER_SECRET_TOKEN": base64.StdEncoding.EncodeToString(make([]byte, 32)),
+			"MOBIUS_SERVER_DATA_DIR":     t.TempDir(),
+			"MOBIUS_SERVER_PUSH":         push,
 		}
 		return Load(func(k string) (string, bool) { v, ok := values[k]; return v, ok })
 	}
@@ -153,7 +153,7 @@ func TestLoadPush(t *testing.T) {
 	if cfg, err := load("expo"); err != nil || !cfg.ExpoPush {
 		t.Fatalf("expo = %v, %v", cfg.ExpoPush, err)
 	}
-	if _, err := load("fcm"); err == nil || !strings.Contains(err.Error(), "MOBIUS_PUSH") {
+	if _, err := load("fcm"); err == nil || !strings.Contains(err.Error(), "MOBIUS_SERVER_PUSH") {
 		t.Fatalf("unknown provider = %v", err)
 	}
 }
@@ -161,14 +161,14 @@ func TestLoadPush(t *testing.T) {
 func TestLoadDevAutolink(t *testing.T) {
 	load := func(env, autolink string) (Config, error) {
 		values := map[string]string{
-			"MOBIUS_SECRET_TOKEN": base64.StdEncoding.EncodeToString(make([]byte, 32)),
-			"MOBIUS_DATA_DIR":     t.TempDir(),
+			"MOBIUS_SERVER_SECRET_TOKEN": base64.StdEncoding.EncodeToString(make([]byte, 32)),
+			"MOBIUS_SERVER_DATA_DIR":     t.TempDir(),
 		}
 		if env != "" {
-			values["APP_ENV"] = env
+			values["MOBIUS_SERVER_APP_ENV"] = env
 		}
 		if autolink != "" {
-			values["MOBIUS_DEV_AUTOLINK"] = autolink
+			values["MOBIUS_SERVER_DEV_AUTOLINK"] = autolink
 		}
 		return Load(func(k string) (string, bool) { v, ok := values[k]; return v, ok })
 	}
@@ -185,10 +185,10 @@ func TestLoadDevAutolink(t *testing.T) {
 	if cfg, err := load("development", "false"); err != nil || cfg.DevAutolink {
 		t.Fatalf("development false = %v, %v", cfg.DevAutolink, err)
 	}
-	if _, err := load("development", "yes"); err == nil || !strings.Contains(err.Error(), "MOBIUS_DEV_AUTOLINK") {
+	if _, err := load("development", "yes"); err == nil || !strings.Contains(err.Error(), "MOBIUS_SERVER_DEV_AUTOLINK") {
 		t.Fatalf("development invalid = %v", err)
 	}
-	// Production always ignores MOBIUS_DEV_AUTOLINK.
+	// Production always ignores MOBIUS_SERVER_DEV_AUTOLINK.
 	if cfg, err := load("production", "true"); err != nil || cfg.DevAutolink {
 		t.Fatalf("production true = %v, %v", cfg.DevAutolink, err)
 	}
@@ -197,9 +197,9 @@ func TestLoadDevAutolink(t *testing.T) {
 func TestLoadSandboxImages(t *testing.T) {
 	load := func(images string) (Config, error) {
 		values := map[string]string{
-			"MOBIUS_SECRET_TOKEN":   base64.StdEncoding.EncodeToString(make([]byte, 32)),
-			"MOBIUS_DATA_DIR":       t.TempDir(),
-			"MOBIUS_SANDBOX_IMAGES": images,
+			"MOBIUS_SERVER_SECRET_TOKEN":   base64.StdEncoding.EncodeToString(make([]byte, 32)),
+			"MOBIUS_SERVER_DATA_DIR":       t.TempDir(),
+			"MOBIUS_SERVER_SANDBOX_IMAGES": images,
 		}
 		return Load(func(k string) (string, bool) { v, ok := values[k]; return v, ok })
 	}
@@ -215,7 +215,7 @@ func TestLoadSandboxImages(t *testing.T) {
 		`{"ruby":""}`, `{"ruby":" mobius-ruby"}`, `{"ruby":"Not A Reference"}`,
 		`{"` + strings.Repeat("a", 64) + `":"mobius-ruby"}`,
 	} {
-		if _, err := load(bad); err == nil || !strings.Contains(err.Error(), "MOBIUS_SANDBOX_IMAGES") {
+		if _, err := load(bad); err == nil || !strings.Contains(err.Error(), "MOBIUS_SERVER_SANDBOX_IMAGES") {
 			t.Errorf("load(%s) = %v", bad, err)
 		}
 	}
@@ -224,9 +224,9 @@ func TestLoadSandboxImages(t *testing.T) {
 func TestLoadCORSOrigins(t *testing.T) {
 	load := func(origins string) (Config, error) {
 		values := map[string]string{
-			"MOBIUS_SECRET_TOKEN": base64.StdEncoding.EncodeToString(make([]byte, 32)),
-			"MOBIUS_DATA_DIR":     t.TempDir(),
-			"MOBIUS_CORS_ORIGINS": origins,
+			"MOBIUS_SERVER_SECRET_TOKEN": base64.StdEncoding.EncodeToString(make([]byte, 32)),
+			"MOBIUS_SERVER_DATA_DIR":     t.TempDir(),
+			"MOBIUS_SERVER_CORS_ORIGINS": origins,
 		}
 		return Load(func(k string) (string, bool) { v, ok := values[k]; return v, ok })
 	}
@@ -250,8 +250,8 @@ func TestLoadCORSOrigins(t *testing.T) {
 		"https://user:pass@example.com",
 		"not-a-url",
 	} {
-		if _, err := load(bad); err == nil || !strings.Contains(err.Error(), "MOBIUS_CORS_ORIGINS") {
-			t.Errorf("load(%q) = %v, want MOBIUS_CORS_ORIGINS error", bad, err)
+		if _, err := load(bad); err == nil || !strings.Contains(err.Error(), "MOBIUS_SERVER_CORS_ORIGINS") {
+			t.Errorf("load(%q) = %v, want MOBIUS_SERVER_CORS_ORIGINS error", bad, err)
 		}
 	}
 }

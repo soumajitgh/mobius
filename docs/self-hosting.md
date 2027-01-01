@@ -4,17 +4,17 @@ Mobius consists of a Go server (`apps/server`) and a React web dashboard (`apps/
 
 ## Configure the API server
 
-Set `MOBIUS_SECRET_TOKEN` to the standard padded base64 encoding of at least 32 cryptographically random bytes (for example `openssl rand -base64 48`). The server reads `.env` from its working directory, falling back to the repository root `.env` when run from `apps/server/`. Process environment variables always take precedence. Keep the same token when restoring a backup because it encrypts stored Git and LLM credentials. [Rotate the signing key](../infra/README.md#rotate-the-signing-key)
+Set `MOBIUS_SERVER_SECRET_TOKEN` to the standard padded base64 encoding of at least 32 cryptographically random bytes (for example `openssl rand -base64 48`). The server reads `.env` from its working directory, or the repository root `.env` when run from `apps/server/`. Process environment variables always take precedence. Keep the same token when restoring a backup because it encrypts stored Git and LLM credentials. [Rotate the signing key](../infra/README.md#rotate-the-signing-key)
 
-Store SQLite, workspaces, and credentials in `MOBIUS_DATA_DIR` using an absolute path on local persistent storage writable by the server user. The server applies pending SQLite migrations automatically before listening.
+Store SQLite, workspaces, and credentials in `MOBIUS_SERVER_DATA_DIR` using an absolute path on local persistent storage writable by the server user. The server applies pending SQLite migrations automatically before listening.
 
 ## Serve over HTTPS
 
-Production requires HTTPS. Terminate TLS at a reverse proxy, restrict direct access to the Go listener, set `MOBIUS_TRUSTED_PROXY` to the proxy's IP CIDR prefix, preserve `Host`, and overwrite `X-Forwarded-Proto` and `X-Forwarded-For`. Plain HTTP is allowed only when `APP_ENV=development`.
+Production requires HTTPS. Terminate TLS at a reverse proxy, restrict direct access to the Go listener, set `MOBIUS_SERVER_TRUSTED_PROXY` to the proxy's IP CIDR prefix, preserve `Host`, and overwrite `X-Forwarded-Proto` and `X-Forwarded-For`. Plain HTTP is allowed only when `MOBIUS_SERVER_APP_ENV=development`.
 
 Forward every path to the server, then open the web dashboard at `/web`. The server redirects `/` there. To build a server that includes the dashboard from source, run `make build-release` or `make backend-image`. `make build-backend` leaves it out, and such a server answers `404` at `/web`.
 
-To host the dashboard on its own origin instead, serve `apps/web/dist` (produced by `make build-web`) under `/web/` of that origin (for example `https://app.example.com/web/`), with `index.html` as the fallback for paths that match no file. Build it with `VITE_API_BASE_URL=https://api.example.com`, and set `MOBIUS_CORS_ORIGINS=https://app.example.com` on the API server. `MOBIUS_CORS_ORIGINS` accepts a comma-separated list of `http(s)` origins (no paths or wildcards) and governs both HTTP CORS headers and WebSocket origin checks.
+To host the dashboard on its own origin instead, serve `apps/web/dist` (produced by `make build-web`) under `/web/` of that origin (for example `https://app.example.com/web/`), with `index.html` as the fallback for paths that match no file. Build it with `MOBIUS_WEB_API_BASE_URL=https://api.example.com`, and set `MOBIUS_SERVER_CORS_ORIGINS=https://app.example.com` on the API server. `MOBIUS_SERVER_CORS_ORIGINS` accepts a comma-separated list of `http(s)` origins (no paths or wildcards) and governs both HTTP CORS headers and WebSocket origin checks.
 
 The public system endpoints expose process readiness, version, and uptime. Bind to a loopback or private LAN address unless you intentionally expose your proxy over HTTPS. Keep development servers off the public internet.
 
@@ -40,14 +40,14 @@ The dashboard then walks through optional setup steps:
 1. **Set up a Git connection (`/web/onboarding/git`):** choose GitHub, GitLab, or Gitea, paste an access token, and select **Verify and connect**.
 2. **Set up an LLM connection (`/web/onboarding/llm`):** connect an API key or subscription provider, then select **Finish setup**.
 
-Select **Skip for now** on either step to configure providers later under **Settings**. Later visits sign in at `/web/signin` using Bearer JWTs (the web client sends `X-Client-Platform: web` so browser sessions appear as web devices in **Connections**). Development root accounts (`MOBIUS_DEV_ROOT_EMAIL` / `MOBIUS_DEV_ROOT_PASSWORD`) skip interactive onboarding.
+Select **Skip for now** on either step to configure providers later under **Settings**. Later visits sign in at `/web/signin` using Bearer JWTs (the web client sends `X-Client-Platform: web` so browser sessions appear as web devices in **Connections**). Development root accounts (`MOBIUS_SERVER_DEV_ROOT_EMAIL` / `MOBIUS_SERVER_DEV_ROOT_PASSWORD`) skip interactive onboarding.
 
 API clients exchange credentials at `POST /api/v1/auth/signin` for an access token and rotating refresh token. Serialize refresh calls per session and store both returned tokens; reusing a rotated refresh token revokes the session. [Authentication](https://mobius.soumajit.dev/docs/api/authentication)
 
 ## Reset the admin password
 
 1. Open the web dashboard over HTTPS (or localhost in development) and select **Forgot password?** on `/web/signin` (opening `/web/forgot-password`).
-2. Paste the server's `MOBIUS_SECRET_TOKEN` and select **Verify token**. Keep this secret private; anyone holding it can reset the password.
+2. Paste the server's `MOBIUS_SERVER_SECRET_TOKEN` and select **Verify token**. Keep this secret private; anyone holding it can reset the password.
 3. Enter and confirm a new password (8 to 128 characters) and select **Reset password**. This revokes all active sessions and clears pending pairing codes.
 
-Recovery tickets expire after five minutes, work once, and are cleared if the server restarts. `MOBIUS_SECRET_TOKEN` itself does not change. In development, if `MOBIUS_DEV_ROOT_EMAIL` and `MOBIUS_DEV_ROOT_PASSWORD` are set, update the configured password as well so startup sync does not overwrite it.
+Recovery tickets expire after five minutes, work once, and are cleared if the server restarts. `MOBIUS_SERVER_SECRET_TOKEN` itself does not change. In development, if `MOBIUS_SERVER_DEV_ROOT_EMAIL` and `MOBIUS_SERVER_DEV_ROOT_PASSWORD` are set, update the configured password as well so startup sync does not overwrite it.

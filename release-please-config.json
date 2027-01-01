@@ -27,7 +27,7 @@
       "exclude-paths": [
         ".github",
         "apps/mobile",
-        "apps/site",
+        "apps/website",
         "assets",
         "docs",
         "infra/docker/sandbox",

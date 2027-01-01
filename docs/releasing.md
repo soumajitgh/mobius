@@ -39,7 +39,7 @@ The workflow stamps `apps/mobile/app.json` only in its own checkout. In the repo
 
 Both environments require your approval and accept only `main`. Self-review is allowed, so you can approve your own releases. `PLAY_RELEASE_STATUS` is `draft` while the app is a draft in Play Console. Set it to `completed` once Play accepts releases.
 
-`DEPLOY_ENABLED` is `false` until you have a host. When it is `true`, the server jobs connect over SSH as `DEPLOY_SSH_USER@DEPLOY_SSH_HOST`, check the host key against `DEPLOY_SSH_KNOWN_HOSTS`, and run `DEPLOY_COMMAND server TAG IMAGE`, where `IMAGE` is pinned by digest. The command lives on the host and decides how to run the release. Keep the beta and production hosts, and their `MOBIUS_DATA_DIR` and `MOBIUS_SECRET_TOKEN`, separate.
+`DEPLOY_ENABLED` is `false` until you have a host. When it is `true`, the server jobs connect over SSH as `DEPLOY_SSH_USER@DEPLOY_SSH_HOST`, check the host key against `DEPLOY_SSH_KNOWN_HOSTS`, and run `DEPLOY_COMMAND server TAG IMAGE`, where `IMAGE` is pinned by digest. The command lives on the host and decides how to run the release. Keep the beta and production hosts, and their `MOBIUS_SERVER_DATA_DIR` and `MOBIUS_SERVER_SECRET_TOKEN`, separate.
 
 ## One-time setup outside the repository
 

@@ -19,7 +19,7 @@ type DataDir struct {
 // NewDataDir resolves the store paths under root without creating anything on disk.
 func NewDataDir(root string) (DataDir, error) {
 	if !filepath.IsAbs(root) {
-		return DataDir{}, fmt.Errorf("MOBIUS_DATA_DIR must be an absolute path, got %q", root)
+		return DataDir{}, fmt.Errorf("MOBIUS_SERVER_DATA_DIR must be an absolute path, got %q", root)
 	}
 	return DataDir{
 		databasePath:    filepath.Join(root, "db", "mobius.db"),
@@ -31,14 +31,14 @@ func NewDataDir(root string) (DataDir, error) {
 	}, nil
 }
 
-// LoadDataDir resolves MOBIUS_DATA_DIR or defaults to .mobius in the user's home directory.
+// LoadDataDir resolves MOBIUS_SERVER_DATA_DIR or defaults to .mobius in the user's home directory.
 func LoadDataDir(lookup func(string) (string, bool)) (DataDir, error) {
-	if root, explicit := lookup("MOBIUS_DATA_DIR"); explicit {
+	if root, explicit := lookup("MOBIUS_SERVER_DATA_DIR"); explicit {
 		return NewDataDir(root)
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return DataDir{}, fmt.Errorf("set MOBIUS_DATA_DIR: resolve home directory: %w", err)
+		return DataDir{}, fmt.Errorf("set MOBIUS_SERVER_DATA_DIR: resolve home directory: %w", err)
 	}
 	return NewDataDir(filepath.Join(home, ".mobius"))
 }

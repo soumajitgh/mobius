@@ -83,7 +83,7 @@ Validation errors name the fields that failed:
 | `invalid_cursor` | 400 | `stream_id`, `after` or `limit` is malformed. The system stream also requires both `stream_id` and `after`, or neither. Project and session lists also return it for a `cursor` that is not a `next_cursor` from an earlier page. |
 | `stream_reset` | 409 | The server restarted and the `stream_id` changed. Start again without a cursor. |
 | `stream_unavailable` | 503 | The stream cannot accept another subscriber right now. |
-| `origin_forbidden` | 403 | A browser sent a CORS preflight or WebSocket upgrade from an origin not allowed by same-origin rules, `MOBIUS_CORS_ORIGINS` or loopback origins in development. |
+| `origin_forbidden` | 403 | A browser sent a CORS preflight or WebSocket upgrade from an origin not allowed by same-origin rules, `MOBIUS_SERVER_CORS_ORIGINS` or loopback origins in development. |
 
 ### Agent credentials
 
