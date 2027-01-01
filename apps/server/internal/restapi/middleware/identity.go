@@ -2,7 +2,6 @@ package middleware
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
@@ -39,19 +38,6 @@ func With(r *http.Request, p identity.Principal) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), principalKey{}, p))
 }
 
-// Problem writes an RFC 9457 Problem Details JSON response.
-func Problem(w http.ResponseWriter, status int, code string) {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"type":   "about:blank",
-		"title":  http.StatusText(status),
-		"status": status,
-		"code":   code,
-	})
-}
-
 // ExtractBearer parses an Authorization: Bearer <token> header.
 // present is true whenever a non-empty Authorization header was sent.
 func ExtractBearer(r *http.Request) (token string, present bool) {
@@ -74,7 +60,7 @@ func Bearer(s *identity.Service) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if s == nil {
-				Problem(w, http.StatusServiceUnavailable, "unavailable")
+				writeProblem(w, http.StatusServiceUnavailable, "unavailable")
 				return
 			}
 			token, present := ExtractBearer(r)
@@ -86,7 +72,7 @@ func Bearer(s *identity.Service) func(http.Handler) http.Handler {
 					return
 				}
 				if err != nil && !errors.Is(err, identity.ErrDenied) {
-					Problem(w, http.StatusServiceUnavailable, "unavailable")
+					writeProblem(w, http.StatusServiceUnavailable, "unavailable")
 					return
 				}
 			}
@@ -95,7 +81,7 @@ func Bearer(s *identity.Service) func(http.Handler) http.Handler {
 			} else {
 				w.Header().Set("WWW-Authenticate", `Bearer realm="mobius"`)
 			}
-			Problem(w, http.StatusUnauthorized, "invalid_credentials")
+			writeProblem(w, http.StatusUnauthorized, "invalid_credentials")
 		})
 	}
 }
@@ -105,7 +91,7 @@ func Role(role string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if Principal(r).User.Role != role {
-				Problem(w, http.StatusForbidden, "forbidden")
+				writeProblem(w, http.StatusForbidden, "forbidden")
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -157,7 +143,7 @@ func Transport(cfg config.Config) func(http.Handler) http.Handler {
 			if Secure(r) {
 				w.Header().Set("Strict-Transport-Security", "max-age=31536000")
 			} else if cfg.Production {
-				Problem(w, http.StatusForbidden, "https_required")
+				writeProblem(w, http.StatusForbidden, "https_required")
 				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
@@ -194,16 +180,16 @@ func Initialized(s *identity.Service) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if s == nil {
-				Problem(w, http.StatusServiceUnavailable, "unavailable")
+				writeProblem(w, http.StatusServiceUnavailable, "unavailable")
 				return
 			}
 			ready, err := s.Initialized(r.Context())
 			if err != nil {
-				Problem(w, http.StatusServiceUnavailable, "unavailable")
+				writeProblem(w, http.StatusServiceUnavailable, "unavailable")
 				return
 			}
 			if !ready {
-				Problem(w, http.StatusConflict, "onboarding_required")
+				writeProblem(w, http.StatusConflict, "onboarding_required")
 				return
 			}
 			next.ServeHTTP(w, r)

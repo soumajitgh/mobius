@@ -9,14 +9,14 @@ const (
 		"provider credentials, run coding sessions, queue follow-up tasks, follow system events " +
 		"live, and watch host and sandbox resource usage.\n\nEvery Mobius installation hosts its own " +
 		"API, so the base URL is the origin of your server, such as `http://192.168.1.10:8080` on " +
-		"a trusted network or `https://mobius.example.com` behind a TLS proxy. Paths under " +
-		"`/api/v1` are stable within major version 1.\n\nRequests and responses use JSON. Errors use " +
+		"a trusted network or `https://mobius.example.com` behind a TLS proxy.\n\n" +
+		"Successful JSON responses wrap the result in `data`. Errors use " +
 		"RFC 9457 Problem Details with a machine-readable `code`. Authenticated operations take a " +
 		"short-lived access token in an `Authorization: Bearer` header."
 
 	problemDescription = "Request error. Codes include invalid_input, invalid_cursor, invalid_credentials, " +
 		"forbidden, https_required, origin_forbidden, onboarding_required, already_initialized, " +
-		"not_found, method_not_allowed, rate_limited, stream_reset, stream_unavailable, not_ready, " +
+		"not_found, method_not_allowed, rate_limited, request_timeout, stream_reset, stream_unavailable, not_ready, " +
 		"unavailable, internal_error, profile_required, session_busy, session_not_ready, " +
 		"permission_already_resolved, task_queue_full, message_too_large, attachment_too_large, " +
 		"unsupported_media_type, unsupported_capability, provider_key_rejected, " +

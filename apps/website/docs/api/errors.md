@@ -5,7 +5,7 @@ description: Problem Details error format, HTTP status codes and the machine-rea
 
 # Errors
 
-Errors use [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457) with the `application/problem+json` media type. Every problem has a stable, machine-readable `code`. Branch on `code`, not on `title`, which is for people and may change.
+Errors use [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457) with the `application/problem+json` media type. Read the problem object directly at the top level. Only successful JSON responses use the `data` wrapper. Every problem has a stable, machine-readable `code`. Branch on `code`, not on `title`, which is for people and may change.
 
 ```json
 {
@@ -52,10 +52,13 @@ Validation errors name the fields that failed:
 | `413 Content Too Large` | The request body or uploaded attachment is too large. |
 | `415 Unsupported Media Type` | The uploaded attachment is not a supported image format. |
 | `422 Unprocessable Content` | Well-formed, but rejected by an upstream provider or unsupported by the active harness. |
+| `426 Upgrade Required` | Connect to the stream with a WebSocket client. |
 | `429 Too Many Requests` | Rate limited. See [Rate limits](./rate-limits.md). |
 | `500 Internal Server Error` | Unexpected server error. Report it with the `X-Request-ID`. |
+| `501 Not Implemented` | The HTTP transport cannot upgrade to a WebSocket. |
 | `502 Bad Gateway` | An upstream LLM or Git provider failed. |
 | `503 Service Unavailable` | The server is starting, shutting down, or a dependency is unavailable. Retry later. |
+| `504 Gateway Timeout` | The handler reached its deadline without sending a response. |
 
 ## Error codes
 
@@ -63,7 +66,7 @@ Validation errors name the fields that failed:
 
 | Code | Status | Meaning |
 | --- | --- | --- |
-| `invalid_input` | 400 | A body field or query parameter failed validation; see `fields`. |
+| `invalid_input` | 400, 426 | Check the request body, parameters or WebSocket handshake. See `fields` when present. |
 | `invalid_credentials` | 401 | The access token, refresh token or credentials are not valid. |
 | `forbidden` | 403 | The account may not perform this operation. |
 | `https_required` | 403 | The server runs in production and the request did not arrive over HTTPS. |
@@ -74,6 +77,7 @@ Validation errors name the fields that failed:
 | `body_too_large` | 413 | The JSON request body exceeds the limit, which is 16 KiB for most operations. |
 | `rate_limited` | 429 | Too many requests. Wait and retry. |
 | `not_ready`, `unavailable` | 503 | The server is initializing, shutting down or cannot reach its storage or session service. |
+| `request_timeout` | 504 | Check whether a write took effect before retrying. |
 | `internal_error` | 500 | Unexpected server error. |
 
 ### System events and streams
@@ -82,7 +86,7 @@ Validation errors name the fields that failed:
 | --- | --- | --- |
 | `invalid_cursor` | 400 | `stream_id`, `after` or `limit` is malformed. The system stream also requires both `stream_id` and `after`, or neither. Project and session lists also return it for a `cursor` that is not a `next_cursor` from an earlier page. |
 | `stream_reset` | 409 | The server restarted and the `stream_id` changed. Start again without a cursor. |
-| `stream_unavailable` | 503 | The stream cannot accept another subscriber right now. |
+| `stream_unavailable` | 501, 503 | The stream cannot accept another subscriber right now. |
 | `origin_forbidden` | 403 | A browser sent a CORS preflight or WebSocket upgrade from an origin not allowed by same-origin rules, `MOBIUS_SERVER_CORS_ORIGINS` or loopback origins in development. |
 
 ### Agent credentials

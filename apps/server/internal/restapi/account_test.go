@@ -1,7 +1,6 @@
 package restapi_test
 
 import (
-	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -16,7 +15,7 @@ func TestOnboardingStateAndCompletion(t *testing.T) {
 		t.Fatalf("GET /api/v1/account/onboarding got %d: %s", rec.Code, rec.Body.String())
 	}
 	var state restapi.OnboardingState
-	if err := json.NewDecoder(rec.Body).Decode(&state); err != nil {
+	if err := decodeData(rec.Body.Bytes(), &state); err != nil {
 		t.Fatal(err)
 	}
 	if !state.Initialized {
@@ -31,7 +30,7 @@ func TestOnboardingStateAndCompletion(t *testing.T) {
 		t.Fatalf("POST /api/v1/account/onboarding/complete got %d: %s", completeRec.Code, completeRec.Body.String())
 	}
 	var after restapi.OnboardingState
-	if err := json.NewDecoder(completeRec.Body).Decode(&after); err != nil {
+	if err := decodeData(completeRec.Body.Bytes(), &after); err != nil {
 		t.Fatal(err)
 	}
 	if !after.Completed || after.CurrentStep != restapi.OnboardingStateCurrentStepDone {

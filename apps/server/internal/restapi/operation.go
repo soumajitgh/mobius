@@ -117,17 +117,22 @@ func register[I, O any](g Group, op operation, handler func(context.Context, *I)
 	}
 }
 
-// response is a JSON response without extra headers.
-type response[T any] struct {
-	Body T
+// Envelope is the body of every successful JSON operation.
+type Envelope[T any] struct {
+	Data T `json:"data"`
 }
 
-func respond[T any](body T) *response[T] { return &response[T]{Body: body} }
+// response is a JSON response without extra headers.
+type response[T any] struct {
+	Body Envelope[T]
+}
+
+func respond[T any](body T) *response[T] { return &response[T]{Body: Envelope[T]{Data: body}} }
 
 // created is a JSON response that links to the new resource.
 type created[T any] struct {
 	Location string `header:"Location" doc:"Path of the new resource."`
-	Body     T
+	Body     Envelope[T]
 }
 
 // noInput and noContent are for operations without parameters or a response body.

@@ -138,7 +138,7 @@ type monitoringSummaryOutput struct {
 	Status       int
 	ETag         string `header:"ETag" doc:"Weak entity tag representing the current snapshot state."`
 	CacheControl string `header:"Cache-Control" hidden:"true"`
-	Body         *MonitoringSummary
+	Body         *Envelope[MonitoringSummary]
 }
 
 func (h monitoringHandlers) summary(ctx context.Context, _ *noInput) (*monitoringSummaryOutput, error) {
@@ -252,7 +252,7 @@ func (h monitoringHandlers) summary(ctx context.Context, _ *noInput) (*monitorin
 		Status:       http.StatusOK,
 		ETag:         etag,
 		CacheControl: "private, no-cache",
-		Body:         &out,
+		Body:         &Envelope[MonitoringSummary]{Data: out},
 	}
 	if matchETag(httpRequest(ctx).Header.Get("If-None-Match"), etag) {
 		result.Status, result.Body = http.StatusNotModified, nil
@@ -313,7 +313,7 @@ func summaryETag(s MonitoringSummary) string {
 	if s.SampledAt != nil {
 		sampledAt = s.SampledAt.UnixMilli()
 	}
-	fmt.Fprintf(h, "%t|%s|%t|%t|%d|%t|%d|%d",
+	fmt.Fprintf(h, "data|%t|%s|%t|%t|%d|%t|%d|%d",
 		s.Server.Ready, s.Server.Version, s.Available, s.Sampled, sampledAt, s.DockerError, s.RunningSandboxes, s.TotalSandboxes)
 	for _, sb := range s.Sandboxes {
 		fmt.Fprintf(h, "|%s:%t:%s", sb.SessionId, sb.Running, sb.Status)

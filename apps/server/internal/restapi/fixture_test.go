@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -205,7 +206,7 @@ func (f *projectFixture) expect(rec *httptest.ResponseRecorder, status int, want
 func decodeBody[T any](t *testing.T, body string) T {
 	t.Helper()
 	var v T
-	if err := json.Unmarshal([]byte(body), &v); err != nil {
+	if err := decodeData([]byte(body), &v); err != nil {
 		t.Fatalf("decode %s: %v", body, err)
 	}
 	return v
@@ -242,4 +243,16 @@ func doAuthedJSON(t *testing.T, handler http.Handler, method, path, token string
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	return rec
+}
+
+func decodeData[T any](raw []byte, out *T) error {
+	var result restapi.Envelope[*T]
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return err
+	}
+	if result.Data == nil {
+		return errors.New("missing response data")
+	}
+	*out = *result.Data
+	return nil
 }

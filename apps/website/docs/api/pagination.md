@@ -19,21 +19,23 @@ curl 'http://127.0.0.1:8080/api/v1/system/events?limit=100'
 
 ```json
 {
-  "stream_id": "f6048800-520f-4a52-9be8-108910784f58",
-  "oldest_sequence": 1,
-  "latest_sequence": 1,
-  "has_more": false,
-  "events": [
-    {
-      "id": "5fbd9172-bf5f-4fc5-a424-ac74a2993ea3",
-      "stream_id": "f6048800-520f-4a52-9be8-108910784f58",
-      "sequence": 1,
-      "type": "system.started",
-      "version": 1,
-      "timestamp": "2026-11-28T08:00:00Z",
-      "payload": { "version": "dev" }
-    }
-  ]
+  "data": {
+    "stream_id": "f6048800-520f-4a52-9be8-108910784f58",
+    "oldest_sequence": 1,
+    "latest_sequence": 1,
+    "has_more": false,
+    "events": [
+      {
+        "id": "5fbd9172-bf5f-4fc5-a424-ac74a2993ea3",
+        "stream_id": "f6048800-520f-4a52-9be8-108910784f58",
+        "sequence": 1,
+        "type": "system.started",
+        "version": 1,
+        "timestamp": "2026-11-28T08:00:00Z",
+        "payload": { "version": "dev" }
+      }
+    ]
+  }
 }
 ```
 

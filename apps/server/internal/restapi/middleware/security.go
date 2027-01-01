@@ -75,7 +75,7 @@ func newKeyedLimiter(cfg limiterConfig) func(http.Handler) http.Handler {
 				if cfg.retryAfter != "" {
 					w.Header().Set("Retry-After", cfg.retryAfter)
 				}
-				Problem(w, http.StatusTooManyRequests, "rate_limited")
+				writeProblem(w, http.StatusTooManyRequests, "rate_limited")
 				return
 			}
 			next.ServeHTTP(w, r)

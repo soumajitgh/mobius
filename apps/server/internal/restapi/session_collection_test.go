@@ -1,7 +1,6 @@
 package restapi_test
 
 import (
-	"encoding/json"
 	"net/http"
 	"testing"
 	"time"
@@ -41,7 +40,7 @@ func TestSessionListLifecycleFiltersSortsAndCounts(t *testing.T) {
 		t.Fatalf("GET /api/v1/sessions?query=mobius got %d: %s", rec.Code, rec.Body.String())
 	}
 	var all restapi.SessionList
-	if err := json.NewDecoder(rec.Body).Decode(&all); err != nil {
+	if err := decodeData(rec.Body.Bytes(), &all); err != nil {
 		t.Fatal(err)
 	}
 	if all.Total == nil || *all.Total != 3 || len(all.Sessions) != 3 {
@@ -60,7 +59,7 @@ func TestSessionListLifecycleFiltersSortsAndCounts(t *testing.T) {
 		t.Fatalf("GET /api/v1/sessions?filter=running got %d: %s", rec.Code, rec.Body.String())
 	}
 	var running restapi.SessionList
-	if err := json.NewDecoder(rec.Body).Decode(&running); err != nil {
+	if err := decodeData(rec.Body.Bytes(), &running); err != nil {
 		t.Fatal(err)
 	}
 	if len(running.Sessions) != 1 || running.Sessions[0].Id != alpha.ID {
@@ -76,7 +75,7 @@ func TestSessionListLifecycleFiltersSortsAndCounts(t *testing.T) {
 		t.Fatalf("GET /api/v1/sessions?filter=starred got %d: %s", rec.Code, rec.Body.String())
 	}
 	var starred restapi.SessionList
-	if err := json.NewDecoder(rec.Body).Decode(&starred); err != nil {
+	if err := decodeData(rec.Body.Bytes(), &starred); err != nil {
 		t.Fatal(err)
 	}
 	if len(starred.Sessions) != 1 || starred.Sessions[0].Id != gamma.ID {
@@ -89,7 +88,7 @@ func TestSessionListLifecycleFiltersSortsAndCounts(t *testing.T) {
 		t.Fatalf("GET page 1 got %d: %s", rec.Code, rec.Body.String())
 	}
 	var page1 restapi.SessionList
-	if err := json.NewDecoder(rec.Body).Decode(&page1); err != nil {
+	if err := decodeData(rec.Body.Bytes(), &page1); err != nil {
 		t.Fatal(err)
 	}
 	if len(page1.Sessions) != 2 || page1.NextCursor == nil {
@@ -100,7 +99,7 @@ func TestSessionListLifecycleFiltersSortsAndCounts(t *testing.T) {
 		t.Fatalf("GET page 2 got %d: %s", rec.Code, rec.Body.String())
 	}
 	var page2 restapi.SessionList
-	if err := json.NewDecoder(rec.Body).Decode(&page2); err != nil {
+	if err := decodeData(rec.Body.Bytes(), &page2); err != nil {
 		t.Fatal(err)
 	}
 	if len(page2.Sessions) != 1 || page2.Sessions[0].Id != alpha.ID || page2.NextCursor != nil {

@@ -19,7 +19,7 @@ func TestDevicesAndPairingCodeAPI(t *testing.T) {
 		t.Fatalf("GET /api/v1/auth/sessions got %d: %s", listRec.Code, listRec.Body.String())
 	}
 	var listed restapi.DeviceList
-	if err := json.NewDecoder(listRec.Body).Decode(&listed); err != nil {
+	if err := decodeData(listRec.Body.Bytes(), &listed); err != nil {
 		t.Fatal(err)
 	}
 	if len(listed.Devices) != 1 || !listed.Devices[0].Current {
@@ -36,7 +36,7 @@ func TestDevicesAndPairingCodeAPI(t *testing.T) {
 		t.Fatalf("PATCH /api/v1/auth/sessions/%s got %d: %s", deviceID, renameRec.Code, renameRec.Body.String())
 	}
 	var renamed restapi.Device
-	if err := json.NewDecoder(renameRec.Body).Decode(&renamed); err != nil {
+	if err := decodeData(renameRec.Body.Bytes(), &renamed); err != nil {
 		t.Fatal(err)
 	}
 	if renamed.Name != "Work MacBook" || !renamed.CustomName {
@@ -48,7 +48,7 @@ func TestDevicesAndPairingCodeAPI(t *testing.T) {
 		t.Fatalf("POST /api/v1/auth/pairing/code got %d: %s", pairRec.Code, pairRec.Body.String())
 	}
 	var paired restapi.PairingCodeResponse
-	if err := json.NewDecoder(pairRec.Body).Decode(&paired); err != nil {
+	if err := decodeData(pairRec.Body.Bytes(), &paired); err != nil {
 		t.Fatal(err)
 	}
 	if paired.Code == "" || paired.PairUri == "" || paired.ServerUrl == "" {
@@ -59,7 +59,7 @@ func TestDevicesAndPairingCodeAPI(t *testing.T) {
 		t.Fatalf("exchange got %d: %s", exchange.Code, exchange.Body.String())
 	}
 	var tokens restapi.TokenPair
-	if err := json.NewDecoder(exchange.Body).Decode(&tokens); err != nil {
+	if err := decodeData(exchange.Body.Bytes(), &tokens); err != nil {
 		t.Fatal(err)
 	}
 	revoke := doAuthedJSON(t, f.router, http.MethodDelete, "/api/v1/auth/sessions/"+deviceID, tokens.AccessToken, nil)
@@ -103,7 +103,7 @@ func TestPasswordRecoveryAPI(t *testing.T) {
 		t.Fatalf("valid secret got %d: %s", okRec.Code, okRec.Body.String())
 	}
 	var ticket restapi.RecoveryTicket
-	if err := json.NewDecoder(okRec.Body).Decode(&ticket); err != nil {
+	if err := decodeData(okRec.Body.Bytes(), &ticket); err != nil {
 		t.Fatal(err)
 	}
 	if ticket.RecoveryToken == "" || ticket.ExpiresIn <= 0 {
@@ -140,7 +140,7 @@ func TestSignInWebPlatformHeaderClassifiesWebDevice(t *testing.T) {
 		t.Fatalf("POST /api/v1/auth/login got %d: %s", rec.Code, rec.Body.String())
 	}
 	var tokens restapi.TokenPair
-	if err := json.NewDecoder(rec.Body).Decode(&tokens); err != nil {
+	if err := decodeData(rec.Body.Bytes(), &tokens); err != nil {
 		t.Fatal(err)
 	}
 
@@ -149,7 +149,7 @@ func TestSignInWebPlatformHeaderClassifiesWebDevice(t *testing.T) {
 		t.Fatalf("GET /api/v1/auth/sessions?filter=web got %d: %s", listRec.Code, listRec.Body.String())
 	}
 	var listed restapi.DeviceList
-	if err := json.NewDecoder(listRec.Body).Decode(&listed); err != nil {
+	if err := decodeData(listRec.Body.Bytes(), &listed); err != nil {
 		t.Fatal(err)
 	}
 	var foundCurrent bool

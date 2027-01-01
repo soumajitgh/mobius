@@ -123,3 +123,41 @@ func TestRegisterAnswersUnreadableBody(t *testing.T) {
 		t.Errorf("got %d %s, want 400 for the body", rec.Code, rec.Body)
 	}
 }
+
+func TestResponseFormats(t *testing.T) {
+	r := probeRouter()
+	timeout := apiTimeout(0)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	handshake := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = acceptSocket(w, r) })
+	for _, tc := range []struct {
+		name       string
+		handler    http.Handler
+		path, body string
+		status     int
+		code       string
+	}{
+		{"success", r, "/probe", `{"name":"Ada"}`, 200, ""},
+		{"query", r, "/probe?limit=99", `{}`, 400, "invalid_input"},
+		{"body", r, "/probe", `{"unknown":1}`, 400, "invalid_input"},
+		{"timeout", timeout, "/", "", 504, "request_timeout"},
+		{"handshake", handshake, "/", "", 426, "invalid_input"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			tc.handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body)))
+			if rec.Code != tc.status {
+				t.Fatalf("status %d, body %s", rec.Code, rec.Body.String())
+			}
+			if tc.code == "" {
+				var result Envelope[probeResult]
+				if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || result.Data.Name != "Ada" {
+					t.Fatalf("success %s, %v", rec.Body.String(), err)
+				}
+				return
+			}
+			var p Problem
+			if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil || p.Status != tc.status || p.Code != tc.code || p.Type != "about:blank" || p.Title == "" || rec.Header().Get("Content-Type") != "application/problem+json" {
+				t.Fatalf("problem %s, %v", rec.Body.String(), err)
+			}
+		})
+	}
+}

@@ -68,7 +68,7 @@ func CORS(cfg config.Config) func(http.Handler) http.Handler {
 					return
 				}
 			} else if isPreflight {
-				Problem(w, http.StatusForbidden, "origin_forbidden")
+				writeProblem(w, http.StatusForbidden, "origin_forbidden")
 				return
 			}
 

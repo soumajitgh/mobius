@@ -2,7 +2,6 @@ package restapi_test
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -566,7 +565,7 @@ func TestLLMProfilesAndSessionLifecycle(t *testing.T) {
 		t.Fatalf("GET /api/v1/llm-profiles status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var profList restapi.LLMProfileList
-	if err := json.Unmarshal(rec.Body.Bytes(), &profList); err != nil {
+	if err := decodeData(rec.Body.Bytes(), &profList); err != nil {
 		t.Fatal(err)
 	}
 	if len(profList.Profiles) < 2 {
@@ -588,7 +587,7 @@ func TestLLMProfilesAndSessionLifecycle(t *testing.T) {
 		t.Fatalf("POST /api/v1/sessions status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var created restapi.Session
-	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+	if err := decodeData(rec.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
 	}
 	if created.ProfileId == nil || *created.ProfileId != "prof-gpt4" || created.Approval != restapi.SessionApprovalAsk || created.Lifecycle != restapi.SessionLifecycleStarting {
@@ -613,7 +612,7 @@ func TestLLMProfilesAndSessionLifecycle(t *testing.T) {
 		t.Fatalf("GET /api/v1/sessions?project_id status=%d", rec.Code)
 	}
 	var list restapi.SessionList
-	_ = json.Unmarshal(rec.Body.Bytes(), &list)
+	_ = decodeData(rec.Body.Bytes(), &list)
 	if len(list.Sessions) != 1 || list.Sessions[0].Id != created.Id {
 		t.Fatalf("unexpected list: %+v", list)
 	}
@@ -624,7 +623,7 @@ func TestLLMProfilesAndSessionLifecycle(t *testing.T) {
 		t.Fatalf("PATCH status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var updated restapi.Session
-	_ = json.Unmarshal(rec.Body.Bytes(), &updated)
+	_ = decodeData(rec.Body.Bytes(), &updated)
 	if updated.Title != "Fix auth" || !updated.Starred || updated.ProfileId == nil || *updated.ProfileId != "prof-mini" || updated.Approval != restapi.SessionApprovalAuto {
 		t.Fatalf("unexpected updated session: %+v", updated)
 	}
@@ -691,7 +690,7 @@ func TestSessionChatChangesPRAndMetrics(t *testing.T) {
 		t.Fatalf("GET /events status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var page restapi.SessionEventPage
-	_ = json.Unmarshal(rec.Body.Bytes(), &page)
+	_ = decodeData(rec.Body.Bytes(), &page)
 	if len(page.Events) != 1 || page.Events[0].Seq != 2 || page.LatestSeq != 2 || page.HasMore {
 		t.Fatalf("unexpected events page: %+v", page)
 	}
@@ -720,7 +719,7 @@ func TestSessionChatChangesPRAndMetrics(t *testing.T) {
 		t.Fatalf("GET /changes status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var ch restapi.SessionChanges
-	_ = json.Unmarshal(rec.Body.Bytes(), &ch)
+	_ = decodeData(rec.Body.Bytes(), &ch)
 	if ch.FileCount != 2 || len(ch.Files) != 2 || ch.Files[0].Path != "src/main.go" || ch.Files[0].Hunks != nil {
 		t.Fatalf("unexpected changes summary: %+v", ch)
 	}
@@ -734,7 +733,7 @@ func TestSessionChatChangesPRAndMetrics(t *testing.T) {
 		t.Fatalf("GET /changes?path status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var filtered restapi.SessionChanges
-	_ = json.Unmarshal(rec.Body.Bytes(), &filtered)
+	_ = decodeData(rec.Body.Bytes(), &filtered)
 	if filtered.FileCount != 1 || filtered.Additions != 10 || filtered.Deletions != 0 || len(filtered.Files) != 1 {
 		t.Fatalf("unexpected filtered changes: %+v", filtered)
 	}
@@ -769,7 +768,7 @@ func TestSessionChatChangesPRAndMetrics(t *testing.T) {
 		t.Fatalf("GET /metrics status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var m restapi.SessionMetrics
-	_ = json.Unmarshal(rec.Body.Bytes(), &m)
+	_ = decodeData(rec.Body.Bytes(), &m)
 	if len(m.Timestamps) != 1 || m.MemLimitBytes != 512<<20 {
 		t.Fatalf("unexpected metrics: %+v", m)
 	}
@@ -886,7 +885,7 @@ func TestSessionHarness(t *testing.T) {
 
 	// Profiles list the harnesses that can run them.
 	var profiles restapi.LLMProfileList
-	if err := json.Unmarshal(f.do("GET", "/api/v1/llm-profiles", "").Body.Bytes(), &profiles); err != nil {
+	if err := decodeData(f.do("GET", "/api/v1/llm-profiles", "").Body.Bytes(), &profiles); err != nil {
 		t.Fatal(err)
 	}
 	want := map[string][]restapi.SessionHarness{
@@ -918,7 +917,7 @@ func TestSessionHarness(t *testing.T) {
 		t.Fatalf("POST codex = %d %s", rec.Code, rec.Body.String())
 	}
 	var created restapi.Session
-	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	_ = decodeData(rec.Body.Bytes(), &created)
 	if created.Harness != restapi.Codex || created.ProfileId == nil || *created.ProfileId != "prof-gpt4" {
 		t.Fatalf("created = %+v", created)
 	}
@@ -935,7 +934,7 @@ func TestSessionHarness(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST claude = %d %s", rec.Code, rec.Body.String())
 	}
-	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	_ = decodeData(rec.Body.Bytes(), &created)
 	if created.Harness != restapi.Claude || created.ProfileId == nil || *created.ProfileId != "prof-claude" || created.Approval != restapi.SessionApprovalAsk {
 		t.Fatalf("claude created = %+v", created)
 	}
@@ -943,7 +942,7 @@ func TestSessionHarness(t *testing.T) {
 	// Sessions that name no harness run the account's default.
 	f.hub.harness = session.HarnessCodex
 	rec = f.do("POST", "/api/v1/sessions", `{`+project+`}`)
-	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	_ = decodeData(rec.Body.Bytes(), &created)
 	if rec.Code != http.StatusCreated || created.Harness != restapi.Codex {
 		t.Fatalf("POST default = %d %s", rec.Code, rec.Body.String())
 	}
@@ -957,7 +956,7 @@ func TestAccountPreferences(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET preferences = %d %s", rec.Code, rec.Body.String())
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &prefs); err != nil || prefs.DefaultHarness != restapi.Opencode || prefs.DefaultProfileId == nil || *prefs.DefaultProfileId != "prof-gpt4" {
+	if err := decodeData(rec.Body.Bytes(), &prefs); err != nil || prefs.DefaultHarness != restapi.Opencode || prefs.DefaultProfileId == nil || *prefs.DefaultProfileId != "prof-gpt4" {
 		t.Fatalf("default preferences = %+v, %v", prefs, err)
 	}
 	for _, body := range []string{`{"default_harness":"unknown"}`, `{"default_harness":"codex","extra":1}`, `{"default_profile_id":"../bad"}`} {
@@ -972,12 +971,12 @@ func TestAccountPreferences(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PATCH preferences = %d %s", rec.Code, rec.Body.String())
 	}
-	_ = json.Unmarshal(rec.Body.Bytes(), &prefs)
+	_ = decodeData(rec.Body.Bytes(), &prefs)
 	if prefs.DefaultHarness != restapi.Claude || prefs.DefaultProfileId == nil || *prefs.DefaultProfileId != "prof-mini" {
 		t.Fatalf("saved preferences = %+v", prefs)
 	}
 	var profiles restapi.LLMProfileList
-	_ = json.Unmarshal(f.do("GET", "/api/v1/llm-profiles", "").Body.Bytes(), &profiles)
+	_ = decodeData(f.do("GET", "/api/v1/llm-profiles", "").Body.Bytes(), &profiles)
 	for _, p := range profiles.Profiles {
 		if p.IsDefault != (p.Id == "prof-mini") {
 			t.Fatalf("%s is_default = %v after setting prof-mini", p.Id, p.IsDefault)
@@ -1007,11 +1006,11 @@ func TestModelStarAndMissingSelection(t *testing.T) {
 			t.Fatal(rec.Code, rec.Body.String())
 		}
 		var updated restapi.LLMProfile
-		if err := json.Unmarshal(rec.Body.Bytes(), &updated); err != nil || updated.Id != "prof-mini" || updated.Starred != starred {
+		if err := decodeData(rec.Body.Bytes(), &updated); err != nil || updated.Id != "prof-mini" || updated.Starred != starred {
 			t.Fatalf("updated profile = %+v, err = %v", updated, err)
 		}
 		var list restapi.LLMProfileList
-		if err := json.Unmarshal(f.do("GET", "/api/v1/llm-profiles", "").Body.Bytes(), &list); err != nil {
+		if err := decodeData(f.do("GET", "/api/v1/llm-profiles", "").Body.Bytes(), &list); err != nil {
 			t.Fatal(err)
 		}
 		if !slices.ContainsFunc(list.Profiles, func(p restapi.LLMProfile) bool { return p.Id == "prof-mini" && p.Starred == starred }) {
@@ -1020,7 +1019,7 @@ func TestModelStarAndMissingSelection(t *testing.T) {
 	}
 	var created restapi.Session
 	rec := f.do("POST", "/api/v1/sessions", `{"project_id":"`+f.project.ID+`"}`)
-	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+	if err := decodeData(rec.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
 	}
 	f.hub.items[created.Id].ProfileID = ""

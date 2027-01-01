@@ -181,7 +181,7 @@ func (h sessionHandlers) create(ctx context.Context, in *bodyInput[CreateSession
 	if err != nil {
 		return nil, h.fail("create session", err)
 	}
-	return &created[Session]{Location: sessionsPath + "/" + item.ID, Body: h.sessionView(*item, projectName)}, nil
+	return &created[Session]{Location: sessionsPath + "/" + item.ID, Body: Envelope[Session]{Data: h.sessionView(*item, projectName)}}, nil
 }
 
 // sessionParams narrows and sorts a session list.

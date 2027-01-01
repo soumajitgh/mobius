@@ -2,7 +2,6 @@ package restapi_test
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -80,7 +79,7 @@ func TestHarnessRoutes(t *testing.T) {
 		t.Fatalf("GET /api/v1/harnesses got %d: %s", listRec.Code, listRec.Body.String())
 	}
 	var listed restapi.HarnessList
-	if err := json.NewDecoder(listRec.Body).Decode(&listed); err != nil {
+	if err := decodeData(listRec.Body.Bytes(), &listed); err != nil {
 		t.Fatal(err)
 	}
 	if len(listed.Harnesses) != 1 || listed.Harnesses[0].Version != "1.2.0" {

@@ -1,12 +1,12 @@
 package restapi
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/identity"
+	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
 )
 
 // fieldErrors maps request field or query parameter names to machine-readable
@@ -15,19 +15,9 @@ type fieldErrors map[string]string
 
 func (fieldErrors) Error() string { return "invalid_input" }
 
-// Error makes a Problem the error that typed handlers return.
-func (p *Problem) Error() string { return p.Code }
+type Problem = middleware.Problem
 
-// GetStatus is the HTTP status of the response.
-func (p *Problem) GetStatus() int { return p.Status }
-
-// ContentType names the RFC 9457 media type.
-func (p *Problem) ContentType(string) string { return "application/problem+json" }
-
-// problem is the error a typed handler returns to answer status with code.
-func problem(status int, code string) *Problem {
-	return &Problem{Type: "about:blank", Title: http.StatusText(status), Status: status, Code: code}
-}
+func problem(status int, code string) *Problem { return middleware.NewProblem(status, code) }
 
 // invalid is the error a typed handler returns to answer 400 invalid_input.
 func invalid(fields fieldErrors) *Problem {
@@ -43,12 +33,7 @@ func WriteProblem(w http.ResponseWriter, status int, code string) {
 	writeProblem(w, problem(status, code))
 }
 
-func writeProblem(w http.ResponseWriter, p *Problem) {
-	w.Header().Set("Content-Type", p.ContentType(""))
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(p.Status)
-	_ = json.NewEncoder(w).Encode(p)
-}
+func writeProblem(w http.ResponseWriter, p *Problem) { p.Write(w) }
 
 func identityError(err error, conflictCode string) error {
 	var fields identity.Fields
@@ -82,12 +67,4 @@ func trimmedPtr(s *string) *string {
 	}
 	v := strings.TrimSpace(*s)
 	return &v
-}
-
-type Problem struct {
-	Code   string             `json:"code"`
-	Fields *map[string]string `json:"fields,omitempty"`
-	Status int                `json:"status"`
-	Title  string             `json:"title"`
-	Type   string             `json:"type"`
 }

@@ -147,8 +147,8 @@ func TestSessionComposerEndpoints(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /commands = %d: %s", rec.Code, rec.Body.String())
 	}
-	var cmdList SessionCommandList
-	if err := json.Unmarshal(rec.Body.Bytes(), &cmdList); err != nil || len(cmdList.Commands) != 2 || cmdList.Commands[0].Name != "compact" {
+	var cmdList Envelope[SessionCommandList]
+	if err := json.Unmarshal(rec.Body.Bytes(), &cmdList); err != nil || len(cmdList.Data.Commands) != 2 || cmdList.Data.Commands[0].Name != "compact" {
 		t.Fatalf("cmdList = %+v, err = %v", cmdList, err)
 	}
 
@@ -158,8 +158,8 @@ func TestSessionComposerEndpoints(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /files = %d: %s", rec.Code, rec.Body.String())
 	}
-	var fileList SessionFileList
-	if err := json.Unmarshal(rec.Body.Bytes(), &fileList); err != nil || len(fileList.Files) != 2 || fileList.Files[0].Path != "server/main.go" {
+	var fileList Envelope[SessionFileList]
+	if err := json.Unmarshal(rec.Body.Bytes(), &fileList); err != nil || len(fileList.Data.Files) != 2 || fileList.Data.Files[0].Path != "server/main.go" {
 		t.Fatalf("fileList = %+v, err = %v", fileList, err)
 	}
 
@@ -179,13 +179,13 @@ func TestSessionComposerEndpoints(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST /attachments = %d: %s", rec.Code, rec.Body.String())
 	}
-	var att SessionAttachment
-	if err := json.Unmarshal(rec.Body.Bytes(), &att); err != nil || att.Id == "" || att.MimeType != "image/png" {
+	var att Envelope[SessionAttachment]
+	if err := json.Unmarshal(rec.Body.Bytes(), &att); err != nil || att.Data.Id == "" || att.Data.MimeType != "image/png" {
 		t.Fatalf("att = %+v, err = %v", att, err)
 	}
 
 	rec = httptest.NewRecorder()
-	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, att.Url, nil))
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, att.Data.Url, nil))
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/png" {
 		t.Fatalf("GET attachment = %d, ct=%q", rec.Code, rec.Header().Get("Content-Type"))
 	}
@@ -207,13 +207,13 @@ func TestSessionComposerEndpoints(t *testing.T) {
 	}
 
 	// 4. Send message with references + image attachment + empty text allowed when attachments present.
-	body := `{"text":"Check this","references":[{"path":"server/main.go","kind":"file"}],"attachment_ids":["` + att.Id + `"]}`
+	body := `{"text":"Check this","references":[{"path":"server/main.go","kind":"file"}],"attachment_ids":["` + att.Data.Id + `"]}`
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/sessions/"+sessID+"/messages", bytes.NewBufferString(body)))
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("POST /messages = %d: %s", rec.Code, rec.Body.String())
 	}
-	if len(svc.lastMsg.References) != 1 || svc.lastMsg.References[0].Path != "server/main.go" || len(svc.lastMsg.AttachmentIDs) != 1 || svc.lastMsg.AttachmentIDs[0] != att.Id {
+	if len(svc.lastMsg.References) != 1 || svc.lastMsg.References[0].Path != "server/main.go" || len(svc.lastMsg.AttachmentIDs) != 1 || svc.lastMsg.AttachmentIDs[0] != att.Data.Id {
 		t.Fatalf("lastMsg = %+v", svc.lastMsg)
 	}
 }
