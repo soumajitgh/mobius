@@ -32,12 +32,15 @@ const (
 )
 
 type Session struct {
-	ID        string
-	ProjectID string
-	OwnerID   uuid.UUID
-	ProfileID string
-	Title     string
-	Status    Status
+	// Snapshotted at creation so project edits cannot switch this workspace's credentials.
+	GitConnectionID string
+	RepositoryURL   string
+	ID              string
+	ProjectID       string
+	OwnerID         uuid.UUID
+	ProfileID       string
+	Title           string
+	Status          Status
 	// LastError explains why the latest start failed.
 	LastError string
 	// HarnessKind is the harness the session runs, such as HarnessCodex. It

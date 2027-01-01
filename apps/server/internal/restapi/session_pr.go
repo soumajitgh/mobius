@@ -7,7 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/apps/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/apps/server/internal/monitoring"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/protocol"
 	"github.com/soumajitgh/mobius/apps/server/internal/session"
@@ -20,19 +20,6 @@ const (
 	maxPRBaseLength    = 255
 	maxCommitMsgLength = 500
 )
-
-func (h sessionHandlers) hasGitConnection(ctx context.Context, owner uuid.UUID, projectID string) bool {
-	if h.Git == nil {
-		return false
-	}
-	var repoURL string
-	if h.Projects != nil && projectID != "" {
-		if p, err := h.Projects.Get(ctx, projectID); err == nil && p != nil {
-			repoURL = p.RepositoryURL
-		}
-	}
-	return h.Git.HasConnectionForRemote(ctx, owner, repoURL)
-}
 
 func (h sessionHandlers) projectDefaultBranch(ctx context.Context, projectID string) string {
 	if h.Projects != nil && projectID != "" {
@@ -72,7 +59,7 @@ func (h sessionHandlers) getPR(ctx context.Context, in *SessionPath) (*response[
 		Branch:       protocol.Branch(s.ID),
 		Base:         base,
 		Busy:         h.isBusy(s.ID),
-		GitConnected: h.hasGitConnection(ctx, s.OwnerID, s.ProjectID),
+		GitConnected: h.Git != nil && h.Git.HasConnectionForRemote(gitprovider.WithConnection(ctx, s.GitConnectionID), s.OwnerID, s.RepositoryURL),
 		PullRequest:  pullRequestView(s.PR),
 		Commits:      []SessionGitCommit{},
 	}

@@ -2,6 +2,7 @@ package gitprovider_test
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strings"
 	"testing"
@@ -112,10 +113,11 @@ func TestSecretSourceAndGitIdentity(t *testing.T) {
 
 	// Connect second provider (GitLab) and switch default provider to GitLab.
 	const glToken = "glpat_valid_token_9999"
-	if _, err := svc.Connect(t.Context(), owner, "gitlab", glToken); err != nil {
+	gl, err := svc.Connect(t.Context(), owner, "gitlab", glToken)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.SetDefaultProvider(t.Context(), owner, "gitlab"); err != nil {
+	if err := svc.SetDefaultConnection(t.Context(), owner, gl.ID); err != nil {
 		t.Fatal(err)
 	}
 	if def, err := svc.DefaultProvider(t.Context(), owner); err != nil || def != "gitlab" {
@@ -147,10 +149,66 @@ func TestSecretSourceAndGitIdentity(t *testing.T) {
 	}
 
 	// Disconnecting the default provider falls back to the remaining connected provider.
-	if err := svc.Disconnect(t.Context(), owner, "gitlab"); err != nil {
+	if err := svc.Disconnect(t.Context(), owner, "gitlab", gl.ID); err != nil {
 		t.Fatal(err)
 	}
 	if def, err := svc.DefaultProvider(t.Context(), owner); err != nil || def != gitprovider.GitHub {
 		t.Fatalf("DefaultProvider after disconnect = (%q, %v), want github", def, err)
+	}
+}
+
+type multipleGitLab struct{ fakeGitLab }
+
+func (multipleGitLab) Verify(_ context.Context, tok string) (gitprovider.Account, error) {
+	if strings.HasPrefix(tok, "glpat_work") {
+		return gitprovider.Account{ID: "2", Login: "work"}, nil
+	}
+	return gitprovider.Account{ID: "1", Login: "private"}, nil
+}
+
+func TestPinnedAccountCredentials(t *testing.T) {
+	db, owner := openDB(t)
+	ctx := t.Context()
+	svc, err := gitprovider.New(db, secret(5), gitprovider.NewRegistry(multipleGitLab{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const remote = "https://gitlab.com/org/test.git"
+	personal, err := svc.Connect(ctx, owner, gitprovider.GitLab, "glpat_private_123456")
+	if err != nil {
+		t.Fatal(err)
+	}
+	work, err := svc.Connect(ctx, owner, gitprovider.GitLab, "glpat_work_12345678")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SetDefaultConnection(ctx, owner, personal.ID); err != nil {
+		t.Fatal(err)
+	}
+	pinned := gitprovider.WithConnection(ctx, work.ID)
+	rotated := "glpat_work_87654321"
+	if err := svc.UpdateConnection(ctx, owner, gitprovider.GitLab, work.ID, nil, &rotated); err != nil {
+		t.Fatal(err)
+	}
+	if name, _ := svc.GitIdentity(pinned, owner, remote); name != "work" {
+		t.Fatal(name)
+	}
+	auth, err := svc.RepositoryAuth(pinned, owner, remote)
+	if err != nil || auth == nil || auth.Header != "Authorization: Bearer "+rotated {
+		t.Fatalf("incorrect clone credentials: %v", err)
+	}
+	req := secretstore.ResolveRequest{OwnerID: owner, RepositoryURL: remote}
+	secrets, err := svc.SecretSource().Resolve(pinned, req)
+	if err != nil || len(secrets) != 2 || secrets[0].Value != rotated {
+		t.Fatalf("incorrect sandbox secrets: %v", err)
+	}
+	if anon, err := svc.SecretSource().Resolve(gitprovider.WithConnection(ctx, ""), req); err != nil || len(anon) != 0 {
+		t.Fatal("anonymous session inherited credentials")
+	}
+	if err := svc.Disconnect(ctx, owner, gitprovider.GitLab, work.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.RepositoryAuth(pinned, owner, remote); !errors.Is(err, gitprovider.ErrUnavailableConnection) {
+		t.Fatalf("missing connection fell back to default: %v", err)
 	}
 }

@@ -162,6 +162,9 @@ func TestGitLabVerifyRepositoriesAndMergeRequests(t *testing.T) {
 		t.Fatalf("unexpected connection: %+v", conn)
 	}
 
+	if err := svc.SetDefaultConnection(t.Context(), owner, conn.ID); err != nil {
+		t.Fatal(err)
+	}
 	// Repository listing and caching.
 	repos, err := svc.Repositories(t.Context(), owner, gitprovider.GitLab, "", 10)
 	if err != nil || len(repos) != 2 {
@@ -290,7 +293,7 @@ func TestGitLabSelfHostedCustomHost(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	conn, err := svc.ConnectWithHost(t.Context(), owner, gitprovider.GitLab, gitlabToken, "https://gitlab.corp.example/")
+	conn, err := svc.CreateConnection(t.Context(), owner, gitprovider.GitLab, gitlabToken, "https://gitlab.corp.example/", "")
 	if err != nil {
 		t.Fatalf("ConnectWithHost: %v", err)
 	}

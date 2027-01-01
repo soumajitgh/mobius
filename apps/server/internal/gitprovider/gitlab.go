@@ -107,7 +107,8 @@ func (*GitLabProvider) ParseRepository(remote *url.URL) (Repository, error) {
 
 func (g *GitLabProvider) Verify(ctx context.Context, token string) (Account, error) {
 	var user struct {
-		Username string `json:"username"`
+		ID       json.Number `json:"id"`
+		Username string      `json:"username"`
 	}
 	_, err := g.get(ctx, token, "/user", &user)
 	if errors.Is(err, ErrRepositoryAccess) {
@@ -119,7 +120,7 @@ func (g *GitLabProvider) Verify(ctx context.Context, token string) (Account, err
 	if user.Username == "" {
 		return Account{}, ErrUnavailable
 	}
-	account := Account{Login: user.Username}
+	account := Account{ID: user.ID.String(), Login: user.Username}
 
 	// Inspect scopes and expiry when the GitLab instance supports the
 	// personal_access_tokens/self endpoint (GitLab 15.6+). Older instances

@@ -145,7 +145,12 @@ func (h *host) stop() {
 // bounds only the start. It returns the ready event, or the problem to show.
 func (m *Manager) startHost(ctx context.Context, s Session, launch protocol.StartRequest) (*host, protocol.Event, string) {
 	launch.Session = s.ID
-	m.attachSecrets(ctx, s, &launch)
+	if err := m.attachSecrets(ctx, s, &launch); err != nil {
+		if errors.Is(err, gitprovider.ErrUnavailableConnection) {
+			return nil, protocol.Event{}, "The selected Git connection is unavailable."
+		}
+		return nil, protocol.Event{}, "The session credentials could not be loaded."
+	}
 	if problem := m.prepareWorkspace(ctx, s); problem != "" {
 		return nil, protocol.Event{}, problem
 	}
@@ -313,16 +318,10 @@ type sandboxGitAuthProvider interface {
 	SandboxGitAuth(ctx context.Context, owner uuid.UUID, remote string) (*gitprovider.GitAuthSpec, error)
 }
 
-// attachSecrets resolves runtime secrets, Git HTTPS auth, and Git author
-// identity for the session and attaches them to launch. Failures are logged
-// without blocking startup of sessions that do not need secrets.
-func (m *Manager) attachSecrets(ctx context.Context, s Session, launch *protocol.StartRequest) {
-	var repoURL string
-	if m.projects != nil {
-		if p, err := m.projects.Get(ctx, s.ProjectID); err == nil && p != nil {
-			repoURL = p.RepositoryURL
-		}
-	}
+// attachSecrets uses the same pinned connection as the workspace clone.
+func (m *Manager) attachSecrets(ctx context.Context, s Session, launch *protocol.StartRequest) error {
+	ctx = gitprovider.WithConnection(ctx, s.GitConnectionID)
+	repoURL := s.RepositoryURL
 	if m.secrets != nil {
 		bundle, err := m.secrets.Resolve(ctx, secretstore.ResolveRequest{
 			OwnerID:       s.OwnerID,
@@ -331,6 +330,9 @@ func (m *Manager) attachSecrets(ctx context.Context, s Session, launch *protocol
 			RepositoryURL: repoURL,
 		})
 		if err != nil {
+			if s.GitConnectionID != "" {
+				return err
+			}
 			m.logger.Warnw("resolve session secrets", "session", s.ID, "error", err)
 		} else if bundle != nil {
 			launch.Secrets = bundle.Env()
@@ -339,6 +341,9 @@ func (m *Manager) attachSecrets(ctx context.Context, s Session, launch *protocol
 	}
 	if authp, ok := m.git.(sandboxGitAuthProvider); ok {
 		if spec, err := authp.SandboxGitAuth(ctx, s.OwnerID, repoURL); err != nil {
+			if s.GitConnectionID != "" {
+				return err
+			}
 			m.logger.Warnw("resolve sandbox git auth", "session", s.ID, "error", err)
 		} else if spec != nil {
 			launch.GitAuth = &protocol.GitAuth{Username: spec.Username, TokenEnv: spec.TokenEnv}
@@ -362,6 +367,7 @@ func (m *Manager) attachSecrets(ctx context.Context, s Session, launch *protocol
 	if gitName != "" || gitEmail != "" {
 		launch.GitUser = &protocol.GitIdentity{Name: gitName, Email: gitEmail}
 	}
+	return nil
 }
 
 // prepareWorkspace clones the project's repository for the session the first
@@ -375,13 +381,15 @@ func (m *Manager) prepareWorkspace(ctx context.Context, s Session) string {
 		m.logger.Warnw("load session project", "session", s.ID, "project", s.ProjectID, "error", err)
 		return "The session's project could not be loaded."
 	}
+	snapshot := *p
+	snapshot.RepositoryURL, snapshot.GitConnectionID = s.RepositoryURL, s.GitConnectionID
 	var credentials func(context.Context) (*gitprovider.HTTPAuth, error)
 	if m.git != nil {
 		credentials = func(ctx context.Context) (*gitprovider.HTTPAuth, error) {
-			return m.git.RepositoryAuth(ctx, s.OwnerID, p.RepositoryURL)
+			return m.git.RepositoryAuth(gitprovider.WithConnection(ctx, s.GitConnectionID), s.OwnerID, s.RepositoryURL)
 		}
 	}
-	if err := m.workspace.PrepareSessionWorkspace(ctx, *p, s.ID, protocol.Branch(s.ID), credentials); err != nil {
+	if err := m.workspace.PrepareSessionWorkspace(ctx, snapshot, s.ID, protocol.Branch(s.ID), credentials); err != nil {
 		m.logger.Warnw("prepare session workspace", "session", s.ID, "project", s.ProjectID, "error", err)
 		return "The repository could not be cloned: " + err.Error()
 	}

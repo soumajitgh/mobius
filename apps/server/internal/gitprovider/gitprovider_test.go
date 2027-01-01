@@ -187,7 +187,7 @@ func TestServiceStoresSealedTokenAndResolvesByHost(t *testing.T) {
 	var sealedRow struct {
 		SealedToken []byte `gorm:"column:sealed_token"`
 	}
-	if err := db.WithContext(t.Context()).Table("git_provider_tokens").Select("sealed_token").Take(&sealedRow).Error; err != nil {
+	if err := db.WithContext(t.Context()).Table("git_connections").Select("sealed_token").Take(&sealedRow).Error; err != nil {
 		t.Fatal(err)
 	}
 	if bytes.Contains(sealedRow.SealedToken, []byte(token)) {
@@ -236,10 +236,10 @@ func TestServiceStoresSealedTokenAndResolvesByHost(t *testing.T) {
 		t.Fatalf("rekeyed RepositoryAuth = %+v, %v", auth, err)
 	}
 
-	if err := rekeyed.Disconnect(t.Context(), owner, gitprovider.GitHub); err != nil {
+	if err := rekeyed.Disconnect(t.Context(), owner, gitprovider.GitHub, c.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := rekeyed.Disconnect(t.Context(), owner, gitprovider.GitHub); !errors.Is(err, gitprovider.ErrNotConnected) {
+	if err := rekeyed.Disconnect(t.Context(), owner, gitprovider.GitHub, c.ID); !errors.Is(err, gitprovider.ErrNotConnected) {
 		t.Fatalf("second Disconnect error = %v", err)
 	}
 	if list, _ := rekeyed.Connections(t.Context(), owner); len(list) != 0 {
@@ -280,11 +280,18 @@ func TestSyncEnvironment(t *testing.T) {
 		t.Fatalf("sync without owner = %+v, %v", synced, err)
 	}
 
-	// The environment replaces a token saved in Settings and locks it.
+	// Managed credentials cannot overwrite an existing personal account.
 	if _, err := svc.Connect(t.Context(), owner, gitprovider.GitHub, readOnly); !errors.Is(err, gitprovider.ErrMissingScopes) {
 		t.Fatal(err)
 	}
-	if _, err := svc.Connect(t.Context(), owner, gitprovider.GitHub, token); err != nil {
+	personal, err := svc.Connect(t.Context(), owner, gitprovider.GitHub, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SyncEnvironment(t.Context(), owner, gitprovider.EnvironmentTokens{gitprovider.GitHub: token}); !errors.Is(err, gitprovider.ErrConflict) {
+		t.Fatalf("duplicate environment identity: %v", err)
+	}
+	if err := svc.Disconnect(t.Context(), owner, gitprovider.GitHub, personal.ID); err != nil {
 		t.Fatal(err)
 	}
 	synced, err := svc.SyncEnvironment(t.Context(), owner, gitprovider.EnvironmentTokens{gitprovider.GitHub: token})
@@ -294,7 +301,7 @@ func TestSyncEnvironment(t *testing.T) {
 	if _, err := svc.Connect(t.Context(), owner, gitprovider.GitHub, token); !errors.Is(err, gitprovider.ErrManaged) {
 		t.Fatalf("Connect over a managed token = %v", err)
 	}
-	if err := svc.Disconnect(t.Context(), owner, gitprovider.GitHub); !errors.Is(err, gitprovider.ErrManaged) {
+	if err := svc.Disconnect(t.Context(), owner, gitprovider.GitHub, synced[0].ID); !errors.Is(err, gitprovider.ErrManaged) {
 		t.Fatalf("Disconnect of a managed token = %v", err)
 	}
 	if auth, err := svc.RepositoryAuth(t.Context(), owner, remote); err != nil || auth == nil {

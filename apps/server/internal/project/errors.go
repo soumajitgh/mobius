@@ -3,6 +3,7 @@ package project
 import "errors"
 
 var (
+	ErrGitChanged      = errors.New("project Git selection changed")
 	ErrInvalid         = errors.New("invalid project request")
 	ErrNotFound        = errors.New("project not found")
 	ErrUnsafeWorkspace = errors.New("unsafe project workspace")

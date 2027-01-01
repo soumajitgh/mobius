@@ -1,9 +1,8 @@
 // Package gitprovider connects an owner's Git hosting accounts with access tokens
 // and supplies scoped HTTP credentials for repository operations.
 //
-// Each owner can save one token per provider. Each provider serves one public
-// host, and Mobius picks the token for a repository by matching the remote's
-// host to a connected provider, so a project names only its repository URL.
+// Each connection represents an upstream account on one host. Projects
+// choose a connection once and sessions retain that selection.
 package gitprovider
 
 import (
@@ -54,6 +53,7 @@ func (e *MissingScopesError) Is(target error) bool { return target == ErrMissing
 
 // Account describes the identity behind a verified token.
 type Account struct {
+	ID        string
 	Login     string
 	Scopes    []string
 	ExpiresAt *time.Time

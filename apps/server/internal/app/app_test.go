@@ -95,7 +95,7 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 	}
 	var owner, status, reason string
 	var managed bool
-	if err := db.Pool.QueryRowContext(t.Context(), "SELECT owner_id, managed, status, status_reason FROM git_provider_tokens WHERE provider='github'").Scan(&owner, &managed, &status, &reason); err != nil {
+	if err := db.Pool.QueryRowContext(t.Context(), "SELECT owner_id, managed, status, status_reason FROM git_connections WHERE provider='github'").Scan(&owner, &managed, &status, &reason); err != nil {
 		t.Fatalf("onboarding did not sync the environment Git token: %v", err)
 	}
 	if owner != original.Id.String() || !managed || status != "invalid" || reason != "token_type" {

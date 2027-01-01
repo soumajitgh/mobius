@@ -44,11 +44,6 @@ var apiTags = []*huma.Tag{
 		Description: "Configured LLM model profiles available for starting or switching coding sessions.",
 	},
 	{
-		Name: "Git",
-		Description: "Connected Git hosting accounts, and repository search for choosing a project's " +
-			"repository. Tokens are connected from the server dashboard.",
-	},
-	{
 		Name: "Projects",
 		Description: "Projects pair a Git repository with the setup instructions its coding sessions follow, " +
 			"plus configured sandbox images. Each project lists its session count and last activity.",

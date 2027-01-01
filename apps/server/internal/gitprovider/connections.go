@@ -16,9 +16,9 @@ import (
 func (s *Service) Connections(ctx context.Context, owner uuid.UUID) ([]Connection, error) {
 	var recs []gitProviderTokenRecord
 	if err := s.db.WithContext(ctx).
-		Select("provider, host, account_login, scopes, token_hint, expires_at, managed, status, status_reason, updated_at").
+		Select("id,name,account_id,provider, host, account_login, scopes, token_hint, expires_at, managed, status, status_reason, updated_at").
 		Where("owner_id = ?", owner.String()).
-		Order("provider").
+		Order("provider, created_at, id").
 		Find(&recs).Error; err != nil {
 		return nil, err
 	}
@@ -32,7 +32,7 @@ func (s *Service) Connections(ctx context.Context, owner uuid.UUID) ([]Connectio
 		if rec.Host != "" {
 			effectiveHost = rec.Host
 		}
-		c := Connection{
+		c := Connection{ID: rec.ID, Name: rec.Name, AccountID: rec.AccountID,
 			Provider:     provider.Kind(),
 			ProviderName: provider.Name(),
 			Host:         effectiveHost,
@@ -57,89 +57,45 @@ func (s *Service) Connections(ctx context.Context, owner uuid.UUID) ([]Connectio
 		}
 		out = append(out, c)
 	}
-	def, err := s.resolveDefaultProvider(ctx, owner, out)
-	if err != nil {
+	var settings userSettingsRecord
+	if err := s.db.WithContext(ctx).Where("owner_id=?", owner.String()).Take(&settings).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
-	for i := range out {
-		out[i].Default = def != "" && out[i].Provider == def
+	usable, only := 0, 0
+	for i, c := range out {
+		if !c.Usable(s.now()) {
+			continue
+		}
+		if c.ID == settings.DefaultGitConnectionID {
+			out[i].Default = true
+			return out, nil
+		}
+		usable++
+		only = i
+	}
+	if usable == 1 {
+		out[only].Default = true
 	}
 	return out, nil
 }
 
-// DefaultProvider returns the owner's default connected Git provider: the one
-// stored in user_settings if it is connected and usable, otherwise the first
-// usable connected provider in registry order, or empty when none is connected.
 func (s *Service) DefaultProvider(ctx context.Context, owner uuid.UUID) (Kind, error) {
-	if owner == uuid.Nil {
-		return "", nil
-	}
-	connections, err := s.Connections(ctx, owner)
-	if err != nil {
-		return "", err
-	}
-	for _, c := range connections {
+	list, err := s.Connections(ctx, owner)
+	for _, c := range list {
 		if c.Default {
 			return c.Provider, nil
 		}
 	}
-	return "", nil
+	return "", err
 }
 
-func (s *Service) resolveDefaultProvider(ctx context.Context, owner uuid.UUID, connections []Connection) (Kind, error) {
-	if owner == uuid.Nil || len(connections) == 0 {
-		return "", nil
-	}
-	usable := make(map[Kind]bool, len(connections))
-	for _, c := range connections {
-		if c.Status != StatusInvalid {
-			usable[c.Provider] = true
-		}
-	}
-	if len(usable) == 0 {
-		return "", nil
-	}
-	var rec userSettingsRecord
-	err := s.db.WithContext(ctx).
-		Select("default_git_provider").
-		Where("owner_id = ?", owner.String()).
-		Take(&rec).Error
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", err
-	}
-	if rec.DefaultGitProvider != "" && usable[Kind(rec.DefaultGitProvider)] {
-		return Kind(rec.DefaultGitProvider), nil
-	}
-	for _, p := range s.registry.Providers() {
-		if usable[p.Kind()] {
-			return p.Kind(), nil
-		}
-	}
-	return "", nil
-}
-
-// SetDefaultProvider stores kind as the owner's default Git provider. The
-// provider must be supported and have a usable connection for owner.
-func (s *Service) SetDefaultProvider(ctx context.Context, owner uuid.UUID, kind Kind) error {
-	provider, err := s.registry.Get(kind)
+func (s *Service) SetDefaultConnection(ctx context.Context, owner uuid.UUID, id string) error {
+	c, err := s.selectAccount(ctx, owner, "", "", &id)
 	if err != nil {
 		return err
 	}
-	if _, _, _, err := s.tokenFor(ctx, owner, provider); err != nil {
-		return err
-	}
-	now := s.now().UTC().Format(time.RFC3339Nano)
-	rec := userSettingsRecord{
-		OwnerID:            owner.String(),
-		DefaultGitProvider: string(kind),
-		UpdatedAt:          now,
-	}
-	return s.db.WithContext(ctx).
-		Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "owner_id"}},
-			DoUpdates: clause.AssignmentColumns([]string{"default_git_provider", "updated_at"}),
-		}).
-		Create(&rec).Error
+	rec := userSettingsRecord{OwnerID: owner.String(), DefaultGitConnectionID: c.ID, UpdatedAt: s.now().UTC().Format(time.RFC3339Nano)}
+	return s.db.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "owner_id"}}, DoUpdates: clause.AssignmentColumns([]string{"default_git_connection_id", "updated_at"})}).Create(&rec).Error
 }
 
 // ProviderForRemote returns the registered provider whose default host matches
@@ -166,6 +122,9 @@ func (s *Service) HasConnectionForRemote(ctx context.Context, owner uuid.UUID, r
 		}
 		_, _, _, err = s.token(ctx, owner, strings.ToLower(u.Host))
 		return err == nil
+	}
+	if _, pinned := ctx.Value(connectionKey{}).(string); pinned {
+		return false
 	}
 	def, err := s.DefaultProvider(ctx, owner)
 	return err == nil && def != ""

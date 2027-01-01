@@ -12,6 +12,8 @@ import (
 )
 
 type sessionRecord struct {
+	GitConnectionID        string `gorm:"column:git_connection_id;default:null"`
+	RepositoryURL          string `gorm:"column:repository_url"`
 	ID                     string `gorm:"column:id;primaryKey"`
 	ProjectID              string `gorm:"column:project_id"`
 	OwnerID                string `gorm:"column:owner_id"`
@@ -75,6 +77,8 @@ func (userSettingsRecord) TableName() string { return "user_settings" }
 
 func (r sessionRecord) toSession() (*Session, error) {
 	s := Session{
+		GitConnectionID:  r.GitConnectionID,
+		RepositoryURL:    r.RepositoryURL,
 		ID:               r.ID,
 		ProjectID:        r.ProjectID,
 		ProfileID:        r.ProfileID,
@@ -206,6 +210,16 @@ func (m *Manager) LastActivity(ctx context.Context) (map[string]time.Time, error
 }
 
 func insertSession(ctx context.Context, db *gorm.DB, s *Session) error {
+	// Snapshot both fields in the same transaction as the session insert.
+	var binding struct {
+		GitConnectionID string `gorm:"column:git_connection_id"`
+		RepositoryURL   string `gorm:"column:repository_url"`
+	}
+	if err := db.WithContext(ctx).Table("projects").Select("git_connection_id,repository_url").Where("id=? AND deleted_at IS NULL", s.ProjectID).Take(&binding).Error; err != nil {
+		return err
+	}
+	s.GitConnectionID, s.RepositoryURL = binding.GitConnectionID, binding.RepositoryURL
+
 	if s.Approval == "" {
 		s.Approval = ApprovalAuto
 	}
@@ -213,6 +227,8 @@ func insertSession(ctx context.Context, db *gorm.DB, s *Session) error {
 		s.HarnessKind = DefaultHarness
 	}
 	rec := sessionRecord{
+		GitConnectionID:        s.GitConnectionID,
+		RepositoryURL:          s.RepositoryURL,
 		ID:                     s.ID,
 		ProjectID:              s.ProjectID,
 		OwnerID:                s.OwnerID.String(),

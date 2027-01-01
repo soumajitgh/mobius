@@ -28,7 +28,7 @@ Sessions live at `/api/v1/sessions`. Send [`PATCH /api/v1/sessions/{sessionId}`]
 
 A session runs one harness, the coding agent inside its sandbox, for its whole life: `opencode`, `codex`, `claude` or `antigravity`. Each harness keeps its own conversation memory, which the others cannot load, so the harness cannot change after the session starts.
 
-Pass `harness` to [`POST /api/v1/sessions`](/docs/reference/create-session) to choose the harness. Without it, the session runs the account's default harness. Choose the default under **Default harness** on the **LLM configuration** settings page of the web dashboard, or with [`PATCH /api/v1/account/preferences`](/docs/reference/update-account-preferences) (`{"default_harness": "codex"}`). It starts as `opencode`, and [`GET /api/v1/account/preferences`](/docs/reference/get-account-preferences) returns it alongside the account's default model profile, default Git provider and task execution mode. Changing it does not affect existing sessions. [`PATCH /api/v1/sessions/{sessionId}`](/docs/reference/update-session) does not accept `harness`.
+Pass `harness` to [`POST /api/v1/sessions`](/docs/reference/create-session) to choose the harness. Without it, the session runs the account's default harness. Choose the default under **Default harness** on the **LLM configuration** settings page of the web dashboard, or with [`PATCH /api/v1/account/preferences`](/docs/reference/update-account-preferences) (`{"default_harness": "codex"}`). It starts as `opencode`, and [`GET /api/v1/account/preferences`](/docs/reference/get-account-preferences) returns it alongside the account's default model profile, default Git connection and task execution mode. Changing it does not affect existing sessions. [`PATCH /api/v1/sessions/{sessionId}`](/docs/reference/update-session) does not accept `harness`.
 
 | Harness | LLM profiles it runs | Approval policies |
 | --- | --- | --- |
@@ -103,13 +103,13 @@ The response is `201 Created` with the project and a `Location` header. Invalid 
 
 ## Choosing a repository
 
-To offer a repository picker instead of a URL field:
+1. Call [`GET /api/v1/providers/connections?category=git`](/docs/reference/list-provider-connections). Show the connection name, `git.login` and `git.host` so users can distinguish accounts on the same provider.
+2. Call [`GET /api/v1/providers/{providerId}/connections/{connectionId}/repositories`](/docs/reference/list-git-repositories) for the chosen account. Use `query` to search or omit it to list recently updated repositories.
+3. Create the project with the connection's `id` as `git_connection_id`, the repository's `clone_url` as `repository_url` and its `default_branch`.
 
-1. [`GET /api/v1/git/sources`](/docs/reference/list-git-sources) lists the Git providers the server can browse (`github`, `gitlab` and `gitea`). `connected` says whether the account has a usable token for each one, `host` names its Git host (including any self-hosted GitLab or Gitea hostname), and `default` marks the account's default provider. Connect providers from the dashboard's settings, and switch the default with [`PATCH /api/v1/account/preferences`](/docs/reference/update-account-preferences) (`{"default_git_provider": "gitlab"}`).
-2. [`GET /api/v1/git/sources/{provider}/repositories`](/docs/reference/list-git-repositories) searches a connected provider's repositories, best match first. Without `query` it lists recently updated repositories. Debounce search as the user types: the server calls the provider on every request.
-3. Create the project with the chosen repository's `clone_url` as `repository_url`, and its `default_branch`.
+Send `"git_connection_id": null` for anonymous access. When you omit the field on creation, Mobius uses the default connection if it matches the repository host. Otherwise it uses the only usable match, or anonymous access if there are none. If several connections match without a matching default, the server returns `409 git_connection_required`.
 
-A provider without a usable token answers `409 git_provider_not_connected`.
+When you edit a project with a repository, omitting the field keeps its selection. To change hosts, include a matching connection ID or `null`. Clearing the repository clears the selection. Each session keeps the repository URL and connection it started with, even after the project or account default changes.
 
 ## Choosing a sandbox image
 

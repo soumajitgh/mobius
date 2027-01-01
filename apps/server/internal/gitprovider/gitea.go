@@ -88,8 +88,9 @@ func (*GiteaProvider) ParseRepository(remote *url.URL) (Repository, error) {
 
 func (g *GiteaProvider) Verify(ctx context.Context, token string) (Account, error) {
 	var user struct {
-		Login    string `json:"login"`
-		Username string `json:"username"`
+		ID       json.Number `json:"id"`
+		Login    string      `json:"login"`
+		Username string      `json:"username"`
 	}
 	header, err := g.get(ctx, token, "/user", &user)
 	if errors.Is(err, ErrRepositoryAccess) {
@@ -105,7 +106,7 @@ func (g *GiteaProvider) Verify(ctx context.Context, token string) (Account, erro
 	if login == "" {
 		return Account{}, ErrUnavailable
 	}
-	account := Account{Login: login}
+	account := Account{ID: user.ID.String(), Login: login}
 	for _, scope := range strings.Split(strings.Join(header.Values("X-OAuth-Scopes"), ","), ",") {
 		if scope = strings.TrimSpace(scope); scope != "" {
 			account.Scopes = append(account.Scopes, scope)

@@ -113,6 +113,39 @@ func openTestPRDB(t *testing.T) (*gorm.DB, uuid.UUID, string) {
 	return db.DB, owner, p.ID
 }
 
+func TestSessionRetainsGitConnection(t *testing.T) {
+	db, owner, projectID := openTestPRDB(t)
+	ctx := t.Context()
+	now := time.Now().UTC()
+	if err := db.Exec("INSERT INTO git_connections(id,owner_id,provider,name,host,sealed_token,status,created_at,updated_at) VALUES ('work',?,'github','Work','github.com',X'00','verified',?,?)", owner, now, now).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("UPDATE projects SET git_connection_id='work' WHERE id=?", projectID).Error; err != nil {
+		t.Fatal(err)
+	}
+	s := &Session{ID: "abc123def456", ProjectID: projectID, OwnerID: owner, ProfileID: "prof-1", Title: "Work", Status: Ready, CreatedAt: now, UpdatedAt: now}
+	if err := insertSession(ctx, db, s); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("UPDATE projects SET repository_url='',git_connection_id=NULL WHERE id=?", projectID).Error; err != nil {
+		t.Fatal(err)
+	}
+	saved, err := getSession(ctx, db, s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.RepositoryURL != "https://github.com/octocat/app.git" || saved.GitConnectionID != "work" {
+		t.Fatal("session lost its original Git selection")
+	}
+	svc, err := gitprovider.New(db, make([]byte, 32), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Disconnect(ctx, owner, gitprovider.GitHub, "work"); !errors.Is(err, gitprovider.ErrInUse) {
+		t.Fatalf("disconnect with a pinned session: %v", err)
+	}
+}
+
 func TestSyncPRPersistsMetadata(t *testing.T) {
 	db, owner, projectID := openTestPRDB(t)
 	mgr, err := New(t.Context(), db, Options{
@@ -202,7 +235,7 @@ func (s stubIdentityGit) GitIdentity(context.Context, uuid.UUID, string) (string
 
 func TestAttachSecretsGitIdentityPrecedence(t *testing.T) {
 	db, owner, projectID := openTestPRDB(t)
-	sess := Session{ID: "sess-id", ProjectID: projectID, OwnerID: owner}
+	sess := Session{RepositoryURL: "https://github.com/octocat/app.git", ID: "sess-id", ProjectID: projectID, OwnerID: owner}
 
 	t.Run("user identity overrides provider identity", func(t *testing.T) {
 		mgr, err := New(t.Context(), db, Options{
@@ -335,6 +368,7 @@ func TestBuildPRPromptUsesProviderInstructions(t *testing.T) {
 			}
 			defer mgr.Close()
 
+			sess.RepositoryURL = tc.repoURL
 			prompt, err := mgr.buildPRPrompt(t.Context(), sess, PRRequest{Title: "Add feature", Body: "Details", Base: "main"})
 			if err != nil {
 				t.Fatal(err)

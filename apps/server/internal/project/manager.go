@@ -35,7 +35,7 @@ func New(ctx context.Context, db *gorm.DB, projectsDir string) (Manager, error) 
 
 func (m *manager) Create(ctx context.Context, req CreateRequest) (_ *Project, err error) {
 	p := &Project{
-		Name: req.Name, Description: req.Description, RepositoryURL: req.RepositoryURL,
+		Name: req.Name, Description: req.Description, RepositoryURL: req.RepositoryURL, GitConnectionID: req.GitConnectionID,
 		DefaultBranch: req.DefaultBranch, SetupInstructions: req.SetupInstructions, SandboxImage: req.SandboxImage,
 	}
 	if err := p.validate(); err != nil {
@@ -95,13 +95,16 @@ func (m *manager) Update(ctx context.Context, id string, req UpdateRequest) erro
 		if err != nil {
 			return err
 		}
+		if old := req.ExpectedGit; old != nil && (p.RepositoryURL != old.RepositoryURL || p.GitConnectionID != old.GitConnectionID) {
+			return ErrGitChanged
+		}
 		original := *p
 		for _, field := range [...]struct {
 			dst *string
 			src *string
 		}{
 			{&p.Name, req.Name}, {&p.Description, req.Description},
-			{&p.RepositoryURL, req.RepositoryURL}, {&p.DefaultBranch, req.DefaultBranch},
+			{&p.GitConnectionID, req.GitConnectionID}, {&p.RepositoryURL, req.RepositoryURL}, {&p.DefaultBranch, req.DefaultBranch},
 			{&p.SetupInstructions, req.SetupInstructions}, {&p.SandboxImage, req.SandboxImage},
 		} {
 			if field.src != nil {

@@ -101,8 +101,8 @@ Validation errors name the fields that failed:
 | `provider_signout_failed`, `provider_revoke_failed` | 502 | The subscription could not be signed out or revoked. Check its status before retrying. |
 | `provider_key_rejected` | 422 | The provider rejected the API key. |
 | `provider_unavailable` | 502 | The provider could not be reached to validate the key. |
-| `provider_connection_conflict` | 409 | A Git connection already exists or the connection changed during a write. Read it again before updating. |
-| `provider_connection_in_use` | 409 | An LLM profile uses the connection. Remove the profile first. |
+| `provider_connection_conflict` | 409 | The Git account already exists on this host, a replacement token belongs to another account, or the project Git selection changed during a write. |
+| `provider_connection_in_use` | 409 | An LLM profile, project or session still uses the connection. Review these references before removing it. |
 | `provider_connection_active` | 409 | Sign out of the provider before removing the connection. |
 | `provider_connection_managed` | 409 | Server environment variables manage the connection, so it cannot be changed through the API. |
 
@@ -120,6 +120,7 @@ Invalid `range`, `after` or `max_points` query parameters return `400 invalid_in
 
 | Code | Status | Meaning |
 | --- | --- | --- |
+| `git_connection_required` | 409 | Choose a matching `git_connection_id` or send `null` for anonymous access. |
 | `git_provider_not_connected` | 409 | The account has no usable token for the provider. Connect it on the dashboard's Git providers page. |
 | `git_token_rejected` | 409, 422 | The provider rejected a saved token (409) or the token submitted for validation (422). Replace it on the dashboard's Git providers page. |
 | `git_provider_unavailable` | 502 | The Git provider could not be reached or failed. Retry later. |

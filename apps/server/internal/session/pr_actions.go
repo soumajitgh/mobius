@@ -286,12 +286,8 @@ func (m *Manager) buildPRPrompt(ctx context.Context, s *Session, req PRRequest) 
 	}
 
 	var step3 string
-	if prompter, ok := m.git.(prInstructionProvider); ok && m.projects != nil {
-		if p, err := m.projects.Get(ctx, s.ProjectID); err == nil && p != nil && p.RepositoryURL != "" {
-			if custom, ok := prompter.PRInstructions(ctx, s.OwnerID, p.RepositoryURL, existingNumber, base, branch, req.Draft); ok {
-				step3 = custom
-			}
-		}
+	if prompter, ok := m.git.(prInstructionProvider); ok && s.RepositoryURL != "" {
+		step3, _ = prompter.PRInstructions(gitprovider.WithConnection(ctx, s.GitConnectionID), s.OwnerID, s.RepositoryURL, existingNumber, base, branch, req.Draft)
 	}
 	if step3 == "" {
 		if existingNumber > 0 {
@@ -336,11 +332,7 @@ func (m *Manager) SyncPR(ctx context.Context, id string) (*PullRequest, error) {
 	if !ok || m.projects == nil {
 		return s.PR, nil
 	}
-	p, err := m.projects.Get(ctx, s.ProjectID)
-	if err != nil {
-		return nil, err
-	}
-	found, err := reader.PullRequestByBranch(ctx, s.OwnerID, p.RepositoryURL, protocol.Branch(s.ID))
+	found, err := reader.PullRequestByBranch(gitprovider.WithConnection(ctx, s.GitConnectionID), s.OwnerID, s.RepositoryURL, protocol.Branch(s.ID))
 	if err != nil {
 		return nil, err
 	}

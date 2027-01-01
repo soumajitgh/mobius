@@ -32,15 +32,16 @@ Send the appropriate JSON body to [`POST /api/v1/providers/{providerId}/connecti
 
 | Method | Example body | Rules |
 | --- | --- | --- |
-| `token` | `{"token":"YOUR_ACCESS_TOKEN"}` | Git accepts one connection per provider. Supply `host` only when `capabilities.custom_host` is true. |
+| `token` | `{"token":"YOUR_ACCESS_TOKEN","name":"Work"}` | Use a separate connection for each Git account. The name is optional. Supply `host` only when `capabilities.custom_host` is true. |
 | `api_key` | `{"api_key":"YOUR_API_KEY","name":"Work"}` | Each request creates a separate connection. The name is optional. |
 
-After a timeout, list connections before retrying. Another Git create returns `409 provider_connection_conflict`. Repeating an LLM create can save another key.
+After a timeout, list connections before retrying. Repeating a Git create for the same provider, host and upstream account returns `409 provider_connection_conflict`. Repeating an LLM create can save another key.
 
-Use `GET`, `PATCH` or `DELETE` on `/api/v1/providers/{providerId}/connections/{connectionId}`. For Git the connection ID equals the provider ID. For LLM connections use the ID returned by the server.
+Use `GET`, `PATCH` or `DELETE` on `/api/v1/providers/{providerId}/connections/{connectionId}`. Use the opaque connection ID returned by the server.
 
-- To rotate credentials, send the new token or key with `PATCH`. Omit the Git host or LLM name to keep it. To set the Git default, send `{"default":true}` alone.
-- To remove a connection, send `DELETE`. Success returns `204 No Content`. Environment-managed credentials must be changed on the server. A profile referencing a connection can prevent removal. See [Provider errors](./errors.md#provider-connections).
+- To rotate credentials, send the new token or key with `PATCH`. A Git token must belong to the same account on the same host. Use a new connection for another host or account.
+- To rename a Git connection, send `{"name":"Personal"}`. To make it the default, send `{"default":true}` alone. You can also set `default_git_connection_id` in [account preferences](/docs/reference/update-account-preferences).
+- To remove a connection, send `DELETE`. Success returns `204 No Content`. Environment-managed credentials must be changed on the server. An LLM profile, project or session that uses a connection prevents removal. Changing the project connection affects future sessions. Existing sessions keep their original connection. See [Provider errors](./errors.md#provider-connections).
 
 ## Connect a subscription
 
@@ -52,4 +53,4 @@ To sign out and retain the registration, send `POST` to `/api/v1/providers/{prov
 
 ## Migrate existing clients
 
-The former `/api/v1/connections/git`, `/api/v1/connections/llm` and `/api/v1/agent-credentials` routes have been removed. List existing connections to recover their IDs. Onboarding still reports progress and counts. Load its provider choices from the catalog. Repository browsing stays under `/api/v1/git/sources` and model selection stays under `/api/v1/llm-profiles`.
+The former `/api/v1/connections/git`, `/api/v1/connections/llm` and `/api/v1/agent-credentials` routes have been removed. List existing connections to recover their IDs. Onboarding still reports progress and counts. Load its provider choices from the catalog. Replace `/api/v1/git/sources` with `GET /api/v1/providers/connections?category=git` and [browse repositories by connection](./projects.md). Replace `default_git_provider` with `default_git_connection_id`. Model selection stays under `/api/v1/llm-profiles`.

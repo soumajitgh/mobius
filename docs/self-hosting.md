@@ -44,6 +44,14 @@ Select **Skip for now** on either step to configure providers later under **Sett
 
 API clients exchange credentials at `POST /api/v1/auth/login` for an access token and rotating refresh token. Serialize refresh calls per session and store both returned tokens; reusing a rotated refresh token revokes the session. [Authentication](https://mobius.soumajit.dev/docs/api/authentication)
 
+## Manage Git accounts
+
+Before upgrading an existing installation, [back up the Git connections](../apps/server/migrations/README.md#upgrade-git-connections). The [Providers API](../apps/website/docs/api/providers.md) accepts several Git accounts per provider.
+
+Each of `MOBIUS_SERVER_GITHUB_TOKEN`, `MOBIUS_SERVER_GITLAB_TOKEN` and `MOBIUS_SERVER_GITEA_TOKEN` manages one connection. Use a distinct account from any personal connection on the same provider and host. A duplicate account or a change to the managed account's identity or host can prevent startup. Restore the previous environment settings to recover. To rotate a token, use a token for the same account and restart.
+
+Removing an environment token and restarting disables its connection while any projects or sessions reference it. Restore the token to resume those sessions. Changing a project's selection only affects new sessions.
+
 ## Reset the admin password
 
 1. Open the web dashboard over HTTPS (or localhost in development) and select **Forgot password?** on `/web/signin` (opening `/web/forgot-password`).
