@@ -69,7 +69,7 @@ Validation errors name the fields that failed:
 | `https_required` | 403 | The server runs in production and the request did not arrive over HTTPS. |
 | `not_found` | 404 | The resource does not exist or is not yours. |
 | `method_not_allowed` | 405 | The path does not accept this HTTP method; check the `Allow` header. |
-| `onboarding_required` | 409 | The installation has no account yet. Complete onboarding first. |
+| `onboarding_required` | 409 | The installation has no account yet. Create the account with `POST /api/v1/auth/setup` first. |
 | `already_initialized` | 409 | Onboarding has already completed for this installation. |
 | `body_too_large` | 413 | The JSON request body exceeds the limit, which is 16 KiB for most operations. |
 | `rate_limited` | 429 | Too many requests. Wait and retry. |

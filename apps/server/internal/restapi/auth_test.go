@@ -11,43 +11,12 @@ import (
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi"
 )
 
-func TestOnboardingStateAndCompletion(t *testing.T) {
-	f := newProjectFixture(t)
-
-	rec := doAuthedJSON(t, f.router, http.MethodGet, "/api/v1/onboarding/state", f.token, nil)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/onboarding/state got %d: %s", rec.Code, rec.Body.String())
-	}
-	var state restapi.OnboardingState
-	if err := json.NewDecoder(rec.Body).Decode(&state); err != nil {
-		t.Fatal(err)
-	}
-	if !state.Initialized {
-		t.Fatalf("expected initialized=true, got %+v", state)
-	}
-	if len(state.GitProviders) == 0 || len(state.LlmProviders) == 0 {
-		t.Fatalf("expected provider catalogs, got git=%d llm=%d", len(state.GitProviders), len(state.LlmProviders))
-	}
-
-	completeRec := doAuthedJSON(t, f.router, http.MethodPost, "/api/v1/onboarding/complete", f.token, nil)
-	if completeRec.Code != http.StatusOK {
-		t.Fatalf("POST /api/v1/onboarding/complete got %d: %s", completeRec.Code, completeRec.Body.String())
-	}
-	var after restapi.OnboardingState
-	if err := json.NewDecoder(completeRec.Body).Decode(&after); err != nil {
-		t.Fatal(err)
-	}
-	if !after.Completed || after.CurrentStep != restapi.OnboardingStateCurrentStepDone {
-		t.Fatalf("expected completed=true step=done, got %+v", after)
-	}
-}
-
 func TestDevicesAndPairingCodeAPI(t *testing.T) {
 	f := newProjectFixture(t)
 
-	listRec := doAuthedJSON(t, f.router, http.MethodGet, "/api/v1/devices", f.token, nil)
+	listRec := doAuthedJSON(t, f.router, http.MethodGet, "/api/v1/auth/sessions", f.token, nil)
 	if listRec.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/devices got %d: %s", listRec.Code, listRec.Body.String())
+		t.Fatalf("GET /api/v1/auth/sessions got %d: %s", listRec.Code, listRec.Body.String())
 	}
 	var listed restapi.DeviceList
 	if err := json.NewDecoder(listRec.Body).Decode(&listed); err != nil {
@@ -58,13 +27,13 @@ func TestDevicesAndPairingCodeAPI(t *testing.T) {
 	}
 	deviceID := listed.Devices[0].Id.String()
 
-	if rec := doAuthedJSON(t, f.router, http.MethodGet, "/api/v1/devices?filter", f.token, nil); rec.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/devices?filter got %d: %s", rec.Code, rec.Body.String())
+	if rec := doAuthedJSON(t, f.router, http.MethodGet, "/api/v1/auth/sessions?filter", f.token, nil); rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/auth/sessions?filter got %d: %s", rec.Code, rec.Body.String())
 	}
 
-	renameRec := doAuthedJSON(t, f.router, http.MethodPatch, "/api/v1/devices/"+deviceID, f.token, map[string]string{"name": "Work MacBook"})
+	renameRec := doAuthedJSON(t, f.router, http.MethodPatch, "/api/v1/auth/sessions/"+deviceID, f.token, map[string]string{"name": "Work MacBook"})
 	if renameRec.Code != http.StatusOK {
-		t.Fatalf("PATCH /api/v1/devices/%s got %d: %s", deviceID, renameRec.Code, renameRec.Body.String())
+		t.Fatalf("PATCH /api/v1/auth/sessions/%s got %d: %s", deviceID, renameRec.Code, renameRec.Body.String())
 	}
 	var renamed restapi.Device
 	if err := json.NewDecoder(renameRec.Body).Decode(&renamed); err != nil {
@@ -74,9 +43,9 @@ func TestDevicesAndPairingCodeAPI(t *testing.T) {
 		t.Fatalf("unexpected renamed device: %+v", renamed)
 	}
 
-	pairRec := doAuthedJSON(t, f.router, http.MethodPost, "/api/v1/auth/pairing-code", f.token, map[string]bool{"rotate": true})
+	pairRec := doAuthedJSON(t, f.router, http.MethodPost, "/api/v1/auth/pairing/code", f.token, map[string]bool{"rotate": true})
 	if pairRec.Code != http.StatusOK {
-		t.Fatalf("POST /api/v1/auth/pairing-code got %d: %s", pairRec.Code, pairRec.Body.String())
+		t.Fatalf("POST /api/v1/auth/pairing/code got %d: %s", pairRec.Code, pairRec.Body.String())
 	}
 	var paired restapi.PairingCodeResponse
 	if err := json.NewDecoder(pairRec.Body).Decode(&paired); err != nil {
@@ -84,6 +53,27 @@ func TestDevicesAndPairingCodeAPI(t *testing.T) {
 	}
 	if paired.Code == "" || paired.PairUri == "" || paired.ServerUrl == "" {
 		t.Fatalf("incomplete pairing code response: %+v", paired)
+	}
+	exchange := doAuthedJSON(t, f.router, http.MethodPost, "/api/v1/auth/pairing/exchange", "", map[string]string{"code": paired.Code})
+	if exchange.Code != http.StatusOK {
+		t.Fatalf("exchange got %d: %s", exchange.Code, exchange.Body.String())
+	}
+	var tokens restapi.TokenPair
+	if err := json.NewDecoder(exchange.Body).Decode(&tokens); err != nil {
+		t.Fatal(err)
+	}
+	revoke := doAuthedJSON(t, f.router, http.MethodDelete, "/api/v1/auth/sessions/"+deviceID, tokens.AccessToken, nil)
+	if revoke.Code != http.StatusNoContent {
+		t.Fatalf("revoke got %d: %s", revoke.Code, revoke.Body.String())
+	}
+	if rec := doAuthedJSON(t, f.router, http.MethodGet, "/api/v1/account", f.token, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked session got %d", rec.Code)
+	}
+	if rec := doAuthedJSON(t, f.router, http.MethodPost, "/api/v1/auth/logout", tokens.AccessToken, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("logout got %d", rec.Code)
+	}
+	if rec := doAuthedJSON(t, f.router, http.MethodPost, "/api/v1/auth/refresh", "", map[string]string{"refresh_token": tokens.RefreshToken}); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("refresh after logout got %d", rec.Code)
 	}
 }
 
@@ -140,23 +130,23 @@ func TestSignInWebPlatformHeaderClassifiesWebDevice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodPost, "http://localhost:8080/api/v1/auth/signin", bytes.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, "http://localhost:8080/api/v1/auth/login", bytes.NewReader(body))
 	req.RemoteAddr = "127.0.0.1:43210"
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Client-Platform", "web")
 	rec := httptest.NewRecorder()
 	f.router.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("POST /api/v1/auth/signin got %d: %s", rec.Code, rec.Body.String())
+		t.Fatalf("POST /api/v1/auth/login got %d: %s", rec.Code, rec.Body.String())
 	}
 	var tokens restapi.TokenPair
 	if err := json.NewDecoder(rec.Body).Decode(&tokens); err != nil {
 		t.Fatal(err)
 	}
 
-	listRec := doAuthedJSON(t, f.router, http.MethodGet, "/api/v1/devices?filter=web", tokens.AccessToken, nil)
+	listRec := doAuthedJSON(t, f.router, http.MethodGet, "/api/v1/auth/sessions?filter=web", tokens.AccessToken, nil)
 	if listRec.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/devices?filter=web got %d: %s", listRec.Code, listRec.Body.String())
+		t.Fatalf("GET /api/v1/auth/sessions?filter=web got %d: %s", listRec.Code, listRec.Body.String())
 	}
 	var listed restapi.DeviceList
 	if err := json.NewDecoder(listRec.Body).Decode(&listed); err != nil {
@@ -171,5 +161,41 @@ func TestSignInWebPlatformHeaderClassifiesWebDevice(t *testing.T) {
 	}
 	if !foundCurrent {
 		t.Fatalf("expected current session to be classified as web device, got %+v", listed.Devices)
+	}
+}
+
+func TestPasswordChangeRevokesSession(t *testing.T) {
+	f := newProjectFixture(t)
+	body := map[string]string{"password": "new-secure-password-123"}
+	for _, step := range []struct {
+		method, path, token string
+		body                any
+		want                int
+	}{
+		{"PATCH", "/account", f.token, body, 400},
+		{"PUT", "/auth/password", "", body, 401},
+		{"PUT", "/auth/password", f.token, map[string]string{"password": "short"}, 400},
+		{"PUT", "/auth/password", f.token, body, 204},
+		{"GET", "/account", f.token, nil, 401},
+		{"POST", "/auth/login", "", map[string]string{"email": "admin@example.org", "password": body["password"]}, 200},
+	} {
+		rec := doAuthedJSON(t, f.router, step.method, "/api/v1"+step.path, step.token, step.body)
+		if rec.Code != step.want {
+			t.Fatalf("%s %s got %d, want %d: %s", step.method, step.path, rec.Code, step.want, rec.Body.String())
+		}
+	}
+}
+
+func TestLegacyIdentityRoutesRemoved(t *testing.T) {
+	f := newProjectFixture(t)
+	for _, route := range []struct{ method, path string }{
+		{"GET", "/onboarding/status"}, {"POST", "/onboarding"}, {"GET", "/onboarding/state"}, {"POST", "/onboarding/complete"},
+		{"POST", "/auth/signin"}, {"POST", "/auth/pair"}, {"POST", "/auth/pairing-code"}, {"GET", "/devices"},
+		{"PATCH", "/devices/" + f.owner.String()}, {"DELETE", "/devices/" + f.owner.String()},
+	} {
+		rec := doAuthedJSON(t, f.router, route.method, "/api/v1"+route.path, f.token, nil)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s %s got %d", route.method, route.path, rec.Code)
+		}
 	}
 }

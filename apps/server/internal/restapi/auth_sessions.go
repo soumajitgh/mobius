@@ -3,11 +3,11 @@ package restapi
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/identity"
@@ -15,15 +15,13 @@ import (
 	"go.uber.org/zap"
 )
 
-// DeviceRoutes mounts authenticated device management and pairing code
-// issuance endpoints.
-func DeviceRoutes(reads, writes Group, s *identity.Service, logger *zap.SugaredLogger) {
+func AuthSessionRoutes(reads, writes Group, s *identity.Service, logger *zap.SugaredLogger) {
 	if s == nil {
 		return
 	}
 	h := deviceHandlers{service: s, logger: logger}
 	register(reads, operation{
-		ID: "listDevices", Method: http.MethodGet, Path: "/api/v1/devices", Tag: "Identity",
+		ID: "listAuthSessions", Method: http.MethodGet, Path: "/api/v1/auth/sessions", Tag: "Auth",
 		Summary:     "List connected devices and browsers",
 		Description: "Returns active paired mobile devices, web browsers, and API sessions for the signed-in account.",
 		Returns:     "Connected device sessions.",
@@ -31,27 +29,37 @@ func DeviceRoutes(reads, writes Group, s *identity.Service, logger *zap.SugaredL
 		RawQuery:    true,
 	}, h.list)
 	register(writes, operation{
-		ID: "renameDevice", Method: http.MethodPatch, Path: "/api/v1/devices/{deviceId}", Tag: "Identity",
+		ID: "renameAuthSession", Method: http.MethodPatch, Path: "/api/v1/auth/sessions/{sessionId}", Tag: "Auth",
 		Summary:     "Rename a connected device",
 		Description: "Sets or clears (when empty) the custom label for a connected device session.",
 		Returns:     "Updated device session.",
 		Errors:      []int{http.StatusBadRequest, http.StatusNotFound},
 	}, h.rename)
 	register(writes, operation{
-		ID: "unpairDevice", Method: http.MethodDelete, Path: "/api/v1/devices/{deviceId}", Tag: "Identity",
+		ID: "revokeAuthSession", Method: http.MethodDelete, Path: "/api/v1/auth/sessions/{sessionId}", Tag: "Auth",
 		Summary:     "Unpair a connected device",
 		Description: "Revokes the target device session and its refresh tokens immediately.",
 		Status:      http.StatusNoContent,
 		Returns:     "Device unpaired.",
 		Errors:      []int{http.StatusNotFound},
 	}, h.unpair)
+
 	register(writes, operation{
-		ID: "issuePairingCode", Method: http.MethodPost, Path: "/api/v1/auth/pairing-code", Tag: "Identity",
-		Summary: "Issue or rotate mobile pairing code",
-		Description: "Returns the active short-lived pairing code for the signed-in session or rotates it when rotate " +
-			"is true. Clients render pair_uri as a QR code.",
-		Returns: "Active pairing code and deep-link URI.",
-	}, h.issuePairingCode)
+		ID: "updateCurrentAuthSession", Method: http.MethodPatch, Path: "/api/v1/auth/sessions/current", Tag: "Auth",
+		Summary:     "Report the current device model",
+		Description: "Accepts a client-reported model for display as the default session label. Storage is best effort.",
+		Status:      http.StatusNoContent, Returns: "Model accepted.",
+		Errors: []int{http.StatusBadRequest},
+	}, h.updateCurrent)
+}
+
+func (h deviceHandlers) updateCurrent(ctx context.Context, in *bodyInput[UpdateCurrentAuthSessionInput]) (*noContent, error) {
+	model := in.Body.Model
+	if utf8.RuneCountInString(model) > 80 || strings.TrimSpace(model) == "" || strings.IndexFunc(model, unicode.IsControl) >= 0 {
+		return nil, invalid(fieldErrors{"model": "invalid"})
+	}
+	h.service.RecordDeviceModel(ctx, middleware.PrincipalFrom(ctx).Session, model)
+	return nil, nil
 }
 
 type deviceHandlers struct {
@@ -59,11 +67,11 @@ type deviceHandlers struct {
 	logger  *zap.SugaredLogger
 }
 
-type listDevicesRequest struct {
+type listAuthSessionsRequest struct {
 	Filter string `query:"filter" enum:"all,mobile,web,api" doc:"Filter by client kind."`
 }
 
-func (h deviceHandlers) list(ctx context.Context, _ *listDevicesRequest) (*response[DeviceList], error) {
+func (h deviceHandlers) list(ctx context.Context, _ *listAuthSessionsRequest) (*response[DeviceList], error) {
 	// Huma would read a filter without a value as the text "true".
 	filter := strings.ToLower(strings.TrimSpace(httpRequest(ctx).URL.Query().Get("filter")))
 	switch filter {
@@ -91,13 +99,13 @@ func (h deviceHandlers) list(ctx context.Context, _ *listDevicesRequest) (*respo
 	return respond(DeviceList{Devices: out}), nil
 }
 
-type renameDeviceRequest struct {
-	DevicePath
+type renameAuthSessionRequest struct {
+	AuthSessionPath
 	Body RenameDeviceInput
 }
 
-func (h deviceHandlers) rename(ctx context.Context, in *renameDeviceRequest) (*response[Device], error) {
-	deviceID, err := uuid.Parse(in.DeviceID)
+func (h deviceHandlers) rename(ctx context.Context, in *renameAuthSessionRequest) (*response[Device], error) {
+	deviceID, err := uuid.Parse(in.SessionID)
 	if err != nil {
 		return nil, problem(http.StatusNotFound, "not_found")
 	}
@@ -122,8 +130,8 @@ func (h deviceHandlers) rename(ctx context.Context, in *renameDeviceRequest) (*r
 	return nil, problem(http.StatusNotFound, "not_found")
 }
 
-func (h deviceHandlers) unpair(ctx context.Context, in *DevicePath) (*noContent, error) {
-	deviceID, err := uuid.Parse(in.DeviceID)
+func (h deviceHandlers) unpair(ctx context.Context, in *AuthSessionPath) (*noContent, error) {
+	deviceID, err := uuid.Parse(in.SessionID)
 	if err != nil {
 		return nil, problem(http.StatusNotFound, "not_found")
 	}
@@ -138,31 +146,6 @@ func (h deviceHandlers) unpair(ctx context.Context, in *DevicePath) (*noContent,
 		return nil, problem(http.StatusInternalServerError, "internal_error")
 	}
 	return nil, nil
-}
-
-func (h deviceHandlers) issuePairingCode(ctx context.Context, in *bodyInput[*PairingCodeInput]) (*response[PairingCodeResponse], error) {
-	rotate := in.Body != nil && in.Body.Rotate != nil && *in.Body.Rotate
-	principal := middleware.PrincipalFrom(ctx)
-	issued, err := h.service.IssuePairingCode(principal, rotate)
-	if err != nil {
-		return nil, identityError(err, "")
-	}
-	serverURL := requestOriginURL(httpRequest(ctx))
-	pairURI := fmt.Sprintf("mobius://pair?url=%s&code=%s", url.QueryEscape(serverURL), url.QueryEscape(issued.Code))
-	return respond(PairingCodeResponse{
-		Code:      issued.Code,
-		ExpiresAt: issued.ExpiresAt.UTC(),
-		ServerUrl: serverURL,
-		PairUri:   pairURI,
-	}), nil
-}
-
-func requestOriginURL(r *http.Request) string {
-	scheme := "http"
-	if middleware.Secure(r) {
-		scheme = "https"
-	}
-	return scheme + "://" + r.Host
 }
 
 func buildDeviceView(dev identity.Device, currentSession uuid.UUID, now time.Time) Device {

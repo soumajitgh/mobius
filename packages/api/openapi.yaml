@@ -20,8 +20,10 @@ servers:
 tags:
   - description: Liveness, readiness and process status, and the replayable system event journal. These operations need no authentication.
     name: System
-  - description: Onboarding, sign-in, device pairing, token refresh, the signed-in account and its preferences. Sign-in and pairing return an access token and a rotating refresh token.
-    name: Identity
+  - description: Installation setup, login, pairing, token rotation, authenticated sessions and password management.
+    name: Auth
+  - description: The signed-in account's profile, preferences and onboarding progress.
+    name: Account
   - description: API keys for the LLM providers that coding sessions run on. Keys are validated with the provider before they are saved and are never returned.
     name: Agent Credentials
   - description: Configured LLM model profiles available for starting or switching coding sessions.
@@ -45,12 +47,6 @@ paths:
     get:
       description: Returns the account of the access token. Clients call it after sign-in or pairing to verify the tokens.
       operationId: getAccount
-      parameters:
-        - description: Optional percent-encoded hardware model reported by the mobile app. The server uses it as the default label for this session. Invalid values or models longer than 80 characters are ignored.
-          in: header
-          name: X-Mobius-Device-Model
-          schema:
-            type: string
       responses:
         "200":
           content:
@@ -64,9 +60,9 @@ paths:
         - Bearer: []
       summary: Get account
       tags:
-        - Identity
+        - Account
     patch:
-      description: Changes the account's name, email, password or Git commit author overrides. A password change revokes every existing session.
+      description: Changes the account's name, email or Git commit author overrides.
       operationId: updateAccount
       requestBody:
         content:
@@ -80,7 +76,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Account'
-          description: Updated account. Password changes revoke existing sessions.
+          description: Updated account.
         "400":
           $ref: '#/components/responses/Problem'
         default:
@@ -89,7 +85,43 @@ paths:
         - Bearer: []
       summary: Update account
       tags:
-        - Identity
+        - Account
+  /api/v1/account/onboarding:
+    get:
+      description: Returns the full onboarding progress, step states, and available Git and LLM provider catalogs for completing initial setup.
+      operationId: getAccountOnboarding
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OnboardingState'
+          description: Full onboarding state and provider catalogs.
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Get full onboarding state
+      tags:
+        - Account
+  /api/v1/account/onboarding/complete:
+    post:
+      description: Marks onboarding completed and returns the updated onboarding state. Repeating this call is idempotent.
+      operationId: completeAccountOnboarding
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OnboardingState'
+          description: Updated onboarding state.
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Finish onboarding
+      tags:
+        - Account
   /api/v1/account/preferences:
     get:
       description: Returns the signed-in account's defaults for new sessions, Git operations and queued task parallelism.
@@ -107,7 +139,7 @@ paths:
         - Bearer: []
       summary: Get account preferences
       tags:
-        - Identity
+        - Account
     patch:
       description: Partially updates the account's default harness, default LLM profile, default Git provider or task queue mode. Only supplied fields change.
       operationId: updateAccountPreferences
@@ -136,7 +168,7 @@ paths:
         - Bearer: []
       summary: Update account preferences
       tags:
-        - Identity
+        - Account
   /api/v1/agent-credentials:
     get:
       description: Lists the signed-in account's provider connections. API keys are never returned.
@@ -220,153 +252,10 @@ paths:
       summary: Save credential
       tags:
         - Agent Credentials
-  /api/v1/auth/logout:
-    post:
-      description: Revokes the session of the access token, including its refresh token.
-      operationId: logout
-      responses:
-        "204":
-          description: Session revoked.
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Sign out
-      tags:
-        - Identity
-  /api/v1/auth/pair:
-    post:
-      description: Exchanges a short-lived pairing code shown in the web dashboard for an access token and a refresh token. The mobile app reads the code from a QR code of the form mobius://pair?url=...&code=.... Codes expire after five minutes.
-      operationId: pairDevice
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PairInput'
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TokenPair'
-          description: Token pair for the paired device session.
-        "400":
-          $ref: '#/components/responses/Problem'
-        "401":
-          $ref: '#/components/responses/Problem'
-        "409":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      summary: Pair device
-      tags:
-        - Identity
-  /api/v1/auth/pairing-code:
-    post:
-      description: Returns the active short-lived pairing code for the signed-in session or rotates it when rotate is true. Clients render pair_uri as a QR code.
-      operationId: issuePairingCode
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PairingCodeInput'
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PairingCodeResponse'
-          description: Active pairing code and deep-link URI.
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Issue or rotate mobile pairing code
-      tags:
-        - Identity
-  /api/v1/auth/recovery/reset:
-    post:
-      description: Consumes a verified recovery token over HTTPS or localhost, updates the account password, and revokes all existing sessions.
-      operationId: resetPassword
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RecoveryResetInput'
-        required: true
-      responses:
-        "204":
-          description: Password updated and all sessions revoked.
-        "400":
-          $ref: '#/components/responses/Problem'
-        "401":
-          $ref: '#/components/responses/Problem'
-        "403":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      summary: Reset password with recovery token
-      tags:
-        - Identity
-  /api/v1/auth/recovery/verify:
-    post:
-      description: Verifies MOBIUS_SERVER_SECRET_TOKEN over HTTPS or localhost and issues a single-use recovery token valid for five minutes.
-      operationId: verifyRecoveryToken
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RecoveryVerifyInput'
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RecoveryTicket'
-          description: Recovery token issued.
-        "400":
-          $ref: '#/components/responses/Problem'
-        "401":
-          $ref: '#/components/responses/Problem'
-        "403":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      summary: Verify server recovery token
-      tags:
-        - Identity
-  /api/v1/auth/refresh:
-    post:
-      description: Exchanges a refresh token for a new token pair and invalidates the old refresh token. Serialize refresh requests per session and store both new tokens. Reusing a previous refresh token revokes the session.
-      operationId: refreshSession
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RefreshInput'
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TokenPair'
-          description: Rotated token pair.
-        "400":
-          $ref: '#/components/responses/Problem'
-        "401":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      summary: Refresh tokens
-      tags:
-        - Identity
-  /api/v1/auth/signin:
+  /api/v1/auth/login:
     post:
       description: 'Exchanges the account''s credentials for an access token and a rotating refresh token. When the `X-Client-Platform: web` header is sent, the session is recorded as a web browser device and requires an admin account.'
-      operationId: signIn
+      operationId: login
       parameters:
         - description: Optional client platform identifier (e.g. web, mobile-ios, mobile-android).
           in: header
@@ -397,7 +286,325 @@ paths:
           $ref: '#/components/responses/Problem'
       summary: Sign in
       tags:
-        - Identity
+        - Auth
+  /api/v1/auth/logout:
+    post:
+      description: Revokes the session of the access token, including its refresh token.
+      operationId: logout
+      responses:
+        "204":
+          description: Session revoked.
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Sign out
+      tags:
+        - Auth
+  /api/v1/auth/pairing/code:
+    post:
+      description: Returns the active short-lived pairing code for the signed-in session or rotates it when rotate is true. Clients render pair_uri as a QR code.
+      operationId: issuePairingCode
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PairingCodeInput'
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PairingCodeResponse'
+          description: Active pairing code and deep-link URI.
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Issue or rotate mobile pairing code
+      tags:
+        - Auth
+  /api/v1/auth/pairing/exchange:
+    post:
+      description: Exchanges a short-lived pairing code shown in the web dashboard for an access token and a refresh token. The mobile app reads the code from a QR code of the form mobius://pair?url=...&code=.... Codes expire after five minutes.
+      operationId: exchangePairingCode
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PairInput'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+          description: Token pair for the paired device session.
+        "400":
+          $ref: '#/components/responses/Problem'
+        "401":
+          $ref: '#/components/responses/Problem'
+        "409":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      summary: Pair device
+      tags:
+        - Auth
+  /api/v1/auth/password:
+    put:
+      description: Changes the signed-in account's password and revokes all sessions, including the current session.
+      operationId: changePassword
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordInput'
+        required: true
+      responses:
+        "204":
+          description: Password changed. Sign in again.
+        "400":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Change password
+      tags:
+        - Auth
+  /api/v1/auth/recovery/reset:
+    post:
+      description: Consumes a verified recovery token over HTTPS or localhost, updates the account password, and revokes all existing sessions.
+      operationId: resetPassword
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecoveryResetInput'
+        required: true
+      responses:
+        "204":
+          description: Password updated and all sessions revoked.
+        "400":
+          $ref: '#/components/responses/Problem'
+        "401":
+          $ref: '#/components/responses/Problem'
+        "403":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      summary: Reset password with recovery token
+      tags:
+        - Auth
+  /api/v1/auth/recovery/verify:
+    post:
+      description: Verifies MOBIUS_SERVER_SECRET_TOKEN over HTTPS or localhost and issues a single-use recovery token valid for five minutes.
+      operationId: verifyRecoveryToken
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecoveryVerifyInput'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecoveryTicket'
+          description: Recovery token issued.
+        "400":
+          $ref: '#/components/responses/Problem'
+        "401":
+          $ref: '#/components/responses/Problem'
+        "403":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      summary: Verify server recovery token
+      tags:
+        - Auth
+  /api/v1/auth/refresh:
+    post:
+      description: Exchanges a refresh token for a new token pair and invalidates the old refresh token. Serialize refresh requests per session and store both new tokens. Reusing a previous refresh token revokes the session.
+      operationId: refreshTokens
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshInput'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+          description: Rotated token pair.
+        "400":
+          $ref: '#/components/responses/Problem'
+        "401":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      summary: Refresh tokens
+      tags:
+        - Auth
+  /api/v1/auth/sessions:
+    get:
+      description: Returns active paired mobile devices, web browsers, and API sessions for the signed-in account.
+      operationId: listAuthSessions
+      parameters:
+        - description: Filter by client kind.
+          in: query
+          name: filter
+          schema:
+            enum:
+              - all
+              - mobile
+              - web
+              - api
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceList'
+          description: Connected device sessions.
+        "400":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: List connected devices and browsers
+      tags:
+        - Auth
+  /api/v1/auth/sessions/{sessionId}:
+    delete:
+      description: Revokes the target device session and its refresh tokens immediately.
+      operationId: revokeAuthSession
+      parameters:
+        - description: UUID of the connected device session.
+          in: path
+          name: sessionId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: Device unpaired.
+        "404":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Unpair a connected device
+      tags:
+        - Auth
+    patch:
+      description: Sets or clears (when empty) the custom label for a connected device session.
+      operationId: renameAuthSession
+      parameters:
+        - description: UUID of the connected device session.
+          in: path
+          name: sessionId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenameDeviceInput'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+          description: Updated device session.
+        "400":
+          $ref: '#/components/responses/Problem'
+        "404":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Rename a connected device
+      tags:
+        - Auth
+  /api/v1/auth/sessions/current:
+    patch:
+      description: Accepts a client-reported model for display as the default session label. Storage is best effort.
+      operationId: updateCurrentAuthSession
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCurrentAuthSessionInput'
+        required: true
+      responses:
+        "204":
+          description: Model accepted.
+        "400":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Report the current device model
+      tags:
+        - Auth
+  /api/v1/auth/setup:
+    get:
+      description: Reports whether the installation already has its account. Clients send the user to setup while initialized is false.
+      operationId: getSetupStatus
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstanceStatus'
+          description: Initialization state of the installation.
+        default:
+          $ref: '#/components/responses/Problem'
+      summary: Get setup status
+      tags:
+        - Auth
+    post:
+      description: Creates the single account of the installation during initial setup. Fails with 409 already_initialized once the installation is initialized. Restrict network access to the server until setup completes.
+      operationId: setupAccount
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetupInput'
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+          description: Account created.
+        "400":
+          $ref: '#/components/responses/Problem'
+        "409":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      summary: Create the installation account
+      tags:
+        - Auth
   /api/v1/connections/git:
     get:
       description: Returns the Git provider catalog and all configured Git connections for the signed-in account.
@@ -837,96 +1044,6 @@ paths:
       summary: Submit a one-time authorization code
       tags:
         - Connections
-  /api/v1/devices:
-    get:
-      description: Returns active paired mobile devices, web browsers, and API sessions for the signed-in account.
-      operationId: listDevices
-      parameters:
-        - description: Filter by client kind.
-          in: query
-          name: filter
-          schema:
-            enum:
-              - all
-              - mobile
-              - web
-              - api
-            type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DeviceList'
-          description: Connected device sessions.
-        "400":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: List connected devices and browsers
-      tags:
-        - Identity
-  /api/v1/devices/{deviceId}:
-    delete:
-      description: Revokes the target device session and its refresh tokens immediately.
-      operationId: unpairDevice
-      parameters:
-        - description: UUID of the connected device session.
-          in: path
-          name: deviceId
-          required: true
-          schema:
-            format: uuid
-            type: string
-      responses:
-        "204":
-          description: Device unpaired.
-        "404":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Unpair a connected device
-      tags:
-        - Identity
-    patch:
-      description: Sets or clears (when empty) the custom label for a connected device session.
-      operationId: renameDevice
-      parameters:
-        - description: UUID of the connected device session.
-          in: path
-          name: deviceId
-          required: true
-          schema:
-            format: uuid
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RenameDeviceInput'
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Device'
-          description: Updated device session.
-        "400":
-          $ref: '#/components/responses/Problem'
-        "404":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Rename a connected device
-      tags:
-        - Identity
   /api/v1/git/sources:
     get:
       description: Lists the Git providers whose repositories can be browsed when creating a project, whether the signed-in account has connected each one, and which connected provider is the default. Connect providers from the server dashboard's settings.
@@ -1226,84 +1343,6 @@ paths:
       summary: Get monitoring summary
       tags:
         - Monitoring
-  /api/v1/onboarding:
-    post:
-      description: Creates the single account of the installation during initial setup. Fails with 409 already_initialized once the installation is initialized. Restrict network access to the server until onboarding completes.
-      operationId: completeOnboarding
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SetupInput'
-        required: true
-      responses:
-        "201":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Account'
-          description: Account created.
-        "400":
-          $ref: '#/components/responses/Problem'
-        "409":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      summary: Complete onboarding
-      tags:
-        - Identity
-  /api/v1/onboarding/complete:
-    post:
-      description: Marks onboarding completed and returns the updated onboarding state. Repeating this call is idempotent.
-      operationId: finishOnboarding
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/OnboardingState'
-          description: Updated onboarding state.
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Finish onboarding
-      tags:
-        - Identity
-  /api/v1/onboarding/state:
-    get:
-      description: Returns the full onboarding progress, step states, and available Git and LLM provider catalogs for completing initial setup.
-      operationId: getOnboardingState
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/OnboardingState'
-          description: Full onboarding state and provider catalogs.
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Get full onboarding state
-      tags:
-        - Identity
-  /api/v1/onboarding/status:
-    get:
-      description: Reports whether the installation already has its account. Clients send the user to onboarding while initialized is false.
-      operationId: onboardingStatus
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/InstanceStatus'
-          description: Initialization state of the installation.
-        default:
-          $ref: '#/components/responses/Problem'
-      summary: Get onboarding status
-      tags:
-        - Identity
   /api/v1/projects:
     get:
       description: 'Lists active projects. Starred projects come first; within each group projects are most recently active first: by the time any of their sessions last changed, or when the project itself last changed if that is later. Each project carries its session count. Results come in pages; pass next_cursor as cursor to read the next one.'
@@ -2679,6 +2718,17 @@ components:
         - thumbnail
         - full
       type: string
+    ChangePasswordInput:
+      additionalProperties: false
+      properties:
+        password:
+          example: correct horse battery
+          maxLength: 128
+          minLength: 8
+          type: string
+      required:
+        - password
+      type: object
     CreateLLMConnectionInput:
       additionalProperties: false
       properties:
@@ -5000,11 +5050,6 @@ components:
           maxLength: 100
           minLength: 2
           type: string
-        password:
-          example: correct horse battery
-          maxLength: 128
-          minLength: 8
-          type: string
       type: object
     UpdateAccountPreferencesInput:
       additionalProperties: false
@@ -5021,6 +5066,17 @@ components:
           type: string
         task_mode:
           $ref: '#/components/schemas/TaskMode'
+      type: object
+    UpdateCurrentAuthSessionInput:
+      additionalProperties: false
+      properties:
+        model:
+          example: Pixel 9 Pro
+          maxLength: 80
+          minLength: 1
+          type: string
+      required:
+        - model
       type: object
     UpdateGitConnectionInput:
       additionalProperties: false

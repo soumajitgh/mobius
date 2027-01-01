@@ -32,9 +32,12 @@ var apiTags = []*huma.Tag{
 			"operations need no authentication.",
 	},
 	{
-		Name: "Identity",
-		Description: "Onboarding, sign-in, device pairing, token refresh, the signed-in account and its " +
-			"preferences. Sign-in and pairing return an access token and a rotating refresh token.",
+		Name:        "Auth",
+		Description: "Installation setup, login, pairing, token rotation, authenticated sessions and password management.",
+	},
+	{
+		Name:        "Account",
+		Description: "The signed-in account's profile, preferences and onboarding progress.",
 	},
 	{
 		Name: "Agent Credentials",

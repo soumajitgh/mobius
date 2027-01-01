@@ -42,7 +42,7 @@ The dashboard then walks through optional setup steps:
 
 Select **Skip for now** on either step to configure providers later under **Settings**. Later visits sign in at `/web/signin` using Bearer JWTs (the web client sends `X-Client-Platform: web` so browser sessions appear as web devices in **Connections**). Development root accounts (`MOBIUS_SERVER_DEV_ROOT_EMAIL` / `MOBIUS_SERVER_DEV_ROOT_PASSWORD`) skip interactive onboarding.
 
-API clients exchange credentials at `POST /api/v1/auth/signin` for an access token and rotating refresh token. Serialize refresh calls per session and store both returned tokens; reusing a rotated refresh token revokes the session. [Authentication](https://mobius.soumajit.dev/docs/api/authentication)
+API clients exchange credentials at `POST /api/v1/auth/login` for an access token and rotating refresh token. Serialize refresh calls per session and store both returned tokens; reusing a rotated refresh token revokes the session. [Authentication](https://mobius.soumajit.dev/docs/api/authentication)
 
 ## Reset the admin password
 

@@ -12,8 +12,8 @@ import (
 	"go.uber.org/zap"
 )
 
-// OnboardingDependencies bundles the services used by /api/v1/onboarding/state
-// and /api/v1/onboarding/complete.
+// OnboardingDependencies bundles the services used by /api/v1/account/onboarding
+// and /api/v1/account/onboarding/complete.
 type OnboardingDependencies struct {
 	Identity *identity.Service
 	Git      GitConnectionManager
@@ -29,14 +29,14 @@ func OnboardingStateRoutes(reads, writes Group, deps OnboardingDependencies) {
 	}
 	h := onboardingStateHandlers{OnboardingDependencies: deps}
 	register(reads, operation{
-		ID: "getOnboardingState", Method: http.MethodGet, Path: "/api/v1/onboarding/state", Tag: "Identity",
+		ID: "getAccountOnboarding", Method: http.MethodGet, Path: "/api/v1/account/onboarding", Tag: "Account",
 		Summary: "Get full onboarding state",
 		Description: "Returns the full onboarding progress, step states, and available Git and LLM provider catalogs " +
 			"for completing initial setup.",
 		Returns: "Full onboarding state and provider catalogs.",
 	}, h.state)
 	register(writes, operation{
-		ID: "finishOnboarding", Method: http.MethodPost, Path: "/api/v1/onboarding/complete", Tag: "Identity",
+		ID: "completeAccountOnboarding", Method: http.MethodPost, Path: "/api/v1/account/onboarding/complete", Tag: "Account",
 		Summary: "Finish onboarding",
 		Description: "Marks onboarding completed and returns the updated onboarding state. Repeating this call is " +
 			"idempotent.",

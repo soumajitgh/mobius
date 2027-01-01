@@ -111,12 +111,13 @@ func newRouter(ctx context.Context, s Services) (chi.Router, *Spec) {
 	SystemRoutes(spec.Public(fast), s.System, s.Journal)
 
 	if s.Identity != nil {
-		onboardingLimited := spec.Public(fast.With(authLimit))
+		setupLimited := spec.Public(fast.With(authLimit))
 		initialized := fast.With(identitymw.Initialized(s.Identity))
 		authLimited := spec.Public(initialized.With(authLimit))
 		refreshLimited := spec.Public(initialized.With(refreshLimit))
 
-		AuthPublicRoutes(spec.Public(fast), onboardingLimited, authLimited, refreshLimited, s.Identity)
+		SetupRoutes(spec.Public(fast), setupLimited, s.Identity)
+		AuthPublicRoutes(authLimited, refreshLimited, s.Identity)
 		RecoveryRoutes(authLimited, s.Identity)
 		if !s.Config.Production && s.Config.DevAutolink {
 			s.Logger.Warn("MOBIUS_SERVER_DEV_AUTOLINK is enabled; mobile dev clients can pair automatically without a QR code")
@@ -150,11 +151,6 @@ func newRouter(ctx context.Context, s Services) (chi.Router, *Spec) {
 			LLM:    s.LLM,
 			Git:    gitAPI,
 			Logger: s.Logger,
-			OnLogout: func(p identity.Principal) {
-				if authSessions != nil {
-					authSessions.CancelSession(p)
-				}
-			},
 		}
 		if s.Sessions != nil {
 			if h, ok := s.Sessions.(SessionHarnessPrefs); ok {
@@ -188,8 +184,14 @@ func newRouter(ctx context.Context, s Services) (chi.Router, *Spec) {
 			Logger:        s.Logger,
 		}
 
+		AuthRoutes(fastWrites, s.Identity, func(p identity.Principal) {
+			if authSessions != nil {
+				authSessions.CancelSession(p)
+			}
+		})
+		PairingRoutes(authLimited, fastWrites, s.Identity)
 		AccountRoutes(fastReads, fastWrites, s.Identity, prefsDeps)
-		DeviceRoutes(fastReads, fastWrites, s.Identity, s.Logger)
+		AuthSessionRoutes(fastReads, fastWrites, s.Identity, s.Logger)
 		OnboardingStateRoutes(fastReads, fastWrites, OnboardingDependencies{
 			Identity: s.Identity,
 			Git:      gitConns,

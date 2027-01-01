@@ -9,14 +9,16 @@ Mobius uses short-lived bearer access tokens and rotating refresh tokens. A clie
 
 ## The installation account
 
-A Mobius installation has one account. Until it exists, [`GET /api/v1/onboarding/status`](/docs/reference/onboarding-status) returns `{"initialized": false}` and authenticated operations answer `409 onboarding_required`. Create the account once with [`POST /api/v1/onboarding`](/docs/reference/complete-onboarding) (supplying your name, email and password; answers `201 Created` with the account, or `409 already_initialized` if the account already exists), or in the dashboard at `/onboarding`. Restrict network access to the server until you do. Your account name and email also serve as the default Git commit author identity for session sandboxes, and you can override them with [`PATCH /api/v1/account`](/docs/reference/update-account), which returns the updated account.
+A Mobius installation has one account. Until it exists, [`GET /api/v1/auth/setup`](/docs/reference/get-setup-status) returns `{"initialized": false}` and authenticated operations answer `409 onboarding_required`. Restrict network access until you create the account. Send `name`, `email`, `password` and `password_confirmation` to [`POST /api/v1/auth/setup`](/docs/reference/setup-account). It returns the account with `201 Created`. Repeating setup returns `409 already_initialized`.
+
+Sign in separately. Read provider setup progress with [`GET /api/v1/account/onboarding`](/docs/reference/get-account-onboarding) and mark it complete with [`POST /api/v1/account/onboarding/complete`](/docs/reference/complete-account-onboarding). Your name and email serve as the default Git commit author identity. You can override them with [`PATCH /api/v1/account`](/docs/reference/update-account).
 
 ## Get a token pair
 
 ### Sign in with email and password
 
 ```bash
-curl -X POST http://127.0.0.1:8080/api/v1/auth/signin \
+curl -X POST http://127.0.0.1:8080/api/v1/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"email": "you@example.com", "password": "correct horse battery staple"}'
 ```
@@ -29,11 +31,11 @@ curl -X POST http://127.0.0.1:8080/api/v1/auth/signin \
 }
 ```
 
-Wrong credentials answer `401 invalid_credentials`. Browser clients such as the web dashboard send `X-Client-Platform: web` so the server records the session as a web device in **Connections**. See [`POST /api/v1/auth/signin`](/docs/reference/sign-in).
+Wrong credentials answer `401 invalid_credentials`. Browser clients such as the web dashboard send `X-Client-Platform: web` so the server records the session as a web device in **Connections**. See [`POST /api/v1/auth/login`](/docs/reference/login).
 
 ### Pair a device
 
-When verifying a session with [Get account](/docs/reference/get-account), the mobile app sends its hardware model in the optional `X-Mobius-Device-Model` header. The value is percent-encoded. The server stores it with the session for display in **Connections**. It is a client-reported label and does not prove device identity.
+A signed-in client can request a pairing code with [`POST /api/v1/auth/pairing/code`](/docs/reference/issue-pairing-code). Send `{"rotate": true}` to replace the active code.
 
 The mobile app pairs instead of asking for a password. Open **Dashboard** or select **Pair a device** on **Connections**. The QR code contains the pairing code and server URL. On the dashboard, select **Connect manually** to see both values.
 
@@ -44,12 +46,12 @@ mobius://pair?url=http%3A%2F%2F192.168.1.10%3A8080&code=ABCD-EFGH
 The app reads the `url`, then exchanges the `code` for a token pair:
 
 ```bash
-curl -X POST http://192.168.1.10:8080/api/v1/auth/pair \
+curl -X POST http://192.168.1.10:8080/api/v1/auth/pairing/exchange \
   -H 'Content-Type: application/json' \
   -d '{"code": "ABCD-EFGH"}'
 ```
 
-Pairing codes are single-use and expire after five minutes. Select **Refresh code** on either page to replace the current code. The response has the same shape as sign-in. See [`POST /api/v1/auth/pair`](/docs/reference/pair-device).
+Pairing codes are single-use and expire after five minutes. Select **Refresh code** on either page to replace the current code. The response has the same shape as sign-in. See [`POST /api/v1/auth/pairing/exchange`](/docs/reference/exchange-pairing-code).
 
 After either flow, call [`GET /api/v1/account`](/docs/reference/get-account) to confirm the tokens work and to read the account.
 
@@ -107,7 +109,13 @@ Keep both tokens in the platform's secure storage, such as the iOS Keychain or A
 
 [`POST /api/v1/auth/logout`](/docs/reference/logout) revokes the session of the access token, including its refresh token. Discard both tokens afterwards.
 
-Changing the account's password with [`PATCH /api/v1/account`](/docs/reference/update-account) revokes every existing session.
+Send `{"password": "your new password"}` to [`PUT /api/v1/auth/password`](/docs/reference/change-password) to change the password. A successful change returns `204 No Content` and revokes every session. Sign in again.
+
+## Manage authenticated sessions
+
+[`GET /api/v1/auth/sessions`](/docs/reference/list-auth-sessions) lists signed-in clients in the `devices` array. Use the session UUID with `PATCH /api/v1/auth/sessions/{sessionId}` to change its label or `DELETE /api/v1/auth/sessions/{sessionId}` to revoke access.
+
+To report a device model, send `{"model": "Pixel 9 Pro"}` to [`PATCH /api/v1/auth/sessions/current`](/docs/reference/update-current-auth-session). Use a nonblank string of up to 80 characters without control characters. The server accepts the label with `204 No Content` and saves it on a best-effort basis. Reading the account no longer updates the label.
 
 ## Recover a lost password
 
