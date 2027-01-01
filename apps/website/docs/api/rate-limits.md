@@ -22,7 +22,7 @@ Mobius limits request rates to protect sign-in from guessing and to keep a small
 
 Each limit also has a server-wide cap. These values are server defaults, not part of the contract, and may change. Design clients to handle `429` from any operation.
 
-IP-keyed limits use the direct peer address unless the peer is inside the server's configured trusted proxy CIDR (`MOBIUS_TRUSTED_PROXY`), in which case the server reads the left-most client IP from `X-Forwarded-For`. Clients behind an untrusted proxy or the same NAT share one bucket.
+IP-keyed limits use the direct peer address unless the peer is inside the server's configured trusted proxy CIDR (`MOBIUS_SERVER_TRUSTED_PROXY`), in which case the server reads the left-most client IP from `X-Forwarded-For`. Clients behind an untrusted proxy or the same NAT share one bucket.
 
 ## Handling `429`
 

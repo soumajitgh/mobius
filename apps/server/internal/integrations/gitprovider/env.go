@@ -7,16 +7,16 @@ import (
 
 // environmentVariables names the server variable that manages each provider's token.
 var environmentVariables = map[Kind]string{
-	GitHub: "MOBIUS_GITHUB_TOKEN",
-	GitLab: "MOBIUS_GITLAB_TOKEN",
-	Gitea:  "MOBIUS_GITEA_TOKEN",
+	GitHub: "MOBIUS_SERVER_GITHUB_TOKEN",
+	GitLab: "MOBIUS_SERVER_GITLAB_TOKEN",
+	Gitea:  "MOBIUS_SERVER_GITEA_TOKEN",
 }
 
 // environmentHostVariables names the optional server variable that overrides a
 // provider's default host for self-hosted instances.
 var environmentHostVariables = map[Kind]string{
-	GitLab: "MOBIUS_GITLAB_HOST",
-	Gitea:  "MOBIUS_GITEA_HOST",
+	GitLab: "MOBIUS_SERVER_GITLAB_HOST",
+	Gitea:  "MOBIUS_SERVER_GITEA_HOST",
 }
 
 // EnvironmentVariable returns the variable that manages a provider's token, if any.

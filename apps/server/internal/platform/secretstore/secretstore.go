@@ -180,7 +180,7 @@ var reservedNames = map[string]struct{}{
 	"GIT_INDEX_FILE":                    {},
 	"GIT_TERMINAL_PROMPT":               {},
 	"MOBIUS_MODEL_KEY":                  {},
-	"MOBIUS_SECRET_TOKEN":               {},
+	"MOBIUS_SERVER_SECRET_TOKEN":        {},
 	"MOBIUS_GIT_AUTH_USER":              {},
 	"MOBIUS_GIT_TOKEN_ENV":              {},
 	"OPENCODE_CONFIG":                   {},

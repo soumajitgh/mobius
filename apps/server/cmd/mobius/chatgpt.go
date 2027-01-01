@@ -60,7 +60,7 @@ func chatGPTCommand(ctx context.Context, command string, owner uuid.UUID, id str
 	if err != nil {
 		return err
 	}
-	secret, err := config.DecodeSecretToken(os.Getenv("MOBIUS_SECRET_TOKEN"))
+	secret, err := config.DecodeSecretToken(os.Getenv("MOBIUS_SERVER_SECRET_TOKEN"))
 	if err != nil {
 		return err
 	}

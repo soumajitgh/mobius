@@ -41,7 +41,7 @@ func rekey(ctx context.Context, input io.Reader, lookup func(string) (string, bo
 	if err != nil {
 		return err
 	}
-	raw, _ := lookup("MOBIUS_SECRET_TOKEN")
+	raw, _ := lookup("MOBIUS_SERVER_SECRET_TOKEN")
 	old, err := config.DecodeSecretToken(raw)
 	if err != nil {
 		return err
@@ -52,7 +52,7 @@ func rekey(ctx context.Context, input io.Reader, lookup func(string) (string, bo
 		if err := line.Err(); err != nil {
 			return err
 		}
-		return errors.New("provide the new MOBIUS_SECRET_TOKEN on standard input")
+		return errors.New("provide the new MOBIUS_SERVER_SECRET_TOKEN on standard input")
 	}
 	defer clear(line.Bytes())
 	next, err := config.DecodeSecretToken(line.Text())

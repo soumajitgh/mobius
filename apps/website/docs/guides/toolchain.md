@@ -71,7 +71,7 @@ python  3.12.16  /workspace/mise.toml  3.12
 
 ## Where the tools live
 
-Every session of a project mounts the project's tool cache at `/var/lib/mobius-tools`. On the server it is `projects/<project ID>/tools` in the server's data directory (`MOBIUS_DATA_DIR`). The first session that pins a tool downloads it, and later sessions of the project reuse it. Sessions of other projects cannot see it.
+Every session of a project mounts the project's tool cache at `/var/lib/mobius-tools`. On the server it is `projects/<project ID>/tools` in the server's data directory (`MOBIUS_SERVER_DATA_DIR`). The first session that pins a tool downloads it, and later sessions of the project reuse it. Sessions of other projects cannot see it.
 
 The sandbox environment points every program at the cache:
 

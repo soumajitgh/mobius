@@ -33,7 +33,7 @@ RUN CGO_ENABLED=1 go build -mod=readonly -trimpath -o /mobius ./cmd/mobius \
     && CGO_ENABLED=1 go build -mod=readonly -trimpath -o /mobius-migrate ./cmd/migrate
 COPY --from=source --chown=65532:65532 /mobius-runtime/ /var/lib/
 USER 65532:65532
-ENV MOBIUS_DATA_DIR=/var/lib/mobius
+ENV MOBIUS_SERVER_DATA_DIR=/var/lib/mobius
 EXPOSE 8080
 ENTRYPOINT ["/mobius"]
 
@@ -50,7 +50,7 @@ COPY --from=build /mobius /mobius
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build --chown=65532:65532 /mobius-runtime/ /var/lib/
 USER 65532:65532
-ENV HOST=0.0.0.0
-ENV MOBIUS_DATA_DIR=/var/lib/mobius
+ENV MOBIUS_SERVER_HOST=0.0.0.0
+ENV MOBIUS_SERVER_DATA_DIR=/var/lib/mobius
 EXPOSE 8080
 ENTRYPOINT ["/mobius"]

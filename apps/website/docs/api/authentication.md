@@ -111,7 +111,7 @@ Changing the account's password with [`PATCH /api/v1/account`](/docs/reference/u
 
 ## Recover a lost password
 
-Over HTTPS (or localhost in development), you can reset the account password using the server's `MOBIUS_SECRET_TOKEN`:
+Over HTTPS (or localhost in development), you can reset the account password using the server's `MOBIUS_SERVER_SECRET_TOKEN`:
 
-1. Send `{"secret_token": "<MOBIUS_SECRET_TOKEN>"}` to [`POST /api/v1/auth/recovery/verify`](/docs/reference/verify-recovery-token). The server returns a single-use `recovery_token` valid for five minutes.
+1. Send `{"secret_token": "<MOBIUS_SERVER_SECRET_TOKEN>"}` to [`POST /api/v1/auth/recovery/verify`](/docs/reference/verify-recovery-token). The server returns a single-use `recovery_token` valid for five minutes.
 2. Send `recovery_token`, `password` and `password_confirmation` to [`POST /api/v1/auth/recovery/reset`](/docs/reference/reset-password). The server updates the password, revokes all active sessions and clears pending pairing codes.

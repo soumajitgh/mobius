@@ -29,7 +29,7 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 	cfg := config.Config{SandboxLimits: sandbox.DefaultLimits(), Host: "127.0.0.1", Port: freeTestPort(t),
 		DataDir: dataDir, Secret: make([]byte, 32), EventRetention: 256}
 	keys, err := llm.LoadEnvironmentKeys(func(name string) (string, bool) {
-		if name == "OPENAI_API_KEY" {
+		if name == "MOBIUS_SERVER_OPENAI_API_KEY" {
 			return "test-provider-key", true
 		}
 		return "", false

@@ -113,7 +113,7 @@ A provider without a usable token answers `409 git_provider_not_connected`.
 
 ## Choosing a sandbox image
 
-Each session runs in its own sandbox container, started from the Mobius base image `mobius/base:v1`. A project that needs system packages can run its sessions in an image built from the base image instead. The server administrator builds each image on the Docker host and offers it by name in `MOBIUS_SANDBOX_IMAGES`; see [Give a project its own sandbox image](../guides/sandbox-image.md).
+Each session runs in its own sandbox container, started from the Mobius base image `mobius/base:v1`. A project that needs system packages can run its sessions in an image built from the base image instead. The server administrator builds each image on the Docker host and offers it by name in `MOBIUS_SERVER_SANDBOX_IMAGES`; see [Give a project its own sandbox image](../guides/sandbox-image.md).
 
 [`GET /api/v1/sandbox-images`](/docs/reference/list-sandbox-images) lists the images the server offers, ordered by name:
 
@@ -133,7 +133,7 @@ The list is empty when the server offers no images. A project always reports `sa
 
 Set `sandbox_image` when you create or update a project. A name the server does not offer fails with `400 invalid_input` and `"sandbox_image":"invalid"`; a name longer than 63 characters fails with `"sandbox_image":"max"`. Send `""` to return to the base image. The server accepts a name whose image is not available, so you can choose an image before the administrator builds it.
 
-A new image applies to each session the next time its sandbox starts. The server then replaces the session's container: the session keeps its clone, its home directory and the project's tool cache, and loses everything else in the old container. When the image cannot run, the session fails to start and explains why in `last_error`. That also happens when the administrator removes the name from `MOBIUS_SANDBOX_IMAGES` after the project chose it; the project keeps the name until you change it.
+A new image applies to each session the next time its sandbox starts. The server then replaces the session's container: the session keeps its clone, its home directory and the project's tool cache, and loses everything else in the old container. When the image cannot run, the session fails to start and explains why in `last_error`. That also happens when the administrator removes the name from `MOBIUS_SERVER_SANDBOX_IMAGES` after the project chose it; the project keeps the name until you change it.
 
 To install language runtimes such as Node.js or Python, a project does not need its own image: see [Install a project's toolchain](../guides/toolchain.md).
 

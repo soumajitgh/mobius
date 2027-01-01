@@ -29,10 +29,10 @@ func run() int {
 		}
 	}
 	if err := config.LoadDotEnv(); err != nil {
-		newLogger(zap.InfoLevel, os.Getenv("APP_ENV") == "development").Errorf("invalid .env configuration error=%q", err)
+		newLogger(zap.InfoLevel, os.Getenv("MOBIUS_SERVER_APP_ENV") == "development").Errorf("invalid .env configuration error=%q", err)
 		return 1
 	}
-	development := os.Getenv("APP_ENV") == "development"
+	development := os.Getenv("MOBIUS_SERVER_APP_ENV") == "development"
 	cfg, err := config.Load(os.LookupEnv)
 	if err != nil {
 		newLogger(zap.InfoLevel, development).Errorf("invalid server configuration error=%q", err)

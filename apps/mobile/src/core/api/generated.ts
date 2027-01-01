@@ -446,7 +446,7 @@ export interface paths {
         };
         /**
          * List sandbox images
-         * @description Lists the sandbox images the server administrator configured in MOBIUS_SANDBOX_IMAGES, which a project can choose instead of the Mobius base image. The list is empty when none are configured.
+         * @description Lists the sandbox images the server administrator configured in MOBIUS_SERVER_SANDBOX_IMAGES, which a project can choose instead of the Mobius base image. The list is empty when none are configured.
          */
         get: operations["listSandboxImages"];
         put?: never;
@@ -1003,7 +1003,7 @@ export interface paths {
         put?: never;
         /**
          * Verify server recovery token
-         * @description Verifies MOBIUS_SECRET_TOKEN over HTTPS or localhost and issues a single-use recovery token valid for five minutes.
+         * @description Verifies MOBIUS_SERVER_SECRET_TOKEN over HTTPS or localhost and issues a single-use recovery token valid for five minutes.
          */
         post: operations["verifyRecoveryToken"];
         delete?: never;

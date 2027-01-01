@@ -36,13 +36,13 @@ Build an image `FROM mobius/base:v1` with the system packages a project needs, a
 
    Mobius never pulls a project image. To use an image from a registry, run `docker pull` on the Docker host.
 
-3. Offer the image on the server. In the server's environment, such as `apps/server/.env` for a native server, set `MOBIUS_SANDBOX_IMAGES` to a JSON object that maps a name to the image's reference, then restart the server:
+3. Offer the image on the server. In the server's environment, such as the root `.env` for a native server, set `MOBIUS_SERVER_SANDBOX_IMAGES` to a JSON object that maps a name to the image's reference, then restart the server:
 
    ```bash
-   MOBIUS_SANDBOX_IMAGES={"postgres":"mobius-postgres:1"}
+   MOBIUS_SERVER_SANDBOX_IMAGES={"postgres":"mobius-postgres:1"}
    ```
 
-   A name is 1 to 63 lowercase letters, digits, `.`, `_` or `-`, and starts with a letter or a digit. The server refuses to start, naming `MOBIUS_SANDBOX_IMAGES`, when the value is not such an object or a reference is not a valid Docker image reference.
+   A name is 1 to 63 lowercase letters, digits, `.`, `_` or `-`, and starts with a letter or a digit. The server refuses to start, naming `MOBIUS_SERVER_SANDBOX_IMAGES`, when the value is not such an object or a reference is not a valid Docker image reference.
 
 4. Check that the server can run the image with [`GET /api/v1/sandbox-images`](/docs/reference/list-sandbox-images):
 
@@ -89,7 +89,7 @@ Rebuild the image with the same tag. Each session of the project replaces its co
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| Setting `sandbox_image` answers `400 invalid_input` with `"sandbox_image":"invalid"`. | `MOBIUS_SANDBOX_IMAGES` does not list the name. | Add the name to `MOBIUS_SANDBOX_IMAGES` and restart the server. |
-| A session fails with `The project's sandbox image "postgres" is not configured on this server.` | The name was removed from `MOBIUS_SANDBOX_IMAGES` after the project chose it. | Add it back, or choose another image for the project. |
+| Setting `sandbox_image` answers `400 invalid_input` with `"sandbox_image":"invalid"`. | `MOBIUS_SERVER_SANDBOX_IMAGES` does not list the name. | Add the name to `MOBIUS_SERVER_SANDBOX_IMAGES` and restart the server. |
+| A session fails with `The project's sandbox image "postgres" is not configured on this server.` | The name was removed from `MOBIUS_SERVER_SANDBOX_IMAGES` after the project chose it. | Add it back, or choose another image for the project. |
 | A session fails with `The project's sandbox image mobius-postgres:1 is missing.` | The image is not on the Docker host. | Build or pull the image on the Docker host. |
 | A session fails with `The project's sandbox image mobius-postgres:1 is not built from mobius/base:v1.` | The image lacks the `mobius.sandbox.base` label. | Rebuild the image `FROM mobius/base:v1`. |

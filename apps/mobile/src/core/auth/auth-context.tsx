@@ -110,7 +110,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => controller.abort();
   }, []);
 
-  // When MOBIUS_DEV_AUTOLINK is enabled in development, automatically pair as
+  // When MOBIUS_MOBILE_DEV_AUTOLINK is enabled in development, automatically pair as
   // soon as the local server is reachable (regardless of which started first).
   useEffect(() => {
     if (!devAutolinkActive || !devAutolinkServerUrl) return;

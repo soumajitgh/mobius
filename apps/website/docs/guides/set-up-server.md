@@ -31,7 +31,7 @@ Start the Go API server and React web dashboard on a host with Docker, complete 
    make sandbox-base-pull
    ```
 
-3. Generate a signing key of at least 32 random bytes and save it as `MOBIUS_SECRET_TOKEN` in `.env`:
+3. Generate a signing key of at least 32 random bytes and save it as `MOBIUS_SERVER_SECRET_TOKEN` in `.env`:
 
    ```bash
    openssl rand -base64 48
@@ -42,12 +42,12 @@ Start the Go API server and React web dashboard on a host with Docker, complete 
 4. Start the Go API server in development mode. To allow a phone on your local network to reach it, bind to `0.0.0.0`:
 
    ```bash
-   HOST=0.0.0.0 make dev-backend
+   MOBIUS_SERVER_HOST=0.0.0.0 make dev-server
    ```
 
-   The API server listens on port `8080` and stores SQLite, credentials and project workspaces in `.mobius/` unless `MOBIUS_DATA_DIR` is set to another absolute path.
+   The API server listens on port `8080` and stores SQLite, credentials and project workspaces in `.mobius/` unless `MOBIUS_SERVER_DATA_DIR` is set to another absolute path.
 
-   In production, run the compiled binary or container behind an HTTPS reverse proxy, and set `MOBIUS_TRUSTED_PROXY` to the proxy CIDR. Release images and binaries serve the web dashboard at `/web`, so you can skip the next step. Set `MOBIUS_CORS_ORIGINS` only if you host the dashboard on a separate origin.
+   In production, run the compiled binary or container behind an HTTPS reverse proxy, and set `MOBIUS_SERVER_TRUSTED_PROXY` to the proxy CIDR. Release images and binaries serve the web dashboard at `/web`, so you can skip the next step. Set `MOBIUS_SERVER_CORS_ORIGINS` only if you host the dashboard on a separate origin.
 
 5. In a second terminal, start the React web dashboard:
 
@@ -90,7 +90,7 @@ In the web dashboard, your phone appears under **Connections** after pairing.
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | The server exits with `session sandboxes require Docker Engine on this host`. | The Docker daemon is stopped or unreachable by the current user. | Start Docker Engine and confirm `docker info` succeeds. |
-| The server exits naming `MOBIUS_SECRET_TOKEN`. | `MOBIUS_SECRET_TOKEN` is missing or shorter than 32 base64-decoded bytes. | Generate a key with `openssl rand -base64 48` and set it in `.env`. |
-| The phone cannot reach the server after scanning the QR code. | The API server is bound to `127.0.0.1` or blocked by a host firewall. | Start the server with `HOST=0.0.0.0` on a trusted LAN and allow inbound TCP port `8080`. |
-| The API answers `403 https_required`. | `APP_ENV` is not `development` and the request did not arrive over HTTPS or through `MOBIUS_TRUSTED_PROXY`. | Terminate TLS at a reverse proxy with `MOBIUS_TRUSTED_PROXY` set, or use `APP_ENV=development` for local development. |
-| Browser requests from a separate dashboard domain answer `403 origin_forbidden`. | The dashboard origin is not listed in `MOBIUS_CORS_ORIGINS`. | Add the dashboard origin (for example `https://app.example.com`) to `MOBIUS_CORS_ORIGINS` and restart the server. |
+| The server exits naming `MOBIUS_SERVER_SECRET_TOKEN`. | `MOBIUS_SERVER_SECRET_TOKEN` is missing or shorter than 32 base64-decoded bytes. | Generate a key with `openssl rand -base64 48` and set it in `.env`. |
+| The phone cannot reach the server after scanning the QR code. | The API server is bound to `127.0.0.1` or blocked by a host firewall. | Start the server with `MOBIUS_SERVER_HOST=0.0.0.0` on a trusted LAN and allow inbound TCP port `8080`. |
+| The API answers `403 https_required`. | `MOBIUS_SERVER_APP_ENV` is not `development` and the request did not arrive over HTTPS or through `MOBIUS_SERVER_TRUSTED_PROXY`. | Terminate TLS at a reverse proxy with `MOBIUS_SERVER_TRUSTED_PROXY` set, or use `MOBIUS_SERVER_APP_ENV=development` for local development. |
+| Browser requests from a separate dashboard domain answer `403 origin_forbidden`. | The dashboard origin is not listed in `MOBIUS_SERVER_CORS_ORIGINS`. | Add the dashboard origin (for example `https://app.example.com`) to `MOBIUS_SERVER_CORS_ORIGINS` and restart the server. |

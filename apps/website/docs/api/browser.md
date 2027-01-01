@@ -64,7 +64,7 @@ If the server refuses the upgrade, it answers with a [problem](./errors.md):
 | --- | --- | --- |
 | `invalid_input` | 400 | Send `thumbnail` or `full` as `mode`. |
 | `invalid_credentials` | 401 | Refresh the access token and reconnect. |
-| `origin_forbidden` | 403 | Browsers may open the stream only from the server's own origin, an origin listed in `MOBIUS_CORS_ORIGINS` or loopback in development. |
+| `origin_forbidden` | 403 | Browsers may open the stream only from the server's own origin, an origin listed in `MOBIUS_SERVER_CORS_ORIGINS` or loopback in development. |
 | `not_found` | 404 | The session does not exist or belongs to another account. |
 
 With first-message authentication, the server closes the socket instead:

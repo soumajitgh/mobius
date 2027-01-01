@@ -394,7 +394,7 @@ func imageProblem(err error) string {
 	errors.As(err, &e)
 	switch {
 	case errors.Is(err, sandbox.ErrImageNotConfigured):
-		return fmt.Sprintf("The project's sandbox image %q is not configured on this server. Choose another image for the project, or add it to MOBIUS_SANDBOX_IMAGES.", e.Name)
+		return fmt.Sprintf("The project's sandbox image %q is not configured on this server. Choose another image for the project, or add it to MOBIUS_SERVER_SANDBOX_IMAGES.", e.Name)
 	case errors.Is(err, sandbox.ErrImageMissing):
 		return fmt.Sprintf("The project's sandbox image %s is missing. Build or pull it on the server's Docker host.", e.Reference)
 	default:

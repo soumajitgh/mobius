@@ -765,7 +765,7 @@ paths:
       summary: List sandbox images
       description: >-
         Lists the sandbox images the server administrator configured in
-        MOBIUS_SANDBOX_IMAGES, which a project can choose instead of the Mobius
+        MOBIUS_SERVER_SANDBOX_IMAGES, which a project can choose instead of the Mobius
         base image. The list is empty when none are configured.
       security: [{ Bearer: [] }]
       responses:
@@ -1627,7 +1627,7 @@ paths:
       tags: [Identity]
       summary: Verify server recovery token
       description: >-
-        Verifies MOBIUS_SECRET_TOKEN over HTTPS or localhost and issues a
+        Verifies MOBIUS_SERVER_SECRET_TOKEN over HTTPS or localhost and issues a
         single-use recovery token valid for five minutes.
       requestBody:
         required: true

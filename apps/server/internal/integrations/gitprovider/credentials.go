@@ -79,7 +79,7 @@ func (s *Service) token(ctx context.Context, owner uuid.UUID, host string) (Prov
 		}
 		plain, err := s.aead.Open(nil, nil, rec.SealedToken, tokenAAD(owner.String(), rec.Provider))
 		if err != nil {
-			return nil, "", false, fmt.Errorf("decrypt %s token: check MOBIUS_SECRET_TOKEN", scoped.Name())
+			return nil, "", false, fmt.Errorf("decrypt %s token: check MOBIUS_SERVER_SECRET_TOKEN", scoped.Name())
 		}
 		return scoped, string(plain), rec.Managed, nil
 	}
@@ -105,7 +105,7 @@ func (s *Service) tokenFor(ctx context.Context, owner uuid.UUID, provider Provid
 	}
 	plain, err := s.aead.Open(nil, nil, rec.SealedToken, tokenAAD(owner.String(), string(provider.Kind())))
 	if err != nil {
-		return nil, "", false, fmt.Errorf("decrypt %s token: check MOBIUS_SECRET_TOKEN", scoped.Name())
+		return nil, "", false, fmt.Errorf("decrypt %s token: check MOBIUS_SERVER_SECRET_TOKEN", scoped.Name())
 	}
 	return scoped, string(plain), rec.Managed, nil
 }

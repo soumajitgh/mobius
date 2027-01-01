@@ -257,7 +257,7 @@ export function ForgotPasswordPage() {
           ) : null}
 
           <div className="grid min-w-0 content-start gap-2 text-sm font-medium">
-            <Label htmlFor="secret_token">MOBIUS_SECRET_TOKEN</Label>
+            <Label htmlFor="secret_token">MOBIUS_SERVER_SECRET_TOKEN</Label>
             <PasswordField
               id="secret_token"
               showToggle={false}
