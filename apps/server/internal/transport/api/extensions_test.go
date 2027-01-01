@@ -89,6 +89,10 @@ func TestDevicesAndPairingCodeAPI(t *testing.T) {
 	}
 	deviceID := listed.Devices[0].Id.String()
 
+	if rec := doAuthedJSON(t, f.router, http.MethodGet, "/api/v1/devices?filter", f.token, nil); rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/devices?filter got %d: %s", rec.Code, rec.Body.String())
+	}
+
 	renameRec := doAuthedJSON(t, f.router, http.MethodPatch, "/api/v1/devices/"+deviceID, f.token, map[string]string{"name": "Work MacBook"})
 	if renameRec.Code != http.StatusOK {
 		t.Fatalf("PATCH /api/v1/devices/%s got %d: %s", deviceID, renameRec.Code, renameRec.Body.String())

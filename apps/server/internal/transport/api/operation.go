@@ -59,9 +59,10 @@ type operation struct {
 
 // register mounts a typed handler. Path, query and header parameters, and the
 // request and response bodies, come from the fields of I and O. Struct tags
-// document limits. prepareRequest enforces those of query parameters. Handlers
-// enforce the others, because they normalize the values first. Huma applies a
-// default tag to an explicit zero as well, so use one only where zero is invalid.
+// document limits. prepareRequest enforces those of query parameters, except
+// pattern. Handlers enforce the others, because they normalize the values first.
+// Huma applies a default tag to an explicit zero as well, so use one only where
+// zero is invalid.
 func register[I, O any](g Group, op operation, handler func(context.Context, *I) (*O, error)) {
 	if op.Status == 0 {
 		op.Status = http.StatusOK

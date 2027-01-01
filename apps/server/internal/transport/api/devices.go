@@ -63,8 +63,9 @@ type listDevicesRequest struct {
 	Filter string `query:"filter" enum:"all,mobile,web,api" doc:"Filter by client kind."`
 }
 
-func (h deviceHandlers) list(ctx context.Context, in *listDevicesRequest) (*response[DeviceList], error) {
-	filter := strings.ToLower(strings.TrimSpace(in.Filter))
+func (h deviceHandlers) list(ctx context.Context, _ *listDevicesRequest) (*response[DeviceList], error) {
+	// Huma would read a filter without a value as the text "true".
+	filter := strings.ToLower(strings.TrimSpace(httpRequest(ctx).URL.Query().Get("filter")))
 	switch filter {
 	case "", "all", identity.DeviceKindMobile, identity.DeviceKindWeb, identity.DeviceKindAPI:
 	default:

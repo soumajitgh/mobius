@@ -4835,19 +4835,23 @@ components:
     SystemStartedEvent:
       properties:
         id:
+          example: 5fbd9172-bf5f-4fc5-a424-ac74a2993ea3
           format: uuid
           type: string
         payload:
           $ref: '#/components/schemas/SystemStartedPayload'
         sequence:
+          example: 1
           format: int64
           maximum: 9007199254740991
           minimum: 1
           type: integer
         stream_id:
+          example: f6048800-520f-4a52-9be8-108910784f58
           format: uuid
           type: string
         timestamp:
+          example: "2026-11-28T08:00:00Z"
           format: date-time
           pattern: Z$
           type: string
@@ -4872,6 +4876,7 @@ components:
     SystemStartedPayload:
       properties:
         version:
+          example: dev
           maxLength: 128
           minLength: 1
           type: string

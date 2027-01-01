@@ -2367,14 +2367,26 @@ export interface components {
             version: number;
         };
         SystemStartedEvent: {
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @example 5fbd9172-bf5f-4fc5-a424-ac74a2993ea3
+             */
             id: string;
             payload: components["schemas"]["SystemStartedPayload"];
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @example 1
+             */
             sequence: number;
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @example f6048800-520f-4a52-9be8-108910784f58
+             */
             stream_id: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @example 2026-11-28T08:00:00Z
+             */
             timestamp: string;
             /** @enum {string} */
             type: "system.started";
@@ -2385,6 +2397,7 @@ export interface components {
             version: 1;
         };
         SystemStartedPayload: {
+            /** @example dev */
             version: string;
         };
         SystemStatus: {

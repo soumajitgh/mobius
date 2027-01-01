@@ -78,18 +78,18 @@ type SystemEvent struct {
 }
 
 type SystemStartedEvent struct {
-	Id        uuid.UUID            `json:"id" format:"uuid"`
+	Id        uuid.UUID            `json:"id" format:"uuid" example:"5fbd9172-bf5f-4fc5-a424-ac74a2993ea3"`
 	Payload   SystemStartedPayload `json:"payload"`
-	Sequence  int                  `json:"sequence" minimum:"1" maximum:"9007199254740991"`
-	StreamId  uuid.UUID            `json:"stream_id" format:"uuid"`
-	Timestamp time.Time            `json:"timestamp" pattern:"Z$"`
+	Sequence  int                  `json:"sequence" minimum:"1" maximum:"9007199254740991" example:"1"`
+	StreamId  uuid.UUID            `json:"stream_id" format:"uuid" example:"f6048800-520f-4a52-9be8-108910784f58"`
+	Timestamp time.Time            `json:"timestamp" pattern:"Z$" example:"2026-11-28T08:00:00Z"`
 	Type      string               `json:"type" enum:"system.started"`
 	Version   int                  `json:"version" enum:"1"`
 }
 
 // SystemStartedPayload is the payload of a system.started version 1 event.
 type SystemStartedPayload struct {
-	Version string `json:"version" minLength:"1" maxLength:"128"`
+	Version string `json:"version" minLength:"1" maxLength:"128" example:"dev"`
 }
 
 type HarnessStatus struct {
