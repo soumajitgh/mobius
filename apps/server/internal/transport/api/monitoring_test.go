@@ -122,7 +122,7 @@ func TestMonitoringSummaryAndETag(t *testing.T) {
 
 	r := chi.NewRouter()
 	r.Use(middleware.APISecurity)
-	reads := r.With(middleware.ReadLimit())
+	reads := api.NewSpec().Authenticated(r.With(middleware.ReadLimit()))
 	api.MonitoringRoutes(
 		reads,
 		svc,
@@ -220,7 +220,7 @@ func TestMonitoringSeriesDownsamplingAndValidation(t *testing.T) {
 	}
 
 	r := chi.NewRouter()
-	api.MonitoringRoutes(r, svc, mon, nil, nil, zap.NewNop().Sugar())
+	api.MonitoringRoutes(api.NewSpec().Authenticated(r), svc, mon, nil, nil, zap.NewNop().Sugar())
 
 	// Downsample 100 points to 20 points.
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/monitoring/series?range=15m&max_points=20", nil)

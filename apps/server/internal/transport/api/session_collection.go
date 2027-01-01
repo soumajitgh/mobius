@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -9,53 +10,48 @@ import (
 	"github.com/soumajitgh/mobius/apps/server/internal/transport/middleware"
 )
 
-func (h sessionHandlers) list(w http.ResponseWriter, r *http.Request) {
-	values, ok := queryValues(w, r)
-	if !ok {
-		return
+type listSessionsRequest struct {
+	Cursor    string `query:"cursor" maxLength:"256" pattern:"^[A-Za-z0-9_-]+$" doc:"Opaque cursor from a previous page's next_cursor. Omit it for the first page. A cursor that cannot be read fails with 400 invalid_cursor."`
+	ProjectID string `query:"project_id" pattern:"^[0-9a-z]{12}$" doc:"Optional 12-character project ID to scope the list."`
+	Query     string `query:"query" maxLength:"200" doc:"Case-insensitive text the session title or project name must contain."`
+	Sort      string `query:"sort" enum:"recent,recent_asc,newest,oldest,title,project" default:"recent" doc:"recent and recent_asc order by when sessions last changed; newest and oldest order by when sessions were created; title and project order alphabetically by session title or project name."`
+	Filter    string `query:"filter" enum:"active,pull_request,stopped,running,starting,idle,failed,starred" doc:"active keeps sessions that are starting or working; pull_request keeps sessions with an open or draft pull request; stopped keeps sessions that are neither starting nor working, including failed ones; running keeps sessions whose sandbox is live or working; starting, idle, failed, and starred filter by lifecycle or pin state."`
+	Limit     int    `query:"limit" minimum:"1" maximum:"100" default:"30" doc:"Maximum number of sessions to return."`
+}
+
+func (h sessionHandlers) list(ctx context.Context, in *listSessionsRequest) (*response[SessionList], error) {
+	params := readSessionParams(in)
+	projectID := in.ProjectID
+	if projectID != "" && !nanoid.Valid(projectID) {
+		return nil, invalid(fieldErrors{"project_id": "invalid"})
 	}
-	params, ok := readSessionParams(w, values)
-	if !ok {
-		return
-	}
-	projectID := ""
-	if values.Has("project_id") {
-		if len(values["project_id"]) > 1 || !nanoid.Valid(values.Get("project_id")) {
-			writeFieldErrors(w, fieldErrors{"project_id": "invalid"})
-			return
-		}
-		projectID = values.Get("project_id")
-	}
-	page, ok := readPage(w, values, params.order, defaultSessionPage, maxPage)
-	if !ok {
-		return
+	page, err := readPage(params.order, in.Cursor, in.Limit)
+	if err != nil {
+		return nil, err
 	}
 	names := map[string]string{}
 	if h.Projects != nil {
 		if projectID == "" {
-			projects, err := h.Projects.List(r.Context())
+			projects, err := h.Projects.List(ctx)
 			if err != nil {
-				h.fail(w, "list session projects", err)
-				return
+				return nil, h.fail("list session projects", err)
 			}
 			for _, p := range projects {
 				names[p.ID] = p.Name
 			}
 		} else {
-			p, err := h.Projects.Get(r.Context(), projectID)
+			p, err := h.Projects.Get(ctx, projectID)
 			if err != nil {
-				h.fail(w, "get project for sessions", err)
-				return
+				return nil, h.fail("get project for sessions", err)
 			}
 			names[p.ID] = p.Name
 		}
 	}
-	list, err := h.Sessions.List(r.Context(), projectID)
+	list, err := h.Sessions.List(ctx, projectID)
 	if err != nil {
-		h.fail(w, "list sessions", err)
-		return
+		return nil, h.fail("list sessions", err)
 	}
-	owner := middleware.Principal(r).User.ID
+	owner := middleware.PrincipalFrom(ctx).User.ID
 	var counts SessionLifecycleCounts
 	filtered := make([]session.Session, 0, len(list))
 	for _, s := range list {
@@ -107,14 +103,11 @@ func (h sessionHandlers) list(w http.ResponseWriter, r *http.Request) {
 	for _, s := range items {
 		out.Sessions = append(out.Sessions, h.sessionView(s, names[s.ProjectID]))
 	}
-	writeJSON(w, out)
+	return respond(out), nil
 }
 
-func (h sessionHandlers) create(w http.ResponseWriter, r *http.Request) {
-	input, ok := decodeJSON[CreateSessionInput](w, r)
-	if !ok {
-		return
-	}
+func (h sessionHandlers) create(ctx context.Context, in *bodyInput[CreateSessionInput]) (*created[Session], error) {
+	input := in.Body
 	fields := fieldErrors{}
 	projectID := strings.TrimSpace(input.ProjectId)
 	if !nanoid.Valid(projectID) {
@@ -133,47 +126,38 @@ func (h sessionHandlers) create(w http.ResponseWriter, r *http.Request) {
 	}
 	requestedProfile := trimmed(input.ProfileId)
 	if len(fields) > 0 {
-		writeFieldErrors(w, fields)
-		return
+		return nil, invalid(fields)
 	}
-	ctx := r.Context()
 	var projectName string
 	if h.Projects != nil {
 		p, err := h.Projects.Get(ctx, projectID)
 		if err != nil {
-			h.fail(w, "get session project", err)
-			return
+			return nil, h.fail("get session project", err)
 		}
 		projectName = p.Name
 	}
-	owner := middleware.Principal(r).User.ID
+	owner := middleware.PrincipalFrom(ctx).User.ID
 	harness, err := h.resolveHarness(ctx, owner, input.Harness)
 	if err != nil {
-		h.fail(w, "resolve session harness", err)
-		return
+		return nil, h.fail("resolve session harness", err)
 	}
 	if approval != "" {
 		if hn, ok := session.Harnesses()[harness]; ok && hn.Approves(approval) != nil {
-			writeFieldErrors(w, fieldErrors{"approval": "invalid"})
-			return
+			return nil, invalid(fieldErrors{"approval": "invalid"})
 		}
 	}
 	if h.LLM == nil {
-		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
-		return
+		return nil, problem(http.StatusServiceUnavailable, "unavailable")
 	}
 	profileID, usable, err := session.ResolveProfile(ctx, h.LLM, owner, requestedProfile, harness)
 	if err != nil {
-		h.fail(w, "resolve session profile", err)
-		return
+		return nil, h.fail("resolve session profile", err)
 	}
 	if !usable {
 		if requestedProfile != "" {
-			writeFieldErrors(w, fieldErrors{"profile_id": "invalid"})
-			return
+			return nil, invalid(fieldErrors{"profile_id": "invalid"})
 		}
-		WriteProblem(w, http.StatusConflict, "profile_required")
-		return
+		return nil, problem(http.StatusConflict, "profile_required")
 	}
 	item, err := h.Sessions.Create(ctx, session.CreateRequest{
 		ProjectID: projectID,
@@ -183,9 +167,7 @@ func (h sessionHandlers) create(w http.ResponseWriter, r *http.Request) {
 		Harness:   harness,
 	})
 	if err != nil {
-		h.fail(w, "create session", err)
-		return
+		return nil, h.fail("create session", err)
 	}
-	w.Header().Set("Location", sessionsPath+"/"+item.ID)
-	writeJSONStatus(w, http.StatusCreated, h.sessionView(*item, projectName))
+	return &created[Session]{Location: sessionsPath + "/" + item.ID, Body: h.sessionView(*item, projectName)}, nil
 }

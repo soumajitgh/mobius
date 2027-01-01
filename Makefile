@@ -103,13 +103,13 @@ fmt: ## Apply Go and workspace formatting
 fmt-check: ## Check Go and workspace formatting
 	pnpm run fmt:check
 
-generate: ## Regenerate Go, @mobius/api, and mobile OpenAPI bindings
+generate: ## Export the OpenAPI contract and regenerate its TypeScript types
 	pnpm run generate
 
 generate-check: ## Regenerate artifacts and fail on missing, untracked or stale files
 	+bash scripts/generate-check.sh all "$(MAKE)"
 
-server-check: ## Check server generation, formatting, vet and build
+server-check: ## Check the exported contract, formatting, vet and build
 	+$(MAKE) -C apps/server check
 
 .PHONY: architecture-check

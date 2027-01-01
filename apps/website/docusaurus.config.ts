@@ -54,7 +54,7 @@ const config: Config = {
         docs: {
           routeBasePath: 'docs',
           sidebarPath: './sidebars.ts',
-          // Generated API reference pages set no edit URL; change packages/api/openapi.yaml instead.
+          // Generated API reference pages set no edit URL; change apps/server/internal/transport/api instead.
           editUrl: `${repoUrl}/edit/main/apps/website/`,
           showLastUpdateTime: true,
           // Renders generated `.api.mdx` and schema pages; other docs fall back to the default layout.
@@ -88,7 +88,7 @@ const config: Config = {
             hideSendButton: true,
             showSchemas: true,
             // The plugin's default page template, labelling each operation in the sidebar with its
-            // summary; keep summaries in packages/api/openapi.yaml to two or three words.
+            // summary; keep operation summaries to two or three words.
             template: 'openapi/api.mustache',
             sidebarOptions: { groupPathsBy: 'tag', categoryLinkSource: 'tag' },
           } satisfies OpenApiPlugin.Options,

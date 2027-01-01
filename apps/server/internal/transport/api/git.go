@@ -4,14 +4,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/url"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
-	"unicode/utf8"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/integrations/gitprovider"
 	"github.com/soumajitgh/mobius/apps/server/internal/transport/middleware"
@@ -30,9 +26,6 @@ type GitService interface {
 
 const (
 	gitSourcesPath       = "/api/v1/git/sources"
-	defaultRepositories  = 20
-	maxRepositories      = 50
-	maxRepositoryQuery   = 200
 	repositoriesTemplate = gitSourcesPath + "/{provider}/repositories"
 )
 
@@ -40,13 +33,29 @@ var providerID = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
 
 // GitRoutes mounts the authenticated repository picker onto the caller's
 // pre-authenticated read and slow-read router groups.
-func GitRoutes(reads, slowReads chi.Router, git GitService, logger *zap.SugaredLogger) {
+func GitRoutes(reads, slowReads Group, git GitService, logger *zap.SugaredLogger) {
 	if git == nil {
 		return
 	}
 	h := gitHandlers{git: git, logger: logger}
-	reads.Get(gitSourcesPath, h.sources)
-	slowReads.Get(repositoriesTemplate, h.repositories)
+	register(reads, operation{
+		ID: "listGitSources", Method: http.MethodGet, Path: gitSourcesPath, Tag: "Git",
+		Summary: "List repository sources",
+		Description: "Lists the Git providers whose repositories can be browsed when creating a project, whether the " +
+			"signed-in account has connected each one, and which connected provider is the default. Connect " +
+			"providers from the server dashboard's settings.",
+		Returns: "Browsable Git providers.",
+	}, h.sources)
+	register(slowReads, operation{
+		ID: "listGitRepositories", Method: http.MethodGet, Path: repositoriesTemplate, Tag: "Git",
+		Summary: "Search repositories",
+		Description: "Lists repositories the account's token for a provider can read, best match first. Without a " +
+			"query it lists recently updated repositories. Pass a repository's clone_url as repository_url " +
+			"when creating a project. Fails with 409 git_provider_not_connected when the provider has no " +
+			"usable token.",
+		Returns: "Matching repositories.",
+		Errors:  []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusBadGateway},
+	}, h.repositories)
 }
 
 type gitHandlers struct {
@@ -54,15 +63,14 @@ type gitHandlers struct {
 	logger *zap.SugaredLogger
 }
 
-func (h gitHandlers) sources(w http.ResponseWriter, r *http.Request) {
+func (h gitHandlers) sources(ctx context.Context, _ *noInput) (*response[GitSourceList], error) {
 	out := GitSourceList{Sources: []GitSource{}}
-	connections, err := h.git.Connections(r.Context(), middleware.Principal(r).User.ID)
+	connections, err := h.git.Connections(ctx, middleware.PrincipalFrom(ctx).User.ID)
 	if err != nil {
 		if h.logger != nil {
 			h.logger.Errorw("list Git connections", "error", err)
 		}
-		WriteProblem(w, http.StatusInternalServerError, "internal_error")
-		return
+		return nil, problem(http.StatusInternalServerError, "internal_error")
 	}
 	for _, p := range h.git.Providers() {
 		if !h.git.Browsable(p.Kind()) {
@@ -89,24 +97,23 @@ func (h gitHandlers) sources(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Sources = append(out.Sources, source)
 	}
-	writeJSON(w, out)
+	return respond(out), nil
 }
 
-func (h gitHandlers) repositories(w http.ResponseWriter, r *http.Request) {
-	kind := chi.URLParam(r, "provider")
+type listGitRepositoriesRequest struct {
+	GitProviderPath
+	Query string `query:"query" maxLength:"200" doc:"Text to match against repository names."`
+	Limit int    `query:"limit" minimum:"1" maximum:"50" default:"20" doc:"Maximum number of repositories to return."`
+}
+
+func (h gitHandlers) repositories(ctx context.Context, in *listGitRepositoriesRequest) (*response[GitRepositoryList], error) {
+	kind := in.Provider
 	if !providerID.MatchString(kind) || !h.git.Browsable(gitprovider.Kind(kind)) {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return
+		return nil, problem(http.StatusNotFound, "not_found")
 	}
-	query, limit, fields := repositoryParams(r.URL.RawQuery)
-	if len(fields) > 0 {
-		writeFieldErrors(w, fields)
-		return
-	}
-	repos, err := h.git.Repositories(r.Context(), middleware.Principal(r).User.ID, gitprovider.Kind(kind), query, limit)
+	repos, err := h.git.Repositories(ctx, middleware.PrincipalFrom(ctx).User.ID, gitprovider.Kind(kind), strings.TrimSpace(in.Query), in.Limit)
 	if err != nil {
-		failGit(w, h.logger, kind, err)
-		return
+		return nil, failGit(h.logger, kind, err)
 	}
 	out := GitRepositoryList{Repositories: make([]GitRepository, 0, len(repos))}
 	for _, repo := range repos {
@@ -127,50 +134,26 @@ func (h gitHandlers) repositories(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Repositories = append(out.Repositories, view)
 	}
-	writeJSON(w, out)
+	return respond(out), nil
 }
 
-func repositoryParams(raw string) (string, int, fieldErrors) {
-	fields := fieldErrors{}
-	values, err := url.ParseQuery(raw)
-	if err != nil {
-		fields["query"] = "invalid"
-		return "", 0, fields
-	}
-	query := strings.TrimSpace(values.Get("query"))
-	if len(values["query"]) > 1 {
-		fields["query"] = "invalid"
-	} else if utf8.RuneCountInString(query) > maxRepositoryQuery {
-		fields["query"] = "max"
-	}
-	limit := defaultRepositories
-	if values.Has("limit") {
-		n, err := strconv.Atoi(values.Get("limit"))
-		if err != nil || len(values["limit"]) > 1 || n < 1 || n > maxRepositories {
-			fields["limit"] = "invalid"
-		}
-		limit = n
-	}
-	return query, limit, fields
-}
-
-func failGit(w http.ResponseWriter, logger *zap.SugaredLogger, kind string, err error) {
+func failGit(logger *zap.SugaredLogger, kind string, err error) error {
 	switch {
 	case errors.Is(err, gitprovider.ErrNotConnected):
-		WriteProblem(w, http.StatusConflict, "git_provider_not_connected")
+		return problem(http.StatusConflict, "git_provider_not_connected")
 	case errors.Is(err, gitprovider.ErrUnsupported):
-		WriteProblem(w, http.StatusNotFound, "not_found")
+		return problem(http.StatusNotFound, "not_found")
 	case errors.Is(err, gitprovider.ErrRejected), errors.Is(err, gitprovider.ErrInvalidToken),
 		errors.Is(err, gitprovider.ErrTokenType), errors.Is(err, gitprovider.ErrMissingScopes):
-		WriteProblem(w, http.StatusConflict, "git_token_rejected")
+		return problem(http.StatusConflict, "git_token_rejected")
 	case errors.Is(err, gitprovider.ErrUnavailable), errors.Is(err, context.DeadlineExceeded):
-		WriteProblem(w, http.StatusBadGateway, "git_provider_unavailable")
+		return problem(http.StatusBadGateway, "git_provider_unavailable")
 	case errors.Is(err, context.Canceled):
-		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
+		return problem(http.StatusServiceUnavailable, "unavailable")
 	default:
 		if logger != nil {
 			logger.Warnw("Git provider operation failed", "provider", kind, "error", err)
 		}
-		WriteProblem(w, http.StatusBadGateway, "git_provider_unavailable")
+		return problem(http.StatusBadGateway, "git_provider_unavailable")
 	}
 }

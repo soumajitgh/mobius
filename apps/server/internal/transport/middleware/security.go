@@ -46,7 +46,7 @@ func newKeyedLimiter(cfg limiterConfig) func(http.Handler) http.Handler {
 			}
 			key := "ip:" + IP(r)
 			if cfg.keyByUser {
-				if p, ok := Optional(r); ok {
+				if p, ok := Optional(r.Context()); ok {
 					key = "user:" + p.User.ID.String()
 				}
 			}

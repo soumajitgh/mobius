@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -8,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
 	"github.com/soumajitgh/mobius/apps/server/internal/transport/middleware"
@@ -17,15 +17,41 @@ import (
 
 // DeviceRoutes mounts authenticated device management and pairing code
 // issuance endpoints.
-func DeviceRoutes(reads, writes chi.Router, s *identity.Service, logger *zap.SugaredLogger) {
+func DeviceRoutes(reads, writes Group, s *identity.Service, logger *zap.SugaredLogger) {
 	if s == nil {
 		return
 	}
 	h := deviceHandlers{service: s, logger: logger}
-	reads.Get("/api/v1/devices", h.list)
-	writes.Patch("/api/v1/devices/{deviceId}", h.rename)
-	writes.Delete("/api/v1/devices/{deviceId}", h.unpair)
-	writes.Post("/api/v1/auth/pairing-code", h.issuePairingCode)
+	register(reads, operation{
+		ID: "listDevices", Method: http.MethodGet, Path: "/api/v1/devices", Tag: "Identity",
+		Summary:     "List connected devices and browsers",
+		Description: "Returns active paired mobile devices, web browsers, and API sessions for the signed-in account.",
+		Returns:     "Connected device sessions.",
+		Errors:      []int{http.StatusBadRequest},
+		RawQuery:    true,
+	}, h.list)
+	register(writes, operation{
+		ID: "renameDevice", Method: http.MethodPatch, Path: "/api/v1/devices/{deviceId}", Tag: "Identity",
+		Summary:     "Rename a connected device",
+		Description: "Sets or clears (when empty) the custom label for a connected device session.",
+		Returns:     "Updated device session.",
+		Errors:      []int{http.StatusBadRequest, http.StatusNotFound},
+	}, h.rename)
+	register(writes, operation{
+		ID: "unpairDevice", Method: http.MethodDelete, Path: "/api/v1/devices/{deviceId}", Tag: "Identity",
+		Summary:     "Unpair a connected device",
+		Description: "Revokes the target device session and its refresh tokens immediately.",
+		Status:      http.StatusNoContent,
+		Returns:     "Device unpaired.",
+		Errors:      []int{http.StatusNotFound},
+	}, h.unpair)
+	register(writes, operation{
+		ID: "issuePairingCode", Method: http.MethodPost, Path: "/api/v1/auth/pairing-code", Tag: "Identity",
+		Summary: "Issue or rotate mobile pairing code",
+		Description: "Returns the active short-lived pairing code for the signed-in session or rotates it when rotate " +
+			"is true. Clients render pair_uri as a QR code.",
+		Returns: "Active pairing code and deep-link URI.",
+	}, h.issuePairingCode)
 }
 
 type deviceHandlers struct {
@@ -33,22 +59,24 @@ type deviceHandlers struct {
 	logger  *zap.SugaredLogger
 }
 
-func (h deviceHandlers) list(w http.ResponseWriter, r *http.Request) {
-	filter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("filter")))
+type listDevicesRequest struct {
+	Filter string `query:"filter" enum:"all,mobile,web,api" doc:"Filter by client kind."`
+}
+
+func (h deviceHandlers) list(ctx context.Context, in *listDevicesRequest) (*response[DeviceList], error) {
+	filter := strings.ToLower(strings.TrimSpace(in.Filter))
 	switch filter {
 	case "", "all", identity.DeviceKindMobile, identity.DeviceKindWeb, identity.DeviceKindAPI:
 	default:
-		writeFieldErrors(w, fieldErrors{"filter": "invalid"})
-		return
+		return nil, invalid(fieldErrors{"filter": "invalid"})
 	}
-	principal := middleware.Principal(r)
-	devices, err := h.service.ListDevices(r.Context(), principal.User.ID)
+	principal := middleware.PrincipalFrom(ctx)
+	devices, err := h.service.ListDevices(ctx, principal.User.ID)
 	if err != nil {
 		if h.logger != nil {
 			h.logger.Errorw("list devices", "error", err)
 		}
-		WriteProblem(w, http.StatusInternalServerError, "internal_error")
-		return
+		return nil, problem(http.StatusInternalServerError, "internal_error")
 	}
 	now := time.Now().UTC()
 	out := make([]Device, 0, len(devices))
@@ -59,83 +87,73 @@ func (h deviceHandlers) list(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, view)
 	}
-	writeJSON(w, DeviceList{Devices: out})
+	return respond(DeviceList{Devices: out}), nil
 }
 
-func (h deviceHandlers) rename(w http.ResponseWriter, r *http.Request) {
-	deviceID, err := uuid.Parse(chi.URLParam(r, "deviceId"))
+type renameDeviceRequest struct {
+	DevicePath
+	Body RenameDeviceInput
+}
+
+func (h deviceHandlers) rename(ctx context.Context, in *renameDeviceRequest) (*response[Device], error) {
+	deviceID, err := uuid.Parse(in.DeviceID)
 	if err != nil {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return
+		return nil, problem(http.StatusNotFound, "not_found")
 	}
-	input, ok := decodeJSON[RenameDeviceInput](w, r)
-	if !ok {
-		return
+	input := in.Body
+	principal := middleware.PrincipalFrom(ctx)
+	if err := h.service.RenameDevice(ctx, principal.User.ID, deviceID, input.Name); err != nil {
+		return nil, identityError(err, "")
 	}
-	principal := middleware.Principal(r)
-	if err := h.service.RenameDevice(r.Context(), principal.User.ID, deviceID, input.Name); err != nil {
-		writeIdentityError(w, err, "")
-		return
-	}
-	devices, err := h.service.ListDevices(r.Context(), principal.User.ID)
+	devices, err := h.service.ListDevices(ctx, principal.User.ID)
 	if err != nil {
 		if h.logger != nil {
 			h.logger.Errorw("reload renamed device", "error", err)
 		}
-		WriteProblem(w, http.StatusInternalServerError, "internal_error")
-		return
+		return nil, problem(http.StatusInternalServerError, "internal_error")
 	}
 	now := time.Now().UTC()
 	for _, dev := range devices {
 		if dev.ID == deviceID {
-			writeJSON(w, buildDeviceView(dev, principal.Session, now))
-			return
+			return respond(buildDeviceView(dev, principal.Session, now)), nil
 		}
 	}
-	WriteProblem(w, http.StatusNotFound, "not_found")
+	return nil, problem(http.StatusNotFound, "not_found")
 }
 
-func (h deviceHandlers) unpair(w http.ResponseWriter, r *http.Request) {
-	deviceID, err := uuid.Parse(chi.URLParam(r, "deviceId"))
+func (h deviceHandlers) unpair(ctx context.Context, in *DevicePath) (*noContent, error) {
+	deviceID, err := uuid.Parse(in.DeviceID)
 	if err != nil {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return
+		return nil, problem(http.StatusNotFound, "not_found")
 	}
-	principal := middleware.Principal(r)
-	if err := h.service.UnpairDevice(r.Context(), principal.User.ID, deviceID); err != nil {
+	principal := middleware.PrincipalFrom(ctx)
+	if err := h.service.UnpairDevice(ctx, principal.User.ID, deviceID); err != nil {
 		if errors.Is(err, identity.ErrMissing) {
-			WriteProblem(w, http.StatusNotFound, "not_found")
-			return
+			return nil, problem(http.StatusNotFound, "not_found")
 		}
 		if h.logger != nil {
 			h.logger.Errorw("unpair device", "error", err)
 		}
-		WriteProblem(w, http.StatusInternalServerError, "internal_error")
-		return
+		return nil, problem(http.StatusInternalServerError, "internal_error")
 	}
-	writeNoContent(w)
+	return nil, nil
 }
 
-func (h deviceHandlers) issuePairingCode(w http.ResponseWriter, r *http.Request) {
-	input, ok := decodeOptionalJSON[PairingCodeInput](w, r, defaultBodyLimit)
-	if !ok {
-		return
-	}
-	rotate := input.Rotate != nil && *input.Rotate
-	principal := middleware.Principal(r)
+func (h deviceHandlers) issuePairingCode(ctx context.Context, in *bodyInput[*PairingCodeInput]) (*response[PairingCodeResponse], error) {
+	rotate := in.Body != nil && in.Body.Rotate != nil && *in.Body.Rotate
+	principal := middleware.PrincipalFrom(ctx)
 	issued, err := h.service.IssuePairingCode(principal, rotate)
 	if err != nil {
-		writeIdentityError(w, err, "")
-		return
+		return nil, identityError(err, "")
 	}
-	serverURL := requestOriginURL(r)
+	serverURL := requestOriginURL(httpRequest(ctx))
 	pairURI := fmt.Sprintf("mobius://pair?url=%s&code=%s", url.QueryEscape(serverURL), url.QueryEscape(issued.Code))
-	writeJSON(w, PairingCodeResponse{
+	return respond(PairingCodeResponse{
 		Code:      issued.Code,
 		ExpiresAt: issued.ExpiresAt.UTC(),
 		ServerUrl: serverURL,
 		PairUri:   pairURI,
-	})
+	}), nil
 }
 
 func requestOriginURL(r *http.Request) string {

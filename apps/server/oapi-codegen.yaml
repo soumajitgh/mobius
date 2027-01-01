@@ -1,6 +1,0 @@
-package: api
-output: internal/transport/api/generated.go
-generate:
-  models: true
-output-options:
-  skip-prune: true

@@ -4,206 +4,6 @@
  */
 
 export interface paths {
-    "/healthz": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Check liveness
-         * @description Liveness probe. Returns 200 while the HTTP server accepts connections, even during initialization.
-         */
-        get: operations["getHealth"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/readyz": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Check readiness
-         * @description Returns 200 once initialization has completed and 503 during initialization or shutdown. Use it for load balancer and orchestrator health checks.
-         */
-        get: operations["getReadiness"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/system/status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get system status
-         * @description Reports readiness, version and uptime. Clients call it to check that the server is reachable before they sign in.
-         */
-        get: operations["getSystemStatus"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/system/events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List system events
-         * @description Returns retained system events in ascending sequence, after an exclusive cursor. Pass the stream_id of a previous page with after; if the server restarted, the stream_id changed and the request fails with 409 stream_reset, so start again without a cursor. Follow live events on the system WebSocket at /api/v1/system/stream.
-         */
-        get: operations["getSystemEvents"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/onboarding/status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get onboarding status
-         * @description Reports whether the installation already has its account. Clients send the user to onboarding while initialized is false.
-         */
-        get: operations["onboardingStatus"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/onboarding": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Complete onboarding
-         * @description Creates the single account of the installation during initial setup. Fails with 409 already_initialized once the installation is initialized. Restrict network access to the server until onboarding completes.
-         */
-        post: operations["completeOnboarding"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/signin": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Sign in
-         * @description Exchanges the account's credentials for an access token and a rotating refresh token. When the `X-Client-Platform: web` header is sent, the session is recorded as a web browser device and requires an admin account.
-         */
-        post: operations["signIn"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/pair": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Pair device
-         * @description Exchanges a short-lived pairing code shown in the web dashboard for an access token and a refresh token. The mobile app reads the code from a QR code of the form mobius://pair?url=...&code=.... Codes expire after five minutes.
-         */
-        post: operations["pairDevice"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/refresh": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Refresh tokens
-         * @description Exchanges a refresh token for a new token pair and invalidates the old refresh token. Serialize refresh requests per session and store both new tokens. Reusing a previous refresh token revokes the session.
-         */
-        post: operations["refreshSession"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/logout": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Sign out
-         * @description Revokes the session of the access token, including its refresh token.
-         */
-        post: operations["logout"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/account": {
         parameters: {
             query?: never;
@@ -276,10 +76,7 @@ export interface paths {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                /** @description Connection identifier. */
-                id: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
@@ -299,7 +96,147 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/llm-profiles": {
+    "/api/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign out
+         * @description Revokes the session of the access token, including its refresh token.
+         */
+        post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/pair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pair device
+         * @description Exchanges a short-lived pairing code shown in the web dashboard for an access token and a refresh token. The mobile app reads the code from a QR code of the form mobius://pair?url=...&code=.... Codes expire after five minutes.
+         */
+        post: operations["pairDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/pairing-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Issue or rotate mobile pairing code
+         * @description Returns the active short-lived pairing code for the signed-in session or rotates it when rotate is true. Clients render pair_uri as a QR code.
+         */
+        post: operations["issuePairingCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/recovery/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset password with recovery token
+         * @description Consumes a verified recovery token over HTTPS or localhost, updates the account password, and revokes all existing sessions.
+         */
+        post: operations["resetPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/recovery/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify server recovery token
+         * @description Verifies MOBIUS_SERVER_SECRET_TOKEN over HTTPS or localhost and issues a single-use recovery token valid for five minutes.
+         */
+        post: operations["verifyRecoveryToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh tokens
+         * @description Exchanges a refresh token for a new token pair and invalidates the old refresh token. Serialize refresh requests per session and store both new tokens. Reusing a previous refresh token revokes the session.
+         */
+        post: operations["refreshSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/signin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in
+         * @description Exchanges the account's credentials for an access token and a rotating refresh token. When the `X-Client-Platform: web` header is sent, the session is recorded as a web browser device and requires an admin account.
+         */
+        post: operations["signIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/git": {
         parameters: {
             query?: never;
             header?: never;
@@ -307,10 +244,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List session models
-         * @description Lists models from the account's active API key providers and saved presets, including the harnesses that can run each choice. Pass the opaque id as profile_id when starting or updating a session. Selecting a discovered model saves its settings automatically. If discovery fails, cached models and saved presets remain available.
+         * List Git providers and connections
+         * @description Returns the Git provider catalog and all configured Git connections for the signed-in account.
          */
-        get: operations["listLLMProfiles"];
+        get: operations["listGitConnections"];
         put?: never;
         post?: never;
         delete?: never;
@@ -319,27 +256,224 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/llm-profiles/{profileId}": {
+    "/api/v1/connections/git/{provider}": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                /** @description LLM profile or discovered model choice ID. */
-                profileId: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
+        /**
+         * Connect or replace a Git provider token
+         * @description Validates a personal access token (and optional custom host) with the Git provider and saves the connection.
+         */
+        put: operations["upsertGitConnection"];
+        post?: never;
+        /**
+         * Disconnect a Git provider
+         * @description Removes a saved Git provider connection. Environment-managed connections cannot be removed via the API.
+         */
+        delete: operations["deleteGitConnection"];
+        options?: never;
+        head?: never;
+        /**
+         * Update a Git connection
+         * @description Updates settings for a connected Git provider, such as making it the default provider.
+         */
+        patch: operations["updateGitConnection"];
+        trace?: never;
+    };
+    "/api/v1/connections/llm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List LLM providers and connections
+         * @description Returns the supported LLM provider catalog (subscriptions and API key providers) and all configured LLM connections.
+         */
+        get: operations["listLLMConnections"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/llm/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
         /**
-         * Update LLM profile
-         * @description Stars or unstars a model choice for the signed-in account. A missing choice returns 404.
+         * Create an API-key LLM connection
+         * @description Validates an API key with the LLM provider and creates a new connection.
          */
-        patch: operations["updateLLMProfile"];
+        post: operations["createLLMConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/llm/{provider}/{connectionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace an API-key LLM connection
+         * @description Validates a replacement API key and updates the connection's key and optional label.
+         */
+        put: operations["updateLLMConnection"];
+        post?: never;
+        /**
+         * Delete an LLM connection
+         * @description Deletes a saved LLM connection owned by the signed-in account.
+         */
+        delete: operations["deleteLLMConnection"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/llm/{provider}/{connectionId}/signout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign out of an LLM subscription connection
+         * @description Revokes credentials for a subscription-backed LLM connection while keeping its registration for later reconnection.
+         */
+        post: operations["signOutLLMConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/llm/{provider}/auth-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start an LLM subscription sign-in session
+         * @description Starts an asynchronous OAuth or CLI-backed subscription sign-in flow for the provider (or reconnects an existing connection when connection_id is supplied). Poll the returned auth session until authorize_url is ready or status reaches a terminal state.
+         */
+        post: operations["startLLMAuthSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/llm/{provider}/auth-sessions/{sessionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Poll an LLM subscription sign-in session
+         * @description Returns the current state of an in-flight or recently completed subscription auth session.
+         */
+        get: operations["getLLMAuthSession"];
+        put?: never;
+        post?: never;
+        /**
+         * Cancel an LLM subscription sign-in session
+         * @description Cancels an in-flight subscription sign-in session.
+         */
+        delete: operations["cancelLLMAuthSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/llm/{provider}/auth-sessions/{sessionId}/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit a one-time authorization code
+         * @description Submits the authorization code pasted by the user for a CLI-backed subscription sign-in session.
+         */
+        post: operations["submitLLMAuthCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List connected devices and browsers
+         * @description Returns active paired mobile devices, web browsers, and API sessions for the signed-in account.
+         */
+        get: operations["listDevices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{deviceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Unpair a connected device
+         * @description Revokes the target device session and its refresh tokens immediately.
+         */
+        delete: operations["unpairDevice"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename a connected device
+         * @description Sets or clears (when empty) the custom label for a connected device session.
+         */
+        patch: operations["renameDevice"];
         trace?: never;
     };
     "/api/v1/git/sources": {
@@ -382,6 +516,246 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/harnesses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List coding harnesses and version statuses
+         * @description Returns the account's default harness and version/update status for every supported harness.
+         */
+        get: operations["listHarnesses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/harnesses/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update harness settings
+         * @description Enables or disables automatic updates for a coding harness.
+         */
+        patch: operations["updateHarnessSettings"];
+        trace?: never;
+    };
+    "/api/v1/harnesses/{kind}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revert harness to previous version
+         * @description Switches the harness back to its previously installed version.
+         */
+        post: operations["revertHarnessVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/harnesses/{kind}/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a harness version update
+         * @description Starts an asynchronous update for the harness and returns its current status.
+         */
+        post: operations["triggerHarnessUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/llm-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List session models
+         * @description Lists models from the account's active API key providers and saved presets, including the harnesses that can run each choice. Pass the opaque id as profile_id when starting or updating a session. Selecting a discovered model saves its settings automatically. If discovery fails, cached models and saved presets remain available.
+         */
+        get: operations["listLLMProfiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/llm-profiles/{profileId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update LLM profile
+         * @description Stars or unstars a model choice for the signed-in account. A missing choice returns 404.
+         */
+        patch: operations["updateLLMProfile"];
+        trace?: never;
+    };
+    "/api/v1/monitoring/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get monitoring series
+         * @description Returns aligned time-series columns for the selected window. Pass after (Unix ms) to fetch only new points incrementally, and max_points to downsample large windows for bandwidth- and battery-constrained mobile clients.
+         */
+        get: operations["getMonitoringSeries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get monitoring summary
+         * @description Returns the latest collected host and sandbox metrics along with server status and available time ranges. Supports conditional requests via weak ETag / If-None-Match to avoid transferring unchanged payloads.
+         */
+        get: operations["getMonitoringSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete onboarding
+         * @description Creates the single account of the installation during initial setup. Fails with 409 already_initialized once the installation is initialized. Restrict network access to the server until onboarding completes.
+         */
+        post: operations["completeOnboarding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish onboarding
+         * @description Marks onboarding completed and returns the updated onboarding state. Repeating this call is idempotent.
+         */
+        post: operations["finishOnboarding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get full onboarding state
+         * @description Returns the full onboarding progress, step states, and available Git and LLM provider catalogs for completing initial setup.
+         */
+        get: operations["getOnboardingState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get onboarding status
+         * @description Reports whether the installation already has its account. Clients send the user to onboarding while initialized is false.
+         */
+        get: operations["onboardingStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects": {
         parameters: {
             query?: never;
@@ -410,10 +784,7 @@ export interface paths {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                /** @description 12-character project ID. */
-                projectId: components["parameters"]["ProjectId"];
-            };
+            path?: never;
             cookie?: never;
         };
         /**
@@ -485,10 +856,7 @@ export interface paths {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
+            path?: never;
             cookie?: never;
         };
         /**
@@ -512,129 +880,11 @@ export interface paths {
         patch: operations["updateSession"];
         trace?: never;
     };
-    "/api/v1/sessions/{sessionId}/start": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Start or restart session
-         * @description Starts the session's sandbox and harness. Fails with 409 session_busy when a start or turn is already in progress.
-         */
-        post: operations["startSession"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/sessions/{sessionId}/events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        /**
-         * List session transcript events
-         * @description Returns persisted transcript events in ascending sequence order after an exclusive cursor. Follow live events, streaming text deltas, and status updates on the WebSocket at /api/v1/sessions/{sessionId}/stream.
-         */
-        get: operations["listSessionEvents"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/sessions/{sessionId}/messages": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Send message to session
-         * @description Records the user's message (with optional workspace file/folder references and uploaded image attachments) and starts an agent turn. Fails with 409 profile_required after the selected model is removed, 409 session_busy while a turn is running, 422 unsupported_capability when images are attached for a harness that does not advertise image input, or 503 session_not_ready while the session is not ready.
-         */
-        post: operations["sendSessionMessage"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/sessions/{sessionId}/commands": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        /**
-         * List session slash commands
-         * @description Returns the latest slash commands advertised by the session's ACP harness.
-         */
-        get: operations["listSessionCommands"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/sessions/{sessionId}/files": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        /**
-         * List session workspace files
-         * @description Lists tracked and non-ignored untracked files inside the session's sandbox workspace with Git status and recent-edit metadata for file pickers and context suggestions.
-         */
-        get: operations["listSessionFiles"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/sessions/{sessionId}/attachments": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
@@ -654,12 +904,7 @@ export interface paths {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-                /** @description 12-character attachment ID. */
-                attachmentId: string;
-            };
+            path?: never;
             cookie?: never;
         };
         /**
@@ -679,10 +924,7 @@ export interface paths {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
@@ -698,39 +940,11 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/sessions/{sessionId}/permissions/{itemId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-                /** @description Item ID of the pending permission request event. */
-                itemId: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Answer permission request
-         * @description Answers a pending tool permission request in the running turn. Fails with 409 permission_already_resolved when the request is no longer waiting.
-         */
-        post: operations["replySessionPermission"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/sessions/{sessionId}/changes": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
+            path?: never;
             cookie?: never;
         };
         /**
@@ -746,14 +960,151 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sessions/{sessionId}/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List session slash commands
+         * @description Returns the latest slash commands advertised by the session's ACP harness.
+         */
+        get: operations["listSessionCommands"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/editor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Launch session web editor
+         * @description Starts OpenVSCode Server inside the session's running sandbox and returns the URL to open its workspace.
+         */
+        post: operations["openSessionEditor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List session transcript events
+         * @description Returns persisted transcript events in ascending sequence order after an exclusive cursor. Follow live events, streaming text deltas, and status updates on the WebSocket at /api/v1/sessions/{sessionId}/stream.
+         */
+        get: operations["listSessionEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List session workspace files
+         * @description Lists tracked and non-ignored untracked files inside the session's sandbox workspace with Git status and recent-edit metadata for file pickers and context suggestions.
+         */
+        get: operations["listSessionFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send message to session
+         * @description Records the user's message (with optional workspace file/folder references and uploaded image attachments) and starts an agent turn. Fails with 409 profile_required after the selected model is removed, 409 session_busy while a turn is running, 422 unsupported_capability when images are attached for a harness that does not advertise image input, or 503 session_not_ready while the session is not ready.
+         */
+        post: operations["sendSessionMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get session sandbox metrics
+         * @description Returns recent CPU and memory usage for the session's sandbox container as aligned time-series columns. Pass after (Unix ms) to fetch points incrementally.
+         */
+        get: operations["getSessionMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/permissions/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer permission request
+         * @description Answers a pending tool permission request in the running turn. Fails with 409 permission_already_resolved when the request is no longer waiting.
+         */
+        post: operations["replySessionPermission"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions/{sessionId}/pull-request": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
+            path?: never;
             cookie?: never;
         };
         /**
@@ -777,10 +1128,7 @@ export interface paths {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
@@ -800,10 +1148,7 @@ export interface paths {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
@@ -823,10 +1168,7 @@ export interface paths {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
@@ -842,21 +1184,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/sessions/{sessionId}/metrics": {
+    "/api/v1/sessions/{sessionId}/start": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start or restart session
+         * @description Starts the session's sandbox and harness. Fails with 409 session_busy when a start or turn is already in progress.
+         */
+        post: operations["startSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         /**
-         * Get session sandbox metrics
-         * @description Returns recent CPU and memory usage for the session's sandbox container as aligned time-series columns. Pass after (Unix ms) to fetch points incrementally.
+         * List system events
+         * @description Returns retained system events in ascending sequence, after an exclusive cursor. Pass the stream_id of a previous page with after; if the server restarted, the stream_id changed and the request fails with 409 stream_reset, so start again without a cursor. Follow live events on the system WebSocket at /api/v1/system/stream.
          */
-        get: operations["getSessionMetrics"];
+        get: operations["getSystemEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get system status
+         * @description Reports readiness, version and uptime. Clients call it to check that the server is reachable before they sign in.
+         */
+        get: operations["getSystemStatus"];
         put?: never;
         post?: never;
         delete?: never;
@@ -893,10 +1272,7 @@ export interface paths {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                /** @description 12-character task ID. */
-                taskId: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
@@ -912,7 +1288,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/monitoring/summary": {
+    "/healthz": {
         parameters: {
             query?: never;
             header?: never;
@@ -920,10 +1296,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get monitoring summary
-         * @description Returns the latest collected host and sandbox metrics along with server status and available time ranges. Supports conditional requests via weak ETag / If-None-Match to avoid transferring unchanged payloads.
+         * Check liveness
+         * @description Liveness probe. Returns 200 while the HTTP server accepts connections, even during initialization.
          */
-        get: operations["getMonitoringSummary"];
+        get: operations["getHealth"];
         put?: never;
         post?: never;
         delete?: never;
@@ -932,7 +1308,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/monitoring/series": {
+    "/readyz": {
         parameters: {
             query?: never;
             header?: never;
@@ -940,496 +1316,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get monitoring series
-         * @description Returns aligned time-series columns for the selected window. Pass after (Unix ms) to fetch only new points incrementally, and max_points to downsample large windows for bandwidth- and battery-constrained mobile clients.
+         * Check readiness
+         * @description Returns 200 once initialization has completed and 503 during initialization or shutdown. Use it for load balancer and orchestrator health checks.
          */
-        get: operations["getMonitoringSeries"];
+        get: operations["getReadiness"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/onboarding/state": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get full onboarding state
-         * @description Returns the full onboarding progress, step states, and available Git and LLM provider catalogs for completing initial setup.
-         */
-        get: operations["getOnboardingState"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/onboarding/complete": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Finish onboarding
-         * @description Marks onboarding completed and returns the updated onboarding state. Repeating this call is idempotent.
-         */
-        post: operations["finishOnboarding"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/recovery/verify": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Verify server recovery token
-         * @description Verifies MOBIUS_SERVER_SECRET_TOKEN over HTTPS or localhost and issues a single-use recovery token valid for five minutes.
-         */
-        post: operations["verifyRecoveryToken"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/recovery/reset": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Reset password with recovery token
-         * @description Consumes a verified recovery token over HTTPS or localhost, updates the account password, and revokes all existing sessions.
-         */
-        post: operations["resetPassword"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/pairing-code": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Issue or rotate mobile pairing code
-         * @description Returns the active short-lived pairing code for the signed-in session or rotates it when rotate is true. Clients render pair_uri as a QR code.
-         */
-        post: operations["issuePairingCode"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/devices": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List connected devices and browsers
-         * @description Returns active paired mobile devices, web browsers, and API sessions for the signed-in account.
-         */
-        get: operations["listDevices"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/devices/{deviceId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description UUID of the connected device session. */
-                deviceId: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Unpair a connected device
-         * @description Revokes the target device session and its refresh tokens immediately.
-         */
-        delete: operations["unpairDevice"];
-        options?: never;
-        head?: never;
-        /**
-         * Rename a connected device
-         * @description Sets or clears (when empty) the custom label for a connected device session.
-         */
-        patch: operations["renameDevice"];
-        trace?: never;
-    };
-    "/api/v1/connections/git": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Git providers and connections
-         * @description Returns the Git provider catalog and all configured Git connections for the signed-in account.
-         */
-        get: operations["listGitConnections"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/connections/git/{provider}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Git provider slug (such as github, gitlab, gitea). */
-                provider: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Connect or replace a Git provider token
-         * @description Validates a personal access token (and optional custom host) with the Git provider and saves the connection.
-         */
-        put: operations["upsertGitConnection"];
-        post?: never;
-        /**
-         * Disconnect a Git provider
-         * @description Removes a saved Git provider connection. Environment-managed connections cannot be removed via the API.
-         */
-        delete: operations["deleteGitConnection"];
-        options?: never;
-        head?: never;
-        /**
-         * Update a Git connection
-         * @description Updates settings for a connected Git provider, such as making it the default provider.
-         */
-        patch: operations["updateGitConnection"];
-        trace?: never;
-    };
-    "/api/v1/connections/llm": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List LLM providers and connections
-         * @description Returns the supported LLM provider catalog (subscriptions and API key providers) and all configured LLM connections.
-         */
-        get: operations["listLLMConnections"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/connections/llm/{provider}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description LLM provider slug (such as openai, anthropic, gemini, openrouter, chatgpt, claude, antigravity). */
-                provider: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Create an API-key LLM connection
-         * @description Validates an API key with the LLM provider and creates a new connection.
-         */
-        post: operations["createLLMConnection"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/connections/llm/{provider}/{connectionId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description LLM provider slug. */
-                provider: string;
-                /** @description Connection identifier. */
-                connectionId: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Replace an API-key LLM connection
-         * @description Validates a replacement API key and updates the connection's key and optional label.
-         */
-        put: operations["updateLLMConnection"];
-        post?: never;
-        /**
-         * Delete an LLM connection
-         * @description Deletes a saved LLM connection owned by the signed-in account.
-         */
-        delete: operations["deleteLLMConnection"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/connections/llm/{provider}/{connectionId}/signout": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description LLM subscription provider slug. */
-                provider: string;
-                /** @description Connection identifier. */
-                connectionId: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Sign out of an LLM subscription connection
-         * @description Revokes credentials for a subscription-backed LLM connection while keeping its registration for later reconnection.
-         */
-        post: operations["signOutLLMConnection"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/connections/llm/{provider}/auth-sessions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description LLM subscription provider slug (chatgpt, claude, antigravity). */
-                provider: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Start an LLM subscription sign-in session
-         * @description Starts an asynchronous OAuth or CLI-backed subscription sign-in flow for the provider (or reconnects an existing connection when connection_id is supplied). Poll the returned auth session until authorize_url is ready or status reaches a terminal state.
-         */
-        post: operations["startLLMAuthSession"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/connections/llm/{provider}/auth-sessions/{sessionId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description LLM subscription provider slug. */
-                provider: string;
-                /** @description Auth session identifier. */
-                sessionId: string;
-            };
-            cookie?: never;
-        };
-        /**
-         * Poll an LLM subscription sign-in session
-         * @description Returns the current state of an in-flight or recently completed subscription auth session.
-         */
-        get: operations["getLLMAuthSession"];
-        put?: never;
-        post?: never;
-        /**
-         * Cancel an LLM subscription sign-in session
-         * @description Cancels an in-flight subscription sign-in session.
-         */
-        delete: operations["cancelLLMAuthSession"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/connections/llm/{provider}/auth-sessions/{sessionId}/code": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description LLM subscription provider slug. */
-                provider: string;
-                /** @description Auth session identifier. */
-                sessionId: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Submit a one-time authorization code
-         * @description Submits the authorization code pasted by the user for a CLI-backed subscription sign-in session.
-         */
-        post: operations["submitLLMAuthCode"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/harnesses": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List coding harnesses and version statuses
-         * @description Returns the account's default harness and version/update status for every supported harness.
-         */
-        get: operations["listHarnesses"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/harnesses/{kind}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Harness identifier. */
-                kind: components["schemas"]["SessionHarness"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /**
-         * Update harness settings
-         * @description Enables or disables automatic updates for a coding harness.
-         */
-        patch: operations["updateHarnessSettings"];
-        trace?: never;
-    };
-    "/api/v1/harnesses/{kind}/update": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Harness identifier. */
-                kind: components["schemas"]["SessionHarness"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Start a harness version update
-         * @description Starts an asynchronous update for the harness and returns its current status.
-         */
-        post: operations["triggerHarnessUpdate"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/harnesses/{kind}/revert": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Harness identifier. */
-                kind: components["schemas"]["SessionHarness"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Revert harness to previous version
-         * @description Switches the harness back to its previously installed version.
-         */
-        post: operations["revertHarnessVersion"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/sessions/{sessionId}/editor": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Launch session web editor
-         * @description Starts OpenVSCode Server inside the session's running sandbox and returns the URL to open its workspace.
-         */
-        post: operations["openSessionEditor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1440,225 +1332,241 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        Health: {
-            /** @enum {string} */
-            status: "ok";
-        };
-        SystemStatus: {
-            /**
-             * @description ok when ready, unavailable during initialization or shutdown.
-             * @enum {string}
-             */
-            status: "ok" | "unavailable";
-            ready: boolean;
-            version: string;
-            /**
-             * Format: date-time
-             * @description UTC RFC 3339 process start time.
-             */
-            started_at: string;
-            /** Format: int64 */
-            uptime_seconds: number;
-        };
-        Problem: {
-            type: string;
-            title: string;
-            status: number;
-            fields?: {
-                [key: string]: string;
-            };
-            code: string;
-        };
-        EventPage: {
-            stream_id: string;
-            /**
-             * Format: int64
-             * @description Zero when the journal is empty.
-             */
-            oldest_sequence: number;
-            /**
-             * Format: int64
-             * @description Zero when the journal is empty.
-             */
-            latest_sequence: number;
-            events: components["schemas"]["SystemEvent"][];
-            has_more: boolean;
-        };
-        /** @description Skip unknown types and versions. SystemStartedEvent describes system.started version 1. */
-        SystemEvent: {
-            id: string;
-            stream_id: string;
-            /** Format: int64 */
-            sequence: number;
-            type: string;
-            version: number;
-            /** Format: date-time */
-            timestamp: string;
-            payload: {
-                [key: string]: unknown;
-            };
-        };
-        /**
-         * @example {
-         *       "id": "5fbd9172-bf5f-4fc5-a424-ac74a2993ea3",
-         *       "stream_id": "f6048800-520f-4a52-9be8-108910784f58",
-         *       "sequence": 1,
-         *       "type": "system.started",
-         *       "version": 1,
-         *       "timestamp": "2026-11-28T08:00:00Z",
-         *       "payload": {
-         *         "version": "dev"
-         *       }
-         *     }
-         */
-        SystemStartedEvent: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            stream_id: string;
-            sequence: number;
-            /** @enum {string} */
-            type: "system.started";
-            /** @enum {integer} */
-            version: 1;
-            /** Format: date-time */
-            timestamp: string;
-            payload: {
-                version: string;
-            };
-        };
-        InstanceStatus: {
-            initialized: boolean;
-        };
-        SetupInput: {
-            name: string;
-            /** Format: email */
-            email: string;
-            password: string;
-            password_confirmation: string;
-        };
-        LoginInput: {
-            /** Format: email */
-            email: string;
-            password: string;
-        };
-        PairInput: {
-            code: string;
-        };
-        RefreshInput: {
-            refresh_token: string;
-        };
-        TokenPair: {
-            access_token: string;
-            refresh_token: string;
-            /** @description Lifetime of access_token in seconds. */
-            expires_in: number;
-        };
         Account: {
-            /** Format: uuid */
-            id: string;
-            name: string;
             /** Format: email */
             email: string;
-            /** @enum {string} */
-            role: "admin" | "user";
-            is_active: boolean;
-            /** @description Optional Git commit author name override; empty means the account name is used. */
-            git_author_name?: string;
             /** @description Optional Git commit author email override; empty means the account email is used. */
             git_author_email?: string;
-        };
-        UpdateAccountInput: {
-            name?: string;
-            /** Format: email */
-            email?: string;
-            password?: string;
-            /** @description Optional Git commit author name override. Pass an empty string to revert to the account name. */
+            /** @description Optional Git commit author name override; empty means the account name is used. */
             git_author_name?: string;
-            /** @description Optional Git commit author email override. Pass an empty string to revert to the account email. */
-            git_author_email?: string;
+            /** Format: uuid */
+            id: string;
+            is_active: boolean;
+            name: string;
+            /** @enum {string} */
+            role: "admin" | "user";
         };
         AccountPreferences: {
+            /** @description Connected default Git provider ID (such as github, gitlab or gitea), or null when none is connected. */
+            default_git_provider: string | null;
             default_harness: components["schemas"]["SessionHarness"];
             /** @description Account's default LLM profile ID, or null when none is selected. */
             default_profile_id: string | null;
-            /** @description Connected default Git provider ID (such as github, gitlab or gitea), or null when none is connected. */
-            default_git_provider: string | null;
             task_mode: components["schemas"]["TaskMode"];
         };
-        UpdateAccountPreferencesInput: {
-            default_harness?: components["schemas"]["SessionHarness"];
-            default_profile_id?: string;
-            default_git_provider?: string;
-            task_mode?: components["schemas"]["TaskMode"];
-        };
         AgentCredential: {
-            id: string;
-            provider: string;
             /**
              * @description cli credentials are held by the provider's own command-line tool, such as a Claude or Antigravity subscription, and are connected in the dashboard.
              * @enum {string}
              */
             auth_type: "api_key" | "oauth" | "cli";
+            id: string;
+            provider: string;
         };
         AgentCredentialList: {
             credentials: components["schemas"]["AgentCredential"][];
         };
-        SaveAgentCredentialInput: {
-            /** @enum {string} */
-            provider: "openai" | "anthropic" | "gemini" | "openrouter";
-            /** Format: password */
-            api_key: string;
-        };
-        LLMProfile: {
+        AgentTask: {
+            /** Format: date-time */
+            created_at: string;
+            detail: string;
+            harness: components["schemas"]["SessionHarness"];
             id: string;
+            project_name: string;
+            prompt: string;
+            session_id: string;
+            session_title: string;
+            /** @enum {string} */
+            status: "queued" | "running" | "approval" | "done" | "failed" | "cancelled";
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description One JPEG picture of the followed tab. */
+        BrowserImage: {
+            /**
+             * Format: byte
+             * @description Base64 JPEG.
+             */
+            data: string;
+            /** Format: int64 */
+            height: number;
+            tab: string;
+            /**
+             * Format: date-time
+             * @description When the browser drew the picture.
+             */
+            time: string;
+            /** Format: int64 */
+            width: number;
+        };
+        /** @description What the session's browser shows. The view follows the tab the agent most recently opened or navigated; active names it. */
+        BrowserState: {
+            /** @description ID of the tab the frames show; absent while no tab is open. */
+            active?: string;
+            running: boolean;
+            tabs: components["schemas"]["BrowserTab"][];
+        };
+        /** @description JSON frame sent over the /api/v1/sessions/{sessionId}/browser/stream WebSocket. The stream opens with the latest state and picture, then sends a state frame whenever the tabs change and an image frame each time the followed tab redraws. */
+        BrowserStreamFrame: {
+            /** @enum {string} */
+            frame: "state" | "image" | "ended";
+            image?: components["schemas"]["BrowserImage"];
+            /** @enum {string} */
+            reason?: "not_running" | "sandbox_stopped";
+            state?: components["schemas"]["BrowserState"];
+        };
+        /** @description JSON message a client sends over the browser stream. Without an Authorization header, the first message must be auth with an access token. Send mode to switch between thumbnail and full view. */
+        BrowserStreamMessage: {
+            mode?: components["schemas"]["BrowserViewMode"];
+            token?: string;
+            /** @enum {string} */
+            type: "auth" | "mode";
+        };
+        BrowserTab: {
+            id: string;
+            title: string;
+            url: string;
+        };
+        /** @enum {string} */
+        BrowserViewMode: "thumbnail" | "full";
+        CreateLLMConnectionInput: {
+            /** @example YOUR_API_KEY */
+            api_key: string;
+            /** @example Work key */
+            name?: string;
+        };
+        CreateProjectInput: {
+            /** @example main */
+            default_branch?: string;
+            /** @example Example project */
+            description?: string;
+            /**
+             * @description Defaults to the repository name from repository_url. Required without one.
+             * @example Hello World
+             */
+            name?: string;
+            /**
+             * @description Credential-free HTTPS Git remote, such as a clone_url from the repository search.
+             * @example https://github.com/octocat/Hello-World
+             */
+            repository_url?: string;
+            /** @description Name of a sandbox image from GET /api/v1/sandbox-images. Omit it, or send an empty string, for the Mobius base image. */
+            sandbox_image?: string;
+            /** @example Run npm install before the tests. */
+            setup_instructions?: string;
+        };
+        CreateSessionInput: {
+            approval?: components["schemas"]["SessionApproval"];
+            /** @description Optional harness; defaults to the account's default harness. It cannot change later. */
+            harness?: components["schemas"]["SessionHarness"];
+            /**
+             * @description Optional LLM profile ID; defaults to the account default or first profile the harness can run.
+             * @example my-model
+             */
+            profile_id?: string;
+            /** @example k3v9x1m7q2ab */
+            project_id: string;
+        };
+        Device: {
+            /** Format: int64 */
+            active_streams: number;
+            client_summary: string;
+            /** Format: date-time */
+            created_at: string;
+            current: boolean;
+            custom_name: boolean;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: uuid */
+            id: string;
+            ip_address: string;
+            kind: components["schemas"]["DeviceKind"];
+            last_action: string;
+            /** Format: date-time */
+            last_seen_at: string;
+            model?: string;
             name: string;
-            model: string;
-            provider: string;
-            connection_id: string;
-            /** @description Display name of the provider connection, when set. */
-            connection_name?: string;
-            thinking?: string;
-            starred: boolean;
-            is_default: boolean;
-            /** @description Harnesses that can run this profile. */
-            harnesses: components["schemas"]["SessionHarness"][];
+            raw_name: string;
+            /** Format: int64 */
+            request_count: number;
+            status: components["schemas"]["DeviceStatus"];
+            user_agent: string;
         };
-        LLMProfileList: {
-            profiles: components["schemas"]["LLMProfile"][];
+        /** @enum {string} */
+        DeviceKind: "mobile" | "web" | "api";
+        DeviceList: {
+            devices: components["schemas"]["Device"][];
         };
-        UpdateLLMProfileInput: {
-            starred: boolean;
+        /** @enum {string} */
+        DeviceStatus: "active" | "recent" | "idle";
+        EventPage: {
+            events: components["schemas"]["SystemEvent"][];
+            has_more: boolean;
+            /**
+             * Format: int64
+             * @description Zero when the journal is empty.
+             */
+            latest_sequence: number;
+            /**
+             * Format: int64
+             * @description Zero when the journal is empty.
+             */
+            oldest_sequence: number;
+            stream_id: string;
         };
-        GitSource: {
-            /** @description Provider ID used in repository search paths, such as github, gitlab or gitea. */
-            provider: string;
-            /** @description Display name, such as GitHub, GitLab or Gitea. */
-            name: string;
-            /** @description Git host served by this provider, including any configured self-hosted hostname. */
+        GitConnection: {
+            default: boolean;
+            environment_variable?: string;
+            /** Format: date-time */
+            expires_at?: string;
             host?: string;
-            /** @description Whether the account has a usable token for this provider. */
-            connected: boolean;
-            /** @description Whether this connected provider is the account's default Git source. */
-            default?: boolean;
-            /** @description Account the token belongs to, when connected. */
             login?: string;
+            managed: boolean;
+            name: string;
+            problem?: string;
+            provider: string;
+            scopes?: string[];
+            status: components["schemas"]["GitConnectionStatus"];
+            status_label?: string;
+            token_hint?: string;
+            /** Format: date-time */
+            updated_at: string;
+            warning: boolean;
         };
-        GitSourceList: {
-            sources: components["schemas"]["GitSource"][];
+        GitConnectionList: {
+            connections: components["schemas"]["GitConnection"][];
+            providers: components["schemas"]["GitProviderCatalogItem"][];
+        };
+        /** @enum {string} */
+        GitConnectionStatus: "connected" | "expiring_soon" | "expired" | "invalid" | "unverified" | "managed";
+        GitProviderCatalogItem: {
+            available: boolean;
+            connected: boolean;
+            default_host?: string;
+            host_placeholder?: string;
+            id: string;
+            login?: string;
+            managed?: boolean;
+            name: string;
+            status?: string;
+            supports_custom_host: boolean;
+            token_label: string;
+            token_placeholder?: string;
+            token_url?: string;
+            warning?: boolean;
         };
         GitRepository: {
-            /** @description Provider path, such as owner/name. */
-            full_name: string;
-            owner: string;
-            name: string;
-            description: string;
+            archived: boolean;
             /** @description Credential-free HTTPS remote to pass as repository_url. */
             clone_url: string;
             default_branch: string;
-            private: boolean;
-            archived: boolean;
+            description: string;
             fork: boolean;
+            /** @description Provider path, such as owner/name. */
+            full_name: string;
+            name: string;
+            owner: string;
+            private: boolean;
             /**
              * Format: date-time
              * @description When the repository was last pushed to; null when the provider does not say.
@@ -1668,474 +1576,175 @@ export interface components {
         GitRepositoryList: {
             repositories: components["schemas"]["GitRepository"][];
         };
-        Project: {
-            /** @description 12-character project ID. */
+        GitSource: {
+            /** @description Whether the account has a usable token for this provider. */
+            connected: boolean;
+            /** @description Whether this connected provider is the account's default Git source. */
+            default?: boolean;
+            /** @description Git host served by this provider, including any configured self-hosted hostname. */
+            host?: string;
+            /** @description Account the token belongs to, when connected. */
+            login?: string;
+            /** @description Display name, such as GitHub, GitLab or Gitea. */
+            name: string;
+            /** @description Provider ID used in repository search paths, such as github, gitlab or gitea. */
+            provider: string;
+        };
+        GitSourceList: {
+            sources: components["schemas"]["GitSource"][];
+        };
+        HarnessList: {
+            default_harness: components["schemas"]["SessionHarness"];
+            harnesses: components["schemas"]["HarnessStatus"][];
+        };
+        HarnessStatus: {
+            auto_update: boolean;
+            bundled: boolean;
+            can_revert: boolean;
+            /** Format: date-time */
+            checked_at?: string;
+            error?: string;
+            id: components["schemas"]["SessionHarness"];
+            latest?: string;
+            name: string;
+            newer: boolean;
+            previous?: string;
+            rejected?: string;
+            updating: boolean;
+            version: string;
+        };
+        Health: {
+            /** @enum {string} */
+            status: "ok";
+        };
+        InstanceStatus: {
+            initialized: boolean;
+        };
+        LLMAuthSession: {
+            authorize_url?: string;
+            code_submitted: boolean;
+            connection_id: string;
+            error_code?: string;
+            error_message?: string;
+            /** Format: date-time */
+            expires_at: string;
             id: string;
+            provider: string;
+            /** Format: int64 */
+            revision: number;
+            status: components["schemas"]["LLMAuthSessionStatus"];
+            wants_code: boolean;
+        };
+        /** @enum {string} */
+        LLMAuthSessionStatus: "pending" | "awaiting_code" | "completing" | "succeeded" | "failed" | "cancelled";
+        LLMConnection: {
+            /** @enum {string} */
+            auth_type: "api_key" | "oauth" | "cli";
+            disabled: boolean;
+            environment_managed: boolean;
+            id: string;
+            local_only: boolean;
+            /** @enum {string} */
+            method: "subscription" | "api_key";
             name: string;
-            description: string;
-            /** @description HTTPS Git remote that sessions clone; empty for a project without a repository. */
-            repository_url: string;
-            /** @description Branch sessions start from; empty for the repository's default branch. */
-            default_branch: string;
-            /** @description Instructions the agent follows to set up the workspace. */
-            setup_instructions: string;
-            /** @description Name of the sandbox image the project's sessions run, from GET /api/v1/sandbox-images; empty for the Mobius base image. */
-            sandbox_image: string;
-            /** @description True when the project is pinned to the top of project lists. */
+            needs_sign_in: boolean;
+            provider: string;
+            provider_name: string;
+            sign_in_label?: string;
+            status: string;
+            warning: boolean;
+        };
+        LLMConnectionList: {
+            connections: components["schemas"]["LLMConnection"][];
+            providers: components["schemas"]["LLMProviderCatalogItem"][];
+        };
+        LLMProfile: {
+            connection_id: string;
+            /** @description Display name of the provider connection, when set. */
+            connection_name?: string;
+            /** @description Harnesses that can run this profile. */
+            harnesses: components["schemas"]["SessionHarness"][];
+            id: string;
+            is_default: boolean;
+            model: string;
+            name: string;
+            provider: string;
             starred: boolean;
-            /** @description Number of sessions in the project. */
-            session_count: number;
-            /**
-             * Format: date-time
-             * @description When any of the project's sessions last changed; null when it has none.
-             */
-            last_activity_at: string | null;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            updated_at: string;
+            thinking?: string;
         };
-        ProjectList: {
-            projects: components["schemas"]["Project"][];
-            /** @description Cursor for the next page; null on the last page. */
-            next_cursor: string | null;
+        LLMProfileList: {
+            profiles: components["schemas"]["LLMProfile"][];
         };
-        CreateProjectInput: {
-            /** @description Defaults to the repository name from repository_url. Required without one. */
-            name?: string;
-            description?: string;
-            /** @description Credential-free HTTPS Git remote, such as a clone_url from the repository search. */
-            repository_url?: string;
-            default_branch?: string;
-            setup_instructions?: string;
-            /** @description Name of a sandbox image from GET /api/v1/sandbox-images. Omit it, or send an empty string, for the Mobius base image. */
-            sandbox_image?: string;
-        };
-        UpdateProjectInput: {
-            name?: string;
-            description?: string;
-            repository_url?: string;
-            default_branch?: string;
-            setup_instructions?: string;
-            /** @description Name of a sandbox image from GET /api/v1/sandbox-images, or an empty string for the Mobius base image. */
-            sandbox_image?: string;
-            /** @description Stars or unstars the project. */
-            starred?: boolean;
-        };
-        SandboxImage: {
-            /** @description Name a project sets as sandbox_image. */
-            name: string;
-            /** @description Docker image reference the server runs for this name. */
-            reference: string;
-            /** @description True when the image is on the server's Docker host and built from the Mobius base image. */
+        LLMProviderCatalogItem: {
             available: boolean;
-        };
-        SandboxImageList: {
-            /** @description Configured sandbox images, ordered by name. */
-            images: components["schemas"]["SandboxImage"][];
-        };
-        /**
-         * @description Authoritative session lifecycle state: starting while provisioning, working while an agent turn runs, live when the harness is warm and ready, idle when ready with a stopped container, failed when the last start failed.
-         * @enum {string}
-         */
-        SessionLifecycle: "starting" | "working" | "live" | "idle" | "failed";
-        /**
-         * @description auto runs allowed tools without asking; ask requests user confirmation before shell commands and edits.
-         * @enum {string}
-         */
-        SessionApproval: "auto" | "ask";
-        /**
-         * @description Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key and Claude subscription profiles without a temperature or output limit, and supports both auto and ask approval policies. antigravity runs only on Antigravity subscription profiles, and on Gemini API key profiles for the models Antigravity offers, without a temperature or output limit, and supports both approval policies.
-         * @enum {string}
-         */
-        SessionHarness: "opencode" | "codex" | "claude" | "antigravity";
-        Session: {
-            /** @description 12-character session ID. */
+            connected: boolean;
             id: string;
-            project_id: string;
-            /** @description Name of the project this session belongs to, when available. */
-            project_name?: string;
-            /** @description Session title; empty until the session is named. */
-            title: string;
-            lifecycle: components["schemas"]["SessionLifecycle"];
-            /** @description True while the session's web browser runs. Watch it live on the WebSocket at /api/v1/sessions/{sessionId}/browser/stream; a transient browser_changed event reports each change. */
-            browser_running: boolean;
-            /** @description True when the session is pinned under its project. */
-            starred: boolean;
-            /** @description Git branch name dedicated to this session. */
-            branch: string;
-            harness: components["schemas"]["SessionHarness"];
-            /** @description Harness build that last started, such as "OpenCode 2.4.5"; empty if none has. */
-            harness_version: string;
-            /** @description Selected model ID, or null after removal. Choose another model before sending a message. */
-            profile_id: string | null;
-            approval: components["schemas"]["SessionApproval"];
-            /** @description Why the latest start failed; empty otherwise. */
-            last_error: string;
-            /** @description Pull request opened from the session's branch, if any. */
-            pull_request: components["schemas"]["SessionPullRequest"] | null;
-            prompt_capabilities?: components["schemas"]["SessionPromptCapabilities"];
-            /**
-             * Format: date-time
-             * @description When the harness last started; null if it never has.
-             */
-            started_at: string | null;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            updated_at: string;
-        };
-        SessionLifecycleCounts: {
-            all: number;
-            running: number;
-            starting: number;
-            idle: number;
-            failed: number;
-        };
-        SessionList: {
-            sessions: components["schemas"]["Session"][];
-            /** @description Cursor for the next page; null on the last page. */
-            next_cursor: string | null;
-            /** @description Total number of sessions matching the current query and filter. */
-            total?: number;
-            /** @description Per-lifecycle session counts matching project_id and query before applying filter. */
-            counts?: components["schemas"]["SessionLifecycleCounts"];
-        };
-        CreateSessionInput: {
-            project_id: string;
-            /** @description Optional LLM profile ID; defaults to the account default or first profile the harness can run. */
-            profile_id?: string;
-            approval?: components["schemas"]["SessionApproval"];
-            /** @description Optional harness; defaults to the account's default harness. It cannot change later. */
-            harness?: components["schemas"]["SessionHarness"];
-        };
-        UpdateSessionInput: {
-            title?: string;
-            starred?: boolean;
-            profile_id?: string;
-            approval?: components["schemas"]["SessionApproval"];
-        };
-        SessionPromptCapabilities: {
-            image: boolean;
-            audio: boolean;
-            embedded_context: boolean;
-        };
-        SessionCommand: {
-            /** @description Command name without leading slash, such as compact or review. */
-            name: string;
-            description?: string;
-            /** @description Optional argument hint advertised by the ACP harness. */
-            input_hint?: string;
-        };
-        SessionCommandList: {
-            commands: components["schemas"]["SessionCommand"][];
-        };
-        SessionWorkspaceFile: {
-            path: string;
-            /** Format: int64 */
-            size?: number;
+            key_url?: string;
+            local_only: boolean;
             /** @enum {string} */
-            git_status?: "modified" | "added" | "untracked" | "renamed" | "deleted";
-            /** Format: date-time */
-            modified_at?: string;
-            /** @description 1-based recency rank from recent commits when present. */
-            recent_rank?: number;
-        };
-        SessionFileList: {
-            files: components["schemas"]["SessionWorkspaceFile"][];
-            truncated: boolean;
-        };
-        SessionFileReference: {
-            path: string;
-            /** @enum {string} */
-            kind: "file" | "directory";
-        };
-        SessionAttachment: {
-            id: string;
-            mime_type: string;
+            method: "subscription" | "api_key";
             name: string;
-            /** Format: int64 */
-            size: number;
-            width: number;
-            height: number;
-            url: string;
-            /** Format: date-time */
-            created_at?: string;
-        };
-        SessionPullRequest: {
-            number: number;
-            url: string;
-            /** @description Provider state, such as open, closed, merged or draft. */
-            state: string;
-            title: string;
-            /** @description Target base branch of the pull request. */
-            base?: string;
-            /**
-             * Format: date-time
-             * @description When pull request metadata was last synced from the provider.
-             */
-            synced_at?: string | null;
-        };
-        SessionProfileRef: {
-            id: string;
-            name?: string;
-            model?: string;
-        };
-        SessionPermissionOption: {
-            id: string;
-            name: string;
-            /** @description ACP permission option kind, such as allow_once, allow_always, reject_once, reject_always. */
-            kind: string;
-            allows: boolean;
-        };
-        SessionPermission: {
-            options: components["schemas"]["SessionPermissionOption"][];
-            selected?: string;
-            cancelled?: boolean;
-        };
-        SessionToolContent: {
-            /** @enum {string} */
-            type: "text" | "diff" | "terminal";
-            text?: string;
-            truncated?: boolean;
-            path?: string;
-            old_text?: string;
-            new_text?: string;
-        };
-        SessionToolCall: {
-            title?: string;
-            kind?: string;
+            sign_in_label?: string;
             status?: string;
-            locations?: string[];
-            content?: components["schemas"]["SessionToolContent"][];
+            subscription: boolean;
+            unavailable_reason?: string;
+            warning?: boolean;
         };
-        SessionPlanEntry: {
-            content: string;
-            status?: string;
-            priority?: string;
-        };
-        /** @description Whether the session's browser runs, on a transient browser_changed event. */
-        SessionBrowserStatus: {
-            running: boolean;
-        };
-        SessionEvent: {
+        LoginInput: {
             /**
-             * Format: int64
-             * @description Monotonically increasing sequence number for persisted events; 0 for ephemeral deltas and transients.
+             * Format: email
+             * @example ada@example.com
              */
-            seq: number;
-            /** @description Event type such as user_message, agent_message, agent_thought, tool_call, plan, turn_started, turn_ended, error, profile_changed, approval_changed, permission_requested, permission_resolved, title_changed, commands_updated, browser_changed. */
-            type: string;
-            item_id?: string;
-            text?: string;
-            truncated?: boolean;
-            delta?: boolean;
-            transient?: boolean;
-            tool?: components["schemas"]["SessionToolCall"];
-            plan?: components["schemas"]["SessionPlanEntry"][];
-            references?: components["schemas"]["SessionFileReference"][];
-            images?: components["schemas"]["SessionAttachment"][];
-            commands?: components["schemas"]["SessionCommand"][];
-            profile?: components["schemas"]["SessionProfileRef"];
-            permission?: components["schemas"]["SessionPermission"];
-            browser?: components["schemas"]["SessionBrowserStatus"];
-            stop_reason?: string;
-            /** Format: date-time */
-            time: string;
+            email: string;
+            /** @example correct horse battery */
+            password: string;
         };
-        SessionEventPage: {
-            events: components["schemas"]["SessionEvent"][];
-            /** Format: int64 */
-            latest_seq: number;
-            has_more: boolean;
-            lifecycle: components["schemas"]["SessionLifecycle"];
-        };
-        /** @description JSON frame sent over the /api/v1/sessions/{sessionId}/stream WebSocket. */
-        SessionStreamFrame: {
+        MonitoringEvent: {
             /** @enum {string} */
-            frame: "snapshot" | "event" | "delta" | "transient" | "status";
-            session?: components["schemas"]["Session"];
+            kind: "started" | "stopped";
+            session_id: string;
             /** Format: int64 */
-            latest_seq?: number;
-            event?: components["schemas"]["SessionEvent"];
+            timestamp_ms: number;
         };
-        BrowserTab: {
-            id: string;
-            url: string;
-            title: string;
-        };
-        /** @description What the session's browser shows. The view follows the tab the agent most recently opened or navigated; active names it. */
-        BrowserState: {
-            running: boolean;
-            tabs: components["schemas"]["BrowserTab"][];
-            /** @description ID of the tab the frames show; absent while no tab is open. */
-            active?: string;
-        };
-        /** @description One JPEG picture of the followed tab. */
-        BrowserImage: {
-            tab: string;
-            width: number;
-            height: number;
-            /**
-             * Format: date-time
-             * @description When the browser drew the picture.
-             */
-            time: string;
-            /**
-             * Format: byte
-             * @description Base64 JPEG.
-             */
-            data: string;
-        };
-        /** @description JSON frame sent over the /api/v1/sessions/{sessionId}/browser/stream WebSocket. The stream opens with the latest state and picture, then sends a state frame whenever the tabs change and an image frame each time the followed tab redraws. */
-        BrowserStreamFrame: {
-            /** @enum {string} */
-            frame: "state" | "image" | "ended";
-            state?: components["schemas"]["BrowserState"];
-            image?: components["schemas"]["BrowserImage"];
-            /** @enum {string} */
-            reason?: "not_running" | "sandbox_stopped";
-        };
-        /** @enum {string} */
-        BrowserViewMode: "thumbnail" | "full";
-        /** @description JSON message a client sends over the browser stream. Without an Authorization header, the first message must be auth with an access token. Send mode to switch between thumbnail and full view. */
-        BrowserStreamMessage: {
-            /** @enum {string} */
-            type: "auth" | "mode";
-            token?: string;
-            mode?: components["schemas"]["BrowserViewMode"];
-        };
-        SendMessageInput: {
-            text?: string;
-            references?: components["schemas"]["SessionFileReference"][];
-            attachment_ids?: string[];
-        };
-        ReplyPermissionInput: {
-            option_id: string;
-        };
-        SessionChangeLine: {
-            /** @enum {string} */
-            op: "context" | "add" | "remove";
-            old_line?: number | null;
-            new_line?: number | null;
-            text: string;
-            no_newline?: boolean;
-        };
-        SessionChangeHunk: {
-            header: string;
-            section?: string;
-            lines: components["schemas"]["SessionChangeLine"][];
-        };
-        SessionChangeFile: {
-            path: string;
-            old_path?: string;
-            name: string;
-            dir: string;
-            /** @enum {string} */
-            status: "added" | "modified" | "deleted" | "renamed" | "copied";
-            binary: boolean;
-            mode_change: string;
-            additions: number;
-            deletions: number;
-            truncated: boolean;
-            hidden_reason?: string;
-            fingerprint: string;
-            hunks?: components["schemas"]["SessionChangeHunk"][];
-        };
-        SessionChanges: {
-            base: string;
-            file_count: number;
-            additions: number;
-            deletions: number;
-            truncated: boolean;
-            files: components["schemas"]["SessionChangeFile"][];
-        };
-        SessionGitCommit: {
-            hash: string;
-            subject: string;
-            relative_time: string;
-            base: boolean;
-        };
-        SessionPullRequestView: {
-            branch: string;
-            base: string;
-            busy: boolean;
-            git_connected: boolean;
-            has_uncommitted: boolean;
-            pull_request: components["schemas"]["SessionPullRequest"] | null;
-            commits: components["schemas"]["SessionGitCommit"][];
-        };
-        SessionPRDraft: {
-            title: string;
-            body: string;
-            commit_message: string;
-            base: string;
-            branch: string;
-            files: number;
-            additions: number;
-            deletions: number;
-            has_uncommitted: boolean;
-            generated: boolean;
-            commits: components["schemas"]["SessionGitCommit"][];
-        };
-        SubmitPullRequestInput: {
-            title: string;
-            body?: string;
-            base?: string;
-            commit_message?: string;
-            draft?: boolean;
-        };
-        SessionPullRequestSync: {
-            pull_request: components["schemas"]["SessionPullRequest"] | null;
-        };
-        PushBranchInput: {
-            commit_message?: string;
-        };
-        SessionMetrics: {
+        MonitoringHost: {
+            /** Format: float */
+            cpu_percent: number;
             /** Format: int64 */
-            now_ms: number;
+            disk_total_bytes: number;
             /** Format: int64 */
-            span_ms: number;
+            disk_used_bytes: number;
+            /** Format: float */
+            load_1: number;
+            /** Format: float */
+            load_5: number;
+            /** Format: float */
+            load_15: number;
             /** Format: int64 */
-            poll_ms: number;
+            mem_cache_bytes: number;
             /** Format: int64 */
-            gap_ms: number;
-            timestamps: number[];
+            mem_total_bytes: number;
+            /** Format: int64 */
+            mem_used_bytes: number;
+            /** Format: float */
+            other_percent: number;
+            source: string;
+            /** Format: int64 */
+            swap_total_bytes: number;
+            /** Format: int64 */
+            swap_used_bytes: number;
+            /** Format: float */
+            system_percent: number;
+            /** Format: float */
+            user_percent: number;
+        };
+        MonitoringHostSeries: {
             cpu: components["schemas"]["MonitoringSeriesColumn"];
-            mem: components["schemas"]["MonitoringSeriesColumn"];
-            /** Format: int64 */
-            mem_limit_bytes: number;
-            cpu_limit: number;
-        };
-        TaskInput: {
-            session_id: string;
-            prompt: string;
-            request_id: string;
-        };
-        /** @enum {string} */
-        TaskMode: "auto" | "paused" | "one" | "two" | "four";
-        TaskBoard: {
-            mode: components["schemas"]["TaskMode"];
-            /** @description Parallelism ceiling for this account based on host size, sandbox limits and queue setting. */
-            capacity: number;
-            /** @description Why dispatch is waiting, or empty when capacity is available. */
-            hold: string;
-            tasks: components["schemas"]["AgentTask"][];
-        };
-        AgentTask: {
-            id: string;
-            session_id: string;
-            project_name: string;
-            session_title: string;
-            harness: components["schemas"]["SessionHarness"];
-            prompt: string;
-            /** @enum {string} */
-            status: "queued" | "running" | "approval" | "done" | "failed" | "cancelled";
-            detail: string;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            updated_at: string;
+            mem_cache: components["schemas"]["MonitoringSeriesColumn"];
+            mem_used: components["schemas"]["MonitoringSeriesColumn"];
+            other: components["schemas"]["MonitoringSeriesColumn"];
+            peak?: components["schemas"]["MonitoringSeriesColumn"];
+            system: components["schemas"]["MonitoringSeriesColumn"];
+            user: components["schemas"]["MonitoringSeriesColumn"];
         };
         /**
          * @default 15m
@@ -2143,125 +1752,107 @@ export interface components {
          */
         MonitoringRange: "15m" | "1h" | "6h" | "24h" | "7d";
         MonitoringRangeOption: {
-            name: components["schemas"]["MonitoringRange"];
             label: string;
-            /** Format: int64 */
-            span_ms: number;
+            live: boolean;
+            name: components["schemas"]["MonitoringRange"];
             /** Format: int64 */
             poll_ms: number;
-            live: boolean;
-        };
-        MonitoringHost: {
-            source: string;
-            cpu_percent: number;
-            user_percent: number;
-            system_percent: number;
-            other_percent: number;
-            load_1: number;
-            load_5: number;
-            load_15: number;
             /** Format: int64 */
-            mem_total_bytes: number;
-            /** Format: int64 */
-            mem_used_bytes: number;
-            /** Format: int64 */
-            mem_cache_bytes: number;
-            /** Format: int64 */
-            swap_total_bytes: number;
-            /** Format: int64 */
-            swap_used_bytes: number;
-            /** Format: int64 */
-            disk_total_bytes: number;
-            /** Format: int64 */
-            disk_used_bytes: number;
+            span_ms: number;
         };
         MonitoringSandbox: {
-            session_id: string;
-            project_id?: string;
-            name: string;
-            project_name?: string;
-            slot: number;
-            running: boolean;
-            status: string;
-            warm: boolean;
-            cpu_percent: number;
+            /** Format: float */
             cores: number;
+            /** Format: float */
             cpu_limit: number;
-            /** Format: int64 */
-            mem_used_bytes: number;
+            /** Format: float */
+            cpu_percent: number;
+            /** Format: float */
+            disk_read_bytes_per_sec: number;
+            /** Format: float */
+            disk_write_bytes_per_sec: number;
             /** Format: int64 */
             mem_limit_bytes: number;
             /** Format: int64 */
-            pids: number;
+            mem_used_bytes: number;
+            name: string;
+            /** Format: float */
+            net_rx_bytes_per_sec: number;
+            /** Format: float */
+            net_tx_bytes_per_sec: number;
             /** Format: int64 */
             pid_limit: number;
-            net_rx_bytes_per_sec: number;
-            net_tx_bytes_per_sec: number;
-            disk_read_bytes_per_sec: number;
-            disk_write_bytes_per_sec: number;
-        };
-        MonitoringSummary: {
-            server: components["schemas"]["SystemStatus"];
-            available: boolean;
-            sampled: boolean;
-            /** Format: date-time */
-            sampled_at?: string;
-            docker_error: boolean;
-            host?: components["schemas"]["MonitoringHost"];
-            running_sandboxes: number;
-            total_sandboxes: number;
-            sandbox_cores_used: number;
             /** Format: int64 */
-            sandbox_mem_used_bytes: number;
-            sandboxes: components["schemas"]["MonitoringSandbox"][];
-            ranges: components["schemas"]["MonitoringRangeOption"][];
-        };
-        MonitoringSeriesColumn: (number | null)[];
-        MonitoringHostSeries: {
-            cpu: components["schemas"]["MonitoringSeriesColumn"];
-            user: components["schemas"]["MonitoringSeriesColumn"];
-            system: components["schemas"]["MonitoringSeriesColumn"];
-            other: components["schemas"]["MonitoringSeriesColumn"];
-            mem_used: components["schemas"]["MonitoringSeriesColumn"];
-            mem_cache: components["schemas"]["MonitoringSeriesColumn"];
-            peak?: components["schemas"]["MonitoringSeriesColumn"];
+            pids: number;
+            project_id?: string;
+            project_name?: string;
+            running: boolean;
+            session_id: string;
+            /** Format: int64 */
+            slot: number;
+            status: string;
+            warm: boolean;
         };
         MonitoringSandboxSeries: {
-            session_id: string;
-            name: string;
-            slot: number;
             cpu: components["schemas"]["MonitoringSeriesColumn"];
             mem: components["schemas"]["MonitoringSeriesColumn"];
             /** Format: int64 */
             mem_limit_bytes: number;
-        };
-        MonitoringEvent: {
-            /** Format: int64 */
-            timestamp_ms: number;
+            name: string;
             session_id: string;
-            /** @enum {string} */
-            kind: "started" | "stopped";
+            /** Format: int64 */
+            slot: number;
         };
         MonitoringSeries: {
-            range: components["schemas"]["MonitoringRange"];
-            live: boolean;
-            /** Format: int64 */
-            poll_ms: number;
+            events: components["schemas"]["MonitoringEvent"][];
             /** Format: int64 */
             gap_ms: number;
-            /** Format: int64 */
-            span_ms: number;
-            /** Format: int64 */
-            now_ms: number;
-            timestamps: number[];
+            host: components["schemas"]["MonitoringHostSeries"];
+            live: boolean;
             /** Format: int64 */
             mem_total_bytes: number;
-            host: components["schemas"]["MonitoringHostSeries"];
+            /** Format: int64 */
+            now_ms: number;
+            /** Format: int64 */
+            poll_ms: number;
+            range: components["schemas"]["MonitoringRange"];
             sandboxes: components["schemas"]["MonitoringSandboxSeries"][];
-            events: components["schemas"]["MonitoringEvent"][];
+            /** Format: int64 */
+            span_ms: number;
+            timestamps: number[];
+        };
+        MonitoringSeriesColumn: (number | null)[];
+        MonitoringSummary: {
+            available: boolean;
+            docker_error: boolean;
+            host?: components["schemas"]["MonitoringHost"];
+            ranges: components["schemas"]["MonitoringRangeOption"][];
+            /** Format: int64 */
+            running_sandboxes: number;
+            sampled: boolean;
+            /** Format: date-time */
+            sampled_at?: string;
+            /** Format: float */
+            sandbox_cores_used: number;
+            /** Format: int64 */
+            sandbox_mem_used_bytes: number;
+            sandboxes: components["schemas"]["MonitoringSandbox"][];
+            server: components["schemas"]["SystemStatus"];
+            /** Format: int64 */
+            total_sandboxes: number;
+        };
+        OnboardingState: {
+            completed: boolean;
+            /** @enum {string} */
+            current_step: "account" | "git" | "llm" | "done";
+            git_providers: components["schemas"]["GitProviderCatalogItem"][];
+            initialized: boolean;
+            llm_providers: components["schemas"]["LLMProviderCatalogItem"][];
+            steps: components["schemas"]["OnboardingStepsSummary"];
         };
         OnboardingStepStatus: {
             completed: boolean;
+            /** Format: int64 */
             connected_count?: number;
         };
         OnboardingStepsSummary: {
@@ -2269,214 +1860,659 @@ export interface components {
             git: components["schemas"]["OnboardingStepStatus"];
             llm: components["schemas"]["OnboardingStepStatus"];
         };
-        OnboardingState: {
-            initialized: boolean;
-            completed: boolean;
-            /** @enum {string} */
-            current_step: "account" | "git" | "llm" | "done";
-            steps: components["schemas"]["OnboardingStepsSummary"];
-            git_providers: components["schemas"]["GitProviderCatalogItem"][];
-            llm_providers: components["schemas"]["LLMProviderCatalogItem"][];
-        };
-        RecoveryVerifyInput: {
-            secret_token: string;
-        };
-        RecoveryTicket: {
-            recovery_token: string;
-            /** @description Lifetime of the recovery token in seconds. */
-            expires_in: number;
-        };
-        RecoveryResetInput: {
-            recovery_token: string;
-            password: string;
-            password_confirmation: string;
+        PairInput: {
+            /** @example ABCD2345 */
+            code: string;
         };
         PairingCodeInput: {
-            /** @description When true, invalidates any prior code for this session and issues a fresh one. */
+            /**
+             * @description When true, invalidates any prior code for this session and issues a fresh one.
+             * @example true
+             */
             rotate?: boolean;
         };
         PairingCodeResponse: {
             code: string;
             /** Format: date-time */
             expires_at: string;
-            server_url: string;
             pair_uri: string;
+            server_url: string;
         };
-        /** @enum {string} */
-        DeviceKind: "mobile" | "web" | "api";
-        /** @enum {string} */
-        DeviceStatus: "active" | "recent" | "idle";
-        Device: {
-            /** Format: uuid */
-            id: string;
-            name: string;
-            custom_name: boolean;
-            raw_name: string;
-            model?: string;
-            kind: components["schemas"]["DeviceKind"];
-            current: boolean;
-            status: components["schemas"]["DeviceStatus"];
-            /** Format: date-time */
-            last_seen_at: string;
+        Problem: {
+            code: string;
+            fields?: {
+                [key: string]: string;
+            };
+            /** Format: int64 */
+            status: number;
+            title: string;
+            type: string;
+        };
+        Project: {
             /** Format: date-time */
             created_at: string;
-            /** Format: date-time */
-            expires_at: string;
-            ip_address: string;
-            client_summary: string;
-            user_agent: string;
-            last_action: string;
-            /** Format: int64 */
-            request_count: number;
-            active_streams: number;
-        };
-        DeviceList: {
-            devices: components["schemas"]["Device"][];
-        };
-        RenameDeviceInput: {
-            name: string;
-        };
-        GitProviderCatalogItem: {
+            /** @description Branch sessions start from; empty for the repository's default branch. */
+            default_branch: string;
+            description: string;
+            /** @description 12-character project ID. */
             id: string;
+            /**
+             * Format: date-time
+             * @description When any of the project's sessions last changed; null when it has none.
+             */
+            last_activity_at: string | null;
             name: string;
-            available: boolean;
-            connected: boolean;
-            supports_custom_host: boolean;
-            default_host?: string;
-            host_placeholder?: string;
-            token_label: string;
-            token_placeholder?: string;
-            token_url?: string;
-            status?: string;
-            warning?: boolean;
-            login?: string;
-            managed?: boolean;
-        };
-        /** @enum {string} */
-        GitConnectionStatus: "connected" | "expiring_soon" | "expired" | "invalid" | "unverified" | "managed";
-        GitConnection: {
-            provider: string;
-            name: string;
-            login?: string;
-            host?: string;
-            token_hint?: string;
-            scopes?: string[];
-            status: components["schemas"]["GitConnectionStatus"];
-            status_label?: string;
-            warning: boolean;
-            problem?: string;
-            default: boolean;
-            managed: boolean;
-            environment_variable?: string;
-            /** Format: date-time */
-            expires_at?: string;
+            /** @description HTTPS Git remote that sessions clone; empty for a project without a repository. */
+            repository_url: string;
+            /** @description Name of the sandbox image the project's sessions run, from GET /api/v1/sandbox-images; empty for the Mobius base image. */
+            sandbox_image: string;
+            /**
+             * Format: int64
+             * @description Number of sessions in the project.
+             */
+            session_count: number;
+            /** @description Instructions the agent follows to set up the workspace. */
+            setup_instructions: string;
+            /** @description True when the project is pinned to the top of project lists. */
+            starred: boolean;
             /** Format: date-time */
             updated_at: string;
         };
-        GitConnectionList: {
-            providers: components["schemas"]["GitProviderCatalogItem"][];
-            connections: components["schemas"]["GitConnection"][];
+        ProjectList: {
+            /** @description Cursor for the next page; null on the last page. */
+            next_cursor: string | null;
+            projects: components["schemas"]["Project"][];
         };
-        UpsertGitConnectionInput: {
-            token: string;
-            host?: string;
+        PushBranchInput: {
+            /** @example fix: redirect after sign-in */
+            commit_message?: string;
         };
-        UpdateGitConnectionInput: {
-            default: boolean;
+        RecoveryResetInput: {
+            /** @example correct horse battery */
+            password: string;
+            /** @example correct horse battery */
+            password_confirmation: string;
+            /** @example YOUR_RECOVERY_TOKEN */
+            recovery_token: string;
         };
-        LLMProviderCatalogItem: {
-            id: string;
+        RecoveryTicket: {
+            /**
+             * Format: int64
+             * @description Lifetime of the recovery token in seconds.
+             */
+            expires_in: number;
+            recovery_token: string;
+        };
+        RecoveryVerifyInput: {
+            /** @example YOUR_SERVER_SECRET */
+            secret_token: string;
+        };
+        RefreshInput: {
+            /** @example YOUR_REFRESH_TOKEN */
+            refresh_token: string;
+        };
+        RenameDeviceInput: {
+            /** @example Work laptop */
             name: string;
-            /** @enum {string} */
-            method: "subscription" | "api_key";
-            subscription: boolean;
-            sign_in_label?: string;
-            local_only: boolean;
+        };
+        ReplyPermissionInput: {
+            /** @example allow_once */
+            option_id: string;
+        };
+        SandboxImage: {
+            /** @description True when the image is on the server's Docker host and built from the Mobius base image. */
             available: boolean;
-            unavailable_reason?: string;
-            connected: boolean;
-            status?: string;
-            warning?: boolean;
-            key_url?: string;
-        };
-        LLMConnection: {
-            id: string;
-            provider: string;
-            provider_name: string;
+            /** @description Name a project sets as sandbox_image. */
             name: string;
-            /** @enum {string} */
-            auth_type: "api_key" | "oauth" | "cli";
-            /** @enum {string} */
-            method: "subscription" | "api_key";
-            status: string;
-            warning: boolean;
-            needs_sign_in: boolean;
-            environment_managed: boolean;
-            disabled: boolean;
-            sign_in_label?: string;
-            local_only: boolean;
+            /** @description Docker image reference the server runs for this name. */
+            reference: string;
         };
-        LLMConnectionList: {
-            providers: components["schemas"]["LLMProviderCatalogItem"][];
-            connections: components["schemas"]["LLMConnection"][];
+        SandboxImageList: {
+            /** @description Configured sandbox images, ordered by name. */
+            images: components["schemas"]["SandboxImage"][];
         };
-        CreateLLMConnectionInput: {
-            name?: string;
+        SaveAgentCredentialInput: {
+            /**
+             * Format: password
+             * @example YOUR_API_KEY
+             */
             api_key: string;
+            /**
+             * @example openai
+             * @enum {string}
+             */
+            provider: "openai" | "anthropic" | "gemini" | "openrouter";
         };
-        UpdateLLMConnectionInput: {
-            name?: string;
-            api_key: string;
+        SendMessageInput: {
+            attachment_ids?: string[];
+            references?: components["schemas"]["SessionFileReference"][];
+            /** @example Explain how the tests are organized. */
+            text?: string;
         };
-        StartLLMAuthSessionInput: {
-            name?: string;
-            /** @description Optional existing connection ID to reconnect instead of creating a new connection. */
-            connection_id?: string;
-        };
-        SubmitLLMAuthCodeInput: {
-            code: string;
-        };
-        /** @enum {string} */
-        LLMAuthSessionStatus: "pending" | "awaiting_code" | "completing" | "succeeded" | "failed" | "cancelled";
-        LLMAuthSession: {
+        Session: {
+            approval: components["schemas"]["SessionApproval"];
+            /** @description Git branch name dedicated to this session. */
+            branch: string;
+            /** @description True while the session's web browser runs. Watch it live on the WebSocket at /api/v1/sessions/{sessionId}/browser/stream; a transient browser_changed event reports each change. */
+            browser_running: boolean;
+            /** Format: date-time */
+            created_at: string;
+            harness: components["schemas"]["SessionHarness"];
+            /** @description Harness build that last started, such as "OpenCode 2.4.5"; empty if none has. */
+            harness_version: string;
+            /** @description 12-character session ID. */
             id: string;
-            provider: string;
-            connection_id: string;
-            status: components["schemas"]["LLMAuthSessionStatus"];
-            authorize_url?: string;
-            wants_code: boolean;
-            code_submitted: boolean;
-            error_code?: string;
-            error_message?: string;
-            revision: number;
+            /** @description Why the latest start failed; empty otherwise. */
+            last_error: string;
+            lifecycle: components["schemas"]["SessionLifecycle"];
+            /** @description Selected model ID, or null after removal. Choose another model before sending a message. */
+            profile_id: string | null;
+            project_id: string;
+            /** @description Name of the project this session belongs to, when available. */
+            project_name?: string;
+            prompt_capabilities?: components["schemas"]["SessionPromptCapabilities"];
+            /** @description Pull request opened from the session's branch, if any. */
+            pull_request: components["schemas"]["SessionPullRequest"] | null;
+            /** @description True when the session is pinned under its project. */
+            starred: boolean;
+            /**
+             * Format: date-time
+             * @description When the harness last started; null if it never has.
+             */
+            started_at: string | null;
+            /** @description Session title; empty until the session is named. */
+            title: string;
             /** Format: date-time */
-            expires_at: string;
+            updated_at: string;
         };
-        HarnessStatus: {
-            id: components["schemas"]["SessionHarness"];
+        /**
+         * @description auto runs allowed tools without asking; ask requests user confirmation before shell commands and edits.
+         * @enum {string}
+         */
+        SessionApproval: "auto" | "ask";
+        SessionAttachment: {
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: int64 */
+            height: number;
+            id: string;
+            mime_type: string;
             name: string;
-            version: string;
-            latest?: string;
-            bundled: boolean;
-            newer: boolean;
-            updating: boolean;
-            auto_update: boolean;
-            can_revert: boolean;
-            previous?: string;
-            rejected?: string;
-            error?: string;
-            /** Format: date-time */
-            checked_at?: string;
+            /** Format: int64 */
+            size: number;
+            url: string;
+            /** Format: int64 */
+            width: number;
         };
-        HarnessList: {
-            default_harness: components["schemas"]["SessionHarness"];
-            harnesses: components["schemas"]["HarnessStatus"][];
+        /** @description Whether the session's browser runs, on a transient browser_changed event. */
+        SessionBrowserStatus: {
+            running: boolean;
         };
-        UpdateHarnessSettingsInput: {
-            auto_update: boolean;
+        SessionChangeFile: {
+            /** Format: int64 */
+            additions: number;
+            binary: boolean;
+            /** Format: int64 */
+            deletions: number;
+            dir: string;
+            fingerprint: string;
+            hidden_reason?: string;
+            hunks?: components["schemas"]["SessionChangeHunk"][];
+            mode_change: string;
+            name: string;
+            old_path?: string;
+            path: string;
+            /** @enum {string} */
+            status: "added" | "modified" | "deleted" | "renamed" | "copied";
+            truncated: boolean;
+        };
+        SessionChangeHunk: {
+            header: string;
+            lines: components["schemas"]["SessionChangeLine"][];
+            section?: string;
+        };
+        SessionChangeLine: {
+            /** Format: int64 */
+            new_line?: number | null;
+            no_newline?: boolean;
+            /** Format: int64 */
+            old_line?: number | null;
+            /** @enum {string} */
+            op: "context" | "add" | "remove";
+            text: string;
+        };
+        SessionChanges: {
+            /** Format: int64 */
+            additions: number;
+            base: string;
+            /** Format: int64 */
+            deletions: number;
+            /** Format: int64 */
+            file_count: number;
+            files: components["schemas"]["SessionChangeFile"][];
+            truncated: boolean;
+        };
+        SessionCommand: {
+            description?: string;
+            /** @description Optional argument hint advertised by the ACP harness. */
+            input_hint?: string;
+            /** @description Command name without leading slash, such as compact or review. */
+            name: string;
+        };
+        SessionCommandList: {
+            commands: components["schemas"]["SessionCommand"][];
         };
         SessionEditorLaunch: {
             url: string;
+        };
+        SessionEvent: {
+            browser?: components["schemas"]["SessionBrowserStatus"];
+            commands?: components["schemas"]["SessionCommand"][];
+            delta?: boolean;
+            images?: components["schemas"]["SessionAttachment"][];
+            item_id?: string;
+            permission?: components["schemas"]["SessionPermission"];
+            plan?: components["schemas"]["SessionPlanEntry"][];
+            profile?: components["schemas"]["SessionProfileRef"];
+            references?: components["schemas"]["SessionFileReference"][];
+            /**
+             * Format: int64
+             * @description Monotonically increasing sequence number for persisted events; 0 for ephemeral deltas and transients.
+             */
+            seq: number;
+            stop_reason?: string;
+            text?: string;
+            /** Format: date-time */
+            time: string;
+            tool?: components["schemas"]["SessionToolCall"];
+            transient?: boolean;
+            truncated?: boolean;
+            /** @description Event type such as user_message, agent_message, agent_thought, tool_call, plan, turn_started, turn_ended, error, profile_changed, approval_changed, permission_requested, permission_resolved, title_changed, commands_updated, browser_changed. */
+            type: string;
+        };
+        SessionEventPage: {
+            events: components["schemas"]["SessionEvent"][];
+            has_more: boolean;
+            /** Format: int64 */
+            latest_seq: number;
+            lifecycle: components["schemas"]["SessionLifecycle"];
+        };
+        SessionFileList: {
+            files: components["schemas"]["SessionWorkspaceFile"][];
+            truncated: boolean;
+        };
+        SessionFileReference: {
+            /**
+             * @example file
+             * @enum {string}
+             */
+            kind: "file" | "directory";
+            /** @example README.md */
+            path: string;
+        };
+        SessionGitCommit: {
+            base: boolean;
+            hash: string;
+            relative_time: string;
+            subject: string;
+        };
+        /**
+         * @description Harness a session runs. A session keeps the harness it was created with. codex runs only on OpenAI API key profiles without a temperature or output limit, and only with the auto approval policy. claude runs only on Anthropic API key and Claude subscription profiles without a temperature or output limit, and supports both auto and ask approval policies. antigravity runs only on Antigravity subscription profiles, and on Gemini API key profiles for the models Antigravity offers, without a temperature or output limit, and supports both approval policies.
+         * @enum {string}
+         */
+        SessionHarness: "opencode" | "codex" | "claude" | "antigravity";
+        /**
+         * @description Authoritative session lifecycle state: starting while provisioning, working while an agent turn runs, live when the harness is warm and ready, idle when ready with a stopped container, failed when the last start failed.
+         * @enum {string}
+         */
+        SessionLifecycle: "starting" | "working" | "live" | "idle" | "failed";
+        SessionLifecycleCounts: {
+            /** Format: int64 */
+            all: number;
+            /** Format: int64 */
+            failed: number;
+            /** Format: int64 */
+            idle: number;
+            /** Format: int64 */
+            running: number;
+            /** Format: int64 */
+            starting: number;
+        };
+        SessionList: {
+            /** @description Per-lifecycle session counts matching project_id and query before applying filter. */
+            counts?: components["schemas"]["SessionLifecycleCounts"];
+            /** @description Cursor for the next page; null on the last page. */
+            next_cursor: string | null;
+            sessions: components["schemas"]["Session"][];
+            /**
+             * Format: int64
+             * @description Total number of sessions matching the current query and filter.
+             */
+            total?: number;
+        };
+        SessionMetrics: {
+            cpu: components["schemas"]["MonitoringSeriesColumn"];
+            /** Format: float */
+            cpu_limit: number;
+            /** Format: int64 */
+            gap_ms: number;
+            mem: components["schemas"]["MonitoringSeriesColumn"];
+            /** Format: int64 */
+            mem_limit_bytes: number;
+            /** Format: int64 */
+            now_ms: number;
+            /** Format: int64 */
+            poll_ms: number;
+            /** Format: int64 */
+            span_ms: number;
+            timestamps: number[];
+        };
+        SessionPRDraft: {
+            /** Format: int64 */
+            additions: number;
+            base: string;
+            body: string;
+            branch: string;
+            commit_message: string;
+            commits: components["schemas"]["SessionGitCommit"][];
+            /** Format: int64 */
+            deletions: number;
+            /** Format: int64 */
+            files: number;
+            generated: boolean;
+            has_uncommitted: boolean;
+            title: string;
+        };
+        SessionPermission: {
+            cancelled?: boolean;
+            options: components["schemas"]["SessionPermissionOption"][];
+            selected?: string;
+        };
+        SessionPermissionOption: {
+            allows: boolean;
+            id: string;
+            /** @description ACP permission option kind, such as allow_once, allow_always, reject_once, reject_always. */
+            kind: string;
+            name: string;
+        };
+        SessionPlanEntry: {
+            content: string;
+            priority?: string;
+            status?: string;
+        };
+        SessionProfileRef: {
+            id: string;
+            model?: string;
+            name?: string;
+        };
+        SessionPromptCapabilities: {
+            audio: boolean;
+            embedded_context: boolean;
+            image: boolean;
+        };
+        SessionPullRequest: {
+            /** @description Target base branch of the pull request. */
+            base?: string;
+            /** Format: int64 */
+            number: number;
+            /** @description Provider state, such as open, closed, merged or draft. */
+            state: string;
+            /**
+             * Format: date-time
+             * @description When pull request metadata was last synced from the provider.
+             */
+            synced_at?: string | null;
+            title: string;
+            url: string;
+        };
+        SessionPullRequestSync: {
+            pull_request: components["schemas"]["SessionPullRequest"] | null;
+        };
+        SessionPullRequestView: {
+            base: string;
+            branch: string;
+            busy: boolean;
+            commits: components["schemas"]["SessionGitCommit"][];
+            git_connected: boolean;
+            has_uncommitted: boolean;
+            pull_request: components["schemas"]["SessionPullRequest"] | null;
+        };
+        /** @description JSON frame sent over the /api/v1/sessions/{sessionId}/stream WebSocket. */
+        SessionStreamFrame: {
+            event?: components["schemas"]["SessionEvent"];
+            /** @enum {string} */
+            frame: "snapshot" | "event" | "delta" | "transient" | "status";
+            /** Format: int64 */
+            latest_seq?: number;
+            session?: components["schemas"]["Session"];
+        };
+        SessionToolCall: {
+            content?: components["schemas"]["SessionToolContent"][];
+            kind?: string;
+            locations?: string[];
+            status?: string;
+            title?: string;
+        };
+        SessionToolContent: {
+            new_text?: string;
+            old_text?: string;
+            path?: string;
+            text?: string;
+            truncated?: boolean;
+            /** @enum {string} */
+            type: "text" | "diff" | "terminal";
+        };
+        SessionWorkspaceFile: {
+            /** @enum {string} */
+            git_status?: "modified" | "added" | "untracked" | "renamed" | "deleted";
+            /** Format: date-time */
+            modified_at?: string;
+            path: string;
+            /**
+             * Format: int64
+             * @description 1-based recency rank from recent commits when present.
+             */
+            recent_rank?: number;
+            /** Format: int64 */
+            size?: number;
+        };
+        SetupInput: {
+            /**
+             * Format: email
+             * @example ada@example.com
+             */
+            email: string;
+            /** @example Ada Lovelace */
+            name: string;
+            /** @example correct horse battery */
+            password: string;
+            /** @example correct horse battery */
+            password_confirmation: string;
+        };
+        StartLLMAuthSessionInput: {
+            /** @description Optional existing connection ID to reconnect instead of creating a new connection. */
+            connection_id?: string;
+            /** @example Claude subscription */
+            name?: string;
+        };
+        SubmitLLMAuthCodeInput: {
+            /** @example YOUR_SIGN_IN_CODE */
+            code: string;
+        };
+        SubmitPullRequestInput: {
+            /** @example main */
+            base?: string;
+            /** @example Redirects to the dashboard after sign-in. */
+            body?: string;
+            /** @example fix: redirect after sign-in */
+            commit_message?: string;
+            /** @example true */
+            draft?: boolean;
+            /** @example Fix the login page */
+            title: string;
+        };
+        /** @description Skip unknown types and versions. SystemStartedEvent describes system.started version 1. */
+        SystemEvent: {
+            id: string;
+            payload: {
+                [key: string]: unknown;
+            };
+            /** Format: int64 */
+            sequence: number;
+            stream_id: string;
+            /** Format: date-time */
+            timestamp: string;
+            type: string;
+            /** Format: int64 */
+            version: number;
+        };
+        SystemStartedEvent: {
+            /** Format: uuid */
+            id: string;
+            payload: components["schemas"]["SystemStartedPayload"];
+            /** Format: int64 */
+            sequence: number;
+            /** Format: uuid */
+            stream_id: string;
+            /** Format: date-time */
+            timestamp: string;
+            /** @enum {string} */
+            type: "system.started";
+            /**
+             * Format: int64
+             * @enum {integer}
+             */
+            version: 1;
+        };
+        SystemStartedPayload: {
+            version: string;
+        };
+        SystemStatus: {
+            ready: boolean;
+            /**
+             * Format: date-time
+             * @description UTC RFC 3339 process start time.
+             */
+            started_at: string;
+            /**
+             * @description ok when ready, unavailable during initialization or shutdown.
+             * @enum {string}
+             */
+            status: "ok" | "unavailable";
+            /** Format: int64 */
+            uptime_seconds: number;
+            version: string;
+        };
+        TaskBoard: {
+            /**
+             * Format: int64
+             * @description Parallelism ceiling for this account based on host size, sandbox limits and queue setting.
+             */
+            capacity: number;
+            /** @description Why dispatch is waiting, or empty when capacity is available. */
+            hold: string;
+            mode: components["schemas"]["TaskMode"];
+            tasks: components["schemas"]["AgentTask"][];
+        };
+        TaskInput: {
+            /** @example Add a test for the login redirect. */
+            prompt: string;
+            /** @example login-redirect-1 */
+            request_id: string;
+            /** @example k3v9x1m7q2ab */
+            session_id: string;
+        };
+        /** @enum {string} */
+        TaskMode: "auto" | "paused" | "one" | "two" | "four";
+        TokenPair: {
+            access_token: string;
+            /**
+             * Format: int64
+             * @description Lifetime of access_token in seconds.
+             */
+            expires_in: number;
+            refresh_token: string;
+        };
+        UpdateAccountInput: {
+            /**
+             * Format: email
+             * @example ada@example.com
+             */
+            email?: string;
+            /**
+             * @description Optional Git commit author email override. Pass an empty string to revert to the account email.
+             * @example ada@example.com
+             */
+            git_author_email?: string;
+            /**
+             * @description Optional Git commit author name override. Pass an empty string to revert to the account name.
+             * @example Ada Lovelace
+             */
+            git_author_name?: string;
+            /** @example Ada Lovelace */
+            name?: string;
+            /** @example correct horse battery */
+            password?: string;
+        };
+        UpdateAccountPreferencesInput: {
+            /** @example github */
+            default_git_provider?: string;
+            default_harness?: components["schemas"]["SessionHarness"];
+            /** @example my-model */
+            default_profile_id?: string;
+            task_mode?: components["schemas"]["TaskMode"];
+        };
+        UpdateGitConnectionInput: {
+            /** @example true */
+            default: boolean;
+        };
+        UpdateHarnessSettingsInput: {
+            /** @example true */
+            auto_update: boolean;
+        };
+        UpdateLLMConnectionInput: {
+            /** @example YOUR_API_KEY */
+            api_key: string;
+            /** @example Work key */
+            name?: string;
+        };
+        UpdateLLMProfileInput: {
+            /** @example true */
+            starred: boolean;
+        };
+        UpdateProjectInput: {
+            /** @example main */
+            default_branch?: string;
+            /** @example Example project */
+            description?: string;
+            /** @example Hello World */
+            name?: string;
+            /** @example https://github.com/octocat/Hello-World */
+            repository_url?: string;
+            /** @description Name of a sandbox image from GET /api/v1/sandbox-images, or an empty string for the Mobius base image. */
+            sandbox_image?: string;
+            /** @example Run npm install before the tests. */
+            setup_instructions?: string;
+            /**
+             * @description Stars or unstars the project.
+             * @example true
+             */
+            starred?: boolean;
+        };
+        UpdateSessionInput: {
+            approval?: components["schemas"]["SessionApproval"];
+            /** @example my-model */
+            profile_id?: string;
+            /** @example true */
+            starred?: boolean;
+            /** @example Fix the login page */
+            title?: string;
+        };
+        UpsertGitConnectionInput: {
+            /** @example github.com */
+            host?: string;
+            /** @example YOUR_ACCESS_TOKEN */
+            token: string;
         };
     };
     responses: {
@@ -2490,263 +2526,13 @@ export interface components {
             };
         };
     };
-    parameters: {
-        /** @description 12-character project ID. */
-        ProjectId: string;
-        /** @description 12-character session ID. */
-        SessionId: string;
-        /** @description Opaque cursor from a previous page's next_cursor. Omit it for the first page. A cursor that cannot be read fails with 400 invalid_cursor. */
-        PageCursor: string;
-    };
+    parameters: never;
     requestBodies: never;
     headers: never;
     pathItems: never;
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    getHealth: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The HTTP server is alive. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Health"];
-                };
-            };
-        };
-    };
-    getReadiness: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Initialization has completed. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SystemStatus"];
-                };
-            };
-            503: components["responses"]["Problem"];
-        };
-    };
-    getSystemStatus: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Current process status, including readiness. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SystemStatus"];
-                };
-            };
-        };
-    };
-    getSystemEvents: {
-        parameters: {
-            query?: {
-                /** @description Process epoch returned by a previous replay. */
-                stream_id?: string;
-                /** @description Exclusive cursor. Omit to start at the oldest retained event. */
-                after?: number;
-                /** @description Maximum number of events to return. */
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Replay page in ascending sequence. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EventPage"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-        };
-    };
-    onboardingStatus: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Initialization state of the installation. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InstanceStatus"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    completeOnboarding: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SetupInput"];
-            };
-        };
-        responses: {
-            /** @description Account created. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Account"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    signIn: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Optional client platform identifier (e.g. `web`, `mobile-ios`, `mobile-android`). */
-                "X-Client-Platform"?: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LoginInput"];
-            };
-        };
-        responses: {
-            /** @description Token pair for the signed-in session. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TokenPair"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            401: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    pairDevice: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PairInput"];
-            };
-        };
-        responses: {
-            /** @description Token pair for the paired device session. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TokenPair"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            401: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    refreshSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RefreshInput"];
-            };
-        };
-        responses: {
-            /** @description Rotated token pair. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TokenPair"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            401: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    logout: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Session revoked. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
     getAccount: {
         parameters: {
             query?: never;
@@ -2923,7 +2709,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    listLLMProfiles: {
+    logout: {
         parameters: {
             query?: never;
             header?: never;
@@ -2932,293 +2718,17 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Usable LLM profiles. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LLMProfileList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    updateLLMProfile: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description LLM profile or discovered model choice ID. */
-                profileId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateLLMProfileInput"];
-            };
-        };
-        responses: {
-            /** @description Updated LLM profile. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LLMProfile"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    listGitSources: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Browsable Git providers. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GitSourceList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listGitRepositories: {
-        parameters: {
-            query?: {
-                /** @description Text to match against repository names. */
-                query?: string;
-                /** @description Maximum number of repositories to return. */
-                limit?: number;
-            };
-            header?: never;
-            path: {
-                /** @description Provider ID from the sources list, such as github, gitlab or gitea. */
-                provider: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Matching repositories. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GitRepositoryList"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            502: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    listProjects: {
-        parameters: {
-            query?: {
-                /** @description Opaque cursor from a previous page's next_cursor. Omit it for the first page. A cursor that cannot be read fails with 400 invalid_cursor. */
-                cursor?: components["parameters"]["PageCursor"];
-                /** @description Maximum number of projects to return. */
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A page of active projects. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProjectList"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    createProject: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateProjectInput"];
-            };
-        };
-        responses: {
-            /** @description Project created. */
-            201: {
-                headers: {
-                    /** @description Path of the new project. */
-                    Location?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Project"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    getProject: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character project ID. */
-                projectId: components["parameters"]["ProjectId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The project. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Project"];
-                };
-            };
-            404: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    deleteProject: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character project ID. */
-                projectId: components["parameters"]["ProjectId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Deleted. */
+            /** @description Session revoked. */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
-    updateProject: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character project ID. */
-                projectId: components["parameters"]["ProjectId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateProjectInput"];
-            };
-        };
-        responses: {
-            /** @description The updated project. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Project"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    listSandboxImages: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Configured sandbox images. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SandboxImageList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listSessions: {
-        parameters: {
-            query?: {
-                /** @description Opaque cursor from a previous page's next_cursor. Omit it for the first page. A cursor that cannot be read fails with 400 invalid_cursor. */
-                cursor?: components["parameters"]["PageCursor"];
-                /** @description Optional 12-character project ID to scope the list. */
-                project_id?: string;
-                /** @description Case-insensitive text the session title or project name must contain. */
-                query?: string;
-                /** @description recent and recent_asc order by when sessions last changed; newest and oldest order by when sessions were created; title and project order alphabetically by session title or project name. */
-                sort?: "recent" | "recent_asc" | "newest" | "oldest" | "title" | "project";
-                /** @description active keeps sessions that are starting or working; pull_request keeps sessions with an open or draft pull request; stopped keeps sessions that are neither starting nor working, including failed ones; running keeps sessions whose sandbox is live or working; starting, idle, failed, and starred filter by lifecycle or pin state. */
-                filter?: "active" | "pull_request" | "stopped" | "running" | "starting" | "idle" | "failed" | "starred";
-                /** @description Maximum number of sessions to return. */
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A page of sessions. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionList"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    createSession: {
+    pairDevice: {
         parameters: {
             query?: never;
             header?: never;
@@ -3227,586 +2737,51 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateSessionInput"];
+                "application/json": components["schemas"]["PairInput"];
             };
         };
         responses: {
-            /** @description The newly created session. */
-            201: {
+            /** @description Token pair for the paired device session. */
+            200: {
                 headers: {
-                    /** @description Path of the new session. */
-                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Session"];
+                    "application/json": components["schemas"]["TokenPair"];
                 };
             };
             400: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
-    getSession: {
+    issuePairingCode: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The session. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Session"];
-                };
-            };
-            404: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    deleteSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Session deleted. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            404: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    updateSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateSessionInput"];
-            };
-        };
-        responses: {
-            /** @description The updated session. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Session"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    startSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Session start initiated. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Session"];
-                };
-            };
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    listSessionEvents: {
-        parameters: {
-            query?: {
-                /** @description Exclusive sequence cursor. Omit or pass 0 to start from the beginning. */
-                after?: number;
-                /** @description Maximum number of persisted events to return. */
-                limit?: number;
-            };
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Transcript event page. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionEventPage"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    sendSessionMessage: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SendMessageInput"];
-            };
-        };
-        responses: {
-            /** @description Message accepted and turn started. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            413: components["responses"]["Problem"];
-            422: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    listSessionCommands: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Available ACP slash commands for the session. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionCommandList"];
-                };
-            };
-            404: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    listSessionFiles: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Bounded listing of session workspace files. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionFileList"];
-                };
-            };
-            404: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    uploadSessionAttachment: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "multipart/form-data": {
-                    /** Format: binary */
-                    file: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Image attachment stored. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionAttachment"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            413: components["responses"]["Problem"];
-            415: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    getSessionAttachment: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-                /** @description 12-character attachment ID. */
-                attachmentId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Image binary content. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "image/png": string;
-                    "image/jpeg": string;
-                    "image/webp": string;
-                    "image/gif": string;
-                };
-            };
-            404: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    cancelSessionTurn: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Cancellation requested. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            404: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    replySessionPermission: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-                /** @description Item ID of the pending permission request event. */
-                itemId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReplyPermissionInput"];
-            };
-        };
-        responses: {
-            /** @description Permission answer delivered. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    getSessionChanges: {
-        parameters: {
-            query?: {
-                /** @description When false, omits diff hunks to return a lightweight file summary. */
-                include_hunks?: boolean;
-                /** @description Optional repository-relative file path to filter results to a single file. */
-                path?: string;
-            };
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Workspace changes. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionChanges"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    getSessionPullRequest: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Pull request state and Git history. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionPullRequestView"];
-                };
-            };
-            404: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    submitSessionPullRequest: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SubmitPullRequestInput"];
-            };
-        };
-        responses: {
-            /** @description Pull request workflow started. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    draftSessionPullRequest: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Generated pull request draft. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionPRDraft"];
-                };
-            };
-            404: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    syncSessionPullRequest: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Synced pull request metadata (or null if none exists). */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionPullRequestSync"];
-                };
-            };
-            404: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    pushSessionBranch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["PushBranchInput"];
+                "application/json": components["schemas"]["PairingCodeInput"];
             };
         };
         responses: {
-            /** @description Push workflow started. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    getSessionMetrics: {
-        parameters: {
-            query?: {
-                /** @description Inclusive lower timestamp bound in Unix milliseconds. */
-                after?: number;
-            };
-            header?: never;
-            path: {
-                /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Session sandbox metrics. */
+            /** @description Active pairing code and deep-link URI. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SessionMetrics"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    listTasks: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Task board and queue capacity. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TaskBoard"];
+                    "application/json": components["schemas"]["PairingCodeResponse"];
                 };
             };
             default: components["responses"]["Problem"];
         };
     };
-    enqueueTask: {
+    resetPassword: {
         parameters: {
             query?: never;
             header?: never;
@@ -3815,147 +2790,20 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TaskInput"];
+                "application/json": components["schemas"]["RecoveryResetInput"];
             };
         };
         responses: {
-            /** @description Follow-up task accepted. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentTask"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    cancelTask: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 12-character task ID. */
-                taskId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Cancelled, cancellation requested or already finished. */
-            202: {
+            /** @description Password updated and all sessions revoked. */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            404: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    getMonitoringSummary: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Latest monitoring snapshot. */
-            200: {
-                headers: {
-                    /** @description Weak entity tag representing the current snapshot state. */
-                    ETag?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MonitoringSummary"];
-                };
-            };
-            /** @description Snapshot unchanged since the client's ETag. */
-            304: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getMonitoringSeries: {
-        parameters: {
-            query?: {
-                range?: components["schemas"]["MonitoringRange"];
-                /** @description Inclusive lower timestamp bound in Unix milliseconds for incremental updates. */
-                after?: number;
-                /** @description Optional maximum number of points to return; server downsamples when exceeded. */
-                max_points?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Aligned time-series metrics. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MonitoringSeries"];
-                };
-            };
             400: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    getOnboardingState: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Full onboarding state and provider catalogs. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OnboardingState"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    finishOnboarding: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Updated onboarding state. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OnboardingState"];
-                };
-            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -3987,7 +2835,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    resetPassword: {
+    refreshSession: {
         parameters: {
             query?: never;
             header?: never;
@@ -3996,45 +2844,419 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RecoveryResetInput"];
+                "application/json": components["schemas"]["RefreshInput"];
             };
         };
         responses: {
-            /** @description Password updated and all sessions revoked. */
-            204: {
+            /** @description Rotated token pair. */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["TokenPair"];
+                };
             };
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
-            403: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
-    issuePairingCode: {
+    signIn: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional client platform identifier (e.g. web, mobile-ios, mobile-android). */
+                "X-Client-Platform"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginInput"];
+            };
+        };
+        responses: {
+            /** @description Token pair for the signed-in session. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenPair"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listGitConnections: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["PairingCodeInput"];
-            };
-        };
+        requestBody?: never;
         responses: {
-            /** @description Active pairing code and deep-link URI. */
+            /** @description Git provider catalog and connections. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PairingCodeResponse"];
+                    "application/json": components["schemas"]["GitConnectionList"];
                 };
             };
+            default: components["responses"]["Problem"];
+        };
+    };
+    upsertGitConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Git provider slug, such as github, gitlab or gitea. */
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertGitConnectionInput"];
+            };
+        };
+        responses: {
+            /** @description Saved Git connection. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitConnection"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            502: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteGitConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Git provider slug, such as github, gitlab or gitea. */
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Git provider disconnected. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateGitConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Git provider slug, such as github, gitlab or gitea. */
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateGitConnectionInput"];
+            };
+        };
+        responses: {
+            /** @description Updated Git connection. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitConnection"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listLLMConnections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description LLM provider catalog and connections. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LLMConnectionList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createLLMConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description LLM provider ID from the connections list, such as openai, chatgpt or claude-subscription. */
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLLMConnectionInput"];
+            };
+        };
+        responses: {
+            /** @description LLM connection created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LLMConnection"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            502: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateLLMConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description LLM provider ID from the connections list, such as openai, chatgpt or claude-subscription. */
+                provider: string;
+                /** @description Connection identifier. */
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLLMConnectionInput"];
+            };
+        };
+        responses: {
+            /** @description LLM connection updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LLMConnection"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            502: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteLLMConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description LLM provider ID from the connections list, such as openai, chatgpt or claude-subscription. */
+                provider: string;
+                /** @description Connection identifier. */
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connection deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    signOutLLMConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description LLM provider ID from the connections list, such as openai, chatgpt or claude-subscription. */
+                provider: string;
+                /** @description Connection identifier. */
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out of subscription connection. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Problem"];
+            502: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    startLLMAuthSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description LLM provider ID from the connections list, such as openai, chatgpt or claude-subscription. */
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StartLLMAuthSessionInput"];
+            };
+        };
+        responses: {
+            /** @description Subscription auth session started. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LLMAuthSession"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getLLMAuthSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description LLM provider ID from the connections list, such as openai, chatgpt or claude-subscription. */
+                provider: string;
+                /** @description Auth session identifier. */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current auth session state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LLMAuthSession"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    cancelLLMAuthSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description LLM provider ID from the connections list, such as openai, chatgpt or claude-subscription. */
+                provider: string;
+                /** @description Auth session identifier. */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Auth session cancelled. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    submitLLMAuthCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description LLM provider ID from the connections list, such as openai, chatgpt or claude-subscription. */
+                provider: string;
+                /** @description Auth session identifier. */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitLLMAuthCodeInput"];
+            };
+        };
+        responses: {
+            /** @description Updated auth session state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LLMAuthSession"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -4116,7 +3338,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    listGitConnections: {
+    listGitSources: {
         parameters: {
             query?: never;
             header?: never;
@@ -4125,361 +3347,48 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Git provider catalog and connections. */
+            /** @description Browsable Git providers. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["GitConnectionList"];
+                    "application/json": components["schemas"]["GitSourceList"];
                 };
             };
             default: components["responses"]["Problem"];
         };
     };
-    upsertGitConnection: {
+    listGitRepositories: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Text to match against repository names. */
+                query?: string;
+                /** @description Maximum number of repositories to return. */
+                limit?: number;
+            };
             header?: never;
             path: {
-                /** @description Git provider slug (such as github, gitlab, gitea). */
+                /** @description Git provider slug, such as github, gitlab or gitea. */
                 provider: string;
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpsertGitConnectionInput"];
-            };
-        };
+        requestBody?: never;
         responses: {
-            /** @description Saved Git connection. */
+            /** @description Matching repositories. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["GitConnection"];
+                    "application/json": components["schemas"]["GitRepositoryList"];
                 };
             };
             400: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
-            422: components["responses"]["Problem"];
             502: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    deleteGitConnection: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Git provider slug (such as github, gitlab, gitea). */
-                provider: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Git provider disconnected. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    updateGitConnection: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Git provider slug (such as github, gitlab, gitea). */
-                provider: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateGitConnectionInput"];
-            };
-        };
-        responses: {
-            /** @description Updated Git connection. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GitConnection"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    listLLMConnections: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description LLM provider catalog and connections. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LLMConnectionList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    createLLMConnection: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description LLM provider slug (such as openai, anthropic, gemini, openrouter, chatgpt, claude, antigravity). */
-                provider: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateLLMConnectionInput"];
-            };
-        };
-        responses: {
-            /** @description LLM connection created. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LLMConnection"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            422: components["responses"]["Problem"];
-            502: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    updateLLMConnection: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description LLM provider slug. */
-                provider: string;
-                /** @description Connection identifier. */
-                connectionId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateLLMConnectionInput"];
-            };
-        };
-        responses: {
-            /** @description LLM connection updated. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LLMConnection"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            422: components["responses"]["Problem"];
-            502: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    deleteLLMConnection: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description LLM provider slug. */
-                provider: string;
-                /** @description Connection identifier. */
-                connectionId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Connection deleted. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    signOutLLMConnection: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description LLM subscription provider slug. */
-                provider: string;
-                /** @description Connection identifier. */
-                connectionId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Signed out of subscription connection. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            404: components["responses"]["Problem"];
-            502: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    startLLMAuthSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description LLM subscription provider slug (chatgpt, claude, antigravity). */
-                provider: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["StartLLMAuthSessionInput"];
-            };
-        };
-        responses: {
-            /** @description Subscription auth session started. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LLMAuthSession"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            403: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    getLLMAuthSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description LLM subscription provider slug. */
-                provider: string;
-                /** @description Auth session identifier. */
-                sessionId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Current auth session state. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LLMAuthSession"];
-                };
-            };
-            404: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    cancelLLMAuthSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description LLM subscription provider slug. */
-                provider: string;
-                /** @description Auth session identifier. */
-                sessionId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Auth session cancelled. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            404: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    submitLLMAuthCode: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description LLM subscription provider slug. */
-                provider: string;
-                /** @description Auth session identifier. */
-                sessionId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SubmitLLMAuthCodeInput"];
-            };
-        };
-        responses: {
-            /** @description Updated auth session state. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LLMAuthSession"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -4534,32 +3443,6 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    triggerHarnessUpdate: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Harness identifier. */
-                kind: components["schemas"]["SessionHarness"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Harness update started. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HarnessStatus"];
-                };
-            };
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
     revertHarnessVersion: {
         parameters: {
             query?: never;
@@ -4586,13 +3469,684 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    triggerHarnessUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Harness identifier. */
+                kind: components["schemas"]["SessionHarness"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Harness update started. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HarnessStatus"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listLLMProfiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Usable LLM profiles. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LLMProfileList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateLLMProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description LLM profile or discovered model choice ID. */
+                profileId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLLMProfileInput"];
+            };
+        };
+        responses: {
+            /** @description Updated LLM profile. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LLMProfile"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getMonitoringSeries: {
+        parameters: {
+            query?: {
+                range?: components["schemas"]["MonitoringRange"];
+                /** @description Inclusive lower timestamp bound in Unix milliseconds for incremental updates. */
+                after?: number;
+                /** @description Optional maximum number of points to return; server downsamples when exceeded. */
+                max_points?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Aligned time-series metrics. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringSeries"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getMonitoringSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Latest monitoring snapshot. */
+            200: {
+                headers: {
+                    /** @description Weak entity tag representing the current snapshot state. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringSummary"];
+                };
+            };
+            /** @description Snapshot unchanged since the client's ETag. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    completeOnboarding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupInput"];
+            };
+        };
+        responses: {
+            /** @description Account created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    finishOnboarding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Updated onboarding state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getOnboardingState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Full onboarding state and provider catalogs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    onboardingStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Initialization state of the installation. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceStatus"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listProjects: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's next_cursor. Omit it for the first page. A cursor that cannot be read fails with 400 invalid_cursor. */
+                cursor?: string;
+                /** @description Maximum number of projects to return. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of active projects. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateProjectInput"];
+            };
+        };
+        responses: {
+            /** @description Project created. */
+            201: {
+                headers: {
+                    /** @description Path of the new resource. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character project ID. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The project. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character project ID. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character project ID. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProjectInput"];
+            };
+        };
+        responses: {
+            /** @description The updated project. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSandboxImages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Configured sandbox images. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxImageList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSessions: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's next_cursor. Omit it for the first page. A cursor that cannot be read fails with 400 invalid_cursor. */
+                cursor?: string;
+                /** @description Optional 12-character project ID to scope the list. */
+                project_id?: string;
+                /** @description Case-insensitive text the session title or project name must contain. */
+                query?: string;
+                /** @description recent and recent_asc order by when sessions last changed; newest and oldest order by when sessions were created; title and project order alphabetically by session title or project name. */
+                sort?: "recent" | "recent_asc" | "newest" | "oldest" | "title" | "project";
+                /** @description active keeps sessions that are starting or working; pull_request keeps sessions with an open or draft pull request; stopped keeps sessions that are neither starting nor working, including failed ones; running keeps sessions whose sandbox is live or working; starting, idle, failed, and starred filter by lifecycle or pin state. */
+                filter?: "active" | "pull_request" | "stopped" | "running" | "starting" | "idle" | "failed" | "starred";
+                /** @description Maximum number of sessions to return. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of sessions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSessionInput"];
+            };
+        };
+        responses: {
+            /** @description The newly created session. */
+            201: {
+                headers: {
+                    /** @description Path of the new resource. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The session. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Session deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSessionInput"];
+            };
+        };
+        responses: {
+            /** @description The updated session. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    uploadSessionAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Image attachment stored. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionAttachment"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            415: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSessionAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: string;
+                /** @description 12-character attachment ID. */
+                attachmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Image binary content. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/gif": string;
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "image/webp": string;
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    cancelSessionTurn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cancellation requested. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSessionChanges: {
+        parameters: {
+            query?: {
+                /** @description When false, omits diff hunks to return a lightweight file summary. */
+                include_hunks?: boolean;
+                /** @description Optional repository-relative file path to filter results to a single file. */
+                path?: string;
+            };
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Workspace changes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionChanges"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSessionCommands: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Available ACP slash commands for the session. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionCommandList"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     openSessionEditor: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 /** @description 12-character session ID. */
-                sessionId: components["parameters"]["SessionId"];
+                sessionId: string;
             };
             cookie?: never;
         };
@@ -4609,6 +4163,485 @@ export interface operations {
             };
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSessionEvents: {
+        parameters: {
+            query?: {
+                /** @description Exclusive sequence cursor. Omit or pass 0 to start from the beginning. */
+                after?: number;
+                /** @description Maximum number of persisted events to return. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Transcript event page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionEventPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSessionFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded listing of session workspace files. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionFileList"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    sendSessionMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendMessageInput"];
+            };
+        };
+        responses: {
+            /** @description Message accepted and turn started. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSessionMetrics: {
+        parameters: {
+            query?: {
+                /** @description Inclusive lower timestamp bound in Unix milliseconds. */
+                after?: number;
+            };
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Session sandbox metrics. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionMetrics"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    replySessionPermission: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: string;
+                /** @description Item ID of the pending permission request event. */
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplyPermissionInput"];
+            };
+        };
+        responses: {
+            /** @description Permission answer delivered. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSessionPullRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pull request state and Git history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionPullRequestView"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    submitSessionPullRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitPullRequestInput"];
+            };
+        };
+        responses: {
+            /** @description Pull request workflow started. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    draftSessionPullRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Generated pull request draft. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionPRDraft"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    syncSessionPullRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Synced pull request metadata (or null if none exists). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionPullRequestSync"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    pushSessionBranch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PushBranchInput"];
+            };
+        };
+        responses: {
+            /** @description Push workflow started. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    startSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character session ID. */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Session start initiated. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSystemEvents: {
+        parameters: {
+            query?: {
+                /** @description Process epoch returned by a previous replay. */
+                stream_id?: string;
+                /** @description Exclusive cursor. Omit to start at the oldest retained event. */
+                after?: number;
+                /** @description Maximum number of events to return. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Replay page in ascending sequence. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSystemStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current process status, including readiness. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemStatus"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Task board and queue capacity. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskBoard"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    enqueueTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskInput"];
+            };
+        };
+        responses: {
+            /** @description Follow-up task accepted. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentTask"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    cancelTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 12-character task ID. */
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cancelled, cancellation requested or already finished. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The HTTP server is alive. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Health"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getReadiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Initialization has completed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemStatus"];
+                };
+            };
             503: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };

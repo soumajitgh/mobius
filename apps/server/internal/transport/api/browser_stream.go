@@ -23,7 +23,7 @@ func (h sessionHandlers) browserStream(w http.ResponseWriter, r *http.Request) {
 	if raw := r.URL.Query().Get("mode"); raw != "" {
 		mode = session.BrowserMode(raw)
 		if !mode.Valid() {
-			writeFieldErrors(w, fieldErrors{"mode": "invalid"})
+			writeProblem(w, invalid(fieldErrors{"mode": "invalid"}))
 			return
 		}
 	}

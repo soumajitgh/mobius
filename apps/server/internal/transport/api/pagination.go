@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/base64"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,7 +12,7 @@ import (
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
 )
 
-// maxCursor bounds the cursor parameter, as published in packages/api/openapi.yaml.
+// maxCursor bounds the cursor parameter, as documented in its maxLength tag.
 const maxCursor = 256
 
 // pageKey is an item's place in a list: pinned items first, then by time or
@@ -107,25 +106,16 @@ type pageRequest struct {
 
 // readPage reads the cursor and limit query parameters for a list in the
 // given order.
-func readPage(w http.ResponseWriter, values url.Values, order pageOrder, defaultLimit, maxLimit int) (pageRequest, bool) {
-	page := pageRequest{order: order, limit: defaultLimit}
-	if values.Has("limit") {
-		n, err := strconv.Atoi(values.Get("limit"))
-		if err != nil || len(values["limit"]) > 1 || n < 1 || n > maxLimit {
-			writeFieldErrors(w, fieldErrors{"limit": "invalid"})
-			return pageRequest{}, false
-		}
-		page.limit = n
-	}
-	if values.Has("cursor") {
-		key, ok := order.decode(values.Get("cursor"))
-		if !ok || len(values["cursor"]) > 1 {
-			WriteProblem(w, http.StatusBadRequest, "invalid_cursor")
-			return pageRequest{}, false
+func readPage(order pageOrder, cursor string, limit int) (pageRequest, error) {
+	page := pageRequest{order: order, limit: limit}
+	if cursor != "" {
+		key, ok := order.decode(cursor)
+		if !ok {
+			return pageRequest{}, problem(http.StatusBadRequest, "invalid_cursor")
 		}
 		page.after = &key
 	}
-	return page, true
+	return page, nil
 }
 
 // paginate sorts items in the request's order and returns the page after its

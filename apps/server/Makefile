@@ -3,9 +3,10 @@ SHELL := /bin/sh
 .NOTPARALLEL:
 
 SPA_DIST := internal/transport/spa/dist
-GO_SOURCES := $(shell find cmd internal migrations -name '*.go' ! -name generated.go)
+GO_SOURCES := $(shell find cmd internal migrations -name '*.go')
+CONTRACT := ../../packages/api/openapi.yaml
 
-.PHONY: help setup dev dev-tool generate generate-check build build-current build-release web-dist \
+.PHONY: help setup dev dev-tool generate generate-check build build-release web-dist \
 	lint fmt fmt-check check verify validate image clean
 
 help: ## Show server commands
@@ -21,17 +22,14 @@ dev-tool:
 	mkdir -p bin/tools
 	go build -mod=readonly -o bin/tools/air github.com/air-verse/air
 
-generate: ## Generate Go API bindings from packages/api/openapi.yaml
-	go tool validate ../../packages/api/openapi.yaml
-	go tool oapi-codegen -config oapi-codegen.yaml ../../packages/api/openapi.yaml
+generate: ## Export packages/api/openapi.yaml from the API routes
+	go run -mod=readonly ./cmd/openapi $(CONTRACT)
+	go tool validate $(CONTRACT)
 
 generate-check: ## Check server generated artifacts for drift
 	+cd ../.. && bash scripts/generate-check.sh server "$(MAKE)"
 
-build: generate ## Generate OpenAPI bindings and compile the API server
-	+$(MAKE) build-current
-
-build-current:
+build: ## Compile the API server
 	mkdir -p bin
 	CGO_ENABLED=1 go build -mod=readonly -trimpath -o bin/mobius ./cmd/mobius
 
@@ -40,7 +38,7 @@ web-dist: ## Build the web dashboard and copy it where release builds embed it
 	rm -rf $(SPA_DIST)
 	cp -R ../web/dist $(SPA_DIST)
 
-build-release: generate web-dist ## Compile the API server with the web dashboard embedded
+build-release: web-dist ## Compile the API server with the web dashboard embedded
 	mkdir -p bin
 	CGO_ENABLED=1 go build -mod=readonly -trimpath -tags embedweb -o bin/mobius ./cmd/mobius
 
@@ -58,7 +56,7 @@ check: generate-check ## Check drift, formatting, module integrity, vet and buil
 	+$(MAKE) verify
 
 verify: fmt-check validate lint
-	+$(MAKE) build-current
+	+$(MAKE) build
 
 validate:
 	go mod verify

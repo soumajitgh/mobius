@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -137,7 +138,8 @@ func TestSessionComposerEndpoints(t *testing.T) {
 	}
 	deps := SessionDependencies{Sessions: svc, Conversations: svc}
 	authed := r.With(auth)
-	SessionRoutes(authed, authed, authed, authed, deps)
+	group := NewSpec().Authenticated(authed)
+	SessionRoutes(group, group, group, group, deps)
 
 	// 1. Commands endpoint.
 	rec := httptest.NewRecorder()
@@ -186,6 +188,22 @@ func TestSessionComposerEndpoints(t *testing.T) {
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, att.Url, nil))
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/png" {
 		t.Fatalf("GET attachment = %d, ct=%q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+
+	// The cap covers the whole upload, not just the file part.
+	var large bytes.Buffer
+	mw = multipart.NewWriter(&large)
+	field, _ := mw.CreateFormField("padding")
+	_, _ = field.Write(make([]byte, maxAttachmentUploadBody))
+	part, _ = mw.CreateFormFile("file", "screen.png")
+	_, _ = part.Write(pngBuf.Bytes())
+	_ = mw.Close()
+	upReq = httptest.NewRequest(http.MethodPost, "/api/v1/sessions/"+sessID+"/attachments", &large)
+	upReq.Header.Set("Content-Type", mw.FormDataContentType())
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, upReq)
+	if rec.Code != http.StatusRequestEntityTooLarge || !strings.Contains(rec.Body.String(), "attachment_too_large") {
+		t.Fatalf("large POST /attachments = %d: %s", rec.Code, rec.Body.String())
 	}
 
 	// 4. Send message with references + image attachment + empty text allowed when attachments present.

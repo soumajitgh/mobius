@@ -4,54 +4,29 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/project"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 )
 
-func (h sessionHandlers) listEvents(w http.ResponseWriter, r *http.Request) {
-	s, ok := h.loadOwnedSession(w, r)
-	if !ok {
-		return
+type listSessionEventsRequest struct {
+	SessionPath
+	After int64 `query:"after" minimum:"0" doc:"Exclusive sequence cursor. Omit or pass 0 to start from the beginning."`
+	Limit int   `query:"limit" minimum:"1" maximum:"500" default:"200" doc:"Maximum number of persisted events to return."`
+}
+
+func (h sessionHandlers) listEvents(ctx context.Context, in *listSessionEventsRequest) (*response[SessionEventPage], error) {
+	s, err := h.loadOwnedSession(ctx, in.SessionID)
+	if err != nil {
+		return nil, err
 	}
 	if h.Conversations == nil {
-		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
-		return
+		return nil, problem(http.StatusServiceUnavailable, "unavailable")
 	}
-	values, ok := queryValues(w, r)
-	if !ok {
-		return
-	}
-	fields := fieldErrors{}
-	var after int64
-	if values.Has("after") {
-		parsed, err := strconv.ParseInt(values.Get("after"), 10, 64)
-		if err != nil || parsed < 0 || len(values["after"]) > 1 {
-			fields["after"] = "invalid"
-		} else {
-			after = parsed
-		}
-	}
-	limit := defaultEventsLimit
-	if values.Has("limit") {
-		parsed, err := strconv.Atoi(values.Get("limit"))
-		if err != nil || parsed < 1 || parsed > maxEventsLimit || len(values["limit"]) > 1 {
-			fields["limit"] = "invalid"
-		} else {
-			limit = parsed
-		}
-	}
-	if len(fields) > 0 {
-		writeFieldErrors(w, fields)
-		return
-	}
-	transcript, err := h.Conversations.Transcript(r.Context(), s.ID)
+	transcript, err := h.Conversations.Transcript(ctx, s.ID)
 	if err != nil {
-		h.fail(w, "load session transcript", err)
-		return
+		return nil, h.fail("load session transcript", err)
 	}
 	var latestSeq int64
 	filtered := make([]session.Event, 0, len(transcript.Events))
@@ -59,13 +34,13 @@ func (h sessionHandlers) listEvents(w http.ResponseWriter, r *http.Request) {
 		if e.Seq > latestSeq {
 			latestSeq = e.Seq
 		}
-		if e.Seq > after {
+		if e.Seq > in.After {
 			filtered = append(filtered, e)
 		}
 	}
 	hasMore := false
-	if len(filtered) > limit {
-		filtered = filtered[:limit]
+	if len(filtered) > in.Limit {
+		filtered = filtered[:in.Limit]
 		hasMore = true
 	}
 	out := make([]SessionEvent, 0, len(filtered))
@@ -73,44 +48,42 @@ func (h sessionHandlers) listEvents(w http.ResponseWriter, r *http.Request) {
 		out = append(out, sessionEventView(s.ID, e))
 	}
 	lifecycle := computeSessionLifecycle(*s, transcript.Running || h.isBusy(s.ID), h.isLive(s.ID), h.activity != nil || h.turns != nil)
-	writeJSON(w, SessionEventPage{
+	return respond(SessionEventPage{
 		Events:    out,
 		LatestSeq: latestSeq,
 		HasMore:   hasMore,
 		Lifecycle: lifecycle,
-	})
+	}), nil
 }
 
-func (h sessionHandlers) sendMessage(w http.ResponseWriter, r *http.Request) {
-	s, ok := h.loadOwnedSession(w, r)
-	if !ok {
-		return
+type sendSessionMessageRequest struct {
+	SessionPath
+	Body SendMessageInput
+}
+
+func (h sessionHandlers) sendMessage(ctx context.Context, in *sendSessionMessageRequest) (*noContent, error) {
+	s, err := h.loadOwnedSession(ctx, in.SessionID)
+	if err != nil {
+		return nil, err
 	}
 	if h.Conversations == nil || s.Status != session.Ready {
-		WriteProblem(w, http.StatusServiceUnavailable, "session_not_ready")
-		return
+		return nil, problem(http.StatusServiceUnavailable, "session_not_ready")
 	}
 	if s.ProfileID == "" {
-		WriteProblem(w, http.StatusConflict, "profile_required")
-		return
+		return nil, problem(http.StatusConflict, "profile_required")
 	}
-	input, ok := decodeJSONLimit[SendMessageInput](w, r, 64<<10)
-	if !ok {
-		return
-	}
+	input := in.Body
 	text := ""
 	if input.Text != nil {
 		text = strings.TrimSpace(*input.Text)
 	}
 	if len(text) > maxMessageBytes {
-		WriteProblem(w, http.StatusRequestEntityTooLarge, "message_too_large")
-		return
+		return nil, problem(http.StatusRequestEntityTooLarge, "message_too_large")
 	}
 	var refs []session.FileReference
 	if input.References != nil {
 		if len(*input.References) > session.MaxMessageReferences {
-			writeFieldErrors(w, fieldErrors{"references": "max"})
-			return
+			return nil, invalid(fieldErrors{"references": "max"})
 		}
 		refs = make([]session.FileReference, 0, len(*input.References))
 		for _, ref := range *input.References {
@@ -123,113 +96,106 @@ func (h sessionHandlers) sendMessage(w http.ResponseWriter, r *http.Request) {
 	var attachmentIDs []string
 	if input.AttachmentIds != nil {
 		if len(*input.AttachmentIds) > session.MaxMessageImages {
-			writeFieldErrors(w, fieldErrors{"attachment_ids": "max"})
-			return
+			return nil, invalid(fieldErrors{"attachment_ids": "max"})
 		}
 		attachmentIDs = *input.AttachmentIds
 	}
 	if text == "" && len(refs) == 0 && len(attachmentIDs) == 0 {
-		writeFieldErrors(w, fieldErrors{"text": "required"})
-		return
+		return nil, invalid(fieldErrors{"text": "required"})
 	}
-	var err error
 	if h.msgSender != nil {
-		err = h.msgSender.SendMessage(r.Context(), s.ID, session.MessageInput{
+		err = h.msgSender.SendMessage(ctx, s.ID, session.MessageInput{
 			Text:          text,
 			References:    refs,
 			AttachmentIDs: attachmentIDs,
 		})
 	} else {
 		if text == "" {
-			writeFieldErrors(w, fieldErrors{"text": "required"})
-			return
+			return nil, invalid(fieldErrors{"text": "required"})
 		}
-		err = h.Conversations.Send(r.Context(), s.ID, text)
+		err = h.Conversations.Send(ctx, s.ID, text)
 	}
 	switch {
 	case errors.Is(err, session.ErrProfileRequired):
-		WriteProblem(w, http.StatusConflict, "profile_required")
+		return nil, problem(http.StatusConflict, "profile_required")
 	case errors.Is(err, session.ErrBusy):
-		WriteProblem(w, http.StatusConflict, "session_busy")
+		return nil, problem(http.StatusConflict, "session_busy")
 	case errors.Is(err, session.ErrNotReady):
-		WriteProblem(w, http.StatusServiceUnavailable, "session_not_ready")
+		return nil, problem(http.StatusServiceUnavailable, "session_not_ready")
 	case errors.Is(err, session.ErrUnsupportedCapability):
-		WriteProblem(w, http.StatusUnprocessableEntity, "unsupported_capability")
+		return nil, problem(http.StatusUnprocessableEntity, "unsupported_capability")
 	case errors.Is(err, session.ErrInvalid):
-		writeFieldErrors(w, fieldErrors{"text": "invalid"})
+		return nil, invalid(fieldErrors{"text": "invalid"})
 	case err != nil:
-		h.fail(w, "send session message", err)
+		return nil, h.fail("send session message", err)
 	default:
-		w.WriteHeader(http.StatusAccepted)
+		return nil, nil
 	}
 }
 
-func (h sessionHandlers) cancelTurn(w http.ResponseWriter, r *http.Request) {
-	s, ok := h.loadOwnedSession(w, r)
-	if !ok {
-		return
+func (h sessionHandlers) cancelTurn(ctx context.Context, in *SessionPath) (*noContent, error) {
+	s, err := h.loadOwnedSession(ctx, in.SessionID)
+	if err != nil {
+		return nil, err
 	}
 	if h.Conversations == nil {
-		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
-		return
+		return nil, problem(http.StatusServiceUnavailable, "unavailable")
 	}
-	if err := h.Conversations.Cancel(r.Context(), s.ID); err != nil {
-		h.fail(w, "cancel session turn", err)
-		return
+	if err := h.Conversations.Cancel(ctx, s.ID); err != nil {
+		return nil, h.fail("cancel session turn", err)
 	}
-	writeNoContent(w)
+	return nil, nil
 }
 
-func (h sessionHandlers) replyPermission(w http.ResponseWriter, r *http.Request) {
-	s, ok := h.loadOwnedSession(w, r)
-	if !ok {
-		return
+type replySessionPermissionRequest struct {
+	PermissionPath
+	Body ReplyPermissionInput
+}
+
+func (h sessionHandlers) replyPermission(ctx context.Context, in *replySessionPermissionRequest) (*noContent, error) {
+	s, err := h.loadOwnedSession(ctx, in.SessionID)
+	if err != nil {
+		return nil, err
 	}
 	if h.Conversations == nil {
-		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
-		return
+		return nil, problem(http.StatusServiceUnavailable, "unavailable")
 	}
-	itemID := strings.TrimSpace(chi.URLParam(r, "itemId"))
+	itemID := strings.TrimSpace(in.ItemID)
 	if itemID == "" {
-		writeFieldErrors(w, fieldErrors{"itemId": "required"})
-		return
+		return nil, invalid(fieldErrors{"itemId": "required"})
 	}
-	input, ok := decodeJSON[ReplyPermissionInput](w, r)
-	if !ok {
-		return
-	}
+	input := in.Body
 	optionID := strings.TrimSpace(input.OptionId)
 	if optionID == "" {
-		writeFieldErrors(w, fieldErrors{"option_id": "required"})
-		return
+		return nil, invalid(fieldErrors{"option_id": "required"})
 	}
-	err := h.Conversations.ReplyPermission(r.Context(), s.ID, itemID, optionID)
+	err = h.Conversations.ReplyPermission(ctx, s.ID, itemID, optionID)
 	switch {
 	case errors.Is(err, session.ErrInvalid):
-		WriteProblem(w, http.StatusConflict, "permission_already_resolved")
+		return nil, problem(http.StatusConflict, "permission_already_resolved")
 	case err != nil:
-		h.fail(w, "reply session permission", err)
+		return nil, h.fail("reply session permission", err)
 	default:
-		w.WriteHeader(http.StatusAccepted)
+		return nil, nil
 	}
 }
 
-func (h sessionHandlers) fail(w http.ResponseWriter, action string, err error) {
+func (h sessionHandlers) fail(action string, err error) *Problem {
 	switch {
 	case errors.Is(err, session.ErrNotFound), errors.Is(err, project.ErrNotFound), errors.Is(err, project.ErrInvalid):
-		WriteProblem(w, http.StatusNotFound, "not_found")
+		return problem(http.StatusNotFound, "not_found")
 	case errors.Is(err, session.ErrBusy):
-		WriteProblem(w, http.StatusConflict, "session_busy")
+		return problem(http.StatusConflict, "session_busy")
 	case errors.Is(err, session.ErrNotReady):
-		WriteProblem(w, http.StatusServiceUnavailable, "session_not_ready")
+		return problem(http.StatusServiceUnavailable, "session_not_ready")
 	case errors.Is(err, session.ErrInvalid):
-		WriteProblem(w, http.StatusBadRequest, "invalid_input")
+		return problem(http.StatusBadRequest, "invalid_input")
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
-		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
+		return problem(http.StatusServiceUnavailable, "unavailable")
 	default:
 		if h.Logger != nil {
 			h.Logger.Errorw(action, "error", err)
 		}
-		WriteProblem(w, http.StatusInternalServerError, "internal_error")
+		return problem(http.StatusInternalServerError, "internal_error")
 	}
 }

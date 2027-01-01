@@ -9,10 +9,8 @@ import (
 	"math"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/monitoring"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/project"
@@ -43,14 +41,12 @@ const (
 	monitoringSummaryPath = "/api/v1/monitoring/summary"
 	monitoringSeriesPath  = "/api/v1/monitoring/series"
 	monitoringSeriesSlots = 8
-	minMaxPoints          = 16
-	maxMaxPoints          = 500
 )
 
 // MonitoringRoutes mounts the authenticated monitoring REST API endpoints onto
 // the caller's pre-authenticated read router group.
 func MonitoringRoutes(
-	reads chi.Router,
+	reads Group,
 	service *system.Service,
 	monitor Monitor,
 	projects ProjectLister,
@@ -64,8 +60,24 @@ func MonitoringRoutes(
 		sessions: sessions,
 		logger:   logger,
 	}
-	reads.Get(monitoringSummaryPath, h.summary)
-	reads.Get(monitoringSeriesPath, h.series)
+	register(reads, operation{
+		ID: "getMonitoringSummary", Method: http.MethodGet, Path: monitoringSummaryPath, Tag: "Monitoring",
+		Summary: "Get monitoring summary",
+		Description: "Returns the latest collected host and sandbox metrics along with server status and available " +
+			"time ranges. Supports conditional requests via weak ETag / If-None-Match to avoid transferring " +
+			"unchanged payloads.",
+		Returns:     "Latest monitoring snapshot.",
+		NotModified: "Snapshot unchanged since the client's ETag.",
+	}, h.summary)
+	register(reads, operation{
+		ID: "getMonitoringSeries", Method: http.MethodGet, Path: monitoringSeriesPath, Tag: "Monitoring",
+		Summary: "Get monitoring series",
+		Description: "Returns aligned time-series columns for the selected window. Pass after (Unix ms) to fetch only " +
+			"new points incrementally, and max_points to downsample large windows for bandwidth- and " +
+			"battery-constrained mobile clients.",
+		Returns: "Aligned time-series metrics.",
+		Errors:  []int{http.StatusBadRequest, http.StatusServiceUnavailable},
+	}, h.series)
 }
 
 type monitoringHandlers struct {
@@ -128,7 +140,15 @@ func (h monitoringHandlers) sandboxIndex(ctx context.Context, owner uuid.UUID) m
 	return out
 }
 
-func (h monitoringHandlers) summary(w http.ResponseWriter, r *http.Request) {
+// monitoringSummaryOutput has no body when it answers 304 Not Modified.
+type monitoringSummaryOutput struct {
+	Status       int
+	ETag         string `header:"ETag" doc:"Weak entity tag representing the current snapshot state."`
+	CacheControl string `header:"Cache-Control" hidden:"true"`
+	Body         *MonitoringSummary
+}
+
+func (h monitoringHandlers) summary(ctx context.Context, _ *noInput) (*monitoringSummaryOutput, error) {
 	status := h.service.Status()
 	state := SystemStatusStatusUnavailable
 	if status.Ready {
@@ -159,7 +179,7 @@ func (h monitoringHandlers) summary(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var owner uuid.UUID
-	if p, ok := middleware.Optional(r); ok {
+	if p, ok := middleware.Optional(ctx); ok {
 		owner = p.User.ID
 	}
 
@@ -192,7 +212,7 @@ func (h monitoringHandlers) summary(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		index := h.sandboxIndex(r.Context(), owner)
+		index := h.sandboxIndex(ctx, owner)
 		samples := make(map[string]metrics.Sandbox, len(snap.Sandboxes))
 		var totalCores float64
 		var totalMem uint64
@@ -235,13 +255,16 @@ func (h monitoringHandlers) summary(w http.ResponseWriter, r *http.Request) {
 	}
 
 	etag := summaryETag(out)
-	w.Header().Set("ETag", etag)
-	w.Header().Set("Cache-Control", "private, no-cache")
-	if matchETag(r.Header.Get("If-None-Match"), etag) {
-		w.WriteHeader(http.StatusNotModified)
-		return
+	result := &monitoringSummaryOutput{
+		Status:       http.StatusOK,
+		ETag:         etag,
+		CacheControl: "private, no-cache",
+		Body:         &out,
 	}
-	writeCacheableJSON(w, http.StatusOK, "private, no-cache", out)
+	if matchETag(httpRequest(ctx).Header.Get("If-None-Match"), etag) {
+		result.Status, result.Body = http.StatusNotModified, nil
+	}
+	return result, nil
 }
 
 func buildMonitoringSandbox(id string, meta *sandboxMeta, sample metrics.Sandbox, running bool) MonitoringSandbox {
@@ -320,66 +343,28 @@ func matchETag(ifNoneMatch, etag string) bool {
 	return false
 }
 
-func (h monitoringHandlers) series(w http.ResponseWriter, r *http.Request) {
+type getMonitoringSeriesRequest struct {
+	Range     MonitoringRange `query:"range"`
+	After     int64           `query:"after" minimum:"0" doc:"Inclusive lower timestamp bound in Unix milliseconds for incremental updates."`
+	MaxPoints int             `query:"max_points" minimum:"16" maximum:"500" doc:"Optional maximum number of points to return; server downsamples when exceeded."`
+}
+
+func (h monitoringHandlers) series(ctx context.Context, in *getMonitoringSeriesRequest) (*response[MonitoringSeries], error) {
 	if h.monitor == nil {
-		WriteProblem(w, http.StatusServiceUnavailable, "metrics_unavailable")
-		return
+		return nil, problem(http.StatusServiceUnavailable, "metrics_unavailable")
 	}
-	values, ok := queryValues(w, r)
-	if !ok {
-		return
-	}
-	fields := fieldErrors{}
 	rng := metrics.Ranges[0]
-	if values.Has("range") {
-		rawRange := values.Get("range")
-		found := false
-		if len(values["range"]) == 1 {
-			for _, candidate := range metrics.Ranges {
-				if candidate.Name == rawRange {
-					rng = candidate
-					found = true
-					break
-				}
-			}
-		}
-		if !found {
-			fields["range"] = "invalid"
-		}
-	}
-
-	var after int64
-	if values.Has("after") {
-		parsed, err := strconv.ParseInt(values.Get("after"), 10, 64)
-		if err != nil || parsed < 0 || len(values["after"]) > 1 {
-			fields["after"] = "invalid"
-		} else {
-			after = parsed
-		}
-	}
-
-	var maxPoints int
-	if values.Has("max_points") {
-		parsed, err := strconv.Atoi(values.Get("max_points"))
-		if err != nil || len(values["max_points"]) > 1 || parsed < minMaxPoints || parsed > maxMaxPoints {
-			fields["max_points"] = "invalid"
-		} else {
-			maxPoints = parsed
-		}
-	}
-
-	if len(fields) > 0 {
-		writeFieldErrors(w, fields)
-		return
+	if in.Range != "" {
+		rng = metrics.LookupRange(string(in.Range))
 	}
 
 	var owner uuid.UUID
-	if p, ok := middleware.Optional(r); ok {
+	if p, ok := middleware.Optional(ctx); ok {
 		owner = p.User.ID
 	}
 
 	h.monitor.Touch()
-	data := h.monitor.Query(rng, after)
+	data := h.monitor.Query(rng, in.After)
 	table := data.Table
 
 	times := table.Times
@@ -410,7 +395,7 @@ func (h monitoringHandlers) series(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	index := h.sandboxIndex(r.Context(), owner)
+	index := h.sandboxIndex(ctx, owner)
 	type rawSandbox struct {
 		id       string
 		name     string
@@ -435,8 +420,8 @@ func (h monitoringHandlers) series(w http.ResponseWriter, r *http.Request) {
 		rawSandboxes = append(rawSandboxes, rs)
 	}
 
-	if maxPoints > 0 && len(times) > maxPoints {
-		buckets := metrics.PartitionBuckets(len(times), maxPoints)
+	if in.MaxPoints > 0 && len(times) > in.MaxPoints {
+		buckets := metrics.PartitionBuckets(len(times), in.MaxPoints)
 		times = metrics.DownsampleTimes(times, buckets)
 		hostCPU = metrics.DownsampleAvg(hostCPU, buckets)
 		hostUser = metrics.DownsampleAvg(hostUser, buckets)
@@ -487,7 +472,7 @@ func (h monitoringHandlers) series(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	writeJSON(w, MonitoringSeries{
+	return respond(MonitoringSeries{
 		Range:         MonitoringRange(rng.Name),
 		Live:          rng.Live(),
 		PollMs:        rng.Poll.Milliseconds(),
@@ -499,7 +484,7 @@ func (h monitoringHandlers) series(w http.ResponseWriter, r *http.Request) {
 		Host:          hostSeries,
 		Sandboxes:     sandboxes,
 		Events:        events,
-	})
+	}), nil
 }
 
 func toSeriesColumn(values []*float64) MonitoringSeriesColumn {

@@ -104,7 +104,7 @@ func (h sessionHandlers) acceptSessionSocket(w http.ResponseWriter, r *http.Requ
 		}
 		s, err := h.Sessions.Get(r.Context(), sessionID)
 		if err != nil {
-			h.fail(w, "get session for socket", err)
+			writeProblem(w, h.fail("get session for socket", err))
 			return fail()
 		}
 		if s == nil || s.OwnerID != p.User.ID {

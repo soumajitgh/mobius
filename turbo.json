@@ -51,6 +51,14 @@
     "generate": {
       "cache": false
     },
+    "@mobius/api#generate": {
+      "dependsOn": ["@mobius/server#generate"],
+      "cache": false
+    },
+    "@mobius/mobile#generate": {
+      "dependsOn": ["@mobius/server#generate"],
+      "cache": false
+    },
     "doctor": {
       "cache": false
     },

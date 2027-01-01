@@ -19,13 +19,18 @@ type transportKey struct{}
 type clientIPKey struct{}
 
 // Principal returns the authenticated identity attached by Bearer auth.
-func Principal(r *http.Request) identity.Principal {
-	return r.Context().Value(principalKey{}).(identity.Principal)
+func Principal(r *http.Request) identity.Principal { return PrincipalFrom(r.Context()) }
+
+// PrincipalFrom returns the authenticated identity of the request that ctx
+// belongs to. It panics on a route without the Bearer middleware.
+func PrincipalFrom(ctx context.Context) identity.Principal {
+	return ctx.Value(principalKey{}).(identity.Principal)
 }
 
-// Optional returns the authenticated identity if present on the request context.
-func Optional(r *http.Request) (identity.Principal, bool) {
-	p, ok := r.Context().Value(principalKey{}).(identity.Principal)
+// Optional returns the authenticated identity of the request that ctx belongs
+// to, if it has one.
+func Optional(ctx context.Context) (identity.Principal, bool) {
+	p, ok := ctx.Value(principalKey{}).(identity.Principal)
 	return p, ok
 }
 
