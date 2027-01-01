@@ -3,7 +3,7 @@
     "name": "mobius",
     "slug": "mobius",
     "scheme": "mobius",
-    "version": "0.1.0",
+    "version": "0.0.0",
     "userInterfaceStyle": "dark",
     "icon": "./assets/icon.png",
     "backgroundColor": "#131318",
