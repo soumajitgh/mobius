@@ -55,10 +55,12 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 		if original.Name != "Ada Lovelace" {
 			t.Fatalf("unexpected onboarded name: %q", original.Name)
 		}
-		var connections restapi.AgentCredentialList
-		requestTestJSON(t, client, base, "GET", "/api/v1/agent-credentials", "", originalTokens.AccessToken, 200, &connections)
-		if len(connections.Credentials) != 1 || connections.Credentials[0].Id != "env-openai" {
-			t.Fatal("onboarding did not sync the provider connection")
+		var connections restapi.ProviderConnectionList
+		requestTestJSON(t, client, base, "GET", "/api/v1/providers/connections", "", originalTokens.AccessToken, 200, &connections)
+		items := connections.Connections
+		if len(items) != 2 || items[0].ProviderID != "github" || items[0].Status != "invalid" || !items[0].Managed ||
+			items[1].ID != "env-openai" || !items[1].Managed {
+			t.Fatalf("expected managed GitHub and OpenAI connections, got %+v", items)
 		}
 
 	})

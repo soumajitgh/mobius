@@ -21,8 +21,8 @@ func TestOnboardingStateAndCompletion(t *testing.T) {
 	if !state.Initialized {
 		t.Fatalf("expected initialized=true, got %+v", state)
 	}
-	if len(state.GitProviders) == 0 || len(state.LlmProviders) == 0 {
-		t.Fatalf("expected provider catalogs, got git=%d llm=%d", len(state.GitProviders), len(state.LlmProviders))
+	if state.Steps.Git.ConnectedCount == nil || state.Steps.Llm.ConnectedCount == nil {
+		t.Fatal("missing connection counts")
 	}
 
 	completeRec := doAuthedJSON(t, f.router, http.MethodPost, "/api/v1/account/onboarding/complete", f.token, nil)

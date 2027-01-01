@@ -42,7 +42,7 @@ curl http://127.0.0.1:8080/api/v1/system/status
 
 ## Versioning
 
-Operations live under `/api/v1`. Changes within v1 are normally additive. This redesign makes two breaking changes. All JSON successes now wrap the result in `data`, and Auth and Account replace the previous Identity routes without aliases. Update clients before deploying this server. Build clients that:
+Operations live under `/api/v1`. Changes within v1 are normally additive. This redesign includes breaking changes. All JSON successes now wrap the result in `data`, and Auth and Account replace the previous Identity routes without aliases. The [Providers API](./providers.md) replaces the Git and LLM connection routes and agent credentials. Update clients before deploying this server. Build clients that:
 
 - ignore response fields they do not know,
 - skip event types they do not know, and
@@ -77,9 +77,8 @@ When a browser client (such as the React web dashboard in `apps/web`) runs on a 
 | [System](/docs/reference/system) | Liveness, readiness, process status and the system event journal |
 | [Auth](/docs/reference/auth) | Setup, sign-in, pairing, password management, token refresh and authenticated sessions |
 | [Account](/docs/reference/account) | Profile, preferences and onboarding progress |
-| [Agent Credentials](/docs/reference/agent-credentials) | LLM provider API keys |
+| [Providers](/docs/reference/providers) | Git and LLM provider discovery, connections and subscription sign-in |
 | [LLM Profiles](/docs/reference/llm-profiles) | Discovered models, saved presets and starred models |
-| [Connections](/docs/reference/connections) | Git provider connections and LLM OAuth or subscription connections |
 | [Harnesses](/docs/reference/harnesses) | Installed harness versions, manual updates, rollbacks and auto-update settings |
 | [Monitoring](/docs/reference/monitoring) | Host, server and sandbox resource usage |
 | [Projects](/docs/reference/projects) | Projects and sandbox images, with session counts and last activity |

@@ -89,18 +89,24 @@ Validation errors name the fields that failed:
 | `stream_unavailable` | 501, 503 | The stream cannot accept another subscriber right now. |
 | `origin_forbidden` | 403 | A browser sent a CORS preflight or WebSocket upgrade from an origin not allowed by same-origin rules, `MOBIUS_SERVER_CORS_ORIGINS` or loopback origins in development. |
 
-### Agent credentials
+### Provider connections
 
 | Code | Status | Meaning |
 | --- | --- | --- |
+| `local_server_only` | 403 | Start ChatGPT sign-in directly on the server using loopback. |
+| `auth_session_busy` | 409 | Wait for an authentication attempt to finish before starting another. |
+| `auth_code_not_expected` | 409 | Check the session state before sending another code. |
+| `git_token_type_unsupported` | 422 | Use a supported access token type. |
+| `git_missing_scopes` | 422 | Grant the required scopes and try again. |
+| `provider_signout_failed`, `provider_revoke_failed` | 502 | The subscription could not be signed out or revoked. Check its status before retrying. |
 | `provider_key_rejected` | 422 | The provider rejected the API key. |
 | `provider_unavailable` | 502 | The provider could not be reached to validate the key. |
-| `provider_connection_conflict` | 409 | The connection changed while it was being saved. Read it again and retry. |
+| `provider_connection_conflict` | 409 | A Git connection already exists or the connection changed during a write. Read it again before updating. |
 | `provider_connection_in_use` | 409 | An LLM profile uses the connection. Remove the profile first. |
 | `provider_connection_active` | 409 | Sign out of the provider before removing the connection. |
 | `provider_connection_managed` | 409 | Server environment variables manage the connection, so it cannot be changed through the API. |
 
-Invalid credential providers, connection IDs or missing API keys return `400 invalid_input` with `fields` naming `provider`, `id` or `api_key`.
+Unknown providers and mismatched connection IDs return `404 not_found`. Missing credentials or fields for the wrong authentication method return `400 invalid_input`. See [Providers](./providers.md).
 
 ### Monitoring
 
@@ -115,7 +121,7 @@ Invalid `range`, `after` or `max_points` query parameters return `400 invalid_in
 | Code | Status | Meaning |
 | --- | --- | --- |
 | `git_provider_not_connected` | 409 | The account has no usable token for the provider. Connect it on the dashboard's Git providers page. |
-| `git_token_rejected` | 409 | The provider rejected the saved token. Replace it on the dashboard's Git providers page. |
+| `git_token_rejected` | 409, 422 | The provider rejected a saved token (409) or the token submitted for validation (422). Replace it on the dashboard's Git providers page. |
 | `git_provider_unavailable` | 502 | The Git provider could not be reached or failed. Retry later. |
 
 ### Sessions
