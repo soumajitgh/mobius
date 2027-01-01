@@ -54,7 +54,7 @@ const config: Config = {
         docs: {
           routeBasePath: 'docs',
           sidebarPath: './sidebars.ts',
-          // Generated API reference pages set no edit URL; change the *api packages in apps/server/internal instead.
+          // Generated API reference pages set no edit URL; change apps/server/internal/restapi instead.
           editUrl: `${repoUrl}/edit/main/apps/website/`,
           showLastUpdateTime: true,
           // Renders generated `.api.mdx` and schema pages; other docs fall back to the default layout.
