@@ -12,7 +12,7 @@ import (
 )
 
 // layers are the packages in internal that are not features.
-var layers = []string{"app", "config", "platform", "restapi", "runtime", "transport"}
+var layers = []string{"app", "config", "platform", "restapi", "runtime", "webui"}
 
 func within(pkg, root string) bool { return pkg == root || strings.HasPrefix(pkg, root+"/") }
 
@@ -27,7 +27,7 @@ func boundary(pkg, dep string) string {
 		return slices.ContainsFunc(roots, func(root string) bool { return within(dep, root) })
 	}
 	switch {
-	case isFeature(pkg) && in("app", "config", "restapi", "transport"):
+	case isFeature(pkg) && in("app", "config", "restapi", "webui"):
 		return "features do not depend on HTTP, configuration or the application"
 	case isFeature(pkg) && !within(pkg, "llm") && in("llm/eino"):
 		return "only llm uses its Eino adapter"
@@ -35,9 +35,11 @@ func boundary(pkg, dep string) string {
 		return "the API does not know the application"
 	case strings.HasPrefix(pkg, "restapi/") && in("restapi") && !in("restapi/middleware"):
 		return "the editor proxy and the middleware are independent of the API"
+	case within(pkg, "webui"):
+		return "webui only serves files"
 	case within(pkg, "platform") && !in("platform"):
 		return "platform depends on no other layer"
-	case within(pkg, "runtime") && in("app", "config", "restapi", "transport"):
+	case within(pkg, "runtime") && in("app", "config", "restapi", "webui"):
 		return "the runtime does not depend on HTTP, configuration or the application"
 	case within(pkg, "runtime/runner") && isFeature(dep):
 		return "the runner talks to the host only through runtime/protocol"
@@ -62,6 +64,9 @@ func TestBoundaryRules(t *testing.T) {
 		{"restapi/editorproxy", "restapi/middleware", true},
 		{"restapi/editorproxy", "restapi", false},
 		{"restapi/middleware", "restapi", false},
+		{"restapi", "webui", true},
+		{"webui", "restapi", false},
+		{"session", "webui", false},
 		{"platform/database", "session", false},
 		{"runtime/sandbox", "project", true},
 		{"runtime/runner/browser", "session", false},

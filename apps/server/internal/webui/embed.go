@@ -1,6 +1,6 @@
 //go:build embedweb
 
-package spa
+package webui
 
 import (
 	"embed"
@@ -13,11 +13,11 @@ import (
 //go:embed dist/index.html all:dist
 var embedded embed.FS
 
-// Handler serves the embedded dashboard.
-func Handler() http.Handler {
+// Dashboard serves the embedded dashboard.
+func Dashboard() http.Handler {
 	dist, err := fs.Sub(embedded, "dist")
 	if err != nil {
 		panic(err)
 	}
-	return NewHandler(dist)
+	return NewDashboard(dist)
 }

@@ -22,8 +22,8 @@
 !apps/server/internal/**/
 !apps/server/internal/**/*.go
 !apps/server/internal/harness/catalog.json
-!apps/server/internal/transport/apidocs/index.html
-!apps/server/internal/transport/apidocs/init.js
+!apps/server/internal/webui/apidocs/index.html
+!apps/server/internal/webui/apidocs/init.js
 !apps/server/internal/runtime/runner/licenses/*.LICENSE
 !infra/
 !infra/docker/
@@ -39,7 +39,7 @@ apps/web/dist
 apps/web/.tanstack
 apps/web/.env*
 **/.turbo
-apps/server/internal/transport/spa/dist
+apps/server/internal/webui/dist
 **/*_test.go
 !apps/server/internal/session/agent/prompts/*.md
 !apps/server/internal/llm/sessionagent/prompts/*.md

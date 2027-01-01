@@ -1,4 +1,4 @@
-package spa_test
+package webui_test
 
 import (
 	"net/http"
@@ -7,12 +7,12 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/transport/spa"
+	"github.com/soumajitgh/mobius/apps/server/internal/webui"
 )
 
-func TestHandler(t *testing.T) {
+func TestDashboard(t *testing.T) {
 	const index = "<!doctype html><div id='root'></div>"
-	handler := spa.NewHandler(fstest.MapFS{
+	handler := webui.NewDashboard(fstest.MapFS{
 		"index.html":          {Data: []byte(index)},
 		"favicon.svg":         {Data: []byte("<svg></svg>")},
 		"assets/main-1234.js": {Data: []byte("console.log('ok')")},

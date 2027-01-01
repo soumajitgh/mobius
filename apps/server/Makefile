@@ -2,7 +2,7 @@
 SHELL := /bin/sh
 .NOTPARALLEL:
 
-SPA_DIST := internal/transport/spa/dist
+SPA_DIST := internal/webui/dist
 GO_SOURCES := $(shell find cmd internal migrations -name '*.go')
 CONTRACT := ../../packages/api/openapi.yaml
 

@@ -13,8 +13,7 @@ import (
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi/editorproxy"
 	identitymw "github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
-	"github.com/soumajitgh/mobius/apps/server/internal/transport/apidocs"
-	"github.com/soumajitgh/mobius/apps/server/internal/transport/spa"
+	"github.com/soumajitgh/mobius/apps/server/internal/webui"
 	"go.uber.org/zap"
 )
 
@@ -34,10 +33,10 @@ func Router(ctx context.Context, s Services) http.Handler {
 	if !s.Config.Production {
 		document, err := spec.JSON()
 		if err != nil {
-			s.Logger.Errorw("describe API for "+apidocs.Path, "error", err)
+			s.Logger.Errorw("describe API for "+webui.APIDocsPath, "error", err)
 			return r
 		}
-		apidocs.Routes(r, document)
+		webui.APIDocsRoutes(r, document)
 	}
 	return r
 }
@@ -214,21 +213,21 @@ func newRouter(ctx context.Context, s Services) (chi.Router, *Spec) {
 	r.Get("/api/v1/system/stream", s.SystemStream.Handler(originAllowed))
 
 	// Only release builds embed the web dashboard.
-	if web := spa.Handler(); web != nil {
+	if web := webui.Dashboard(); web != nil {
 		webRoutes(r, web)
 	}
 	return r, spec
 }
 
-// webRoutes serves the web dashboard under spa.Prefix and sends visitors of the
+// webRoutes serves the web dashboard under webui.DashboardPath and sends visitors of the
 // root there. Every other unknown path keeps its JSON 404.
 func webRoutes(r chi.Router, web http.Handler) {
 	compressed := r.With(middleware.Compress(5, "text/html", "text/css", "text/javascript", "image/svg+xml"))
-	redirect := http.RedirectHandler(spa.Prefix, http.StatusFound)
+	redirect := http.RedirectHandler(webui.DashboardPath, http.StatusFound)
 	for _, method := range []string{http.MethodGet, http.MethodHead} {
 		r.Method(method, "/", redirect)
-		compressed.Method(method, spa.Prefix, web)
-		compressed.Method(method, spa.Prefix+"/*", web)
+		compressed.Method(method, webui.DashboardPath, web)
+		compressed.Method(method, webui.DashboardPath+"/*", web)
 	}
 }
 

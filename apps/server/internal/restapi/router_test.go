@@ -25,7 +25,7 @@ import (
 	"github.com/soumajitgh/mobius/apps/server/internal/project"
 	"github.com/soumajitgh/mobius/apps/server/internal/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/system"
-	"github.com/soumajitgh/mobius/apps/server/internal/transport/spa"
+	"github.com/soumajitgh/mobius/apps/server/internal/webui"
 	"github.com/soumajitgh/mobius/apps/server/migrations"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -122,7 +122,7 @@ func TestWebRoutes(t *testing.T) {
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 		WriteProblem(w, http.StatusNotFound, "not_found")
 	})
-	webRoutes(r, spa.NewHandler(fstest.MapFS{
+	webRoutes(r, webui.NewDashboard(fstest.MapFS{
 		"index.html":     {Data: []byte("<div id='root'></div>")},
 		"assets/main.js": {Data: []byte("console.log('ok')")},
 	}))
