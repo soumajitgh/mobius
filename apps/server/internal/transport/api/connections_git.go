@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/integrations/gitprovider"
 	"github.com/soumajitgh/mobius/apps/server/internal/transport/middleware"
@@ -67,15 +66,41 @@ var apiGitProviderCatalog = []gitCatalogEntry{
 
 // GitConnectionRoutes mounts Git provider connection management under
 // /api/v1/connections/git.
-func GitConnectionRoutes(reads, writes, slowWrites chi.Router, git GitConnectionManager, logger *zap.SugaredLogger) {
+func GitConnectionRoutes(reads, writes, slowWrites Group, git GitConnectionManager, logger *zap.SugaredLogger) {
 	if git == nil {
 		return
 	}
 	h := gitConnectionHandlers{git: git, logger: logger}
-	reads.Get("/api/v1/connections/git", h.list)
-	slowWrites.Put("/api/v1/connections/git/{provider}", h.upsert)
-	writes.Patch("/api/v1/connections/git/{provider}", h.update)
-	writes.Delete("/api/v1/connections/git/{provider}", h.disconnect)
+	register(reads, operation{
+		ID: "listGitConnections", Method: http.MethodGet, Path: "/api/v1/connections/git", Tag: "Connections",
+		Summary:     "List Git providers and connections",
+		Description: "Returns the Git provider catalog and all configured Git connections for the signed-in account.",
+		Returns:     "Git provider catalog and connections.",
+	}, h.list)
+	register(slowWrites, operation{
+		ID: "upsertGitConnection", Method: http.MethodPut, Path: "/api/v1/connections/git/{provider}", Tag: "Connections",
+		Summary: "Connect or replace a Git provider token",
+		Description: "Validates a personal access token (and optional custom host) with the Git provider and saves the " +
+			"connection.",
+		Returns: "Saved Git connection.",
+		Errors:  []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusBadGateway},
+	}, h.upsert)
+	register(writes, operation{
+		ID: "updateGitConnection", Method: http.MethodPatch, Path: "/api/v1/connections/git/{provider}", Tag: "Connections",
+		Summary:     "Update a Git connection",
+		Description: "Updates settings for a connected Git provider, such as making it the default provider.",
+		Returns:     "Updated Git connection.",
+		Errors:      []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict},
+	}, h.update)
+	register(writes, operation{
+		ID: "deleteGitConnection", Method: http.MethodDelete, Path: "/api/v1/connections/git/{provider}", Tag: "Connections",
+		Summary: "Disconnect a Git provider",
+		Description: "Removes a saved Git provider connection. Environment-managed connections cannot be removed via " +
+			"the API.",
+		Status:  http.StatusNoContent,
+		Returns: "Git provider disconnected.",
+		Errors:  []int{http.StatusNotFound, http.StatusConflict},
+	}, h.disconnect)
 }
 
 type gitConnectionHandlers struct {
@@ -92,101 +117,95 @@ func (h gitConnectionHandlers) supports(kind gitprovider.Kind) bool {
 	return false
 }
 
-func (h gitConnectionHandlers) list(w http.ResponseWriter, r *http.Request) {
-	owner := middleware.Principal(r).User.ID
-	connections, err := h.git.Connections(r.Context(), owner)
+func (h gitConnectionHandlers) list(ctx context.Context, _ *noInput) (*response[GitConnectionList], error) {
+	owner := middleware.PrincipalFrom(ctx).User.ID
+	connections, err := h.git.Connections(ctx, owner)
 	if err != nil {
 		if h.logger != nil {
 			h.logger.Errorw("list Git connections", "error", err)
 		}
-		WriteProblem(w, http.StatusInternalServerError, "internal_error")
-		return
+		return nil, problem(http.StatusInternalServerError, "internal_error")
 	}
 	now := time.Now().UTC()
 	out := buildGitConnectionList(h.git, connections, now)
-	writeJSON(w, out)
+	return respond(out), nil
 }
 
-func (h gitConnectionHandlers) upsert(w http.ResponseWriter, r *http.Request) {
-	provider := chi.URLParam(r, "provider")
+type upsertGitConnectionRequest struct {
+	GitProviderPath
+	Body UpsertGitConnectionInput
+}
+
+func (h gitConnectionHandlers) upsert(ctx context.Context, in *upsertGitConnectionRequest) (*response[GitConnection], error) {
+	provider := in.Provider
 	if !providerID.MatchString(provider) || !h.supports(gitprovider.Kind(provider)) {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return
+		return nil, problem(http.StatusNotFound, "not_found")
 	}
-	input, ok := decodeJSON[UpsertGitConnectionInput](w, r)
-	if !ok {
-		return
-	}
+	input := in.Body
 	token := strings.TrimSpace(input.Token)
 	if token == "" {
-		writeFieldErrors(w, fieldErrors{"token": "required"})
-		return
+		return nil, invalid(fieldErrors{"token": "required"})
 	}
 	host := ""
 	if input.Host != nil && h.git.SupportsCustomHost(gitprovider.Kind(provider)) {
 		host = strings.TrimSpace(*input.Host)
 	}
-	conn, err := h.git.ConnectWithHost(r.Context(), middleware.Principal(r).User.ID, gitprovider.Kind(provider), token, host)
+	conn, err := h.git.ConnectWithHost(ctx, middleware.PrincipalFrom(ctx).User.ID, gitprovider.Kind(provider), token, host)
 	if err != nil {
-		failGitConnectionWrite(w, h.logger, provider, err)
-		return
+		return nil, failGitConnectionWrite(h.logger, provider, err)
 	}
-	writeJSON(w, buildGitConnectionView(conn, time.Now().UTC()))
+	return respond(buildGitConnectionView(conn, time.Now().UTC())), nil
 }
 
-func (h gitConnectionHandlers) update(w http.ResponseWriter, r *http.Request) {
-	provider := chi.URLParam(r, "provider")
+type updateGitConnectionRequest struct {
+	GitProviderPath
+	Body UpdateGitConnectionInput
+}
+
+func (h gitConnectionHandlers) update(ctx context.Context, in *updateGitConnectionRequest) (*response[GitConnection], error) {
+	provider := in.Provider
 	if !providerID.MatchString(provider) || !h.supports(gitprovider.Kind(provider)) {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return
+		return nil, problem(http.StatusNotFound, "not_found")
 	}
-	input, ok := decodeJSON[UpdateGitConnectionInput](w, r)
-	if !ok {
-		return
-	}
+	input := in.Body
 	if !input.Default {
-		writeFieldErrors(w, fieldErrors{"default": "invalid"})
-		return
+		return nil, invalid(fieldErrors{"default": "invalid"})
 	}
-	owner := middleware.Principal(r).User.ID
-	if err := h.git.SetDefaultProvider(r.Context(), owner, gitprovider.Kind(provider)); err != nil {
-		failGit(w, h.logger, provider, err)
-		return
+	owner := middleware.PrincipalFrom(ctx).User.ID
+	if err := h.git.SetDefaultProvider(ctx, owner, gitprovider.Kind(provider)); err != nil {
+		return nil, failGit(h.logger, provider, err)
 	}
-	connections, err := h.git.Connections(r.Context(), owner)
+	connections, err := h.git.Connections(ctx, owner)
 	if err != nil {
-		WriteProblem(w, http.StatusInternalServerError, "internal_error")
-		return
+		return nil, problem(http.StatusInternalServerError, "internal_error")
 	}
 	now := time.Now().UTC()
 	for _, conn := range connections {
 		if string(conn.Provider) == provider {
-			writeJSON(w, buildGitConnectionView(conn, now))
-			return
+			return respond(buildGitConnectionView(conn, now)), nil
 		}
 	}
-	WriteProblem(w, http.StatusNotFound, "not_found")
+	return nil, problem(http.StatusNotFound, "not_found")
 }
 
-func (h gitConnectionHandlers) disconnect(w http.ResponseWriter, r *http.Request) {
-	provider := chi.URLParam(r, "provider")
+func (h gitConnectionHandlers) disconnect(ctx context.Context, in *GitProviderPath) (*noContent, error) {
+	provider := in.Provider
 	if !providerID.MatchString(provider) || !h.supports(gitprovider.Kind(provider)) {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return
+		return nil, problem(http.StatusNotFound, "not_found")
 	}
-	err := h.git.Disconnect(r.Context(), middleware.Principal(r).User.ID, gitprovider.Kind(provider))
+	err := h.git.Disconnect(ctx, middleware.PrincipalFrom(ctx).User.ID, gitprovider.Kind(provider))
 	switch {
 	case err == nil:
-		writeNoContent(w)
+		return nil, nil
 	case errors.Is(err, gitprovider.ErrNotConnected):
-		WriteProblem(w, http.StatusNotFound, "not_found")
+		return nil, problem(http.StatusNotFound, "not_found")
 	case errors.Is(err, gitprovider.ErrManaged):
-		WriteProblem(w, http.StatusConflict, "git_connection_managed")
+		return nil, problem(http.StatusConflict, "git_connection_managed")
 	default:
 		if h.logger != nil {
 			h.logger.Errorw("disconnect Git provider", "provider", provider, "error", err)
 		}
-		WriteProblem(w, http.StatusInternalServerError, "internal_error")
+		return nil, problem(http.StatusInternalServerError, "internal_error")
 	}
 }
 
@@ -367,27 +386,27 @@ func gitTokenProblemMessage(err error, providerName string) string {
 	}
 }
 
-func failGitConnectionWrite(w http.ResponseWriter, logger *zap.SugaredLogger, provider string, err error) {
+func failGitConnectionWrite(logger *zap.SugaredLogger, provider string, err error) error {
 	var missing *gitprovider.MissingScopesError
 	switch {
 	case errors.Is(err, gitprovider.ErrManaged):
-		WriteProblem(w, http.StatusConflict, "git_connection_managed")
+		return problem(http.StatusConflict, "git_connection_managed")
 	case errors.Is(err, gitprovider.ErrInvalidHost):
-		writeFieldErrors(w, fieldErrors{"host": "invalid"})
+		return invalid(fieldErrors{"host": "invalid"})
 	case errors.Is(err, gitprovider.ErrInvalidToken):
-		writeFieldErrors(w, fieldErrors{"token": "invalid"})
+		return invalid(fieldErrors{"token": "invalid"})
 	case errors.Is(err, gitprovider.ErrTokenType):
-		WriteProblem(w, http.StatusUnprocessableEntity, "git_token_type_unsupported")
+		return problem(http.StatusUnprocessableEntity, "git_token_type_unsupported")
 	case errors.As(err, &missing):
-		WriteProblem(w, http.StatusUnprocessableEntity, "git_missing_scopes")
+		return problem(http.StatusUnprocessableEntity, "git_missing_scopes")
 	case errors.Is(err, gitprovider.ErrRejected):
-		WriteProblem(w, http.StatusUnprocessableEntity, "git_token_rejected")
+		return problem(http.StatusUnprocessableEntity, "git_token_rejected")
 	case errors.Is(err, gitprovider.ErrUnavailable), errors.Is(err, context.DeadlineExceeded):
-		WriteProblem(w, http.StatusBadGateway, "git_provider_unavailable")
+		return problem(http.StatusBadGateway, "git_provider_unavailable")
 	default:
 		if logger != nil {
 			logger.Errorw("save Git provider connection", "provider", provider, "error", err)
 		}
-		WriteProblem(w, http.StatusInternalServerError, "internal_error")
+		return problem(http.StatusInternalServerError, "internal_error")
 	}
 }

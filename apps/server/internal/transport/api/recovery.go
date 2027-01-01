@@ -1,24 +1,43 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/http"
 
-	"github.com/go-chi/chi/v5"
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
 	"github.com/soumajitgh/mobius/apps/server/internal/transport/middleware"
 )
 
 // RecoveryRoutes mounts the two-step JSON password recovery endpoints onto the
 // auth rate-limited router group. Both endpoints require HTTPS or localhost.
-func RecoveryRoutes(authLimited chi.Router, s *identity.Service) {
+func RecoveryRoutes(authLimited Group, s *identity.Service) {
 	if s == nil {
 		return
 	}
 	h := recoveryHandlers{service: s}
-	authLimited.Post("/api/v1/auth/recovery/verify", h.verify)
-	authLimited.Post("/api/v1/auth/recovery/reset", h.reset)
+	register(authLimited, operation{
+		ID: "verifyRecoveryToken", Method: http.MethodPost, Path: "/api/v1/auth/recovery/verify", Tag: "Identity",
+		Summary: "Verify server recovery token",
+		Description: "Verifies MOBIUS_SERVER_SECRET_TOKEN over HTTPS or localhost and issues a single-use recovery " +
+			"token valid for five minutes.",
+		Returns: "Recovery token issued.",
+		Errors:  []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden},
+		Before:  requireSecureOrLocal,
+	}, h.verify)
+	register(authLimited, operation{
+		ID: "resetPassword", Method: http.MethodPost, Path: "/api/v1/auth/recovery/reset", Tag: "Identity",
+		Summary: "Reset password with recovery token",
+		Description: "Consumes a verified recovery token over HTTPS or localhost, updates the account password, and " +
+			"revokes all existing sessions.",
+		Status:  http.StatusNoContent,
+		Returns: "Password updated and all sessions revoked.",
+		Errors:  []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden},
+		Before:  requireSecureOrLocal,
+	}, h.reset)
 }
 
 type recoveryHandlers struct {
@@ -48,55 +67,47 @@ func isSecureOrLocalRequest(r *http.Request) bool {
 	return hostIP != nil && hostIP.IsLoopback()
 }
 
-func (h recoveryHandlers) verify(w http.ResponseWriter, r *http.Request) {
+// requireSecureOrLocal answers before the body, which holds a secret, is read.
+func requireSecureOrLocal(ctx huma.Context, next func(huma.Context)) {
+	r, w := humachi.Unwrap(ctx)
 	if !isSecureOrLocalRequest(r) {
 		WriteProblem(w, http.StatusForbidden, "https_required")
 		return
 	}
-	input, ok := decodeJSON[RecoveryVerifyInput](w, r)
-	if !ok {
-		return
-	}
+	next(ctx)
+}
+
+func (h recoveryHandlers) verify(_ context.Context, in *bodyInput[RecoveryVerifyInput]) (*response[RecoveryTicket], error) {
+	input := in.Body
 	if trimmed(&input.SecretToken) == "" {
-		writeFieldErrors(w, fieldErrors{"secret_token": "required"})
-		return
+		return nil, invalid(fieldErrors{"secret_token": "required"})
 	}
 	ticket, err := h.service.BeginRecovery(input.SecretToken)
 	if err != nil {
-		writeIdentityError(w, err, "")
-		return
+		return nil, identityError(err, "")
 	}
-	writeJSON(w, RecoveryTicket{
+	return respond(RecoveryTicket{
 		RecoveryToken: ticket,
 		ExpiresIn:     int(identity.RecoveryTTL.Seconds()),
-	})
+	}), nil
 }
 
-func (h recoveryHandlers) reset(w http.ResponseWriter, r *http.Request) {
-	if !isSecureOrLocalRequest(r) {
-		WriteProblem(w, http.StatusForbidden, "https_required")
-		return
-	}
-	input, ok := decodeJSON[RecoveryResetInput](w, r)
-	if !ok {
-		return
-	}
+func (h recoveryHandlers) reset(ctx context.Context, in *bodyInput[RecoveryResetInput]) (*noContent, error) {
+	input := in.Body
 	if trimmed(&input.RecoveryToken) == "" {
-		writeFieldErrors(w, fieldErrors{"recovery_token": "required"})
-		return
+		return nil, invalid(fieldErrors{"recovery_token": "required"})
 	}
-	err := h.service.ResetPassword(r.Context(), input.RecoveryToken, input.Password, input.PasswordConfirmation)
+	err := h.service.ResetPassword(ctx, input.RecoveryToken, input.Password, input.PasswordConfirmation)
 	if err != nil {
 		var fields identity.Fields
 		switch {
 		case errors.As(err, &fields):
-			writeFieldErrors(w, fieldErrors(fields))
+			return nil, invalid(fieldErrors(fields))
 		case errors.Is(err, identity.ErrDenied):
-			WriteProblem(w, http.StatusUnauthorized, "invalid_credentials")
+			return nil, problem(http.StatusUnauthorized, "invalid_credentials")
 		default:
-			WriteProblem(w, http.StatusInternalServerError, "internal_error")
+			return nil, problem(http.StatusInternalServerError, "internal_error")
 		}
-		return
 	}
-	writeNoContent(w)
+	return nil, nil
 }

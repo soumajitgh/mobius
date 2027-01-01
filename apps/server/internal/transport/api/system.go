@@ -1,28 +1,50 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
-	"net/url"
-	"strconv"
 
-	"github.com/go-chi/chi/v5"
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/system"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
 )
 
-const (
-	defaultSystemEventsLimit = 100
-	maxSystemEventsLimit     = 256
-)
-
 // SystemRoutes mounts liveness, readiness, system status and journal replay.
-func SystemRoutes(r chi.Router, service *system.Service, journal *event.Journal) {
+func SystemRoutes(r Group, service *system.Service, journal *event.Journal) {
 	h := systemHandlers{system: service, journal: journal}
-	r.Get("/healthz", h.health)
-	r.Get("/readyz", h.readiness)
-	r.Get("/api/v1/system/status", h.status)
-	r.Get("/api/v1/system/events", h.events)
+	register(r, operation{
+		ID: "getHealth", Method: http.MethodGet, Path: "/healthz", Tag: "System",
+		Summary:     "Check liveness",
+		Description: "Liveness probe. Returns 200 while the HTTP server accepts connections, even during initialization.",
+		Returns:     "The HTTP server is alive.",
+	}, h.health)
+	register(r, operation{
+		ID: "getReadiness", Method: http.MethodGet, Path: "/readyz", Tag: "System",
+		Summary: "Check readiness",
+		Description: "Returns 200 once initialization has completed and 503 during initialization or shutdown. Use it " +
+			"for load balancer and orchestrator health checks.",
+		Returns: "Initialization has completed.",
+		Errors:  []int{http.StatusServiceUnavailable},
+	}, h.readiness)
+	register(r, operation{
+		ID: "getSystemStatus", Method: http.MethodGet, Path: "/api/v1/system/status", Tag: "System",
+		Summary: "Get system status",
+		Description: "Reports readiness, version and uptime. Clients call it to check that the server is reachable " +
+			"before they sign in.",
+		Returns: "Current process status, including readiness.",
+	}, h.status)
+	register(r, operation{
+		ID: "getSystemEvents", Method: http.MethodGet, Path: "/api/v1/system/events", Tag: "System",
+		Summary: "List system events",
+		Description: "Returns retained system events in ascending sequence, after an exclusive cursor. Pass the " +
+			"stream_id of a previous page with after; if the server restarted, the stream_id changed and the " +
+			"request fails with 409 stream_reset, so start again without a cursor. Follow live events on the " +
+			"system WebSocket at /api/v1/system/stream.",
+		Returns: "Replay page in ascending sequence.",
+		Errors:  []int{http.StatusBadRequest, http.StatusConflict},
+		Cursors: []string{"stream_id", "after"},
+	}, h.events)
 }
 
 type systemHandlers struct {
@@ -30,65 +52,62 @@ type systemHandlers struct {
 	journal *event.Journal
 }
 
-func (systemHandlers) health(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, Health{Status: HealthStatusOk})
+func (systemHandlers) health(_ context.Context, _ *noInput) (*response[Health], error) {
+	return respond(Health{Status: HealthStatusOk}), nil
 }
 
-func (h systemHandlers) status(w http.ResponseWriter, _ *http.Request) {
-	writeSystemStatus(w, h.system.Status())
+func (h systemHandlers) status(_ context.Context, _ *noInput) (*response[SystemStatus], error) {
+	return respond(systemStatusView(h.system.Status())), nil
 }
 
-func (h systemHandlers) readiness(w http.ResponseWriter, _ *http.Request) {
+func (h systemHandlers) readiness(_ context.Context, _ *noInput) (*response[SystemStatus], error) {
 	status := h.system.Status()
 	if !status.Ready {
-		WriteProblem(w, http.StatusServiceUnavailable, "not_ready")
-		return
+		return nil, problem(http.StatusServiceUnavailable, "not_ready")
 	}
-	writeSystemStatus(w, status)
+	return respond(systemStatusView(status)), nil
 }
 
-func writeSystemStatus(w http.ResponseWriter, status system.Status) {
+func systemStatusView(status system.Status) SystemStatus {
 	state := SystemStatusStatusUnavailable
 	if status.Ready {
 		state = SystemStatusStatusOk
 	}
-	writeJSON(w, SystemStatus{
+	return SystemStatus{
 		Status:        state,
 		Ready:         status.Ready,
 		Version:       status.Version,
 		StartedAt:     status.StartedAt,
 		UptimeSeconds: status.UptimeSeconds,
-	})
+	}
 }
 
-func (h systemHandlers) events(w http.ResponseWriter, r *http.Request) {
-	query, queryErr := url.ParseQuery(r.URL.RawQuery)
-	if queryErr != nil {
-		WriteProblem(w, http.StatusBadRequest, "invalid_cursor")
-		return
-	}
-	id, after, err := event.ParseCursor(query)
+// eventSequence is the cursor of a system event. It stays text so that one that
+// cannot be read answers invalid_cursor.
+type eventSequence string
+
+func (eventSequence) Schema(huma.Registry) *huma.Schema {
+	first, last := 0.0, float64(event.MaxSequence)
+	return &huma.Schema{Type: huma.TypeInteger, Format: "int64", Minimum: &first, Maximum: &last}
+}
+
+type getSystemEventsRequest struct {
+	StreamID string        `query:"stream_id" pattern:"^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$" doc:"Process epoch returned by a previous replay."`
+	After    eventSequence `query:"after" doc:"Exclusive cursor. Omit to start at the oldest retained event."`
+	Limit    int           `query:"limit" minimum:"1" maximum:"256" default:"100" doc:"Maximum number of events to return."`
+}
+
+func (h systemHandlers) events(ctx context.Context, in *getSystemEventsRequest) (*response[EventPage], error) {
+	id, after, err := event.ParseCursor(httpRequest(ctx).URL.Query())
 	if err != nil {
-		WriteProblem(w, http.StatusBadRequest, "invalid_cursor")
-		return
+		return nil, problem(http.StatusBadRequest, "invalid_cursor")
 	}
-	limit := defaultSystemEventsLimit
-	if query.Has("limit") {
-		parsed, parseErr := strconv.Atoi(query.Get("limit"))
-		if parseErr != nil || len(query["limit"]) > 1 || parsed < 1 || parsed > maxSystemEventsLimit {
-			writeFieldErrors(w, fieldErrors{"limit": "invalid"})
-			return
-		}
-		limit = parsed
-	}
-	page, err := h.journal.Replay(id, after, limit)
-	if err != nil {
-		if errors.Is(err, event.ErrReset) {
-			WriteProblem(w, http.StatusConflict, "stream_reset")
-		} else {
-			WriteProblem(w, http.StatusBadRequest, "invalid_cursor")
-		}
-		return
+	page, err := h.journal.Replay(id, after, in.Limit)
+	switch {
+	case errors.Is(err, event.ErrReset):
+		return nil, problem(http.StatusConflict, "stream_reset")
+	case err != nil:
+		return nil, problem(http.StatusBadRequest, "invalid_cursor")
 	}
 	events := make([]SystemEvent, 0, len(page.Events))
 	for _, e := range page.Events {
@@ -102,11 +121,11 @@ func (h systemHandlers) events(w http.ResponseWriter, r *http.Request) {
 			Payload:   map[string]any{"version": e.Payload.Version},
 		})
 	}
-	writeJSON(w, EventPage{
+	return respond(EventPage{
 		StreamId:       page.StreamID,
 		OldestSequence: page.OldestSequence,
 		LatestSequence: page.LatestSequence,
 		Events:         events,
 		HasMore:        page.HasMore,
-	})
+	}), nil
 }

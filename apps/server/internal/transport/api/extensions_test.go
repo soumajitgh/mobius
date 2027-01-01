@@ -89,6 +89,10 @@ func TestDevicesAndPairingCodeAPI(t *testing.T) {
 	}
 	deviceID := listed.Devices[0].Id.String()
 
+	if rec := doAuthedJSON(t, f.router, http.MethodGet, "/api/v1/devices?filter", f.token, nil); rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/devices?filter got %d: %s", rec.Code, rec.Body.String())
+	}
+
 	renameRec := doAuthedJSON(t, f.router, http.MethodPatch, "/api/v1/devices/"+deviceID, f.token, map[string]string{"name": "Work MacBook"})
 	if renameRec.Code != http.StatusOK {
 		t.Fatalf("PATCH /api/v1/devices/%s got %d: %s", deviceID, renameRec.Code, renameRec.Body.String())
@@ -223,7 +227,8 @@ func TestGitConnectionRoutes(t *testing.T) {
 			next.ServeHTTP(w, middleware.With(req, p))
 		})
 	})
-	api.GitConnectionRoutes(r, r, r, stub, zap.NewNop().Sugar())
+	group := api.NewSpec().Authenticated(r)
+	api.GitConnectionRoutes(group, group, group, stub, zap.NewNop().Sugar())
 
 	putRec := doAuthedJSON(t, r, http.MethodPut, "/api/v1/connections/git/github", "", map[string]string{"token": "ghp_test_token"})
 	if putRec.Code != http.StatusOK {
@@ -311,7 +316,8 @@ func TestHarnessRoutes(t *testing.T) {
 			next.ServeHTTP(w, middleware.With(req, p))
 		})
 	})
-	api.HarnessRoutes(r, r, mgr, nil, zap.NewNop().Sugar())
+	group := api.NewSpec().Authenticated(r)
+	api.HarnessRoutes(group, group, mgr, nil, zap.NewNop().Sugar())
 
 	listRec := doAuthedJSON(t, r, http.MethodGet, "/api/v1/harnesses", "", nil)
 	if listRec.Code != http.StatusOK {

@@ -3,12 +3,9 @@ package api
 import (
 	"context"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
-	"unicode/utf8"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/integrations/gitprovider"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/project"
@@ -45,7 +42,8 @@ const (
 	sandboxImagesPath = "/api/v1/sandbox-images"
 )
 
-// Field limits, as published in packages/api/openapi.yaml.
+// Field limits, as documented in the tags of CreateProjectInput and
+// UpdateProjectInput.
 const (
 	maxProjectName        = 200
 	maxProjectDescription = 2000
@@ -55,15 +53,7 @@ const (
 	maxSandboxImage       = sandbox.MaxImageName
 )
 
-// Page sizes, as published in packages/api/openapi.yaml.
-const (
-	defaultProjectPage = 50
-	defaultSessionPage = 30
-	maxPage            = 100
-	maxSessionQuery    = 200
-)
-
-// List orders, as published in packages/api/openapi.yaml. Each order's name goes into
+// List orders, as documented in the sort tag of listSessionsRequest. Each order's name goes into
 // its cursors.
 var (
 	projectOrder  = pageOrder{name: "p"}
@@ -80,7 +70,7 @@ var (
 // ProjectRoutes mounts the authenticated projects and sandbox-images REST API
 // onto the caller's pre-authenticated read, write and slow-write router groups.
 func ProjectRoutes(
-	reads, writes, slowWrites chi.Router,
+	reads, writes, slowWrites Group,
 	projects ProjectManager,
 	sessions ProjectSessions,
 	images sandbox.Catalog,
@@ -90,12 +80,59 @@ func ProjectRoutes(
 		return
 	}
 	h := projectHandlers{projects: projects, sessions: sessions, images: images, logger: logger}
-	reads.Get(projectsPath, h.list)
-	writes.Post(projectsPath, h.create)
-	reads.Get(projectsPath+"/{projectId}", h.get)
-	writes.Patch(projectsPath+"/{projectId}", h.update)
-	slowWrites.Delete(projectsPath+"/{projectId}", h.delete)
-	reads.Get(sandboxImagesPath, h.sandboxImages)
+	register(reads, operation{
+		ID: "listProjects", Method: http.MethodGet, Path: projectsPath, Tag: "Projects",
+		Summary: "List projects",
+		Description: "Lists active projects. Starred projects come first; within each group projects are most recently " +
+			"active first: by the time any of their sessions last changed, or when the project itself last " +
+			"changed if that is later. Each project carries its session count. Results come in pages; pass " +
+			"next_cursor as cursor to read the next one.",
+		Returns: "A page of active projects.",
+		Errors:  []int{http.StatusBadRequest},
+	}, h.list)
+	register(writes, operation{
+		ID: "createProject", Method: http.MethodPost, Path: projectsPath, Tag: "Projects",
+		Summary: "Create project",
+		Description: "Creates a project and its workspace. Sessions clone repository_url; omit it for a project that " +
+			"starts from an empty repository. When name is omitted it is taken from the last segment of " +
+			"repository_url. Fields that fail validation are named in the invalid_input problem's fields.",
+		Status:  http.StatusCreated,
+		Returns: "Project created.",
+		Errors:  []int{http.StatusBadRequest},
+	}, h.create)
+	register(reads, operation{
+		ID: "getProject", Method: http.MethodGet, Path: projectsPath + "/{projectId}", Tag: "Projects",
+		Summary:     "Get project",
+		Description: "Returns one active project.",
+		Returns:     "The project.",
+		Errors:      []int{http.StatusNotFound},
+	}, h.get)
+	register(writes, operation{
+		ID: "updateProject", Method: http.MethodPatch, Path: projectsPath + "/{projectId}", Tag: "Projects",
+		Summary: "Update project",
+		Description: "Changes only the fields sent. An empty string clears an optional field; name cannot be cleared. " +
+			"A new repository_url or default_branch applies to sessions created afterwards. Starring or " +
+			"unstarring a project does not change its updated_at.",
+		Returns: "The updated project.",
+		Errors:  []int{http.StatusBadRequest, http.StatusNotFound},
+	}, h.update)
+	register(slowWrites, operation{
+		ID: "deleteProject", Method: http.MethodDelete, Path: projectsPath + "/{projectId}", Tag: "Projects",
+		Summary: "Delete project",
+		Description: "Deletes the project's sessions, with their sandboxes and clones, then removes the project from " +
+			"the list. The project's own workspace directory is kept on the server.",
+		Status:  http.StatusNoContent,
+		Returns: "Deleted.",
+		Errors:  []int{http.StatusNotFound},
+	}, h.delete)
+	register(reads, operation{
+		ID: "listSandboxImages", Method: http.MethodGet, Path: sandboxImagesPath, Tag: "Projects",
+		Summary: "List sandbox images",
+		Description: "Lists the sandbox images the server administrator configured in MOBIUS_SERVER_SANDBOX_IMAGES, " +
+			"which a project can choose instead of the Mobius base image. The list is empty when none are " +
+			"configured.",
+		Returns: "Configured sandbox images.",
+	}, h.sandboxImages)
 }
 
 type projectHandlers struct {
@@ -161,25 +198,24 @@ func activeAt(p project.Project, stats sessionStats) time.Time {
 	return p.UpdatedAt
 }
 
-func (h projectHandlers) list(w http.ResponseWriter, r *http.Request) {
-	values, ok := queryValues(w, r)
-	if !ok {
-		return
-	}
-	page, ok := readPage(w, values, projectOrder, defaultProjectPage, maxPage)
-	if !ok {
-		return
-	}
-	projects, err := h.projects.List(r.Context())
+type listProjectsRequest struct {
+	Cursor string `query:"cursor" maxLength:"256" pattern:"^[A-Za-z0-9_-]+$" doc:"Opaque cursor from a previous page's next_cursor. Omit it for the first page. A cursor that cannot be read fails with 400 invalid_cursor."`
+	Limit  int    `query:"limit" minimum:"1" maximum:"100" default:"50" doc:"Maximum number of projects to return."`
+}
+
+func (h projectHandlers) list(ctx context.Context, in *listProjectsRequest) (*response[ProjectList], error) {
+	page, err := readPage(projectOrder, in.Cursor, in.Limit)
 	if err != nil {
-		h.fail(w, "list projects", err)
-		return
+		return nil, err
 	}
-	owner := middleware.Principal(r).User.ID
-	stats, err := h.activity(r.Context(), owner, "")
+	projects, err := h.projects.List(ctx)
 	if err != nil {
-		h.fail(w, "list sessions for projects", err)
-		return
+		return nil, h.fail("list projects", err)
+	}
+	owner := middleware.PrincipalFrom(ctx).User.ID
+	stats, err := h.activity(ctx, owner, "")
+	if err != nil {
+		return nil, h.fail("list sessions for projects", err)
 	}
 	items, next := paginate(projects, func(p project.Project) pageKey {
 		return pageKey{pinned: p.Starred(), at: activeAt(p, stats[p.ID]), id: p.ID}
@@ -188,7 +224,7 @@ func (h projectHandlers) list(w http.ResponseWriter, r *http.Request) {
 	for _, p := range items {
 		out.Projects = append(out.Projects, projectView(p, stats[p.ID]))
 	}
-	writeJSON(w, out)
+	return respond(out), nil
 }
 
 // sessionParams narrows and sorts a session list.
@@ -198,39 +234,12 @@ type sessionParams struct {
 	order  pageOrder
 }
 
-func readSessionParams(w http.ResponseWriter, values url.Values) (sessionParams, bool) {
-	fields := fieldErrors{}
-	params := sessionParams{order: sessionOrders["recent"]}
-	if len(values["query"]) > 1 {
-		fields["query"] = "invalid"
-	} else if q := strings.TrimSpace(values.Get("query")); utf8.RuneCountInString(q) > maxSessionQuery {
-		fields["query"] = "max"
-	} else {
-		params.query = strings.ToLower(q)
+func readSessionParams(in *listSessionsRequest) sessionParams {
+	return sessionParams{
+		query:  strings.ToLower(strings.TrimSpace(in.Query)),
+		filter: in.Filter,
+		order:  sessionOrders[in.Sort],
 	}
-	if values.Has("sort") {
-		order, ok := sessionOrders[values.Get("sort")]
-		if !ok || len(values["sort"]) > 1 {
-			fields["sort"] = "invalid"
-		}
-		params.order = order
-	}
-	if values.Has("filter") {
-		params.filter = values.Get("filter")
-		switch params.filter {
-		case "active", "pull_request", "stopped", "running", "starting", "idle", "failed", "starred":
-		default:
-			fields["filter"] = "invalid"
-		}
-		if len(values["filter"]) > 1 {
-			fields["filter"] = "invalid"
-		}
-	}
-	if len(fields) > 0 {
-		writeFieldErrors(w, fields)
-		return sessionParams{}, false
-	}
-	return params, true
 }
 
 func (p sessionParams) matchesQuery(s session.Session, projectName string) bool {

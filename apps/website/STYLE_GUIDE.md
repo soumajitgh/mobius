@@ -19,7 +19,7 @@ Identify the type before you write, and follow its template. Each type has a dif
 | Reference table page | A closed set of values, such as error codes or limits, with the meaning of each and what a client should do. Exhaustive. | [`api-guide.md`](./doc-templates/api-guide.md) | [`api/errors.md`](./docs/api/errors.md), [`api/rate-limits.md`](./docs/api/rate-limits.md) |
 | How-to guide | One task from start to verified result, for a reader who already knows the concepts. Prerequisites, numbered steps, a check that it worked. | [`how-to.md`](./doc-templates/how-to.md) | [`guides/toolchain.md`](./docs/guides/toolchain.md) |
 | Contributor guide | Conventions for building part of Mobius, such as the mobile app. Rules with their reasons, and where the code lives. | None | [`design/mobile.md`](./docs/design/mobile.md) |
-| API reference | Every operation and schema. **Generated** from [`packages/api/openapi.yaml`](../../packages/api/openapi.yaml) into `docs/reference/`; never edit it by hand. Improve it by improving the `summary` and `description` fields in the OpenAPI document. | None | Any page under `/docs/reference` |
+| API reference | Every operation and schema. **Generated** from [`packages/api/openapi.yaml`](../../packages/api/openapi.yaml) into `docs/reference/`; never edit it by hand. Improve it by improving the operations and `doc` tags in `apps/server/internal/transport/api`. | None | Any page under `/docs/reference` |
 
 Before you write a page, read its golden example. When a page would mix types, split it, or link to the page that covers the other part.
 

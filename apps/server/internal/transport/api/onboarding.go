@@ -1,10 +1,10 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/soumajitgh/mobius/apps/server/internal/integrations/gitprovider"
 	"github.com/soumajitgh/mobius/apps/server/internal/integrations/llm"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
@@ -23,55 +23,63 @@ type OnboardingDependencies struct {
 
 // OnboardingStateRoutes mounts authenticated onboarding state and completion
 // endpoints.
-func OnboardingStateRoutes(reads, writes chi.Router, deps OnboardingDependencies) {
+func OnboardingStateRoutes(reads, writes Group, deps OnboardingDependencies) {
 	if deps.Identity == nil {
 		return
 	}
 	h := onboardingStateHandlers{OnboardingDependencies: deps}
-	reads.Get("/api/v1/onboarding/state", h.state)
-	writes.Post("/api/v1/onboarding/complete", h.complete)
+	register(reads, operation{
+		ID: "getOnboardingState", Method: http.MethodGet, Path: "/api/v1/onboarding/state", Tag: "Identity",
+		Summary: "Get full onboarding state",
+		Description: "Returns the full onboarding progress, step states, and available Git and LLM provider catalogs " +
+			"for completing initial setup.",
+		Returns: "Full onboarding state and provider catalogs.",
+	}, h.state)
+	register(writes, operation{
+		ID: "finishOnboarding", Method: http.MethodPost, Path: "/api/v1/onboarding/complete", Tag: "Identity",
+		Summary: "Finish onboarding",
+		Description: "Marks onboarding completed and returns the updated onboarding state. Repeating this call is " +
+			"idempotent.",
+		Returns: "Updated onboarding state.",
+	}, h.complete)
 }
 
 type onboardingStateHandlers struct {
 	OnboardingDependencies
 }
 
-func (h onboardingStateHandlers) state(w http.ResponseWriter, r *http.Request) {
-	out, ok := h.buildState(w, r)
-	if !ok {
-		return
+func (h onboardingStateHandlers) state(ctx context.Context, _ *noInput) (*response[OnboardingState], error) {
+	out, err := h.buildState(ctx)
+	if err != nil {
+		return nil, err
 	}
-	writeJSON(w, out)
+	return respond(out), nil
 }
 
-func (h onboardingStateHandlers) complete(w http.ResponseWriter, r *http.Request) {
-	if err := h.Identity.CompleteOnboarding(r.Context()); err != nil {
+func (h onboardingStateHandlers) complete(ctx context.Context, _ *noInput) (*response[OnboardingState], error) {
+	if err := h.Identity.CompleteOnboarding(ctx); err != nil {
 		if h.Logger != nil {
 			h.Logger.Errorw("complete onboarding via API", "error", err)
 		}
-		WriteProblem(w, http.StatusInternalServerError, "internal_error")
-		return
+		return nil, problem(http.StatusInternalServerError, "internal_error")
 	}
-	out, ok := h.buildState(w, r)
-	if !ok {
-		return
+	out, err := h.buildState(ctx)
+	if err != nil {
+		return nil, err
 	}
-	writeJSON(w, out)
+	return respond(out), nil
 }
 
-func (h onboardingStateHandlers) buildState(w http.ResponseWriter, r *http.Request) (OnboardingState, bool) {
-	ctx := r.Context()
-	owner := middleware.Principal(r).User.ID
+func (h onboardingStateHandlers) buildState(ctx context.Context) (OnboardingState, error) {
+	owner := middleware.PrincipalFrom(ctx).User.ID
 
 	initialized, err := h.Identity.Initialized(ctx)
 	if err != nil {
-		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
-		return OnboardingState{}, false
+		return OnboardingState{}, problem(http.StatusServiceUnavailable, "unavailable")
 	}
 	completed, err := h.Identity.OnboardingCompleted(ctx)
 	if err != nil {
-		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
-		return OnboardingState{}, false
+		return OnboardingState{}, problem(http.StatusServiceUnavailable, "unavailable")
 	}
 
 	var gitConns []gitprovider.Connection
@@ -81,8 +89,7 @@ func (h onboardingStateHandlers) buildState(w http.ResponseWriter, r *http.Reque
 			if h.Logger != nil {
 				h.Logger.Errorw("load onboarding Git connections", "error", err)
 			}
-			WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
-			return OnboardingState{}, false
+			return OnboardingState{}, problem(http.StatusServiceUnavailable, "unavailable")
 		}
 	}
 	gitList := buildGitConnectionList(h.Git, gitConns, time.Now().UTC())
@@ -94,11 +101,10 @@ func (h onboardingStateHandlers) buildState(w http.ResponseWriter, r *http.Reque
 			if h.Logger != nil {
 				h.Logger.Errorw("load onboarding LLM connections", "error", err)
 			}
-			WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
-			return OnboardingState{}, false
+			return OnboardingState{}, problem(http.StatusServiceUnavailable, "unavailable")
 		}
 	}
-	llmList := buildLLMConnectionList(llmConns, isDirectLoopback(r))
+	llmList := buildLLMConnectionList(llmConns, isDirectLoopback(httpRequest(ctx)))
 
 	gitCount := len(gitList.Connections)
 	llmCount := len(llmList.Connections)
@@ -131,5 +137,5 @@ func (h onboardingStateHandlers) buildState(w http.ResponseWriter, r *http.Reque
 		},
 		GitProviders: gitList.Providers,
 		LlmProviders: llmList.Providers,
-	}, true
+	}, nil
 }

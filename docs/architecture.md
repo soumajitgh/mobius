@@ -6,7 +6,7 @@ Mobius is a pnpm + Turborepo monorepo combining a Go control-plane API server (`
 
 | Responsibility | Location |
 | --- | --- |
-| Public OpenAPI contract, TypeScript REST client, and WebSocket streams | `packages/api` (`packages/api/openapi.yaml`) |
+| Exported OpenAPI contract, TypeScript REST client, and WebSocket streams | `packages/api` (`packages/api/openapi.yaml`) |
 | Shared TypeScript, ESLint, and Prettier workspace configs | `packages/{typescript,eslint,prettier}-config` |
 | React web dashboard | `apps/web` |
 | Expo mobile app | `apps/mobile` |

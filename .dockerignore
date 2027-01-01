@@ -15,7 +15,6 @@
 !apps/server/migrations/README.md
 !apps/server/migrations/*.sql
 !apps/server/migrations/*.go
-!apps/server/oapi-codegen.yaml
 !apps/server/cmd/
 !apps/server/cmd/**/
 !apps/server/cmd/**/*.go
@@ -23,6 +22,8 @@
 !apps/server/internal/**/
 !apps/server/internal/**/*.go
 !apps/server/internal/modules/harness/catalog.json
+!apps/server/internal/transport/apidocs/index.html
+!apps/server/internal/transport/apidocs/init.js
 !apps/server/internal/runtime/runner/licenses/*.LICENSE
 !infra/
 !infra/docker/
@@ -40,6 +41,5 @@ apps/web/.env*
 **/.turbo
 apps/server/internal/transport/spa/dist
 **/*_test.go
-apps/server/internal/transport/api/generated.go
 !apps/server/internal/modules/session/agent/prompts/*.md
 !apps/server/internal/integrations/llm/sessionagent/prompts/*.md

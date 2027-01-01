@@ -8,36 +8,29 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/project"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/transport/middleware"
 )
 
-func (h projectHandlers) respond(w http.ResponseWriter, r *http.Request, p *project.Project) {
-	owner := middleware.Principal(r).User.ID
-	stats, err := h.activity(r.Context(), owner, p.ID)
+func (h projectHandlers) withActivity(ctx context.Context, p *project.Project) (*response[Project], error) {
+	stats, err := h.activity(ctx, middleware.PrincipalFrom(ctx).User.ID, p.ID)
 	if err != nil {
-		h.fail(w, "list sessions for project", err)
-		return
+		return nil, h.fail("list sessions for project", err)
 	}
-	writeJSON(w, projectView(*p, stats[p.ID]))
+	return respond(projectView(*p, stats[p.ID])), nil
 }
 
-func (h projectHandlers) get(w http.ResponseWriter, r *http.Request) {
-	p, err := h.projects.Get(r.Context(), chi.URLParam(r, "projectId"))
+func (h projectHandlers) get(ctx context.Context, in *ProjectPath) (*response[Project], error) {
+	p, err := h.projects.Get(ctx, in.ProjectID)
 	if err != nil {
-		h.fail(w, "get project", err)
-		return
+		return nil, h.fail("get project", err)
 	}
-	h.respond(w, r, p)
+	return h.withActivity(ctx, p)
 }
 
-func (h projectHandlers) create(w http.ResponseWriter, r *http.Request) {
-	input, ok := decodeJSON[CreateProjectInput](w, r)
-	if !ok {
-		return
-	}
+func (h projectHandlers) create(ctx context.Context, in *bodyInput[CreateProjectInput]) (*created[Project], error) {
+	input := in.Body
 	req := project.CreateRequest{
 		Name:              trimmed(input.Name),
 		Description:       trimmed(input.Description),
@@ -57,24 +50,23 @@ func (h projectHandlers) create(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(fields) > 0 {
-		writeFieldErrors(w, fields)
-		return
+		return nil, invalid(fields)
 	}
-	p, err := h.projects.Create(r.Context(), req)
+	p, err := h.projects.Create(ctx, req)
 	if err != nil {
-		h.fail(w, "create project", err)
-		return
+		return nil, h.fail("create project", err)
 	}
-	w.Header().Set("Location", projectsPath+"/"+p.ID)
-	writeJSONStatus(w, http.StatusCreated, projectView(*p, sessionStats{}))
+	return &created[Project]{Location: projectsPath + "/" + p.ID, Body: projectView(*p, sessionStats{})}, nil
 }
 
-func (h projectHandlers) update(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "projectId")
-	input, ok := decodeJSON[UpdateProjectInput](w, r)
-	if !ok {
-		return
-	}
+type updateProjectRequest struct {
+	ProjectPath
+	Body UpdateProjectInput
+}
+
+func (h projectHandlers) update(ctx context.Context, in *updateProjectRequest) (*response[Project], error) {
+	id := in.ProjectID
+	input := in.Body
 	req := project.UpdateRequest{
 		Name:              trimmedPtr(input.Name),
 		Description:       trimmedPtr(input.Description),
@@ -89,75 +81,65 @@ func (h projectHandlers) update(w http.ResponseWriter, r *http.Request) {
 		fields["name"] = "required"
 	}
 	if len(fields) > 0 {
-		writeFieldErrors(w, fields)
-		return
+		return nil, invalid(fields)
 	}
-	if err := h.projects.Update(r.Context(), id, req); err != nil {
-		h.fail(w, "update project", err)
-		return
+	if err := h.projects.Update(ctx, id, req); err != nil {
+		return nil, h.fail("update project", err)
 	}
 	if input.Starred != nil {
-		if err := h.projects.SetStarred(r.Context(), id, *input.Starred); err != nil {
-			h.fail(w, "star project", err)
-			return
+		if err := h.projects.SetStarred(ctx, id, *input.Starred); err != nil {
+			return nil, h.fail("star project", err)
 		}
 	}
-	p, err := h.projects.Get(r.Context(), id)
+	p, err := h.projects.Get(ctx, id)
 	if err != nil {
-		h.fail(w, "get updated project", err)
-		return
+		return nil, h.fail("get updated project", err)
 	}
-	h.respond(w, r, p)
+	return h.withActivity(ctx, p)
 }
 
-func (h projectHandlers) delete(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	p, err := h.projects.Get(ctx, chi.URLParam(r, "projectId"))
+func (h projectHandlers) delete(ctx context.Context, in *ProjectPath) (*noContent, error) {
+	p, err := h.projects.Get(ctx, in.ProjectID)
 	if err != nil {
-		h.fail(w, "get project to delete", err)
-		return
+		return nil, h.fail("get project to delete", err)
 	}
 	if h.sessions != nil {
 		if bulk, ok := h.sessions.(projectSessionBulkDeleter); ok {
 			if err := bulk.DeleteByProject(ctx, p.ID); err != nil {
-				h.fail(w, "delete sessions of deleted project", err)
-				return
+				return nil, h.fail("delete sessions of deleted project", err)
 			}
 		} else {
 			list, err := h.sessions.List(ctx, p.ID)
 			if err != nil {
-				h.fail(w, "list sessions of deleted project", err)
-				return
+				return nil, h.fail("list sessions of deleted project", err)
 			}
 			for _, s := range list {
 				if err := h.sessions.Delete(ctx, s.ID); err != nil && !errors.Is(err, session.ErrNotFound) {
-					h.fail(w, "delete session of deleted project", err)
-					return
+					return nil, h.fail("delete session of deleted project", err)
 				}
 			}
 		}
 	}
 	if err := h.projects.Delete(ctx, p.ID); err != nil && !errors.Is(err, project.ErrNotFound) {
-		h.fail(w, "delete project", err)
-		return
+		return nil, h.fail("delete project", err)
 	}
-	writeNoContent(w)
+	return nil, nil
 }
 
-func (h projectHandlers) fail(w http.ResponseWriter, action string, err error) {
+func (h projectHandlers) fail(action string, err error) error {
 	var field *project.FieldError
 	switch {
 	case errors.As(err, &field):
-		writeFieldErrors(w, fieldErrors{field.Field: "invalid"})
+		return invalid(fieldErrors{field.Field: "invalid"})
 	case errors.Is(err, session.ErrNotFound), errors.Is(err, project.ErrNotFound), errors.Is(err, project.ErrInvalid):
-		WriteProblem(w, http.StatusNotFound, "not_found")
+		return problem(http.StatusNotFound, "not_found")
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
-		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
+		return problem(http.StatusServiceUnavailable, "unavailable")
 	default:
 		if h.logger != nil {
 			h.logger.Errorw(action, "error", err)
 		}
-		WriteProblem(w, http.StatusInternalServerError, "internal_error")
+		return problem(http.StatusInternalServerError, "internal_error")
 	}
 }
 
@@ -194,19 +176,18 @@ func (h projectHandlers) checkSandboxImage(fields fieldErrors, name *string) {
 	}
 }
 
-func (h projectHandlers) sandboxImages(w http.ResponseWriter, r *http.Request) {
+func (h projectHandlers) sandboxImages(ctx context.Context, _ *noInput) (*response[SandboxImageList], error) {
 	out := SandboxImageList{Images: []SandboxImage{}}
 	if h.images != nil {
-		statuses, err := h.images.ImageStatuses(r.Context())
+		statuses, err := h.images.ImageStatuses(ctx)
 		if err != nil {
-			h.fail(w, "list sandbox images", err)
-			return
+			return nil, h.fail("list sandbox images", err)
 		}
 		for _, s := range statuses {
 			out.Images = append(out.Images, SandboxImage{Name: s.Name, Reference: s.Reference, Available: s.Available})
 		}
 	}
-	writeJSON(w, out)
+	return respond(out), nil
 }
 
 func cloneableRemote(raw string) bool {

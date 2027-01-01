@@ -18,13 +18,9 @@ ENV GOTOOLCHAIN=local
 RUN apk add --no-cache build-base
 COPY apps/server/go.mod apps/server/go.sum ./
 RUN go mod download
-COPY packages/api/openapi.yaml /src/packages/api/openapi.yaml
-COPY apps/server/oapi-codegen.yaml ./
 COPY apps/server/cmd ./cmd
 COPY apps/server/internal ./internal
 COPY apps/server/migrations ./migrations
-RUN go tool validate ../../packages/api/openapi.yaml \
-    && go tool oapi-codegen -config oapi-codegen.yaml ../../packages/api/openapi.yaml
 RUN install -d -m 0700 -o 65532 -g 65532 /mobius-runtime/mobius
 
 # Compose uses this target. It leaves out the web dashboard, which runs from Vite.

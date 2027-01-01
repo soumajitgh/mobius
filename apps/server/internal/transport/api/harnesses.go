@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/harness"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/transport/middleware"
@@ -22,12 +21,36 @@ type HarnessManager interface {
 
 // HarnessRoutes mounts harness version listing, update, revert, and auto-update
 // endpoints under /api/v1/harnesses.
-func HarnessRoutes(reads, writes chi.Router, manager HarnessManager, prefs SessionHarnessPrefs, logger *zap.SugaredLogger) {
+func HarnessRoutes(reads, writes Group, manager HarnessManager, prefs SessionHarnessPrefs, logger *zap.SugaredLogger) {
 	h := harnessHandlers{manager: manager, prefs: prefs, logger: logger}
-	reads.Get("/api/v1/harnesses", h.list)
-	writes.Patch("/api/v1/harnesses/{kind}", h.updateSettings)
-	writes.Post("/api/v1/harnesses/{kind}/update", h.triggerUpdate)
-	writes.Post("/api/v1/harnesses/{kind}/revert", h.revert)
+	register(reads, operation{
+		ID: "listHarnesses", Method: http.MethodGet, Path: "/api/v1/harnesses", Tag: "Harnesses",
+		Summary:     "List coding harnesses and version statuses",
+		Description: "Returns the account's default harness and version/update status for every supported harness.",
+		Returns:     "Harness version statuses.",
+	}, h.list)
+	register(writes, operation{
+		ID: "updateHarnessSettings", Method: http.MethodPatch, Path: "/api/v1/harnesses/{kind}", Tag: "Harnesses",
+		Summary:     "Update harness settings",
+		Description: "Enables or disables automatic updates for a coding harness.",
+		Returns:     "Updated harness status.",
+		Errors:      []int{http.StatusBadRequest, http.StatusNotFound},
+	}, h.updateSettings)
+	register(writes, operation{
+		ID: "triggerHarnessUpdate", Method: http.MethodPost, Path: "/api/v1/harnesses/{kind}/update", Tag: "Harnesses",
+		Summary:     "Start a harness version update",
+		Description: "Starts an asynchronous update for the harness and returns its current status.",
+		Status:      http.StatusAccepted,
+		Returns:     "Harness update started.",
+		Errors:      []int{http.StatusNotFound, http.StatusConflict},
+	}, h.triggerUpdate)
+	register(writes, operation{
+		ID: "revertHarnessVersion", Method: http.MethodPost, Path: "/api/v1/harnesses/{kind}/revert", Tag: "Harnesses",
+		Summary:     "Revert harness to previous version",
+		Description: "Switches the harness back to its previously installed version.",
+		Returns:     "Updated harness status.",
+		Errors:      []int{http.StatusNotFound, http.StatusConflict},
+	}, h.revert)
 }
 
 type harnessHandlers struct {
@@ -36,19 +59,18 @@ type harnessHandlers struct {
 	logger  *zap.SugaredLogger
 }
 
-func (h harnessHandlers) list(w http.ResponseWriter, r *http.Request) {
+func (h harnessHandlers) list(ctx context.Context, _ *noInput) (*response[HarnessList], error) {
 	defaultHarness := SessionHarness(session.DefaultHarness)
 	if h.prefs != nil {
-		if kind, err := h.prefs.DefaultHarness(r.Context(), middleware.Principal(r).User.ID); err == nil && kind != "" {
+		if kind, err := h.prefs.DefaultHarness(ctx, middleware.PrincipalFrom(ctx).User.ID); err == nil && kind != "" {
 			defaultHarness = SessionHarness(kind)
 		}
 	}
 	if h.manager == nil {
-		writeJSON(w, HarnessList{
+		return respond(HarnessList{
 			DefaultHarness: defaultHarness,
 			Harnesses:      []HarnessStatus{},
-		})
-		return
+		}), nil
 	}
 	statuses := h.manager.Statuses()
 	out := make([]HarnessStatus, 0, len(session.HarnessKinds))
@@ -57,90 +79,81 @@ func (h harnessHandlers) list(w http.ResponseWriter, r *http.Request) {
 			out = append(out, buildHarnessStatusView(kind, st))
 		}
 	}
-	writeJSON(w, HarnessList{
+	return respond(HarnessList{
 		DefaultHarness: defaultHarness,
 		Harnesses:      out,
-	})
+	}), nil
 }
 
-func (h harnessHandlers) updateSettings(w http.ResponseWriter, r *http.Request) {
-	if h.manager == nil {
-		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
-		return
-	}
-	kind := chi.URLParam(r, "kind")
-	if !session.ValidHarness(kind) {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return
-	}
-	input, ok := decodeJSON[UpdateHarnessSettingsInput](w, r)
-	if !ok {
-		return
-	}
-	if err := h.manager.SetAutoUpdate(r.Context(), kind, input.AutoUpdate); err != nil {
-		h.fail(w, "set harness auto-update", err)
-		return
-	}
-	h.writeCurrent(w, http.StatusOK, kind)
+type updateHarnessSettingsRequest struct {
+	HarnessPath
+	Body UpdateHarnessSettingsInput
 }
 
-func (h harnessHandlers) triggerUpdate(w http.ResponseWriter, r *http.Request) {
+func (h harnessHandlers) updateSettings(ctx context.Context, in *updateHarnessSettingsRequest) (*response[HarnessStatus], error) {
 	if h.manager == nil {
-		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
-		return
+		return nil, problem(http.StatusServiceUnavailable, "unavailable")
 	}
-	kind := chi.URLParam(r, "kind")
+	kind := string(in.Kind)
 	if !session.ValidHarness(kind) {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return
+		return nil, problem(http.StatusNotFound, "not_found")
+	}
+	input := in.Body
+	if err := h.manager.SetAutoUpdate(ctx, kind, input.AutoUpdate); err != nil {
+		return nil, h.fail("set harness auto-update", err)
+	}
+	return h.current(kind)
+}
+
+func (h harnessHandlers) triggerUpdate(_ context.Context, in *HarnessPath) (*response[HarnessStatus], error) {
+	if h.manager == nil {
+		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+	}
+	kind := string(in.Kind)
+	if !session.ValidHarness(kind) {
+		return nil, problem(http.StatusNotFound, "not_found")
 	}
 	if err := h.manager.Update(kind); err != nil {
-		h.fail(w, "trigger harness update", err)
-		return
+		return nil, h.fail("trigger harness update", err)
 	}
-	h.writeCurrent(w, http.StatusAccepted, kind)
+	return h.current(kind)
 }
 
-func (h harnessHandlers) revert(w http.ResponseWriter, r *http.Request) {
+func (h harnessHandlers) revert(ctx context.Context, in *HarnessPath) (*response[HarnessStatus], error) {
 	if h.manager == nil {
-		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
-		return
+		return nil, problem(http.StatusServiceUnavailable, "unavailable")
 	}
-	kind := chi.URLParam(r, "kind")
+	kind := string(in.Kind)
 	if !session.ValidHarness(kind) {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return
+		return nil, problem(http.StatusNotFound, "not_found")
 	}
-	if err := h.manager.UsePrevious(r.Context(), kind); err != nil {
-		h.fail(w, "revert harness version", err)
-		return
+	if err := h.manager.UsePrevious(ctx, kind); err != nil {
+		return nil, h.fail("revert harness version", err)
 	}
-	h.writeCurrent(w, http.StatusOK, kind)
+	return h.current(kind)
 }
 
-func (h harnessHandlers) writeCurrent(w http.ResponseWriter, status int, kind string) {
-	statuses := h.manager.Statuses()
-	st, ok := statuses[kind]
+func (h harnessHandlers) current(kind string) (*response[HarnessStatus], error) {
+	st, ok := h.manager.Statuses()[kind]
 	if !ok {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return
+		return nil, problem(http.StatusNotFound, "not_found")
 	}
-	writeJSONStatus(w, status, buildHarnessStatusView(kind, st))
+	return respond(buildHarnessStatusView(kind, st)), nil
 }
 
-func (h harnessHandlers) fail(w http.ResponseWriter, action string, err error) {
+func (h harnessHandlers) fail(action string, err error) error {
 	switch {
 	case errors.Is(err, harness.ErrUnknown):
-		WriteProblem(w, http.StatusNotFound, "not_found")
+		return problem(http.StatusNotFound, "not_found")
 	case errors.Is(err, harness.ErrBusy):
-		WriteProblem(w, http.StatusConflict, "harness_update_in_progress")
+		return problem(http.StatusConflict, "harness_update_in_progress")
 	case errors.Is(err, harness.ErrNoPrevious):
-		WriteProblem(w, http.StatusConflict, "harness_no_previous_version")
+		return problem(http.StatusConflict, "harness_no_previous_version")
 	default:
 		if h.logger != nil {
 			h.logger.Errorw(action, "error", err)
 		}
-		WriteProblem(w, http.StatusInternalServerError, "internal_error")
+		return problem(http.StatusInternalServerError, "internal_error")
 	}
 }
 

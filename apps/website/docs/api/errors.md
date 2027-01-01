@@ -71,7 +71,7 @@ Validation errors name the fields that failed:
 | `method_not_allowed` | 405 | The path does not accept this HTTP method; check the `Allow` header. |
 | `onboarding_required` | 409 | The installation has no account yet. Complete onboarding first. |
 | `already_initialized` | 409 | Onboarding has already completed for this installation. |
-| `body_too_large` | 413 | The JSON request body exceeds the 64 KiB limit. |
+| `body_too_large` | 413 | The JSON request body exceeds the limit, which is 16 KiB for most operations. |
 | `rate_limited` | 429 | Too many requests. Wait and retry. |
 | `not_ready`, `unavailable` | 503 | The server is initializing, shutting down or cannot reach its storage or session service. |
 | `internal_error` | 500 | Unexpected server error. |

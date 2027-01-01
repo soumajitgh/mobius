@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
@@ -134,20 +133,16 @@ func (h sessionHandlers) projectName(ctx context.Context, projectID string) stri
 	return p.Name
 }
 
-func (h sessionHandlers) loadOwnedSession(w http.ResponseWriter, r *http.Request) (*session.Session, bool) {
-	id := chi.URLParam(r, "sessionId")
+func (h sessionHandlers) loadOwnedSession(ctx context.Context, id string) (*session.Session, error) {
 	if !nanoid.Valid(id) {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return nil, false
+		return nil, problem(http.StatusNotFound, "not_found")
 	}
-	s, err := h.Sessions.Get(r.Context(), id)
+	s, err := h.Sessions.Get(ctx, id)
 	if err != nil {
-		h.fail(w, "get session", err)
-		return nil, false
+		return nil, h.fail("get session", err)
 	}
-	if s == nil || s.OwnerID != middleware.Principal(r).User.ID {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return nil, false
+	if s == nil || s.OwnerID != middleware.PrincipalFrom(ctx).User.ID {
+		return nil, problem(http.StatusNotFound, "not_found")
 	}
-	return s, true
+	return s, nil
 }

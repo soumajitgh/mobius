@@ -17,6 +17,7 @@ import (
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
 	"github.com/soumajitgh/mobius/apps/server/internal/transport/api"
+	"github.com/soumajitgh/mobius/apps/server/internal/transport/apidocs"
 	"github.com/soumajitgh/mobius/apps/server/internal/transport/editor"
 	identitymw "github.com/soumajitgh/mobius/apps/server/internal/transport/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/transport/spa"
@@ -33,7 +34,23 @@ var allowedMethods = []string{
 	http.MethodOptions,
 }
 
+// Router serves the API, the web editor and, in release builds, the dashboard.
 func Router(ctx context.Context, service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects Projects, monitor Monitor, cfg config.Config, logger *zap.SugaredLogger) http.Handler {
+	r, spec := newRouter(ctx, service, journal, stream, identityService, llmService, gitService, projects, monitor, cfg, logger)
+	if !cfg.Production {
+		document, err := spec.JSON()
+		if err != nil {
+			logger.Errorw("describe API for "+apidocs.Path, "error", err)
+			return r
+		}
+		apidocs.Routes(r, document)
+	}
+	return r
+}
+
+// newRouter also returns the OpenAPI description of the routes it mounted.
+func newRouter(ctx context.Context, service *system.Service, journal *event.Journal, stream *Stream, identityService *identity.Service, llmService *llm.Service, gitService *gitprovider.Service, projects Projects, monitor Monitor, cfg config.Config, logger *zap.SugaredLogger) (chi.Router, *api.Spec) {
+	spec := api.NewSpec()
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -98,15 +115,15 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 	)
 
 	// Public probes and system journal endpoints.
-	api.SystemRoutes(fast, service, journal)
+	api.SystemRoutes(spec.Public(fast), service, journal)
 
 	if identityService != nil {
-		onboardingLimited := fast.With(authLimit)
+		onboardingLimited := spec.Public(fast.With(authLimit))
 		initialized := fast.With(identitymw.Initialized(identityService))
-		authLimited := initialized.With(authLimit)
-		refreshLimited := initialized.With(refreshLimit)
+		authLimited := spec.Public(initialized.With(authLimit))
+		refreshLimited := spec.Public(initialized.With(refreshLimit))
 
-		api.AuthPublicRoutes(fast, onboardingLimited, authLimited, refreshLimited, identityService)
+		api.AuthPublicRoutes(spec.Public(fast), onboardingLimited, authLimited, refreshLimited, identityService)
 		api.RecoveryRoutes(authLimited, identityService)
 		if !cfg.Production && cfg.DevAutolink {
 			logger.Warn("MOBIUS_SERVER_DEV_AUTOLINK is enabled; mobile dev clients can pair automatically without a QR code")
@@ -114,15 +131,15 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 		}
 
 		fastAuthed := initialized.With(identitymw.Bearer(identityService))
-		fastReads := fastAuthed.With(readLimit)
-		fastWrites := fastAuthed.With(writeLimit)
+		fastReads := spec.Authenticated(fastAuthed.With(readLimit))
+		fastWrites := spec.Authenticated(fastAuthed.With(writeLimit))
 
 		slowAuthed := slow.With(
 			identitymw.Initialized(identityService),
 			identitymw.Bearer(identityService),
 		)
-		slowReads := slowAuthed.With(readLimit)
-		slowWrites := slowAuthed.With(writeLimit)
+		slowReads := spec.Authenticated(slowAuthed.With(readLimit))
+		slowWrites := spec.Authenticated(slowAuthed.With(writeLimit))
 
 		var gitAPI api.GitService
 		var gitConns api.GitConnectionManager
@@ -206,7 +223,7 @@ func Router(ctx context.Context, service *system.Service, journal *event.Journal
 	if web := spa.Handler(); web != nil {
 		webRoutes(r, web)
 	}
-	return r
+	return r, spec
 }
 
 // webRoutes serves the web dashboard under spa.Prefix and sends visitors of the

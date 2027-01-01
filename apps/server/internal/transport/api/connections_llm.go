@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/integrations/llm"
 	"github.com/soumajitgh/mobius/apps/server/internal/integrations/llm/providers"
@@ -260,7 +259,7 @@ func (rec *llmAuthSessionRecord) view() LLMAuthSession {
 // LLMConnectionRoutes mounts LLM provider connection and subscription auth
 // session endpoints under /api/v1/connections/llm.
 func LLMConnectionRoutes(
-	reads, writes, slowWrites chi.Router,
+	reads, writes, slowWrites Group,
 	llmService *llm.Service,
 	identityService *identity.Service,
 	authSessions *LLMAuthSessionStore,
@@ -275,16 +274,78 @@ func LLMConnectionRoutes(
 		authSessions: authSessions,
 		logger:       logger,
 	}
-	reads.Get("/api/v1/connections/llm", h.list)
-	slowWrites.Post("/api/v1/connections/llm/{provider}", h.createAPIKey)
-	slowWrites.Put("/api/v1/connections/llm/{provider}/{connectionId}", h.updateAPIKey)
-	writes.Delete("/api/v1/connections/llm/{provider}/{connectionId}", h.deleteConnection)
-	slowWrites.Post("/api/v1/connections/llm/{provider}/{connectionId}/signout", h.signOut)
+	register(reads, operation{
+		ID: "listLLMConnections", Method: http.MethodGet, Path: "/api/v1/connections/llm", Tag: "Connections",
+		Summary: "List LLM providers and connections",
+		Description: "Returns the supported LLM provider catalog (subscriptions and API key providers) and all " +
+			"configured LLM connections.",
+		Returns: "LLM provider catalog and connections.",
+	}, h.list)
+	register(slowWrites, operation{
+		ID: "createLLMConnection", Method: http.MethodPost, Path: "/api/v1/connections/llm/{provider}", Tag: "Connections",
+		Summary:     "Create an API-key LLM connection",
+		Description: "Validates an API key with the LLM provider and creates a new connection.",
+		Status:      http.StatusCreated,
+		Returns:     "LLM connection created.",
+		Errors:      []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusBadGateway},
+	}, h.createAPIKey)
+	register(slowWrites, operation{
+		ID: "updateLLMConnection", Method: http.MethodPut, Path: "/api/v1/connections/llm/{provider}/{connectionId}", Tag: "Connections",
+		Summary:     "Replace an API-key LLM connection",
+		Description: "Validates a replacement API key and updates the connection's key and optional label.",
+		Returns:     "LLM connection updated.",
+		Errors:      []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusBadGateway},
+	}, h.updateAPIKey)
+	register(writes, operation{
+		ID: "deleteLLMConnection", Method: http.MethodDelete, Path: "/api/v1/connections/llm/{provider}/{connectionId}", Tag: "Connections",
+		Summary:     "Delete an LLM connection",
+		Description: "Deletes a saved LLM connection owned by the signed-in account.",
+		Status:      http.StatusNoContent,
+		Returns:     "Connection deleted.",
+		Errors:      []int{http.StatusNotFound, http.StatusConflict},
+	}, h.deleteConnection)
+	register(slowWrites, operation{
+		ID: "signOutLLMConnection", Method: http.MethodPost, Path: "/api/v1/connections/llm/{provider}/{connectionId}/signout", Tag: "Connections",
+		Summary: "Sign out of an LLM subscription connection",
+		Description: "Revokes credentials for a subscription-backed LLM connection while keeping its registration for " +
+			"later reconnection.",
+		Status:  http.StatusNoContent,
+		Returns: "Signed out of subscription connection.",
+		Errors:  []int{http.StatusNotFound, http.StatusBadGateway},
+	}, h.signOut)
 	if authSessions != nil {
-		writes.Post("/api/v1/connections/llm/{provider}/auth-sessions", h.startAuthSession)
-		reads.Get("/api/v1/connections/llm/{provider}/auth-sessions/{sessionId}", h.getAuthSession)
-		writes.Post("/api/v1/connections/llm/{provider}/auth-sessions/{sessionId}/code", h.submitAuthCode)
-		writes.Delete("/api/v1/connections/llm/{provider}/auth-sessions/{sessionId}", h.cancelAuthSession)
+		register(writes, operation{
+			ID: "startLLMAuthSession", Method: http.MethodPost, Path: "/api/v1/connections/llm/{provider}/auth-sessions", Tag: "Connections",
+			Summary: "Start an LLM subscription sign-in session",
+			Description: "Starts an asynchronous OAuth or CLI-backed subscription sign-in flow for the provider (or " +
+				"reconnects an existing connection when connection_id is supplied). Poll the returned auth " +
+				"session until authorize_url is ready or status reaches a terminal state.",
+			Status:  http.StatusCreated,
+			Returns: "Subscription auth session started.",
+			Errors:  []int{http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusConflict},
+		}, h.startAuthSession)
+		register(reads, operation{
+			ID: "getLLMAuthSession", Method: http.MethodGet, Path: "/api/v1/connections/llm/{provider}/auth-sessions/{sessionId}", Tag: "Connections",
+			Summary:     "Poll an LLM subscription sign-in session",
+			Description: "Returns the current state of an in-flight or recently completed subscription auth session.",
+			Returns:     "Current auth session state.",
+			Errors:      []int{http.StatusNotFound},
+		}, h.getAuthSession)
+		register(writes, operation{
+			ID: "submitLLMAuthCode", Method: http.MethodPost, Path: "/api/v1/connections/llm/{provider}/auth-sessions/{sessionId}/code", Tag: "Connections",
+			Summary:     "Submit a one-time authorization code",
+			Description: "Submits the authorization code pasted by the user for a CLI-backed subscription sign-in session.",
+			Returns:     "Updated auth session state.",
+			Errors:      []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict},
+		}, h.submitAuthCode)
+		register(writes, operation{
+			ID: "cancelLLMAuthSession", Method: http.MethodDelete, Path: "/api/v1/connections/llm/{provider}/auth-sessions/{sessionId}", Tag: "Connections",
+			Summary:     "Cancel an LLM subscription sign-in session",
+			Description: "Cancels an in-flight subscription sign-in session.",
+			Status:      http.StatusNoContent,
+			Returns:     "Auth session cancelled.",
+			Errors:      []int{http.StatusNotFound},
+		}, h.cancelAuthSession)
 	}
 }
 
@@ -295,26 +356,26 @@ type llmConnectionHandlers struct {
 	logger       *zap.SugaredLogger
 }
 
-func (h llmConnectionHandlers) list(w http.ResponseWriter, r *http.Request) {
-	connections, err := h.llm.ListConnections(r.Context(), middleware.Principal(r).User.ID)
+func (h llmConnectionHandlers) list(ctx context.Context, _ *noInput) (*response[LLMConnectionList], error) {
+	connections, err := h.llm.ListConnections(ctx, middleware.PrincipalFrom(ctx).User.ID)
 	if err != nil {
-		failAgentCredential(w, err)
-		return
+		return nil, failAgentCredential(err)
 	}
-	writeJSON(w, buildLLMConnectionList(connections, isDirectLoopback(r)))
+	return respond(buildLLMConnectionList(connections, isDirectLoopback(httpRequest(ctx)))), nil
 }
 
-func (h llmConnectionHandlers) createAPIKey(w http.ResponseWriter, r *http.Request) {
-	provider := chi.URLParam(r, "provider")
+type createLLMConnectionRequest struct {
+	LLMProviderPath
+	Body CreateLLMConnectionInput
+}
+
+func (h llmConnectionHandlers) createAPIKey(ctx context.Context, in *createLLMConnectionRequest) (*response[LLMConnection], error) {
+	provider := in.Provider
 	entry, ok := findLLMCatalogEntry(provider)
 	if !ok || entry.Method != LLMProviderCatalogItemMethodApiKey {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return
+		return nil, problem(http.StatusNotFound, "not_found")
 	}
-	input, ok := decodeJSON[CreateLLMConnectionInput](w, r)
-	if !ok {
-		return
-	}
+	input := in.Body
 	fields := fieldErrors{}
 	name := trimmed(input.Name)
 	if name != "" && !llm.ValidName(name) {
@@ -324,37 +385,36 @@ func (h llmConnectionHandlers) createAPIKey(w http.ResponseWriter, r *http.Reque
 		fields["api_key"] = "required"
 	}
 	if len(fields) > 0 {
-		writeFieldErrors(w, fields)
-		return
+		return nil, invalid(fields)
 	}
 	if name == "" {
 		name = entry.Name
 	}
-	saved, err := h.llm.SaveAPIKey(r.Context(), middleware.Principal(r).User.ID, llm.APIKeyInput{
+	saved, err := h.llm.SaveAPIKey(ctx, middleware.PrincipalFrom(ctx).User.ID, llm.APIKeyInput{
 		ID:       nanoid.New(),
 		Name:     name,
 		Provider: entry.ID,
 		Key:      strings.TrimSpace(input.ApiKey),
 	})
 	if err != nil {
-		failAgentCredential(w, err)
-		return
+		return nil, failAgentCredential(err)
 	}
-	writeJSONStatus(w, http.StatusCreated, buildLLMConnectionView(saved.ConnectionMetadata))
+	return respond(buildLLMConnectionView(saved.ConnectionMetadata)), nil
 }
 
-func (h llmConnectionHandlers) updateAPIKey(w http.ResponseWriter, r *http.Request) {
-	provider := chi.URLParam(r, "provider")
-	connectionID := chi.URLParam(r, "connectionId")
+type updateLLMConnectionRequest struct {
+	LLMConnectionPath
+	Body UpdateLLMConnectionInput
+}
+
+func (h llmConnectionHandlers) updateAPIKey(ctx context.Context, in *updateLLMConnectionRequest) (*response[LLMConnection], error) {
+	provider := in.Provider
+	connectionID := in.ConnectionID
 	entry, ok := findLLMCatalogEntry(provider)
 	if !ok || entry.Method != LLMProviderCatalogItemMethodApiKey || !llm.ValidID(connectionID) {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return
+		return nil, problem(http.StatusNotFound, "not_found")
 	}
-	input, ok := decodeJSON[UpdateLLMConnectionInput](w, r)
-	if !ok {
-		return
-	}
+	input := in.Body
 	fields := fieldErrors{}
 	name := trimmed(input.Name)
 	if name != "" && !llm.ValidName(name) {
@@ -364,118 +424,109 @@ func (h llmConnectionHandlers) updateAPIKey(w http.ResponseWriter, r *http.Reque
 		fields["api_key"] = "required"
 	}
 	if len(fields) > 0 {
-		writeFieldErrors(w, fields)
-		return
+		return nil, invalid(fields)
 	}
-	existing, err := h.findOwnedConnection(r.Context(), middleware.Principal(r).User.ID, provider, connectionID)
+	existing, err := h.findOwnedConnection(ctx, middleware.PrincipalFrom(ctx).User.ID, provider, connectionID)
 	if err != nil {
-		failAgentCredential(w, err)
-		return
+		return nil, failAgentCredential(err)
 	}
 	if name == "" {
 		name = existing.Name
 	}
-	saved, err := h.llm.SaveAPIKey(r.Context(), middleware.Principal(r).User.ID, llm.APIKeyInput{
+	saved, err := h.llm.SaveAPIKey(ctx, middleware.PrincipalFrom(ctx).User.ID, llm.APIKeyInput{
 		ID:       connectionID,
 		Name:     name,
 		Provider: entry.ID,
 		Key:      strings.TrimSpace(input.ApiKey),
 	})
 	if err != nil {
-		failAgentCredential(w, err)
-		return
+		return nil, failAgentCredential(err)
 	}
-	writeJSON(w, buildLLMConnectionView(saved.ConnectionMetadata))
+	return respond(buildLLMConnectionView(saved.ConnectionMetadata)), nil
 }
 
-func (h llmConnectionHandlers) deleteConnection(w http.ResponseWriter, r *http.Request) {
-	provider := chi.URLParam(r, "provider")
-	connectionID := chi.URLParam(r, "connectionId")
+func (h llmConnectionHandlers) deleteConnection(ctx context.Context, in *LLMConnectionPath) (*noContent, error) {
+	provider := in.Provider
+	connectionID := in.ConnectionID
 	if !llm.ValidID(connectionID) {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return
+		return nil, problem(http.StatusNotFound, "not_found")
 	}
-	owner := middleware.Principal(r).User.ID
-	if _, err := h.findOwnedConnection(r.Context(), owner, provider, connectionID); err != nil {
-		failAgentCredential(w, err)
-		return
+	owner := middleware.PrincipalFrom(ctx).User.ID
+	if _, err := h.findOwnedConnection(ctx, owner, provider, connectionID); err != nil {
+		return nil, failAgentCredential(err)
 	}
-	if err := h.llm.DeleteConnection(r.Context(), owner, connectionID); err != nil {
-		failAgentCredential(w, err)
-		return
+	if err := h.llm.DeleteConnection(ctx, owner, connectionID); err != nil {
+		return nil, failAgentCredential(err)
 	}
-	writeNoContent(w)
+	return nil, nil
 }
 
-func (h llmConnectionHandlers) signOut(w http.ResponseWriter, r *http.Request) {
-	provider := chi.URLParam(r, "provider")
-	connectionID := chi.URLParam(r, "connectionId")
+func (h llmConnectionHandlers) signOut(ctx context.Context, in *LLMConnectionPath) (*noContent, error) {
+	provider := in.Provider
+	connectionID := in.ConnectionID
 	if !llm.ValidID(connectionID) {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return
+		return nil, problem(http.StatusNotFound, "not_found")
 	}
-	owner := middleware.Principal(r).User.ID
-	conn, err := h.findOwnedConnection(r.Context(), owner, provider, connectionID)
+	owner := middleware.PrincipalFrom(ctx).User.ID
+	conn, err := h.findOwnedConnection(ctx, owner, provider, connectionID)
 	if err != nil {
-		failAgentCredential(w, err)
-		return
+		return nil, failAgentCredential(err)
 	}
 	switch conn.AuthType {
 	case llm.AuthCLI:
-		if err := h.llm.SignOutCLI(r.Context(), owner, connectionID); err != nil {
+		if err := h.llm.SignOutCLI(ctx, owner, connectionID); err != nil {
 			if h.logger != nil {
 				h.logger.Errorw("sign out of CLI subscription", "provider", provider, "error", err)
 			}
-			WriteProblem(w, http.StatusBadGateway, "provider_signout_failed")
-			return
+			return nil, problem(http.StatusBadGateway, "provider_signout_failed")
 		}
-		writeNoContent(w)
+		return nil, nil
 	case llm.AuthOAuth:
-		err = h.llm.SignOutChatGPT(r.Context(), owner, connectionID)
+		err = h.llm.SignOutChatGPT(ctx, owner, connectionID)
 		switch {
 		case err == nil:
-			writeNoContent(w)
+			return nil, nil
 		case errors.Is(err, llm.ErrChatGPTRevokeFailed):
-			WriteProblem(w, http.StatusBadGateway, "provider_revoke_failed")
+			return nil, problem(http.StatusBadGateway, "provider_revoke_failed")
 		default:
-			failAgentCredential(w, err)
+			return nil, failAgentCredential(err)
 		}
 	default:
-		WriteProblem(w, http.StatusNotFound, "not_found")
+		return nil, problem(http.StatusNotFound, "not_found")
 	}
 }
 
-func (h llmConnectionHandlers) startAuthSession(w http.ResponseWriter, r *http.Request) {
-	provider := chi.URLParam(r, "provider")
+type startLLMAuthSessionRequest struct {
+	LLMProviderPath
+	Body *StartLLMAuthSessionInput
+}
+
+func (h llmConnectionHandlers) startAuthSession(ctx context.Context, in *startLLMAuthSessionRequest) (*response[LLMAuthSession], error) {
+	provider := in.Provider
 	entry, ok := findLLMCatalogEntry(provider)
 	if !ok || entry.Method != LLMProviderCatalogItemMethodSubscription {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return
+		return nil, problem(http.StatusNotFound, "not_found")
 	}
-	if entry.LocalOnly && !isDirectLoopback(r) {
-		WriteProblem(w, http.StatusForbidden, "local_server_only")
-		return
+	if entry.LocalOnly && !isDirectLoopback(httpRequest(ctx)) {
+		return nil, problem(http.StatusForbidden, "local_server_only")
 	}
-	input, ok := decodeOptionalJSON[StartLLMAuthSessionInput](w, r, defaultBodyLimit)
-	if !ok {
-		return
+	var input StartLLMAuthSessionInput
+	if in.Body != nil {
+		input = *in.Body
 	}
 	name := trimmed(input.Name)
 	if name != "" && !llm.ValidName(name) {
-		writeFieldErrors(w, fieldErrors{"name": "invalid"})
-		return
+		return nil, invalid(fieldErrors{"name": "invalid"})
 	}
 
-	p := middleware.Principal(r)
+	p := middleware.PrincipalFrom(ctx)
 	connectionID := trimmed(input.ConnectionId)
 	if connectionID != "" {
 		if !llm.ValidID(connectionID) {
-			writeFieldErrors(w, fieldErrors{"connection_id": "invalid"})
-			return
+			return nil, invalid(fieldErrors{"connection_id": "invalid"})
 		}
-		if _, err := h.findOwnedConnection(r.Context(), p.User.ID, provider, connectionID); err != nil {
-			failAgentCredential(w, err)
-			return
+		if _, err := h.findOwnedConnection(ctx, p.User.ID, provider, connectionID); err != nil {
+			return nil, failAgentCredential(err)
 		}
 	} else {
 		connectionID = nanoid.New()
@@ -487,7 +538,7 @@ func (h llmConnectionHandlers) startAuthSession(w http.ResponseWriter, r *http.R
 	// Browsers always send the dashboard's origin with this request, so ChatGPT's
 	// tab can end on the dashboard. Other clients get a plain message instead.
 	var returnURL string
-	if origin := r.Header.Get("Origin"); origin != "" {
+	if origin := httpRequest(ctx).Header.Get("Origin"); origin != "" {
 		returnURL = origin + signInReturnPath
 	}
 
@@ -536,63 +587,57 @@ func (h llmConnectionHandlers) startAuthSession(w http.ResponseWriter, r *http.R
 	})
 	if err != nil {
 		if errors.Is(err, errAPIAuthSessionBusy) {
-			WriteProblem(w, http.StatusConflict, "auth_session_busy")
-			return
+			return nil, problem(http.StatusConflict, "auth_session_busy")
 		}
-		WriteProblem(w, http.StatusInternalServerError, "internal_error")
-		return
+		return nil, problem(http.StatusInternalServerError, "internal_error")
 	}
-	writeJSONStatus(w, http.StatusCreated, sessionView)
+	return respond(sessionView), nil
 }
 
-func (h llmConnectionHandlers) getAuthSession(w http.ResponseWriter, r *http.Request) {
-	provider := chi.URLParam(r, "provider")
-	sessionID := chi.URLParam(r, "sessionId")
+func (h llmConnectionHandlers) getAuthSession(ctx context.Context, in *LLMAuthSessionPath) (*response[LLMAuthSession], error) {
+	provider := in.Provider
+	sessionID := in.SessionID
 	entry, ok := findLLMCatalogEntry(provider)
-	if !ok || (entry.LocalOnly && !isDirectLoopback(r)) {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return
+	if !ok || (entry.LocalOnly && !isDirectLoopback(httpRequest(ctx))) {
+		return nil, problem(http.StatusNotFound, "not_found")
 	}
-	view, found := h.authSessions.read(middleware.Principal(r), provider, sessionID)
+	view, found := h.authSessions.read(middleware.PrincipalFrom(ctx), provider, sessionID)
 	if !found {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return
+		return nil, problem(http.StatusNotFound, "not_found")
 	}
-	writeJSON(w, view)
+	return respond(view), nil
 }
 
-func (h llmConnectionHandlers) submitAuthCode(w http.ResponseWriter, r *http.Request) {
-	provider := chi.URLParam(r, "provider")
-	sessionID := chi.URLParam(r, "sessionId")
-	input, ok := decodeJSON[SubmitLLMAuthCodeInput](w, r)
-	if !ok {
-		return
-	}
+type submitLLMAuthCodeRequest struct {
+	LLMAuthSessionPath
+	Body SubmitLLMAuthCodeInput
+}
+
+func (h llmConnectionHandlers) submitAuthCode(ctx context.Context, in *submitLLMAuthCodeRequest) (*response[LLMAuthSession], error) {
+	provider := in.Provider
+	sessionID := in.SessionID
+	input := in.Body
 	code := strings.TrimSpace(input.Code)
 	if code == "" {
-		writeFieldErrors(w, fieldErrors{"code": "required"})
-		return
+		return nil, invalid(fieldErrors{"code": "required"})
 	}
-	view, found, accepted := h.authSessions.submitCode(middleware.Principal(r), provider, sessionID, code)
+	view, found, accepted := h.authSessions.submitCode(middleware.PrincipalFrom(ctx), provider, sessionID, code)
 	if !found {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return
+		return nil, problem(http.StatusNotFound, "not_found")
 	}
 	if !accepted {
-		WriteProblem(w, http.StatusConflict, "auth_code_not_expected")
-		return
+		return nil, problem(http.StatusConflict, "auth_code_not_expected")
 	}
-	writeJSON(w, view)
+	return respond(view), nil
 }
 
-func (h llmConnectionHandlers) cancelAuthSession(w http.ResponseWriter, r *http.Request) {
-	provider := chi.URLParam(r, "provider")
-	sessionID := chi.URLParam(r, "sessionId")
-	if !h.authSessions.cancelAttempt(middleware.Principal(r), provider, sessionID) {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return
+func (h llmConnectionHandlers) cancelAuthSession(ctx context.Context, in *LLMAuthSessionPath) (*noContent, error) {
+	provider := in.Provider
+	sessionID := in.SessionID
+	if !h.authSessions.cancelAttempt(middleware.PrincipalFrom(ctx), provider, sessionID) {
+		return nil, problem(http.StatusNotFound, "not_found")
 	}
-	writeNoContent(w)
+	return nil, nil
 }
 
 func (h llmConnectionHandlers) findOwnedConnection(ctx context.Context, owner uuid.UUID, provider, id string) (llm.ConnectionMetadata, error) {

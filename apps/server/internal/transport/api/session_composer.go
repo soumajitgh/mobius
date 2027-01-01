@@ -1,50 +1,69 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 
-	"github.com/go-chi/chi/v5"
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
 )
 
 const maxAttachmentUploadBody = session.MaxAttachmentBytes + (256 << 10)
 
-func (h sessionHandlers) listCommands(w http.ResponseWriter, r *http.Request) {
-	s, ok := h.loadOwnedSession(w, r)
-	if !ok {
-		return
+var (
+	binarySchema = &huma.Schema{Type: huma.TypeString, Format: "binary"}
+
+	imageContent = map[string]*huma.MediaType{
+		"image/png":  {Schema: binarySchema},
+		"image/jpeg": {Schema: binarySchema},
+		"image/webp": {Schema: binarySchema},
+		"image/gif":  {Schema: binarySchema},
+	}
+
+	attachmentUpload = &huma.RequestBody{
+		Required: true,
+		Content: map[string]*huma.MediaType{"multipart/form-data": {Schema: &huma.Schema{
+			Type:       huma.TypeObject,
+			Required:   []string{"file"},
+			Properties: map[string]*huma.Schema{"file": binarySchema},
+		}}},
+	}
+)
+
+func (h sessionHandlers) listCommands(ctx context.Context, in *SessionPath) (*response[SessionCommandList], error) {
+	s, err := h.loadOwnedSession(ctx, in.SessionID)
+	if err != nil {
+		return nil, err
 	}
 	var cmds []session.AvailableCommand
 	if h.cmdsRead != nil {
 		var err error
-		cmds, err = h.cmdsRead.Commands(r.Context(), s.ID)
+		cmds, err = h.cmdsRead.Commands(ctx, s.ID)
 		if err != nil {
-			h.fail(w, "list session commands", err)
-			return
+			return nil, h.fail("list session commands", err)
 		}
 	} else {
 		cmds = s.Commands
 	}
-	writeJSON(w, SessionCommandList{Commands: sessionCommandViews(cmds)})
+	return respond(SessionCommandList{Commands: sessionCommandViews(cmds)}), nil
 }
 
-func (h sessionHandlers) listFiles(w http.ResponseWriter, r *http.Request) {
+func (h sessionHandlers) listFiles(ctx context.Context, in *SessionPath) (*response[SessionFileList], error) {
 	if h.filesRead == nil {
-		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
-		return
+		return nil, problem(http.StatusServiceUnavailable, "unavailable")
 	}
-	s, ok := h.loadOwnedSession(w, r)
-	if !ok {
-		return
-	}
-	res, err := h.filesRead.Files(r.Context(), s.ID)
+	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
-		h.fail(w, "list session files", err)
-		return
+		return nil, err
+	}
+	res, err := h.filesRead.Files(ctx, s.ID)
+	if err != nil {
+		return nil, h.fail("list session files", err)
 	}
 	files := make([]SessionWorkspaceFile, 0, len(res.Files))
 	for _, f := range res.Files {
@@ -67,30 +86,35 @@ func (h sessionHandlers) listFiles(w http.ResponseWriter, r *http.Request) {
 		}
 		files = append(files, item)
 	}
-	writeJSON(w, SessionFileList{
+	return respond(SessionFileList{
 		Files:     files,
 		Truncated: res.Truncated,
-	})
+	}), nil
 }
 
-func (h sessionHandlers) uploadAttachment(w http.ResponseWriter, r *http.Request) {
+// limitAttachment caps the upload, which the handler reads itself.
+func limitAttachment(ctx huma.Context, next func(huma.Context)) {
+	// The handler reads the request from httpRequest, and Unwrap returns a copy.
+	_, w := humachi.Unwrap(ctx)
+	r := httpRequest(ctx.Context())
+	r.Body = http.MaxBytesReader(w, r.Body, maxAttachmentUploadBody)
+	next(ctx)
+}
+
+func (h sessionHandlers) uploadAttachment(ctx context.Context, in *SessionPath) (*response[SessionAttachment], error) {
 	if h.attachments == nil {
-		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
-		return
+		return nil, problem(http.StatusServiceUnavailable, "unavailable")
 	}
-	s, ok := h.loadOwnedSession(w, r)
-	if !ok {
-		return
+	s, err := h.loadOwnedSession(ctx, in.SessionID)
+	if err != nil {
+		return nil, err
 	}
 	if s.Status != session.Ready {
-		WriteProblem(w, http.StatusServiceUnavailable, "session_not_ready")
-		return
+		return nil, problem(http.StatusServiceUnavailable, "session_not_ready")
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxAttachmentUploadBody)
-	mr, err := r.MultipartReader()
+	mr, err := httpRequest(ctx).MultipartReader()
 	if err != nil {
-		writeFieldErrors(w, fieldErrors{"file": "required"})
-		return
+		return nil, invalid(fieldErrors{"file": "required"})
 	}
 	var (
 		data     []byte
@@ -105,11 +129,9 @@ func (h sessionHandlers) uploadAttachment(w http.ResponseWriter, r *http.Request
 		if err != nil {
 			var maxErr *http.MaxBytesError
 			if errors.As(err, &maxErr) {
-				WriteProblem(w, http.StatusRequestEntityTooLarge, "attachment_too_large")
-				return
+				return nil, problem(http.StatusRequestEntityTooLarge, "attachment_too_large")
 			}
-			writeFieldErrors(w, fieldErrors{"file": "invalid"})
-			return
+			return nil, invalid(fieldErrors{"file": "invalid"})
 		}
 		if part.FormName() != "file" {
 			_ = part.Close()
@@ -123,63 +145,64 @@ func (h sessionHandlers) uploadAttachment(w http.ResponseWriter, r *http.Request
 		if err != nil {
 			var maxErr *http.MaxBytesError
 			if errors.As(err, &maxErr) {
-				WriteProblem(w, http.StatusRequestEntityTooLarge, "attachment_too_large")
-				return
+				return nil, problem(http.StatusRequestEntityTooLarge, "attachment_too_large")
 			}
-			writeFieldErrors(w, fieldErrors{"file": "invalid"})
-			return
+			return nil, invalid(fieldErrors{"file": "invalid"})
 		}
 		if len(data) > session.MaxAttachmentBytes {
-			WriteProblem(w, http.StatusRequestEntityTooLarge, "attachment_too_large")
-			return
+			return nil, problem(http.StatusRequestEntityTooLarge, "attachment_too_large")
 		}
 		break
 	}
 	if !found || len(data) == 0 {
-		writeFieldErrors(w, fieldErrors{"file": "required"})
-		return
+		return nil, invalid(fieldErrors{"file": "required"})
 	}
 
-	att, err := h.attachments.SaveImageAttachment(r.Context(), s.ID, filename, data)
+	att, err := h.attachments.SaveImageAttachment(ctx, s.ID, filename, data)
 	switch {
 	case errors.Is(err, session.ErrAttachmentTooLarge):
-		WriteProblem(w, http.StatusRequestEntityTooLarge, "attachment_too_large")
+		return nil, problem(http.StatusRequestEntityTooLarge, "attachment_too_large")
 	case errors.Is(err, session.ErrUnsupportedMediaType):
-		WriteProblem(w, http.StatusUnsupportedMediaType, "unsupported_media_type")
+		return nil, problem(http.StatusUnsupportedMediaType, "unsupported_media_type")
 	case errors.Is(err, session.ErrNotReady):
-		WriteProblem(w, http.StatusServiceUnavailable, "session_not_ready")
+		return nil, problem(http.StatusServiceUnavailable, "session_not_ready")
 	case errors.Is(err, session.ErrInvalid):
-		writeFieldErrors(w, fieldErrors{"file": "invalid"})
+		return nil, invalid(fieldErrors{"file": "invalid"})
 	case err != nil:
-		h.fail(w, "save session attachment", err)
+		return nil, h.fail("save session attachment", err)
 	default:
-		writeJSONStatus(w, http.StatusCreated, sessionAttachmentView(s.ID, *att))
+		return respond(sessionAttachmentView(s.ID, *att)), nil
 	}
 }
 
-func (h sessionHandlers) getAttachment(w http.ResponseWriter, r *http.Request) {
+// attachmentContent streams an image file.
+type attachmentContent struct {
+	Body func(huma.Context)
+}
+
+func (h sessionHandlers) getAttachment(ctx context.Context, in *AttachmentPath) (*attachmentContent, error) {
 	if h.attachments == nil {
-		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
-		return
+		return nil, problem(http.StatusServiceUnavailable, "unavailable")
 	}
-	s, ok := h.loadOwnedSession(w, r)
-	if !ok {
-		return
-	}
-	attachmentID := chi.URLParam(r, "attachmentId")
-	if !nanoid.Valid(attachmentID) {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return
-	}
-	att, fullPath, err := h.attachments.OpenImageAttachment(r.Context(), s.ID, attachmentID)
+	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
-		h.fail(w, "open session attachment", err)
-		return
+		return nil, err
 	}
-	w.Header().Set("Content-Type", att.MimeType)
-	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	http.ServeFile(w, r, fullPath)
+	attachmentID := in.AttachmentID
+	if !nanoid.Valid(attachmentID) {
+		return nil, problem(http.StatusNotFound, "not_found")
+	}
+	att, fullPath, err := h.attachments.OpenImageAttachment(ctx, s.ID, attachmentID)
+	if err != nil {
+		return nil, h.fail("open session attachment", err)
+	}
+	return &attachmentContent{Body: func(ctx huma.Context) {
+		r, w := humachi.Unwrap(ctx)
+		w.Header().Set("Content-Type", att.MimeType)
+		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		http.ServeFile(w, r, fullPath)
+	}}, nil
 }
 
 func sessionCommandViews(cmds []session.AvailableCommand) []SessionCommand {

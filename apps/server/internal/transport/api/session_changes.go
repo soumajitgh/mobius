@@ -2,63 +2,35 @@ package api
 
 import (
 	"cmp"
+	"context"
 	"net/http"
 	"path"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/gitdiff"
 )
 
-const maxChangePathFilter = 1024
+type getSessionChangesRequest struct {
+	SessionPath
+	IncludeHunks onByDefault `query:"include_hunks" doc:"When false, omits diff hunks to return a lightweight file summary."`
+	Path         string      `query:"path" maxLength:"1024" doc:"Optional repository-relative file path to filter results to a single file."`
+}
 
-func (h sessionHandlers) changes(w http.ResponseWriter, r *http.Request) {
+func (h sessionHandlers) changes(ctx context.Context, in *getSessionChangesRequest) (*response[SessionChanges], error) {
 	if h.changesRead == nil {
-		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
-		return
+		return nil, problem(http.StatusServiceUnavailable, "unavailable")
 	}
-	s, ok := h.loadOwnedSession(w, r)
-	if !ok {
-		return
-	}
-	values, ok := queryValues(w, r)
-	if !ok {
-		return
-	}
-	fields := fieldErrors{}
-	includeHunks := true
-	if values.Has("include_hunks") {
-		raw := values.Get("include_hunks")
-		if len(values["include_hunks"]) > 1 || (raw != "true" && raw != "false") {
-			fields["include_hunks"] = "invalid"
-		} else {
-			includeHunks = raw == "true"
-		}
-	}
-	filterPath := ""
-	if values.Has("path") {
-		if len(values["path"]) > 1 {
-			fields["path"] = "invalid"
-		} else {
-			filterPath = strings.TrimSpace(values.Get("path"))
-			if utf8.RuneCountInString(filterPath) > maxChangePathFilter {
-				fields["path"] = "max"
-			}
-		}
-	}
-	if len(fields) > 0 {
-		writeFieldErrors(w, fields)
-		return
-	}
-
-	changes, err := h.changesRead.Changes(r.Context(), s.ID)
+	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
-		h.fail(w, "read session changes", err)
-		return
+		return nil, err
 	}
-	writeJSON(w, sessionChangesView(changes, includeHunks, filterPath))
+	changes, err := h.changesRead.Changes(ctx, s.ID)
+	if err != nil {
+		return nil, h.fail("read session changes", err)
+	}
+	return respond(sessionChangesView(changes, in.IncludeHunks.on(), strings.TrimSpace(in.Path))), nil
 }
 
 func sessionChangesView(c session.Changes, includeHunks bool, filterPath string) SessionChanges {

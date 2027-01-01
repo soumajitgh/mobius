@@ -6,9 +6,9 @@ description: Base URL, versioning, request format and conventions of the Mobius 
 
 # API overview
 
-The Mobius API is the interface the Mobius apps and your own tools use to talk to a Mobius server. It is a JSON REST API with a WebSocket stream for live system events. The contract is the OpenAPI 3 document [`packages/api/openapi.yaml`](https://github.com/soumajitgh/mobius/blob/main/packages/api/openapi.yaml); the server's handlers and the TypeScript clients are generated from it.
+The Mobius API is the interface the Mobius apps and your own tools use to talk to a Mobius server. It is a JSON REST API with a WebSocket stream for live system events. The contract is the OpenAPI 3 document [`packages/api/openapi.yaml`](https://github.com/soumajitgh/mobius/blob/main/packages/api/openapi.yaml); it is generated from the server's route definitions, and the types of the TypeScript clients are generated from it.
 
-Browse every operation in the [API reference](/docs/reference/mobius-api). These guides cover what the reference does not: how the pieces fit together.
+Browse every operation in the [API reference](/docs/reference/mobius-api). A server that runs with `MOBIUS_SERVER_APP_ENV=development` also serves Swagger UI at `/docs`, where you can call its operations, and the contract at `/openapi.json`. These guides cover what the reference does not: how the pieces fit together.
 
 ## Base URL
 

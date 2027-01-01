@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/integrations/gitprovider"
 	"github.com/soumajitgh/mobius/apps/server/internal/integrations/llm"
@@ -16,11 +15,9 @@ import (
 )
 
 const (
-	sessionsPath       = "/api/v1/sessions"
-	defaultEventsLimit = 200
-	maxEventsLimit     = 500
-	maxMessageBytes    = 16 << 10
-	maxEventTextBytes  = 64 << 10
+	sessionsPath      = "/api/v1/sessions"
+	maxMessageBytes   = 16 << 10
+	maxEventTextBytes = 64 << 10
 )
 
 // SessionConversation is the transcript and live-turn surface of session.Manager.
@@ -127,59 +124,6 @@ type SessionDependencies struct {
 	OriginAllowed func(*http.Request) bool
 	Stopping      context.Context
 	Logger        *zap.SugaredLogger
-}
-
-// SessionRoutes mounts all authenticated Sessions and Tasks REST routes onto
-// the caller's pre-authenticated fast and slow read/write router groups.
-func SessionRoutes(reads, writes, slowReads, slowWrites chi.Router, deps SessionDependencies) {
-	if deps.Sessions == nil {
-		return
-	}
-	h := newSessionHandlers(deps)
-
-	// Fast reads (10s timeout + ReadLimit)
-	reads.Get(sessionsPath, h.list)
-	reads.Get(sessionsPath+"/{sessionId}", h.get)
-	reads.Get(sessionsPath+"/{sessionId}/events", h.listEvents)
-	reads.Get(sessionsPath+"/{sessionId}/commands", h.listCommands)
-	reads.Get(sessionsPath+"/{sessionId}/attachments/{attachmentId}", h.getAttachment)
-	reads.Get(sessionsPath+"/{sessionId}/metrics", h.metrics)
-
-	// Fast writes (10s timeout + WriteLimit)
-	writes.Post(sessionsPath, h.create)
-	writes.Patch(sessionsPath+"/{sessionId}", h.update)
-	writes.Delete(sessionsPath+"/{sessionId}", h.delete)
-	writes.Post(sessionsPath+"/{sessionId}/start", h.start)
-	writes.Post(sessionsPath+"/{sessionId}/messages", h.sendMessage)
-	writes.Post(sessionsPath+"/{sessionId}/cancel", h.cancelTurn)
-	writes.Post(sessionsPath+"/{sessionId}/permissions/{itemId}", h.replyPermission)
-	writes.Post(sessionsPath+"/{sessionId}/pull-request", h.submitPR)
-	writes.Post(sessionsPath+"/{sessionId}/push", h.pushBranch)
-
-	// Slow reads (30s timeout + ReadLimit)
-	slowReads.Get(sessionsPath+"/{sessionId}/changes", h.changes)
-	slowReads.Get(sessionsPath+"/{sessionId}/files", h.listFiles)
-	slowReads.Get(sessionsPath+"/{sessionId}/pull-request", h.getPR)
-
-	// Slow writes (30s timeout + WriteLimit)
-	slowWrites.Post(sessionsPath+"/{sessionId}/attachments", h.uploadAttachment)
-	slowWrites.Post(sessionsPath+"/{sessionId}/pull-request/draft", h.draftPR)
-	slowWrites.Post(sessionsPath+"/{sessionId}/pull-request/sync", h.syncPR)
-	slowWrites.Post(sessionsPath+"/{sessionId}/editor", h.openEditor)
-
-	// Tasks (10s timeout + ReadLimit/WriteLimit)
-	h.taskRoutes(reads, writes)
-}
-
-// SessionStreamRoutes mounts the long-lived WebSocket session and browser
-// streams outside HTTP timeout and compression middleware.
-func SessionStreamRoutes(r chi.Router, deps SessionDependencies) {
-	if deps.Sessions == nil {
-		return
-	}
-	h := newSessionHandlers(deps)
-	r.Get(sessionsPath+"/{sessionId}/stream", h.stream)
-	r.Get(sessionsPath+"/{sessionId}/browser/stream", h.browserStream)
 }
 
 type sessionHandlers struct {

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -11,23 +12,25 @@ import (
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/protocol"
 )
 
-func (h sessionHandlers) get(w http.ResponseWriter, r *http.Request) {
-	s, ok := h.loadOwnedSession(w, r)
-	if !ok {
-		return
+func (h sessionHandlers) get(ctx context.Context, in *SessionPath) (*response[Session], error) {
+	s, err := h.loadOwnedSession(ctx, in.SessionID)
+	if err != nil {
+		return nil, err
 	}
-	writeJSON(w, h.sessionView(*s, h.projectName(r.Context(), s.ProjectID)))
+	return respond(h.sessionView(*s, h.projectName(ctx, s.ProjectID))), nil
 }
 
-func (h sessionHandlers) update(w http.ResponseWriter, r *http.Request) {
-	s, ok := h.loadOwnedSession(w, r)
-	if !ok {
-		return
+type updateSessionRequest struct {
+	SessionPath
+	Body UpdateSessionInput
+}
+
+func (h sessionHandlers) update(ctx context.Context, in *updateSessionRequest) (*response[Session], error) {
+	s, err := h.loadOwnedSession(ctx, in.SessionID)
+	if err != nil {
+		return nil, err
 	}
-	input, ok := decodeJSON[UpdateSessionInput](w, r)
-	if !ok {
-		return
-	}
+	input := in.Body
 	fields := fieldErrors{}
 	if input.Title != nil {
 		title := strings.TrimSpace(*input.Title)
@@ -49,10 +52,9 @@ func (h sessionHandlers) update(w http.ResponseWriter, r *http.Request) {
 		if pid == "" {
 			fields["profile_id"] = "required"
 		} else if h.LLM != nil {
-			_, usable, err := session.ResolveProfile(r.Context(), h.LLM, s.OwnerID, pid, sessionHarnessKind(*s))
+			_, usable, err := session.ResolveProfile(ctx, h.LLM, s.OwnerID, pid, sessionHarnessKind(*s))
 			if err != nil {
-				h.fail(w, "validate session profile", err)
-				return
+				return nil, h.fail("validate session profile", err)
 			}
 			if !usable {
 				fields["profile_id"] = "invalid"
@@ -60,144 +62,119 @@ func (h sessionHandlers) update(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(fields) > 0 {
-		writeFieldErrors(w, fields)
-		return
+		return nil, invalid(fields)
 	}
 
-	ctx := r.Context()
 	if input.Title != nil {
 		if h.renamer == nil {
-			WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
-			return
+			return nil, problem(http.StatusServiceUnavailable, "unavailable")
 		}
 		if err := h.renamer.Rename(ctx, s.ID, *input.Title); err != nil {
 			if errors.Is(err, session.ErrInvalid) {
-				writeFieldErrors(w, fieldErrors{"title": "invalid"})
-				return
+				return nil, invalid(fieldErrors{"title": "invalid"})
 			}
-			h.fail(w, "rename session", err)
-			return
+			return nil, h.fail("rename session", err)
 		}
 	}
 	if input.Starred != nil {
 		if h.starrer == nil {
-			WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
-			return
+			return nil, problem(http.StatusServiceUnavailable, "unavailable")
 		}
 		if err := h.starrer.SetStarred(ctx, s.ID, *input.Starred); err != nil {
-			h.fail(w, "star session", err)
-			return
+			return nil, h.fail("star session", err)
 		}
 	}
 	if input.ProfileId != nil {
 		if h.Conversations == nil {
-			WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
-			return
+			return nil, problem(http.StatusServiceUnavailable, "unavailable")
 		}
 		if err := h.Conversations.SetProfile(ctx, s.ID, strings.TrimSpace(*input.ProfileId)); err != nil {
 			if errors.Is(err, session.ErrBusy) {
-				WriteProblem(w, http.StatusConflict, "session_busy")
-				return
+				return nil, problem(http.StatusConflict, "session_busy")
 			}
 			if errors.Is(err, session.ErrInvalid) {
-				writeFieldErrors(w, fieldErrors{"profile_id": "invalid"})
-				return
+				return nil, invalid(fieldErrors{"profile_id": "invalid"})
 			}
-			h.fail(w, "switch session profile", err)
-			return
+			return nil, h.fail("switch session profile", err)
 		}
 	}
 	if input.Approval != nil {
 		if h.Conversations == nil {
-			WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
-			return
+			return nil, problem(http.StatusServiceUnavailable, "unavailable")
 		}
 		if err := h.Conversations.SetApproval(ctx, s.ID, session.Approval(*input.Approval)); err != nil {
 			if errors.Is(err, session.ErrBusy) {
-				WriteProblem(w, http.StatusConflict, "session_busy")
-				return
+				return nil, problem(http.StatusConflict, "session_busy")
 			}
 			if errors.Is(err, session.ErrInvalid) {
-				writeFieldErrors(w, fieldErrors{"approval": "invalid"})
-				return
+				return nil, invalid(fieldErrors{"approval": "invalid"})
 			}
-			h.fail(w, "set session approval", err)
-			return
+			return nil, h.fail("set session approval", err)
 		}
 	}
 
 	updated, err := h.Sessions.Get(ctx, s.ID)
 	if err != nil {
-		h.fail(w, "reload updated session", err)
-		return
+		return nil, h.fail("reload updated session", err)
 	}
-	writeJSON(w, h.sessionView(*updated, h.projectName(ctx, updated.ProjectID)))
+	return respond(h.sessionView(*updated, h.projectName(ctx, updated.ProjectID))), nil
 }
 
-func (h sessionHandlers) delete(w http.ResponseWriter, r *http.Request) {
-	s, ok := h.loadOwnedSession(w, r)
-	if !ok {
-		return
+func (h sessionHandlers) delete(ctx context.Context, in *SessionPath) (*noContent, error) {
+	s, err := h.loadOwnedSession(ctx, in.SessionID)
+	if err != nil {
+		return nil, err
 	}
-	if err := h.Sessions.Delete(r.Context(), s.ID); err != nil && !errors.Is(err, session.ErrNotFound) {
-		h.fail(w, "delete session", err)
-		return
+	if err := h.Sessions.Delete(ctx, s.ID); err != nil && !errors.Is(err, session.ErrNotFound) {
+		return nil, h.fail("delete session", err)
 	}
-	writeNoContent(w)
+	return nil, nil
 }
 
-func (h sessionHandlers) start(w http.ResponseWriter, r *http.Request) {
-	s, ok := h.loadOwnedSession(w, r)
-	if !ok {
-		return
+func (h sessionHandlers) start(ctx context.Context, in *SessionPath) (*response[Session], error) {
+	s, err := h.loadOwnedSession(ctx, in.SessionID)
+	if err != nil {
+		return nil, err
 	}
 	if h.starter == nil {
-		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
-		return
+		return nil, problem(http.StatusServiceUnavailable, "unavailable")
 	}
-	if err := h.starter.Start(r.Context(), s.ID); err != nil {
+	if err := h.starter.Start(ctx, s.ID); err != nil {
 		if errors.Is(err, session.ErrBusy) {
-			WriteProblem(w, http.StatusConflict, "session_busy")
-			return
+			return nil, problem(http.StatusConflict, "session_busy")
 		}
-		h.fail(w, "start session", err)
-		return
+		return nil, h.fail("start session", err)
 	}
-	updated, err := h.Sessions.Get(r.Context(), s.ID)
+	updated, err := h.Sessions.Get(ctx, s.ID)
 	if err != nil {
-		h.fail(w, "reload started session", err)
-		return
+		return nil, h.fail("reload started session", err)
 	}
-	writeJSONStatus(w, http.StatusAccepted, h.sessionView(*updated, h.projectName(r.Context(), updated.ProjectID)))
+	return respond(h.sessionView(*updated, h.projectName(ctx, updated.ProjectID))), nil
 }
 
-func (h sessionHandlers) openEditor(w http.ResponseWriter, r *http.Request) {
+func (h sessionHandlers) openEditor(ctx context.Context, in *SessionPath) (*response[SessionEditorLaunch], error) {
 	if h.editor == nil {
-		WriteProblem(w, http.StatusServiceUnavailable, "unavailable")
-		return
+		return nil, problem(http.StatusServiceUnavailable, "unavailable")
 	}
-	s, ok := h.loadOwnedSession(w, r)
-	if !ok {
-		return
+	s, err := h.loadOwnedSession(ctx, in.SessionID)
+	if err != nil {
+		return nil, err
 	}
 	if s.Status != session.Ready {
-		WriteProblem(w, http.StatusConflict, "session_not_ready")
-		return
+		return nil, problem(http.StatusConflict, "session_not_ready")
 	}
 	basePath := "/editor/" + s.ID
-	if _, err := h.editor.OpenEditor(r.Context(), s.ID, basePath); err != nil {
+	if _, err := h.editor.OpenEditor(ctx, s.ID, basePath); err != nil {
 		if errors.Is(err, session.ErrNotReady) {
-			WriteProblem(w, http.StatusConflict, "session_not_ready")
-			return
+			return nil, problem(http.StatusConflict, "session_not_ready")
 		}
-		h.fail(w, "open session editor", err)
-		return
+		return nil, h.fail("open session editor", err)
 	}
 	launchURL := basePath + "/?folder=" + url.QueryEscape(protocol.WorkspaceRoot)
 	if h.EditorLaunch != nil {
 		launchURL = h.EditorLaunch(s.ID, s.OwnerID)
 	}
-	writeJSON(w, SessionEditorLaunch{
+	return respond(SessionEditorLaunch{
 		Url: launchURL,
-	})
+	}), nil
 }

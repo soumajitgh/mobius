@@ -1,10 +1,10 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/soumajitgh/mobius/apps/server/internal/integrations/llm"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/transport/middleware"
@@ -15,13 +15,27 @@ const llmProfilesPath = "/api/v1/llm-profiles"
 
 // LLMProfileRoutes mounts the authenticated LLM profiles REST API onto the
 // caller's pre-authenticated slow-read and write router groups.
-func LLMProfileRoutes(slowReads, writes chi.Router, service *llm.Service, logger *zap.SugaredLogger) {
+func LLMProfileRoutes(slowReads, writes Group, service *llm.Service, logger *zap.SugaredLogger) {
 	if service == nil {
 		return
 	}
 	h := llmProfileHandlers{llm: service, logger: logger}
-	slowReads.Get(llmProfilesPath, h.list)
-	writes.Patch(llmProfilesPath+"/{profileId}", h.update)
+	register(slowReads, operation{
+		ID: "listLLMProfiles", Method: http.MethodGet, Path: llmProfilesPath, Tag: "LLM Profiles",
+		Summary: "List session models",
+		Description: "Lists models from the account's active API key providers and saved presets, including the " +
+			"harnesses that can run each choice. Pass the opaque id as profile_id when starting or updating a " +
+			"session. Selecting a discovered model saves its settings automatically. If discovery fails, " +
+			"cached models and saved presets remain available.",
+		Returns: "Usable LLM profiles.",
+	}, h.list)
+	register(writes, operation{
+		ID: "updateLLMProfile", Method: http.MethodPatch, Path: llmProfilesPath + "/{profileId}", Tag: "LLM Profiles",
+		Summary:     "Update LLM profile",
+		Description: "Stars or unstars a model choice for the signed-in account. A missing choice returns 404.",
+		Returns:     "Updated LLM profile.",
+		Errors:      []int{http.StatusBadRequest, http.StatusNotFound},
+	}, h.update)
 }
 
 type llmProfileHandlers struct {
@@ -29,74 +43,65 @@ type llmProfileHandlers struct {
 	logger *zap.SugaredLogger
 }
 
-func (h llmProfileHandlers) list(w http.ResponseWriter, r *http.Request) {
-	owner := middleware.Principal(r).User.ID
-	profiles, err := session.UsableProfiles(r.Context(), h.llm, owner)
+func (h llmProfileHandlers) list(ctx context.Context, _ *noInput) (*response[LLMProfileList], error) {
+	owner := middleware.PrincipalFrom(ctx).User.ID
+	profiles, err := session.UsableProfiles(ctx, h.llm, owner)
 	if err != nil {
 		if h.logger != nil {
 			h.logger.Errorw("list llm profiles", "error", err)
 		}
-		WriteProblem(w, http.StatusInternalServerError, "internal_error")
-		return
+		return nil, problem(http.StatusInternalServerError, "internal_error")
 	}
 	out := make([]LLMProfile, 0, len(profiles))
 	for _, p := range profiles {
 		out = append(out, llmProfileView(p))
 	}
-	writeJSON(w, LLMProfileList{Profiles: out})
+	return respond(LLMProfileList{Profiles: out}), nil
 }
 
-func (h llmProfileHandlers) update(w http.ResponseWriter, r *http.Request) {
-	profileID := chi.URLParam(r, "profileId")
+type updateLLMProfileRequest struct {
+	LLMProfilePath
+	Body UpdateLLMProfileInput
+}
+
+func (h llmProfileHandlers) update(ctx context.Context, in *updateLLMProfileRequest) (*response[LLMProfile], error) {
+	profileID := in.ProfileID
 	if !llm.ValidID(profileID) {
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return
+		return nil, problem(http.StatusNotFound, "not_found")
 	}
-	input, ok := decodeJSON[struct {
-		Starred *bool `json:"starred"`
-	}](w, r)
-	if !ok {
-		return
-	}
+	input := in.Body
 	if input.Starred == nil {
-		writeFieldErrors(w, fieldErrors{"starred": "required"})
-		return
+		return nil, invalid(fieldErrors{"starred": "required"})
 	}
-	ctx := r.Context()
-	owner := middleware.Principal(r).User.ID
+	owner := middleware.PrincipalFrom(ctx).User.ID
 	err := h.llm.SetModelStar(ctx, owner, profileID, *input.Starred)
 	switch {
 	case err == nil:
 	case errors.Is(err, llm.ErrInvalidProfile):
-		writeFieldErrors(w, fieldErrors{"profileId": "invalid"})
-		return
+		return nil, invalid(fieldErrors{"profileId": "invalid"})
 	case errors.Is(err, llm.ErrNotFound):
-		WriteProblem(w, http.StatusNotFound, "not_found")
-		return
+		return nil, problem(http.StatusNotFound, "not_found")
 	default:
 		if h.logger != nil {
 			h.logger.Errorw("update llm profile star", "error", err)
 		}
-		WriteProblem(w, http.StatusInternalServerError, "internal_error")
-		return
+		return nil, problem(http.StatusInternalServerError, "internal_error")
 	}
 
 	resolved, err := h.llm.ResolveProfile(ctx, owner, profileID)
 	if err != nil {
 		if errors.Is(err, llm.ErrNotFound) {
-			WriteProblem(w, http.StatusNotFound, "not_found")
-			return
+			return nil, problem(http.StatusNotFound, "not_found")
 		}
 		if h.logger != nil {
 			h.logger.Errorw("reload llm profile", "error", err)
 		}
-		WriteProblem(w, http.StatusInternalServerError, "internal_error")
-		return
+		return nil, problem(http.StatusInternalServerError, "internal_error")
 	}
 	defaultID, _ := h.llm.DefaultProfile(ctx, owner)
 	c := resolved.Connection.Metadata
 	p := resolved.Profile
-	writeJSON(w, llmProfileView(session.UsableProfile{
+	return respond(llmProfileView(session.UsableProfile{
 		ID:             p.ID,
 		Name:           p.Name,
 		Model:          p.Model,
@@ -107,7 +112,7 @@ func (h llmProfileHandlers) update(w http.ResponseWriter, r *http.Request) {
 		Starred:        p.Starred,
 		IsDefault:      p.ID == defaultID,
 		Harnesses:      session.ProfileHarnesses(c, p),
-	}))
+	})), nil
 }
 
 func llmProfileView(p session.UsableProfile) LLMProfile {
