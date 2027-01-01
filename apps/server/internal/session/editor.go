@@ -18,7 +18,7 @@ import (
 	"github.com/hashicorp/yamux"
 	"github.com/soumajitgh/mobius/apps/server/internal/llm"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/protocol"
-	"github.com/soumajitgh/mobius/apps/server/internal/session/agent"
+	"github.com/soumajitgh/mobius/apps/server/internal/session/harnessconfig"
 )
 
 const (
@@ -407,11 +407,11 @@ func (m *Manager) editorHarnessEnv(ctx context.Context, s Session) (env *protoco
 			env.Key = profile.Connection.APIKey
 
 			if OpenCode.Supports(OpenCode{}, profile.Connection.Metadata, profile.Profile) == nil {
-				a := agent.Default()
+				a := harnessconfig.Default()
 				if s.Approval == ApprovalAsk {
 					a.Ask = []string{"shell", "edit"}
 				}
-				if cfg, _, err := agent.Config(profile, a); err == nil {
+				if cfg, _, err := harnessconfig.Config(profile, a); err == nil {
 					env.OpenCodeConfig = cfg
 				}
 			}

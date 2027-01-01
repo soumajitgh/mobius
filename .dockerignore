@@ -41,5 +41,5 @@ apps/web/.env*
 **/.turbo
 apps/server/internal/webui/dist
 **/*_test.go
-!apps/server/internal/session/agent/prompts/*.md
-!apps/server/internal/llm/sessionagent/prompts/*.md
+!apps/server/internal/session/harnessconfig/prompts/*.md
+!apps/server/internal/llm/drafts/prompts/*.md

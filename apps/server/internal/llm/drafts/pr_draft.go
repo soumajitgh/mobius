@@ -1,4 +1,4 @@
-package sessionagent
+package drafts
 
 import (
 	"context"

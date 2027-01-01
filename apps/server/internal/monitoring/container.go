@@ -1,4 +1,4 @@
-package metrics
+package monitoring
 
 // rates turns two counter reads of one container into a sample. It returns a
 // cold sample when there is no usable previous read: the first sample after

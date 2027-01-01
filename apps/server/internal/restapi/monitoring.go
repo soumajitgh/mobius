@@ -147,8 +147,8 @@ func (h monitoringHandlers) summary(ctx context.Context, _ *noInput) (*monitorin
 	if status.Ready {
 		state = SystemStatusStatusOk
 	}
-	ranges := make([]MonitoringRangeOption, 0, len(metrics.Ranges))
-	for _, rng := range metrics.Ranges {
+	ranges := make([]MonitoringRangeOption, 0, len(monitoring.Ranges))
+	for _, rng := range monitoring.Ranges {
 		ranges = append(ranges, MonitoringRangeOption{
 			Name:   MonitoringRange(rng.Name),
 			Label:  rng.Label,
@@ -206,7 +206,7 @@ func (h monitoringHandlers) summary(ctx context.Context, _ *noInput) (*monitorin
 		}
 
 		index := h.sandboxIndex(ctx, owner)
-		samples := make(map[string]metrics.Sandbox, len(snap.Sandboxes))
+		samples := make(map[string]monitoring.Sandbox, len(snap.Sandboxes))
 		var totalCores float64
 		var totalMem uint64
 		for _, sample := range snap.Sandboxes {
@@ -260,7 +260,7 @@ func (h monitoringHandlers) summary(ctx context.Context, _ *noInput) (*monitorin
 	return result, nil
 }
 
-func buildMonitoringSandbox(id string, meta *sandboxMeta, sample metrics.Sandbox, running bool) MonitoringSandbox {
+func buildMonitoringSandbox(id string, meta *sandboxMeta, sample monitoring.Sandbox, running bool) MonitoringSandbox {
 	name := "Deleted session"
 	slot := 0
 	var projectID, projectName *string
@@ -346,9 +346,9 @@ func (h monitoringHandlers) series(ctx context.Context, in *getMonitoringSeriesR
 	if h.monitor == nil {
 		return nil, problem(http.StatusServiceUnavailable, "metrics_unavailable")
 	}
-	rng := metrics.Ranges[0]
+	rng := monitoring.Ranges[0]
 	if in.Range != "" {
-		rng = metrics.LookupRange(string(in.Range))
+		rng = monitoring.LookupRange(string(in.Range))
 	}
 
 	var owner uuid.UUID
@@ -372,16 +372,16 @@ func (h monitoringHandlers) series(ctx context.Context, in *getMonitoringSeriesR
 		return make([]*float64, len(times))
 	}
 
-	hostCPU := rawCol(metrics.HostCPU)
-	hostUser := rawCol(metrics.HostUser)
-	hostSystem := rawCol(metrics.HostSystem)
-	hostOther := rawCol(metrics.HostOther)
-	hostMemUsed := rawCol(metrics.HostMemUsed)
-	hostMemCache := rawCol(metrics.HostMemCache)
+	hostCPU := rawCol(monitoring.HostCPU)
+	hostUser := rawCol(monitoring.HostUser)
+	hostSystem := rawCol(monitoring.HostSystem)
+	hostOther := rawCol(monitoring.HostOther)
+	hostMemUsed := rawCol(monitoring.HostMemUsed)
+	hostMemCache := rawCol(monitoring.HostMemCache)
 
 	var hostPeak []*float64
 	if !rng.Live() {
-		if p := table.Max[metrics.HostCPU]; p != nil {
+		if p := table.Max[monitoring.HostCPU]; p != nil {
 			hostPeak = p
 		} else {
 			hostPeak = make([]*float64, len(times))
@@ -403,8 +403,8 @@ func (h monitoringHandlers) series(ctx context.Context, in *getMonitoringSeriesR
 			id:       id,
 			name:     "Deleted session",
 			memLimit: int64(data.MemLimits[id]),
-			cpu:      rawCol(metrics.SandboxCPU(id)),
-			mem:      rawCol(metrics.SandboxMem(id)),
+			cpu:      rawCol(monitoring.SandboxCPU(id)),
+			mem:      rawCol(monitoring.SandboxMem(id)),
 		}
 		if meta := index[id]; meta != nil {
 			rs.name = meta.name
@@ -414,20 +414,20 @@ func (h monitoringHandlers) series(ctx context.Context, in *getMonitoringSeriesR
 	}
 
 	if in.MaxPoints > 0 && len(times) > in.MaxPoints {
-		buckets := metrics.PartitionBuckets(len(times), in.MaxPoints)
-		times = metrics.DownsampleTimes(times, buckets)
-		hostCPU = metrics.DownsampleAvg(hostCPU, buckets)
-		hostUser = metrics.DownsampleAvg(hostUser, buckets)
-		hostSystem = metrics.DownsampleAvg(hostSystem, buckets)
-		hostOther = metrics.DownsampleAvg(hostOther, buckets)
-		hostMemUsed = metrics.DownsampleAvg(hostMemUsed, buckets)
-		hostMemCache = metrics.DownsampleAvg(hostMemCache, buckets)
+		buckets := monitoring.PartitionBuckets(len(times), in.MaxPoints)
+		times = monitoring.DownsampleTimes(times, buckets)
+		hostCPU = monitoring.DownsampleAvg(hostCPU, buckets)
+		hostUser = monitoring.DownsampleAvg(hostUser, buckets)
+		hostSystem = monitoring.DownsampleAvg(hostSystem, buckets)
+		hostOther = monitoring.DownsampleAvg(hostOther, buckets)
+		hostMemUsed = monitoring.DownsampleAvg(hostMemUsed, buckets)
+		hostMemCache = monitoring.DownsampleAvg(hostMemCache, buckets)
 		if hostPeak != nil {
-			hostPeak = metrics.DownsampleMax(hostPeak, buckets)
+			hostPeak = monitoring.DownsampleMax(hostPeak, buckets)
 		}
 		for i := range rawSandboxes {
-			rawSandboxes[i].cpu = metrics.DownsampleAvg(rawSandboxes[i].cpu, buckets)
-			rawSandboxes[i].mem = metrics.DownsampleAvg(rawSandboxes[i].mem, buckets)
+			rawSandboxes[i].cpu = monitoring.DownsampleAvg(rawSandboxes[i].cpu, buckets)
+			rawSandboxes[i].mem = monitoring.DownsampleAvg(rawSandboxes[i].mem, buckets)
 		}
 	}
 

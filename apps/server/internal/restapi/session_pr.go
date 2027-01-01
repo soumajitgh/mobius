@@ -216,7 +216,7 @@ func (h sessionHandlers) metrics(ctx context.Context, in *getSessionMetricsReque
 		return nil, err
 	}
 	h.Monitor.Touch()
-	live := metrics.Ranges[0]
+	live := monitoring.Ranges[0]
 	data := h.Monitor.Session(s.ID, sessionMetricsSpan, in.After)
 	col := func(key string) MonitoringSeriesColumn {
 		if vals, ok := data.Table.Avg[key]; ok {
@@ -234,8 +234,8 @@ func (h sessionHandlers) metrics(ctx context.Context, in *getSessionMetricsReque
 		PollMs:        live.Poll.Milliseconds(),
 		GapMs:         live.Gap().Milliseconds(),
 		Timestamps:    timestamps,
-		Cpu:           col(metrics.SandboxCPU(s.ID)),
-		Mem:           col(metrics.SandboxMem(s.ID)),
+		Cpu:           col(monitoring.SandboxCPU(s.ID)),
+		Mem:           col(monitoring.SandboxMem(s.ID)),
 		MemLimitBytes: int64(data.MemLimit),
 		CpuLimit:      float32(data.CPULimit),
 	}), nil

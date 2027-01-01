@@ -13,8 +13,8 @@ import (
 func TestTaskQueue(t *testing.T) {
 	ctx := t.Context()
 	rt := &hostRuntime{turn: askTurn}
-	host := &session.TaskHost{Cores: 8, SandboxCPUs: 2, SandboxBytes: 4 << 30, Latest: func() metrics.Snapshot {
-		return metrics.Snapshot{At: time.Now().Add(-time.Millisecond), Host: &metrics.Host{MemTotal: 16 << 30, MemUsed: 3 << 30}}
+	host := &session.TaskHost{Cores: 8, SandboxCPUs: 2, SandboxBytes: 4 << 30, Latest: func() monitoring.Snapshot {
+		return monitoring.Snapshot{At: time.Now().Add(-time.Millisecond), Host: &monitoring.Host{MemTotal: 16 << 30, MemUsed: 3 << 30}}
 	}}
 	m, db, pid := setupWith(t, rt, func(o *session.Options) { o.TaskHost = host })
 	s := settled(t, m, create(t, m, pid).ID)

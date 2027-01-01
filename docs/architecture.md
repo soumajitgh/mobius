@@ -51,7 +51,7 @@ A session request enters through the versioned REST API (`/api/v1/*`) or WebSock
 
 The task service owns queue persistence, scheduling, and host admission control. Its runtime interface lets the session manager validate ownership in the enqueue transaction, and the final claim runs under the same lock as manual sends. A turn completion trigger records the task outcome in the event transaction. Keep the lock and transaction boundaries intact when changing either feature.
 
-Session files that share manager state remain in one Go package. The `session/agent` package builds harness configuration and embeds the system prompt. The `session/workspace` package parses file listings and validates paths. Title and pull request generation use interfaces implemented by `llm/sessionagent`, wired in `app`.
+Session files that share manager state remain in one Go package. The `session/harnessconfig` package builds harness configuration and embeds the system prompt. The `session/workspace` package parses file listings and validates paths. Title and pull request generation use interfaces implemented by `llm/drafts`, wired in `app`.
 
 The `harness` feature selects which installed version of OpenCode, Codex, Claude Code, or Antigravity a session starts. It owns `catalog.json`, automatic update scheduling, and fallback from broken versions. Sessions, the OpenVSCode editor, and CLI logins acquire a version and hold it until exit so updates never delete binaries in use. [Harness versions](../infra/README.md#harness-versions)
 

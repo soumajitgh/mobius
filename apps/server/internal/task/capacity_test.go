@@ -9,8 +9,8 @@ import (
 
 func TestTaskCapacity(t *testing.T) {
 	now := time.Now()
-	s := metrics.Snapshot{At: now, Host: &metrics.Host{MemTotal: 16 << 30, MemUsed: 3 << 30, CPU: 20}}
-	host := TaskHost{Latest: func() metrics.Snapshot { return s }, Cores: 8, SandboxCPUs: 2, SandboxBytes: 4 << 30}
+	s := monitoring.Snapshot{At: now, Host: &monitoring.Host{MemTotal: 16 << 30, MemUsed: 3 << 30, CPU: 20}}
+	host := TaskHost{Latest: func() monitoring.Snapshot { return s }, Cores: 8, SandboxCPUs: 2, SandboxBytes: 4 << 30}
 	runtime := &testRuntime{}
 	m := Service{runtime: runtime}
 	load := host.load(now)

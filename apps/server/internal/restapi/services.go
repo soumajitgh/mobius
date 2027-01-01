@@ -7,19 +7,19 @@ import (
 	"github.com/soumajitgh/mobius/apps/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/apps/server/internal/identity"
 	"github.com/soumajitgh/mobius/apps/server/internal/llm"
-	metrics "github.com/soumajitgh/mobius/apps/server/internal/monitoring"
+	"github.com/soumajitgh/mobius/apps/server/internal/monitoring"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox"
 	"github.com/soumajitgh/mobius/apps/server/internal/system"
 	"go.uber.org/zap"
 )
 
-// Monitor is the part of metrics.Collector that the monitoring and session
+// Monitor is the part of monitoring.Collector that the monitoring and session
 // metrics endpoints use.
 type Monitor interface {
-	Latest() metrics.Snapshot
-	Query(r metrics.Range, after int64) metrics.Series
-	Session(id string, span time.Duration, after int64) metrics.SessionSeries
+	Latest() monitoring.Snapshot
+	Query(r monitoring.Range, after int64) monitoring.Series
+	Session(id string, span time.Duration, after int64) monitoring.SessionSeries
 	Touch()
 }
 

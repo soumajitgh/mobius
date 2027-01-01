@@ -13,11 +13,11 @@ type MonitoringRange string
 
 func (MonitoringRange) Schema(r huma.Registry) *huma.Schema {
 	var names []MonitoringRange
-	for _, option := range metrics.Ranges {
+	for _, option := range monitoring.Ranges {
 		names = append(names, MonitoringRange(option.Name))
 	}
 	s := enumSchema(names)
-	s.Default = metrics.Ranges[0].Name
+	s.Default = monitoring.Ranges[0].Name
 	return namedSchema(r, "MonitoringRange", s)
 }
 

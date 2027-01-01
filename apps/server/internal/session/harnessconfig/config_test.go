@@ -1,4 +1,4 @@
-package agent
+package harnessconfig
 
 import (
 	"encoding/json"

@@ -16,13 +16,13 @@ import (
 	"github.com/soumajitgh/mobius/apps/server/internal/identity"
 	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/identity/sqlite"
 	"github.com/soumajitgh/mobius/apps/server/internal/llm"
+	"github.com/soumajitgh/mobius/apps/server/internal/llm/drafts"
 	"github.com/soumajitgh/mobius/apps/server/internal/llm/filestore"
 	"github.com/soumajitgh/mobius/apps/server/internal/llm/providers"
 	"github.com/soumajitgh/mobius/apps/server/internal/llm/providers/antigravity"
 	"github.com/soumajitgh/mobius/apps/server/internal/llm/providers/chatgpt"
 	"github.com/soumajitgh/mobius/apps/server/internal/llm/providers/claude"
-	"github.com/soumajitgh/mobius/apps/server/internal/llm/sessionagent"
-	metrics "github.com/soumajitgh/mobius/apps/server/internal/monitoring"
+	"github.com/soumajitgh/mobius/apps/server/internal/monitoring"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/secretstore"
@@ -163,17 +163,17 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 		notifier = expo
 	}
 	// The collector only reads host counters and Docker stats; it never runs commands.
-	collector := metrics.New(metrics.Options{
+	collector := monitoring.New(monitoring.Options{
 		DataDir: cfg.DataDir.ProjectsPath(), Containers: sandboxes.Metrics(), CPULimit: cfg.SandboxLimits.CPUs,
-		Store: metrics.NewStore(db.DB), Logger: logger,
+		Store: monitoring.NewStore(db.DB), Logger: logger,
 	})
 	sessions, err := session.New(ctx, db.DB, session.Options{
 		TaskHost: &session.TaskHost{Latest: collector.Latest, Cores: runtime.GOMAXPROCS(0), SandboxCPUs: cfg.SandboxLimits.CPUs, SandboxBytes: cfg.SandboxLimits.MemoryBytes},
 		Runtime:  sandboxes, Workspace: workspace, Projects: projects, Git: gitService,
 		GitIdentity: identityStore.GitIdentity,
 		Secrets:     secretRegistry, Profiles: llmService, Versions: harnesses,
-		TitleGenerator:   sessionagent.NewEinoTitleGenerator(llmService, llmService.WorkflowDefaults()),
-		PRDraftGenerator: sessionagent.NewEinoPRDraftGenerator(llmService, llmService.WorkflowDefaults()),
+		TitleGenerator:   drafts.NewEinoTitleGenerator(llmService, llmService.WorkflowDefaults()),
+		PRDraftGenerator: drafts.NewEinoPRDraftGenerator(llmService, llmService.WorkflowDefaults()),
 		Notifier:         notifier, Logger: logger,
 	})
 	if err != nil {

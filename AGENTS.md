@@ -10,7 +10,7 @@ Change the API in the Go operations and models, then run `make generate` (or `pn
 
 ## Docs
 
-Update docs in the same change as the behavior they describe. Pages in `apps/website/docs/` follow the [style guide](apps/website/STYLE_GUIDE.md) and start from a [template](apps/website/doc-templates/). UI work follows the [mobile](apps/website/docs/design/mobile.md) and [web](apps/website/docs/design/web.md) design guides, and API work follows the [API conventions](apps/website/docs/api/index.md). Agent prompts live in [`session/agent/prompts`](apps/server/internal/session/agent/prompts/) and [`sessionagent/prompts`](apps/server/internal/llm/sessionagent/prompts/).
+Update docs in the same change as the behavior they describe. Pages in `apps/website/docs/` follow the [style guide](apps/website/STYLE_GUIDE.md) and start from a [template](apps/website/doc-templates/). UI work follows the [mobile](apps/website/docs/design/mobile.md) and [web](apps/website/docs/design/web.md) design guides, and API work follows the [API conventions](apps/website/docs/api/index.md). Agent prompts live in [`session/harnessconfig/prompts`](apps/server/internal/session/harnessconfig/prompts/) and [`llm/drafts/prompts`](apps/server/internal/llm/drafts/prompts/).
 
 ## Verify and ship
 

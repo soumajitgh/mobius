@@ -1,7 +1,7 @@
-// Package metrics samples host and sandbox resource usage and keeps a
+// Package monitoring samples host and sandbox resource usage and keeps a
 // multi-resolution history of it for the monitoring dashboard. It depends on
 // small source interfaces only; adapters for Docker live with the sandbox code.
-package metrics
+package monitoring
 
 import (
 	"context"

@@ -1,4 +1,5 @@
-package sessionagent
+// Package drafts writes session titles and pull request drafts with a language model.
+package drafts
 
 import (
 	"context"

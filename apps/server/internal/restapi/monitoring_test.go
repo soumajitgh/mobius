@@ -13,7 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/soumajitgh/mobius/apps/server/internal/identity"
 	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/identity/sqlite"
-	metrics "github.com/soumajitgh/mobius/apps/server/internal/monitoring"
+	"github.com/soumajitgh/mobius/apps/server/internal/monitoring"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
 	"github.com/soumajitgh/mobius/apps/server/internal/project"
@@ -26,13 +26,13 @@ import (
 )
 
 type stubMonitor struct {
-	snap    metrics.Snapshot
-	series  metrics.Series
+	snap    monitoring.Snapshot
+	series  monitoring.Series
 	touched int
 }
 
-func (m *stubMonitor) Latest() metrics.Snapshot { return m.snap }
-func (m *stubMonitor) Query(r metrics.Range, after int64) metrics.Series {
+func (m *stubMonitor) Latest() monitoring.Snapshot { return m.snap }
+func (m *stubMonitor) Query(r monitoring.Range, after int64) monitoring.Series {
 	out := m.series
 	out.Range = r
 	if after > 0 {
@@ -44,7 +44,7 @@ func (m *stubMonitor) Query(r metrics.Range, after int64) metrics.Series {
 				keep = append(keep, i)
 			}
 		}
-		out.Table = metrics.Table{
+		out.Table = monitoring.Table{
 			Times: times,
 			Avg:   map[string][]*float64{},
 			Max:   map[string][]*float64{},
@@ -80,9 +80,9 @@ func TestMonitoringSummaryAndETag(t *testing.T) {
 	}
 
 	mon := &stubMonitor{
-		snap: metrics.Snapshot{
+		snap: monitoring.Snapshot{
 			At: now,
-			Host: &metrics.Host{
+			Host: &monitoring.Host{
 				Source:    "macOS host",
 				CPU:       42.345,
 				User:      30.1,
@@ -97,7 +97,7 @@ func TestMonitoringSummaryAndETag(t *testing.T) {
 				DiskTotal: 500 << 30,
 				DiskUsed:  200 << 30,
 			},
-			Sandboxes: []metrics.Sandbox{
+			Sandboxes: []monitoring.Sandbox{
 				{
 					SessionID:   "sess11111111",
 					ProjectID:   "proj11111111",
@@ -201,17 +201,17 @@ func TestMonitoringSeriesDownsamplingAndValidation(t *testing.T) {
 	}
 
 	mon := &stubMonitor{
-		series: metrics.Series{
+		series: monitoring.Series{
 			Now:      now.Add(200 * time.Second),
 			MemTotal: 16 << 30,
-			Table: metrics.Table{
+			Table: monitoring.Table{
 				Times: times,
 				Avg: map[string][]*float64{
-					metrics.HostCPU:     cpu,
-					metrics.HostMemUsed: mem,
+					monitoring.HostCPU:     cpu,
+					monitoring.HostMemUsed: mem,
 				},
 				Max: map[string][]*float64{
-					metrics.HostCPU: cpu,
+					monitoring.HostCPU: cpu,
 				},
 			},
 		},
@@ -252,8 +252,8 @@ func TestMonitoringSeriesDownsamplingAndValidation(t *testing.T) {
 	}
 }
 
-func (m *stubMonitor) Session(string, time.Duration, int64) metrics.SessionSeries {
-	return metrics.SessionSeries{}
+func (m *stubMonitor) Session(string, time.Duration, int64) monitoring.SessionSeries {
+	return monitoring.SessionSeries{}
 }
 
 func TestMonitoringAuthLifecycle(t *testing.T) {
@@ -284,8 +284,8 @@ func TestMonitoringAuthLifecycle(t *testing.T) {
 	svc := system.New(journal, time.Now)
 	_ = svc.Start()
 	mon := &stubMonitor{
-		snap:   metrics.Snapshot{At: time.Now(), Host: &metrics.Host{Source: "test-host", CPU: 12}},
-		series: metrics.Series{Now: time.Now(), MemTotal: 8 << 30},
+		snap:   monitoring.Snapshot{At: time.Now(), Host: &monitoring.Host{Source: "test-host", CPU: 12}},
+		series: monitoring.Series{Now: time.Now(), MemTotal: 8 << 30},
 	}
 	router := restapi.Router(ctx, restapi.Services{
 		System:       svc,

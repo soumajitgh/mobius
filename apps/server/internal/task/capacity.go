@@ -10,7 +10,7 @@ import (
 // TaskHost supplies the same host samples and sandbox limits as Monitoring.
 // Cores is the CPU budget visible to the server.
 type TaskHost struct {
-	Latest       func() metrics.Snapshot
+	Latest       func() monitoring.Snapshot
 	Cores        int
 	SandboxCPUs  float64
 	SandboxBytes int64

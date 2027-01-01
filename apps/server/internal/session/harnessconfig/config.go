@@ -1,4 +1,6 @@
-package agent
+// Package harnessconfig builds the OpenCode configuration of a session and holds
+// the Mobius system prompt.
+package harnessconfig
 
 import (
 	_ "embed"

@@ -8,7 +8,7 @@ import (
 
 	"github.com/soumajitgh/mobius/apps/server/internal/llm"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/protocol"
-	"github.com/soumajitgh/mobius/apps/server/internal/session/agent"
+	"github.com/soumajitgh/mobius/apps/server/internal/session/harnessconfig"
 )
 
 // Harness kinds a session can run. A session picks one when it is created
@@ -113,11 +113,11 @@ func (OpenCode) Supports(c llm.ConnectionMetadata, _ llm.Profile) error {
 func (OpenCode) Approves(Approval) error { return nil }
 
 func (OpenCode) Launch(profile llm.ResolvedProfile, opts LaunchOptions) (protocol.StartRequest, error) {
-	a := agent.Default()
+	a := harnessconfig.Default()
 	if opts.Approval == ApprovalAsk {
 		a.Ask = []string{"shell", "edit"}
 	}
-	config, provider, err := agent.Config(profile, a)
+	config, provider, err := harnessconfig.Config(profile, a)
 	if err != nil {
 		return protocol.StartRequest{}, err
 	}
@@ -181,7 +181,7 @@ func (c Codex) Launch(profile llm.ResolvedProfile, opts LaunchOptions) (protocol
 func CodexConfig(p llm.Profile) ([]byte, error) {
 	config := map[string]any{
 		"model":                       p.Model,
-		"developer_instructions":      agent.SystemPrompt(),
+		"developer_instructions":      harnessconfig.SystemPrompt(),
 		"approval_policy":             "never",
 		"sandbox_mode":                "danger-full-access",
 		"check_for_update_on_startup": false,
@@ -269,7 +269,7 @@ func ClaudeConfig(p llm.Profile, mode string) ([]byte, error) {
 	}
 	data, err := json.Marshal(map[string]any{
 		"settings":     settings,
-		"instructions": agent.SystemPrompt(),
+		"instructions": harnessconfig.SystemPrompt(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("encode Claude configuration: %w", err)
@@ -309,7 +309,7 @@ func (a Antigravity) Launch(profile llm.ResolvedProfile, opts LaunchOptions) (pr
 		return protocol.StartRequest{}, err
 	}
 	config, err := json.Marshal(protocol.AntigravityConfig{
-		Instructions:    agent.SystemPrompt(),
+		Instructions:    harnessconfig.SystemPrompt(),
 		Thinking:        profile.Profile.Thinking,
 		SkipPermissions: opts.Approval != ApprovalAsk,
 	})

@@ -19,7 +19,7 @@ import (
 	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/identity/sqlite"
 	"github.com/soumajitgh/mobius/apps/server/internal/llm"
 	"github.com/soumajitgh/mobius/apps/server/internal/llm/filestore"
-	metrics "github.com/soumajitgh/mobius/apps/server/internal/monitoring"
+	"github.com/soumajitgh/mobius/apps/server/internal/monitoring"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/gitdiff"
@@ -403,22 +403,22 @@ func (f *fakeSessionHub) GitHistory(_ context.Context, id string) (bool, []sessi
 type fakeSessionMonitor struct{}
 
 func (fakeSessionMonitor) Touch() {}
-func (fakeSessionMonitor) Latest() metrics.Snapshot {
-	return metrics.Snapshot{}
+func (fakeSessionMonitor) Latest() monitoring.Snapshot {
+	return monitoring.Snapshot{}
 }
-func (fakeSessionMonitor) Query(metrics.Range, int64) metrics.Series {
-	return metrics.Series{}
+func (fakeSessionMonitor) Query(monitoring.Range, int64) monitoring.Series {
+	return monitoring.Series{}
 }
-func (fakeSessionMonitor) Session(id string, _ time.Duration, _ int64) metrics.SessionSeries {
+func (fakeSessionMonitor) Session(id string, _ time.Duration, _ int64) monitoring.SessionSeries {
 	cpu := 0.42
 	mem := float64(128 << 20)
-	return metrics.SessionSeries{
+	return monitoring.SessionSeries{
 		Now: time.UnixMilli(2000),
-		Table: metrics.Table{
+		Table: monitoring.Table{
 			Times: []int64{1000},
 			Avg: map[string][]*float64{
-				metrics.SandboxCPU(id): {&cpu},
-				metrics.SandboxMem(id): {&mem},
+				monitoring.SandboxCPU(id): {&cpu},
+				monitoring.SandboxMem(id): {&mem},
 			},
 		},
 		MemLimit: 512 << 20,
