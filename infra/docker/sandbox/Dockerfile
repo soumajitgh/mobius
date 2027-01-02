@@ -26,7 +26,7 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
 # Download the pinned Antigravity CLI for the target architecture and verify its
 # SHA-256 digest. make harness-catalog updates the version and both digests.
-FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS antigravity
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS antigravity
 ARG TARGETARCH
 ARG ANTIGRAVITY_VERSION=1.6.4
 ARG ANTIGRAVITY_SHA256_X64=67034c90fbd89a50bf474a1031c2aef8a4af9233ee9bab085a103636cd417ff0
@@ -63,7 +63,7 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
 # Download pinned OpenVSCode Server for the target architecture and verify its
 # SHA-256 digest. It stays under /opt/mobius/openvscode-server off PATH so
 # projects keep their own toolchains.
-FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS editor
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS editor
 ARG TARGETARCH
 ARG OPENVSCODE_VERSION=1.109.5
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
@@ -84,7 +84,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
 # Download pinned mise for the target architecture and verify its SHA-256
 # digest. Sessions install the toolchains a repository pins in mise.toml or
 # .tool-versions with it, into the project's tool cache.
-FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS mise
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS mise
 ARG TARGETARCH
 ARG MISE_VERSION=2026.12.8
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
@@ -111,7 +111,7 @@ COPY apps/server/internal/platform/nanoid ./internal/platform/nanoid
 COPY apps/server/internal/platform/secretstore ./internal/platform/secretstore
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=readonly -trimpath -o /mobius-runner ./cmd/runner
 
-FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     git gh bash curl wget ca-certificates build-essential unzip tar coreutils \
     # The shared libraries headless Chromium links, and fonts to draw pages.
