@@ -1,0 +1,123 @@
+name: PR
+
+# Slim, high-frequency checks for pull requests.
+#
+# Same-repo pull requests (and manual workflow_dispatch runs) run on the
+# Dokploy self-hosted runner ([self-hosted, linux, mobius], 2 vCPU / 2 GB RAM /
+# 1 concurrent job). External fork pull requests run on GitHub-hosted
+# ubuntu-24.04 so untrusted code never executes on self-hosted infrastructure.
+#
+# Everything runs in one job so a single-concurrency runner pays checkout and
+# dependency setup once, skipping untouched areas via scripts/changed-areas.sh.
+# Heavier packaging checks (web/mobile production bundles, expo-doctor) stay in
+# ci.yml on main, and Docker/Android release workflows stay on GitHub/Sengi.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: PR checks
+    runs-on: ${{ fromJSON((github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted", "linux", "mobius"]' || '"ubuntu-24.04"') }}
+    timeout-minutes: 20
+    env:
+      # Bound parallelism and heap to fit the 2 vCPU / 2 GB RAM Dokploy runner.
+      GOMAXPROCS: '2'
+      NODE_OPTIONS: --max-old-space-size=1536
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Check commit messages
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/check-commits.sh "$BASE" "$HEAD"
+
+      - name: Detect changed areas
+        id: areas
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          bash scripts/changed-areas.sh "$BASE" "$HEAD" >"$RUNNER_TEMP/areas"
+          tee -a "$GITHUB_OUTPUT" <"$RUNNER_TEMP/areas"
+
+      - name: Set up Go
+        if: steps.areas.outputs.server == 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+          # Self-hosted runners keep GOCACHE/GOMODCACHE on disk; only use
+          # GitHub's remote cache on ephemeral fork runs.
+          cache: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+          cache-dependency-path: apps/server/go.sum
+
+      - name: Set up Node
+        if: steps.areas.outputs.server == 'true' || steps.areas.outputs.web == 'true' || steps.areas.outputs.mobile == 'true' || steps.areas.outputs.docs == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install JavaScript dependencies
+        if: steps.areas.outputs.web == 'true' || steps.areas.outputs.mobile == 'true' || steps.areas.outputs.docs == 'true'
+        run: corepack enable && pnpm install --frozen-lockfile
+
+      - name: Install JavaScript dependencies (codegen only)
+        if: steps.areas.outputs.server == 'true' && steps.areas.outputs.web != 'true' && steps.areas.outputs.mobile != 'true' && steps.areas.outputs.docs != 'true'
+        run: corepack enable && pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Server static checks and generated files
+        if: steps.areas.outputs.server == 'true'
+        run: |
+          make -C apps/server setup
+          make -C apps/server fmt-check validate lint
+          make generate-check
+
+      - name: Server unit tests
+        if: steps.areas.outputs.server == 'true'
+        working-directory: apps/server
+        run: CGO_ENABLED=1 go test -race -p 2 ./cmd/... ./internal/... ./migrations/...
+
+      - name: Server integration tests
+        if: steps.areas.outputs.server == 'true'
+        working-directory: apps/server
+        run: CGO_ENABLED=1 go test -race -p 2 ./tests/integration/...
+
+      - name: API client checks
+        if: steps.areas.outputs.web == 'true' || steps.areas.outputs.mobile == 'true'
+        run: |
+          pnpm --filter @mobius/api fmt:check
+          pnpm --filter @mobius/api lint
+          pnpm --filter @mobius/api typecheck
+          pnpm --filter @mobius/api build
+
+      - name: Web checks
+        if: steps.areas.outputs.web == 'true'
+        run: |
+          pnpm --filter @mobius/web fmt:check
+          pnpm --filter @mobius/web lint
+          pnpm --filter @mobius/web typecheck
+
+      - name: Mobile checks
+        if: steps.areas.outputs.mobile == 'true'
+        run: |
+          pnpm --filter @mobius/mobile fmt:check
+          pnpm --filter @mobius/mobile lint
+          pnpm --filter @mobius/mobile typecheck
+          pnpm --filter @mobius/mobile test
+
+      - name: Documentation build
+        if: steps.areas.outputs.docs == 'true'
+        run: make docs-build
