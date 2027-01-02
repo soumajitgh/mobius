@@ -4,15 +4,17 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"github.com/soumajitgh/mobius/apps/server/internal/httpkit"
 	"net/http"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/apps/server/internal/httpkit"
 	"github.com/soumajitgh/mobius/apps/server/internal/httpkit/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
+	"go.uber.org/zap"
 )
 
 const (
@@ -22,10 +24,23 @@ const (
 	maxTaskRequestID   = 80
 )
 
-func (h sessionHandlers) taskRoutes(reads, writes httpkit.Group) {
-	if h.tasks == nil {
+// TaskQueue is the follow-up task queue surface backed by session.Manager.
+type TaskQueue interface {
+	GetTask(ctx context.Context, owner uuid.UUID, id string) (session.Task, error)
+	TaskPage(ctx context.Context, owner uuid.UUID, sessionID, status string, before int64, limit int) ([]session.Task, int64, error)
+	QueueStatus(ctx context.Context, owner uuid.UUID) (session.TaskBoard, error)
+	TaskMode(ctx context.Context, owner uuid.UUID) (string, error)
+	EnqueueTask(ctx context.Context, owner uuid.UUID, sessionID, prompt, requestID string) (session.Task, error)
+	CancelTask(ctx context.Context, owner uuid.UUID, taskID string) error
+	SetTaskMode(ctx context.Context, owner uuid.UUID, mode string) error
+}
+
+// TaskRoutes mounts the authenticated follow-up task endpoints under /api/v1/tasks.
+func TaskRoutes(reads, writes httpkit.Group, queue TaskQueue, logger *zap.SugaredLogger) {
+	if queue == nil {
 		return
 	}
+	h := taskHandlers{tasks: queue, logger: logger}
 	httpkit.Register(reads, httpkit.Operation{
 		ID: "listTasks", Method: http.MethodGet, Path: tasksPath, Tag: "Tasks",
 		Summary:     "List tasks",
@@ -63,6 +78,31 @@ func (h sessionHandlers) taskRoutes(reads, writes httpkit.Group) {
 	}, h.cancelTask)
 }
 
+type taskHandlers struct {
+	tasks  TaskQueue
+	logger *zap.SugaredLogger
+}
+
+func (h taskHandlers) fail(action string, err error) *httpkit.Problem {
+	switch {
+	case errors.Is(err, session.ErrNotFound):
+		return httpkit.FailureNotFound.Problem()
+	case errors.Is(err, session.ErrInvalid):
+		return httpkit.FailureInvalidInput.Problem()
+	case errors.Is(err, session.ErrBusy):
+		return httpkit.FailureSessionBusy.Problem()
+	case errors.Is(err, session.ErrNotReady):
+		return httpkit.FailureSessionNotReady.Problem()
+	case errors.Is(err, session.ErrProfileRequired):
+		return httpkit.FailureProfileRequired.Problem()
+	default:
+		if h.logger != nil {
+			h.logger.Errorw(action, "error", err)
+		}
+		return httpkit.FailureInternalError.Problem()
+	}
+}
+
 func agentTaskView(t session.Task) AgentTask {
 	harness := t.Harness
 	if harness == "" {
@@ -82,7 +122,7 @@ func agentTaskView(t session.Task) AgentTask {
 	}
 }
 
-func (h sessionHandlers) queue(ctx context.Context, _ *httpkit.NoInput) (*httpkit.Response[TaskBoard], error) {
+func (h taskHandlers) queue(ctx context.Context, _ *httpkit.NoInput) (*httpkit.Response[TaskBoard], error) {
 	b, err := h.tasks.QueueStatus(ctx, middleware.PrincipalFrom(ctx).User.ID)
 	if err != nil {
 		return nil, h.fail("get task board", err)
@@ -100,7 +140,7 @@ type taskRequest struct {
 	Body TaskInput
 }
 
-func (h sessionHandlers) enqueueTask(ctx context.Context, in *taskRequest) (*httpkit.Created[AgentTask], error) {
+func (h taskHandlers) enqueueTask(ctx context.Context, in *taskRequest) (*httpkit.Created[AgentTask], error) {
 	input := in.Body
 	fields := httpkit.FieldErrors{}
 	sessionID := strings.TrimSpace(input.SessionId)
@@ -136,7 +176,7 @@ func (h sessionHandlers) enqueueTask(ctx context.Context, in *taskRequest) (*htt
 	}
 }
 
-func (h sessionHandlers) cancelTask(ctx context.Context, in *TaskPath) (*httpkit.Created[AgentTask], error) {
+func (h taskHandlers) cancelTask(ctx context.Context, in *TaskPath) (*httpkit.Created[AgentTask], error) {
 	taskID := in.TaskID
 	if !nanoid.Valid(taskID) {
 		return nil, httpkit.FailureNotFound.Problem()
@@ -158,7 +198,7 @@ type taskQuery struct {
 	Status    string `query:"status" enum:"queued,running,approval,done,failed,cancelled"`
 }
 
-func (h sessionHandlers) getTask(ctx context.Context, in *TaskPath) (*httpkit.Response[AgentTask], error) {
+func (h taskHandlers) getTask(ctx context.Context, in *TaskPath) (*httpkit.Response[AgentTask], error) {
 	item, err := h.tasks.GetTask(ctx, middleware.PrincipalFrom(ctx).User.ID, in.TaskID)
 	if err != nil {
 		return nil, h.fail("get task", err)
@@ -166,7 +206,7 @@ func (h sessionHandlers) getTask(ctx context.Context, in *TaskPath) (*httpkit.Re
 	return httpkit.Respond(agentTaskView(item)), nil
 }
 
-func (h sessionHandlers) listTasks(ctx context.Context, in *taskQuery) (*httpkit.Response[TaskList], error) {
+func (h taskHandlers) listTasks(ctx context.Context, in *taskQuery) (*httpkit.Response[TaskList], error) {
 	if in.SessionID != "" && !nanoid.Valid(in.SessionID) {
 		return nil, httpkit.Invalid(httpkit.FieldErrors{"session_id": "invalid"})
 	}

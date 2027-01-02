@@ -53,20 +53,6 @@ type sessionEventRecord struct {
 
 func (sessionEventRecord) TableName() string { return "session_events" }
 
-type sessionAttachmentRecord struct {
-	ID        string `gorm:"column:id;primaryKey"`
-	SessionID string `gorm:"column:session_id"`
-	MimeType  string `gorm:"column:mime_type"`
-	Filename  string `gorm:"column:filename"`
-	Name      string `gorm:"column:name"`
-	Size      int64  `gorm:"column:size"`
-	Width     int    `gorm:"column:width"`
-	Height    int    `gorm:"column:height"`
-	CreatedAt string `gorm:"column:created_at"`
-}
-
-func (sessionAttachmentRecord) TableName() string { return "session_attachments" }
-
 func (r sessionRecord) toSession() (*Session, error) {
 	s := Session{
 		GitConnectionID:  r.GitConnectionID,

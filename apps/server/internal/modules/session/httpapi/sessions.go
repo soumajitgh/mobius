@@ -151,7 +151,6 @@ type sessionHandlers struct {
 	pr          sessionPRService
 	gitHistory  sessionGitHistoryReader
 	harness     SessionHarnessPrefs
-	tasks       SessionTaskQueue
 	editor      sessionEditorLauncher
 }
 
@@ -169,7 +168,6 @@ func newSessionHandlers(deps SessionDependencies) sessionHandlers {
 		h.pr, _ = deps.Sessions.(sessionPRService)
 		h.gitHistory, _ = deps.Sessions.(sessionGitHistoryReader)
 		h.harness, _ = deps.Sessions.(SessionHarnessPrefs)
-		h.tasks, _ = deps.Sessions.(SessionTaskQueue)
 		h.editor, _ = deps.Sessions.(sessionEditorLauncher)
 	}
 	if deps.Conversations != nil {

@@ -22,6 +22,7 @@ import (
 	providerhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/provider/httpapi"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session/editorproxy"
 	sessionhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/session/httpapi"
+	taskhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/session/task/httpapi"
 	systemhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/system/httpapi"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
 	"github.com/soumajitgh/mobius/apps/server/internal/webui"
@@ -176,13 +177,15 @@ func newRouter(ctx context.Context, s Services) (chi.Router, *httpkit.Spec) {
 			Logger: s.Logger,
 		}
 		var harnessPrefs harnesshttp.SessionHarnessPrefs
+		var taskQueue taskhttp.TaskQueue
 		if s.Sessions != nil {
 			if h, ok := s.Sessions.(harnesshttp.SessionHarnessPrefs); ok {
 				prefsDeps.Harness = h
 				harnessPrefs = h
 			}
-			if t, ok := s.Sessions.(sessionhttp.SessionTaskQueue); ok {
+			if t, ok := s.Sessions.(taskhttp.TaskQueue); ok {
 				prefsDeps.Tasks = t
+				taskQueue = t
 			}
 		}
 
@@ -233,6 +236,7 @@ func newRouter(ctx context.Context, s Services) (chi.Router, *httpkit.Spec) {
 		systemhttp.SandboxRoutes(fastReads, s.SandboxImages, s.Logger)
 		projecthttp.ProjectRoutes(fastReads, fastWrites, slowWrites, s.Projects, s.Sessions, s.SandboxImages, s.Git, s.Logger)
 		sessionhttp.SessionRoutes(fastReads, fastWrites, slowReads, slowWrites, sessionDeps)
+		taskhttp.TaskRoutes(fastReads, fastWrites, taskQueue, s.Logger)
 		if s.Sessions != nil {
 			sessionhttp.SessionStreamRoutes(r, sessionDeps)
 		}

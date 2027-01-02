@@ -18,13 +18,15 @@ func isFeatureCore(pkg string) bool {
 	return within(pkg, "modules") && !isFeatureHTTP(pkg)
 }
 
-// isFeatureHTTP reports whether pkg is a module's HTTP transport adapter (modules/<f>/httpapi or modules/<f>/editorproxy).
+// isFeatureHTTP reports whether pkg is a module's HTTP transport adapter (any
+// httpapi or editorproxy subpackage under internal/modules).
 func isFeatureHTTP(pkg string) bool {
 	if !strings.HasPrefix(pkg, "modules/") {
 		return false
 	}
 	parts := strings.Split(pkg, "/")
-	return len(parts) >= 3 && (parts[2] == "httpapi" || parts[2] == "editorproxy")
+	last := parts[len(parts)-1]
+	return len(parts) >= 3 && (last == "httpapi" || last == "editorproxy")
 }
 
 // moduleName returns "<f>" for "modules/<f>/..." or "".

@@ -225,9 +225,6 @@ func SessionRoutes(reads, writes, slowReads, slowWrites httpkit.Group, deps Sess
 		Returns: "Web editor launch URL.",
 		Errors:  []int{http.StatusNotFound, http.StatusServiceUnavailable},
 	}, h.openEditor)
-
-	// Tasks (10s timeout + ReadLimit/WriteLimit)
-	h.taskRoutes(reads, writes)
 }
 
 // SessionStreamRoutes mounts the long-lived WebSocket session and browser

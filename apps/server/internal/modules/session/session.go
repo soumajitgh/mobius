@@ -92,19 +92,6 @@ type FileReference struct {
 	Kind string `json:"kind"`
 }
 
-// ImageAttachment describes an image stored for a session and optionally
-// attached to a user message.
-type ImageAttachment struct {
-	ID        string    `json:"id"`
-	MimeType  string    `json:"mime_type"`
-	Filename  string    `json:"filename,omitempty"`
-	Name      string    `json:"name,omitempty"`
-	Size      int64     `json:"size,omitempty"`
-	Width     int       `json:"width,omitempty"`
-	Height    int       `json:"height,omitempty"`
-	CreatedAt time.Time `json:"created_at,omitempty"`
-}
-
 // MessageInput is the payload for sending a user message with optional file
 // references and uploaded image attachments.
 type MessageInput struct {
