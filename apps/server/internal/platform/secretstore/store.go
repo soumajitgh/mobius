@@ -71,66 +71,74 @@ func (s *Store) Set(ctx context.Context, in SetInput) (Metadata, error) {
 		return Metadata{}, err
 	}
 
-	var existing secretRecord
-	err := s.db.WithContext(ctx).
-		Select("managed, created_at").
-		Where("owner_id = ? AND scope = ? AND scope_id = ? AND name = ?",
-			target.OwnerID.String(), string(target.Scope), target.ScopeID, in.Name).
-		Take(&existing).Error
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return Metadata{}, fmt.Errorf("check existing secret: %w", err)
-	}
-	if err == nil && existing.Managed && !in.Managed {
-		return Metadata{}, ErrManaged
-	}
-
-	now := s.now().UTC()
-	createdAt := now
-	if err == nil && existing.CreatedAt != "" {
-		if parsed, parseErr := time.Parse(time.RFC3339Nano, existing.CreatedAt); parseErr == nil {
-			createdAt = parsed
+	var meta Metadata
+	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var existing secretRecord
+		err := tx.
+			Select("managed, created_at").
+			Where("owner_id = ? AND scope = ? AND scope_id = ? AND name = ?",
+				target.OwnerID.String(), string(target.Scope), target.ScopeID, in.Name).
+			Take(&existing).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return fmt.Errorf("check existing secret: %w", err)
 		}
+		if err == nil && existing.Managed && !in.Managed {
+			return ErrManaged
+		}
+
+		now := s.now().UTC()
+		createdAt := now
+		if err == nil && existing.CreatedAt != "" {
+			if parsed, parseErr := time.Parse(time.RFC3339Nano, existing.CreatedAt); parseErr == nil {
+				createdAt = parsed
+			}
+		}
+
+		desc := normalizeDescription(in.Description)
+		hint := Hint(in.Value)
+		aad := rowAAD(target.OwnerID.String(), target.Scope, target.ScopeID, in.Name)
+		sealed := s.cipher().Seal(nil, nil, []byte(in.Value), aad)
+
+		rec := secretRecord{
+			OwnerID:     target.OwnerID.String(),
+			Scope:       string(target.Scope),
+			ScopeID:     target.ScopeID,
+			Name:        in.Name,
+			Description: desc,
+			ValueHint:   hint,
+			SealedValue: sealed,
+			Managed:     in.Managed,
+			CreatedAt:   createdAt.Format(time.RFC3339Nano),
+			UpdatedAt:   now.Format(time.RFC3339Nano),
+		}
+		if err := tx.
+			Clauses(clause.OnConflict{
+				Columns: []clause.Column{
+					{Name: "owner_id"}, {Name: "scope"}, {Name: "scope_id"}, {Name: "name"},
+				},
+				DoUpdates: clause.AssignmentColumns([]string{"description", "value_hint", "sealed_value", "managed", "updated_at"}),
+			}).
+			Create(&rec).Error; err != nil {
+			return fmt.Errorf("save secret: %w", err)
+		}
+
+		meta = Metadata{
+			OwnerID:     target.OwnerID,
+			Scope:       target.Scope,
+			ScopeID:     target.ScopeID,
+			Name:        in.Name,
+			Description: desc,
+			Hint:        hint,
+			Managed:     in.Managed,
+			CreatedAt:   createdAt,
+			UpdatedAt:   now,
+		}
+		return nil
+	}); err != nil {
+		return Metadata{}, err
 	}
 
-	desc := normalizeDescription(in.Description)
-	hint := Hint(in.Value)
-	aad := rowAAD(target.OwnerID.String(), target.Scope, target.ScopeID, in.Name)
-	sealed := s.cipher().Seal(nil, nil, []byte(in.Value), aad)
-
-	rec := secretRecord{
-		OwnerID:     target.OwnerID.String(),
-		Scope:       string(target.Scope),
-		ScopeID:     target.ScopeID,
-		Name:        in.Name,
-		Description: desc,
-		ValueHint:   hint,
-		SealedValue: sealed,
-		Managed:     in.Managed,
-		CreatedAt:   createdAt.Format(time.RFC3339Nano),
-		UpdatedAt:   now.Format(time.RFC3339Nano),
-	}
-	if err := s.db.WithContext(ctx).
-		Clauses(clause.OnConflict{
-			Columns: []clause.Column{
-				{Name: "owner_id"}, {Name: "scope"}, {Name: "scope_id"}, {Name: "name"},
-			},
-			DoUpdates: clause.AssignmentColumns([]string{"description", "value_hint", "sealed_value", "managed", "updated_at"}),
-		}).
-		Create(&rec).Error; err != nil {
-		return Metadata{}, fmt.Errorf("save secret: %w", err)
-	}
-
-	return Metadata{
-		OwnerID:     target.OwnerID,
-		Scope:       target.Scope,
-		ScopeID:     target.ScopeID,
-		Name:        in.Name,
-		Description: desc,
-		Hint:        hint,
-		Managed:     in.Managed,
-		CreatedAt:   createdAt,
-		UpdatedAt:   now,
-	}, nil
+	return meta, nil
 }
 
 // Get retrieves and decrypts a single secret. Returns ErrNotFound when absent.
@@ -230,29 +238,31 @@ func (s *Store) Delete(ctx context.Context, target ScopeTarget, name string) err
 		return ErrInvalidName
 	}
 
-	var rec secretRecord
-	err := s.db.WithContext(ctx).
-		Select("managed").
-		Where("owner_id = ? AND scope = ? AND scope_id = ? AND name = ?",
-			target.OwnerID.String(), string(target.Scope), target.ScopeID, name).
-		Take(&rec).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return ErrNotFound
-	}
-	if err != nil {
-		return fmt.Errorf("check secret before delete: %w", err)
-	}
-	if rec.Managed {
-		return ErrManaged
-	}
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var rec secretRecord
+		err := tx.
+			Select("managed").
+			Where("owner_id = ? AND scope = ? AND scope_id = ? AND name = ?",
+				target.OwnerID.String(), string(target.Scope), target.ScopeID, name).
+			Take(&rec).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("check secret before delete: %w", err)
+		}
+		if rec.Managed {
+			return ErrManaged
+		}
 
-	if err := s.db.WithContext(ctx).
-		Where("owner_id = ? AND scope = ? AND scope_id = ? AND name = ?",
-			target.OwnerID.String(), string(target.Scope), target.ScopeID, name).
-		Delete(&secretRecord{}).Error; err != nil {
-		return fmt.Errorf("delete secret: %w", err)
-	}
-	return nil
+		if err := tx.
+			Where("owner_id = ? AND scope = ? AND scope_id = ? AND name = ?",
+				target.OwnerID.String(), string(target.Scope), target.ScopeID, name).
+			Delete(&secretRecord{}).Error; err != nil {
+			return fmt.Errorf("delete secret: %w", err)
+		}
+		return nil
+	})
 }
 
 // DeleteScope removes all secrets (including managed ones) belonging to a
@@ -343,6 +353,20 @@ func (s *Store) SyncManaged(ctx context.Context, owner uuid.UUID, values map[str
 	})
 }
 
+// Rekey reseals every stored secret with newSecret inside an existing SQLite
+// transaction. Used by offline key rotation alongside other encrypted tables.
+func Rekey(ctx context.Context, tx *gorm.DB, oldSecret, newSecret []byte) error {
+	from, err := newCipher(oldSecret)
+	if err != nil {
+		return err
+	}
+	to, err := newCipher(newSecret)
+	if err != nil {
+		return err
+	}
+	return resealSecrets(tx.WithContext(ctx), from, to, time.Now().UTC())
+}
+
 // Rekey decrypts every stored secret with the current key and re-encrypts it
 // with a key derived from newSecret inside a single transaction.
 func (s *Store) Rekey(ctx context.Context, newSecret []byte) error {
@@ -355,32 +379,36 @@ func (s *Store) Rekey(ctx context.Context, newSecret []byte) error {
 	defer s.mu.Unlock()
 
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var all []secretRecord
-		if err := tx.Select("owner_id, scope, scope_id, name, sealed_value").Find(&all).Error; err != nil {
-			return fmt.Errorf("read secrets for rekey: %w", err)
-		}
-
-		now := s.now().UTC().Format(time.RFC3339Nano)
-		for _, r := range all {
-			aad := rowAAD(r.OwnerID, Scope(r.Scope), r.ScopeID, r.Name)
-			plain, err := s.aead.Open(nil, nil, r.SealedValue, aad)
-			if err != nil {
-				return fmt.Errorf("decrypt secret %q during rekey: %w", r.Name, err)
-			}
-			resealed := next.Seal(nil, nil, plain, aad)
-			clear(plain)
-			if err := tx.Model(&secretRecord{}).
-				Where("owner_id = ? AND scope = ? AND scope_id = ? AND name = ?",
-					r.OwnerID, r.Scope, r.ScopeID, r.Name).
-				Updates(map[string]any{"sealed_value": resealed, "updated_at": now}).Error; err != nil {
-				return fmt.Errorf("update rekeyed secret %q: %w", r.Name, err)
-			}
-		}
-		return nil
+		return resealSecrets(tx, s.aead, next, s.now().UTC())
 	}); err != nil {
 		return err
 	}
 	s.aead = next
+	return nil
+}
+
+func resealSecrets(tx *gorm.DB, from, to cipher.AEAD, now time.Time) error {
+	var all []secretRecord
+	if err := tx.Select("owner_id, scope, scope_id, name, sealed_value").Find(&all).Error; err != nil {
+		return fmt.Errorf("read secrets for rekey: %w", err)
+	}
+
+	stamp := now.Format(time.RFC3339Nano)
+	for _, r := range all {
+		aad := rowAAD(r.OwnerID, Scope(r.Scope), r.ScopeID, r.Name)
+		plain, err := from.Open(nil, nil, r.SealedValue, aad)
+		if err != nil {
+			return fmt.Errorf("decrypt secret %q during rekey: %w", r.Name, err)
+		}
+		resealed := to.Seal(nil, nil, plain, aad)
+		clear(plain)
+		if err := tx.Model(&secretRecord{}).
+			Where("owner_id = ? AND scope = ? AND scope_id = ? AND name = ?",
+				r.OwnerID, r.Scope, r.ScopeID, r.Name).
+			Updates(map[string]any{"sealed_value": resealed, "updated_at": stamp}).Error; err != nil {
+			return fmt.Errorf("update rekeyed secret %q: %w", r.Name, err)
+		}
+	}
 	return nil
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm/filestore"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
+	"github.com/soumajitgh/mobius/apps/server/internal/platform/secretstore"
 	"github.com/soumajitgh/mobius/apps/server/migrations"
 	"gorm.io/gorm"
 )
@@ -64,8 +65,8 @@ func rekey(ctx context.Context, input io.Reader, lookup func(string) (string, bo
 	if err != nil {
 		return err
 	}
-	// Git provider tokens live in SQLite. Reseal them in a transaction that
-	// commits only after the LLM store accepts the new key.
+	// Git provider tokens and stored secrets live in SQLite. Reseal them in a
+	// transaction that commits only after the LLM store accepts the new key.
 	if _, err := os.Stat(data.DatabasePath()); errors.Is(err, os.ErrNotExist) {
 		return store.Rekey(ctx, next)
 	} else if err != nil {
@@ -85,6 +86,9 @@ func rekey(ctx context.Context, input io.Reader, lookup func(string) (string, bo
 	}
 	return db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := gitprovider.Rekey(ctx, tx, old, next); err != nil {
+			return err
+		}
+		if err := secretstore.Rekey(ctx, tx, old, next); err != nil {
 			return err
 		}
 		return store.Rekey(ctx, next)
