@@ -215,7 +215,7 @@ func progressOf(t *testing.T, resp *harness.Response) onboardingProgress {
 func TestOnboardingTracksConnections(t *testing.T) {
 	t.Parallel()
 
-	app := harness.New(t, harness.WithGitProviders(harness.NewFakeGitProvider()))
+	app := harness.New(t)
 	owner, _, authed := app.BootstrapAndLogin(t)
 	expect := func(want onboardingProgress) {
 		t.Helper()
