@@ -170,7 +170,7 @@ func (s *Store) Open(c context.Context, u identity.Credentials, id uuid.UUID, ha
 		if r.RowsAffected != 1 {
 			return identity.ErrDenied
 		}
-		return tx.Exec("INSERT INTO sessions(id,user_id,token_family_id,refresh_token_hash,user_agent,ip_address,kind,expires_at) VALUES(?,?,?,?,?,nullif(?,''),?,?)", id, u.ID, uuid.New(), hash, agent, ip, kind, database.FormatTimestamp(now.AddDate(0, 0, 30))).Error
+		return tx.Exec("INSERT INTO sessions(id,user_id,refresh_token_hash,user_agent,ip_address,kind,expires_at) VALUES(?,?,?,?,nullif(?,''),?,?)", id, u.ID, hash, agent, ip, kind, database.FormatTimestamp(now.AddDate(0, 0, 30))).Error
 	})
 }
 func current(db *gorm.DB, id uuid.UUID) (u identity.Account, e error) {

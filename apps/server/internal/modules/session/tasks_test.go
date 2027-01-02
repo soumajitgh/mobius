@@ -16,18 +16,9 @@ func TestTaskQueue(t *testing.T) {
 	host := &session.TaskHost{Cores: 8, SandboxCPUs: 2, SandboxBytes: 4 << 30, Latest: func() monitoring.Snapshot {
 		return monitoring.Snapshot{At: time.Now().Add(-time.Millisecond), Host: &monitoring.Host{MemTotal: 16 << 30, MemUsed: 3 << 30}}
 	}}
-	m, db, pid := setupWith(t, rt, func(o *session.Options) { o.TaskHost = host })
+	m, _, pid := setupWith(t, rt, func(o *session.Options) { o.TaskHost = host })
 	s := settled(t, m, create(t, m, pid).ID)
 	owner := s.OwnerID
-	if err := db.WithContext(ctx).Table("users").Create(map[string]any{
-		"id":            owner.String(),
-		"name":          "Test",
-		"email":         "task@example.com",
-		"password_hash": "unused",
-		"role":          "user",
-	}).Error; err != nil {
-		t.Fatal(err)
-	}
 	if err := m.SetTaskMode(ctx, owner, "paused"); err != nil {
 		t.Fatal(err)
 	}
@@ -112,15 +103,6 @@ func TestTaskRestartDoesNotReplayInterruptedWork(t *testing.T) {
 	rt := &hostRuntime{turn: endTurn}
 	m, db, pid := setupWith(t, rt)
 	s := settled(t, m, create(t, m, pid).ID)
-	if err := db.WithContext(ctx).Table("users").Create(map[string]any{
-		"id":            s.OwnerID.String(),
-		"name":          "Test",
-		"email":         "task@example.com",
-		"password_hash": "unused",
-		"role":          "user",
-	}).Error; err != nil {
-		t.Fatal(err)
-	}
 	for _, key := range []string{"running-1", "pending-2"} {
 		if _, err := m.EnqueueTask(ctx, s.OwnerID, s.ID, key, key); err != nil {
 			t.Fatal(err)

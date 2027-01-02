@@ -26,7 +26,7 @@ func TestInitialSchema(t *testing.T) {
 	}
 	checks := map[string]int{
 		"SELECT count(*) FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name!='goose_db_version'":  17,
-		"SELECT count(*) FROM sqlite_schema WHERE type='index' AND name NOT LIKE 'sqlite_%'":                               18,
+		"SELECT count(*) FROM sqlite_schema WHERE type='index' AND name NOT LIKE 'sqlite_%'":                               22,
 		"SELECT count(*) FROM sqlite_schema WHERE type='trigger' AND name='finish_agent_task'":                             1,
 		"SELECT count(*) FROM instance_state WHERE id=1 AND initialized=0 AND onboarding_completed=0 AND owner_id IS NULL": 1,
 		"SELECT count(*) FROM pragma_foreign_key_check":                                                                    0,

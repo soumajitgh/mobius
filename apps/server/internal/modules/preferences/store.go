@@ -19,10 +19,10 @@ var (
 )
 
 type record struct {
-	OwnerID                string `gorm:"column:owner_id;primaryKey"`
-	DefaultHarness         string `gorm:"column:default_harness"`
-	DefaultGitConnectionID string `gorm:"column:default_git_connection_id"`
-	UpdatedAt              string `gorm:"column:updated_at"`
+	OwnerID                string  `gorm:"column:owner_id;primaryKey"`
+	DefaultHarness         string  `gorm:"column:default_harness"`
+	DefaultGitConnectionID *string `gorm:"column:default_git_connection_id"`
+	UpdatedAt              string  `gorm:"column:updated_at"`
 }
 
 func (record) TableName() string { return "user_settings" }
@@ -75,11 +75,18 @@ func (s *Store) DefaultGitConnection(ctx context.Context, owner uuid.UUID) (stri
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return "", nil
 	}
-	return rec.DefaultGitConnectionID, err
+	if err != nil || rec.DefaultGitConnectionID == nil {
+		return "", err
+	}
+	return *rec.DefaultGitConnectionID, nil
 }
 
-// SetDefaultGitConnection saves the owner's default Git connection ID.
+// SetDefaultGitConnection saves the owner's default Git connection ID (or NULL when empty).
 func (s *Store) SetDefaultGitConnection(ctx context.Context, owner uuid.UUID, connectionID string) error {
+	var val any
+	if connectionID != "" {
+		val = connectionID
+	}
 	return s.db.WithContext(ctx).Table("user_settings").
 		Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "owner_id"}},
@@ -87,7 +94,7 @@ func (s *Store) SetDefaultGitConnection(ctx context.Context, owner uuid.UUID, co
 		}).
 		Create(map[string]any{
 			"owner_id":                  owner.String(),
-			"default_git_connection_id": connectionID,
+			"default_git_connection_id": val,
 			"updated_at":                database.FormatTimestamp(s.now()),
 		}).Error
 }
@@ -97,7 +104,7 @@ func (s *Store) SetDefaultGitConnection(ctx context.Context, owner uuid.UUID, co
 func ClearDefaultGitConnectionTx(tx *gorm.DB, ownerID, connectionID string) error {
 	return tx.Model(&record{}).
 		Where("owner_id = ? AND default_git_connection_id = ?", ownerID, connectionID).
-		Update("default_git_connection_id", "").Error
+		Update("default_git_connection_id", nil).Error
 }
 
 // SetGitAuthorTx updates git_author_name and/or git_author_email in

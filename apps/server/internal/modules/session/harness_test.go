@@ -177,7 +177,7 @@ func TestHarnessSupport(t *testing.T) {
 func TestCreateRunsChosenHarness(t *testing.T) {
 	runtime := &fakeRuntime{script: ready}
 	m, _, projectID := setup(t, runtime)
-	owner := uuid.New()
+	owner := testOwnerID
 	s, err := m.Create(t.Context(), session.CreateRequest{ProjectID: projectID, OwnerID: owner, ProfileID: "openai", Harness: session.HarnessCodex})
 	if err != nil {
 		t.Fatal(err)
@@ -277,6 +277,14 @@ func TestDefaultHarness(t *testing.T) {
 
 func addUser(t *testing.T, db *gorm.DB) uuid.UUID {
 	t.Helper()
+	var existing string
+	if err := db.Table("users").Select("id").Where("deleted_at IS NULL").Take(&existing).Error; err == nil {
+		id, parseErr := uuid.Parse(existing)
+		if parseErr != nil {
+			t.Fatal(parseErr)
+		}
+		return id
+	}
 	id := uuid.New()
 	if err := db.WithContext(context.Background()).Table("users").Create(map[string]any{
 		"id":            id.String(),

@@ -38,6 +38,12 @@ func TestExpoSendsToOwnerDevicesAndForgetsStaleTokens(t *testing.T) {
 	}
 	devices := push.NewDevices(db.DB)
 	owner, other := uuid.New(), uuid.New()
+	if err := db.DB.Exec("INSERT INTO users(id,name,email,password_hash,role) VALUES(?,'Owner','owner@example.com','unused','admin')", owner.String()).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DB.Exec("INSERT INTO users(id,name,email,password_hash,role,deleted_at) VALUES(?,'Other','other@example.com','unused','user','2026-01-01T00:00:00.000000000Z')", other.String()).Error; err != nil {
+		t.Fatal(err)
+	}
 	for _, d := range []struct {
 		owner uuid.UUID
 		token string

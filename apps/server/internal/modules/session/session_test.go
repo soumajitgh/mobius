@@ -126,6 +126,16 @@ func setupProject(t *testing.T, runtime session.Runtime, opts ...func(*session.O
 	if _, err := provider.Up(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	testOwner := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+	if err := db.DB.WithContext(t.Context()).Table("users").Create(map[string]any{
+		"id":            testOwner.String(),
+		"name":          "Test Owner",
+		"email":         "owner@example.com",
+		"password_hash": "unused",
+		"role":          "admin",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
 	projects, err := project.New(t.Context(), db.DB, data.ProjectsPath())
 	if err != nil {
 		t.Fatal(err)
@@ -150,9 +160,11 @@ func setupProject(t *testing.T, runtime session.Runtime, opts ...func(*session.O
 	return m, db.DB, p, workspace
 }
 
+var testOwnerID = uuid.MustParse("00000000-0000-0000-0000-000000000001")
+
 func create(t *testing.T, m *session.Manager, projectID string) *session.Session {
 	t.Helper()
-	s, err := m.Create(t.Context(), session.CreateRequest{ProjectID: projectID, OwnerID: uuid.New(), ProfileID: "profile"})
+	s, err := m.Create(t.Context(), session.CreateRequest{ProjectID: projectID, OwnerID: testOwnerID, ProfileID: "profile"})
 	if err != nil {
 		t.Fatal(err)
 	}
