@@ -33,8 +33,7 @@
           "photosPermission": "Allow mobius to access your photos so you can attach screenshots and images to sessions.",
           "cameraPermission": "Allow mobius to take photos to attach to sessions."
         }
-      ],
-      "expo-sqlite"
+      ]
     ],
     "experiments": {
       "typedRoutes": true
