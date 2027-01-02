@@ -231,3 +231,23 @@ func align(series map[string][]Point) Table {
 	}
 	return out
 }
+
+// TrimTable slices t to timestamps in [from, to) (or [from, +inf) when to == 0)
+// before downsampling so every column uses the same buckets.
+func TrimTable(t Table, from, to int64) Table {
+	start, _ := slices.BinarySearch(t.Times, from)
+	end := len(t.Times)
+	if to != 0 {
+		end, _ = slices.BinarySearch(t.Times, to)
+	}
+	trim := func(cols map[string][]*float64) map[string][]*float64 {
+		out := make(map[string][]*float64, len(cols))
+		for key, values := range cols {
+			if len(values) == len(t.Times) {
+				out[key] = values[start:end]
+			}
+		}
+		return out
+	}
+	return Table{Times: t.Times[start:end], Avg: trim(t.Avg), Max: trim(t.Max)}
+}

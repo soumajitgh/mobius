@@ -1,7 +1,6 @@
 package restapi
 
 import (
-	"slices"
 	"time"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/monitoring"
@@ -34,21 +33,6 @@ func (w MetricsWindow) bounds() (int64, int64, error) {
 	return from, to, nil
 }
 
-// Trim before downsampling so every column uses the same buckets.
 func trimSeries(t monitoring.Table, from, to int64) monitoring.Table {
-	start, _ := slices.BinarySearch(t.Times, from)
-	end := len(t.Times)
-	if to != 0 {
-		end, _ = slices.BinarySearch(t.Times, to)
-	}
-	trim := func(cols map[string][]*float64) map[string][]*float64 {
-		out := make(map[string][]*float64, len(cols))
-		for key, values := range cols {
-			if len(values) == len(t.Times) {
-				out[key] = values[start:end]
-			}
-		}
-		return out
-	}
-	return monitoring.Table{Times: t.Times[start:end], Avg: trim(t.Avg), Max: trim(t.Max)}
+	return monitoring.TrimTable(t, from, to)
 }

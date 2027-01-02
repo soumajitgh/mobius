@@ -8,37 +8,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/httpkit/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm/providers"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/provider"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
 )
-
-type llmCatalogEntry struct {
-	ID          string
-	Name        string
-	Method      string
-	SignInLabel string
-	LocalOnly   bool
-	KeyURL      string
-}
-
-var apiLLMProviderCatalog = []llmCatalogEntry{
-	{ID: llm.ProviderChatGPT, Name: "ChatGPT subscription", Method: "subscription", SignInLabel: "ChatGPT", LocalOnly: true},
-	{ID: llm.ProviderClaude, Name: "Claude subscription", Method: "subscription", SignInLabel: "Claude"},
-	{ID: llm.ProviderAntigravity, Name: "Antigravity subscription", Method: "subscription", SignInLabel: "Google"},
-	{ID: providers.OpenAI, Name: "OpenAI API", Method: "api_key", KeyURL: "https://platform.openai.com/api-keys"},
-	{ID: providers.Anthropic, Name: "Anthropic API", Method: "api_key", KeyURL: "https://console.anthropic.com/settings/keys"},
-	{ID: providers.Gemini, Name: "Google Gemini API", Method: "api_key", KeyURL: "https://aistudio.google.com/apikey"},
-	{ID: providers.OpenRouter, Name: "OpenRouter API", Method: "api_key", KeyURL: "https://openrouter.ai/keys"},
-}
-
-func findLLMCatalogEntry(id string) (llmCatalogEntry, bool) {
-	for _, entry := range apiLLMProviderCatalog {
-		if entry.ID == id {
-			return entry, true
-		}
-	}
-	return llmCatalogEntry{}, false
-}
 
 func (h *providerHandlers) deleteConnection(ctx context.Context, in *ProviderConnectionPath) (*noContent, error) {
 	provider := in.Provider
@@ -129,8 +101,8 @@ func failLLMConnection(err error) error {
 	}
 }
 
-func (h *providerHandlers) saveKey(ctx context.Context, provider, id string, input CreateProviderConnectionInput) (*response[ProviderConnection], error) {
-	entry, ok := findLLMCatalogEntry(provider)
+func (h *providerHandlers) saveKey(ctx context.Context, providerID, id string, input CreateProviderConnectionInput) (*response[ProviderConnection], error) {
+	entry, ok := provider.FindLLMCatalogEntry(providerID)
 	if h.LLM == nil || !ok || entry.Method != "api_key" {
 		return nil, failureNotFound.problem()
 	}
@@ -153,7 +125,7 @@ func (h *providerHandlers) saveKey(ctx context.Context, provider, id string, inp
 	owner := middleware.PrincipalFrom(ctx).User.ID
 	replace := id != ""
 	if replace {
-		existing, err := h.findOwnedConnection(ctx, owner, provider, id)
+		existing, err := h.findOwnedConnection(ctx, owner, providerID, id)
 		if err != nil {
 			return nil, failLLMConnection(err)
 		}
@@ -169,7 +141,7 @@ func (h *providerHandlers) saveKey(ctx context.Context, provider, id string, inp
 			name = entry.Name
 		}
 	}
-	saved, err := h.LLM.SaveAPIKey(ctx, owner, llm.APIKeyInput{ID: id, Name: name, Provider: provider, Key: key, Replace: replace})
+	saved, err := h.LLM.SaveAPIKey(ctx, owner, llm.APIKeyInput{ID: id, Name: name, Provider: providerID, Key: key, Replace: replace})
 	if err != nil {
 		return nil, failLLMConnection(err)
 	}
@@ -180,7 +152,7 @@ func buildLLMConnectionView(c llm.ConnectionMetadata) ProviderConnection {
 	name := c.Name
 	if name == "" {
 		name = c.Provider
-		if entry, ok := findLLMCatalogEntry(c.Provider); ok {
+		if entry, ok := provider.FindLLMCatalogEntry(c.Provider); ok {
 			name = entry.Name
 		}
 	}

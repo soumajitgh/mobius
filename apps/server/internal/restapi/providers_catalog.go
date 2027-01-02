@@ -8,6 +8,7 @@ import (
 
 	"github.com/soumajitgh/mobius/apps/server/internal/httpkit/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/provider"
 )
 
 type providerFilter struct {
@@ -30,7 +31,7 @@ func (h *providerHandlers) catalog(ctx context.Context, category string) ([]Prov
 	}
 	out := []Provider{}
 	if category != "llm" {
-		for _, g := range apiGitProviderCatalog {
+		for _, g := range provider.GitCatalog {
 			available := h.supportsGit(g.ID)
 			out = append(out, Provider{
 				ID: g.ID, Name: g.Name, Category: "git", Available: available,
@@ -43,7 +44,7 @@ func (h *providerHandlers) catalog(ctx context.Context, category string) ([]Prov
 	}
 	if category != "git" {
 		local := isDirectLoopback(httpRequest(ctx))
-		for _, l := range apiLLMProviderCatalog {
+		for _, l := range provider.LLMCatalog {
 			available := h.LLM != nil && (!l.LocalOnly || local) && (l.Method != "subscription" || h.AuthSessions != nil)
 			out = append(out, Provider{
 				ID: l.ID, Name: l.Name, Category: "llm", Available: available,
@@ -55,7 +56,7 @@ func (h *providerHandlers) catalog(ctx context.Context, category string) ([]Prov
 		// Connections provisioned outside the API (such as Ollama) are discoverable
 		// without advertising a sign-in method that clients cannot use.
 		for _, c := range connections {
-			if c.Category != "llm" || providerCategory(c.ProviderID) != "" || counts[c.ProviderID] == 0 {
+			if c.Category != "llm" || provider.Category(c.ProviderID) != "" || counts[c.ProviderID] == 0 {
 				continue
 			}
 			out = append(out, Provider{ID: c.ProviderID, Name: c.ProviderID, Category: "llm",
@@ -77,17 +78,7 @@ func (h *providerHandlers) listProviders(ctx context.Context, in *providerFilter
 	return respond(ProviderList{Providers: items}), nil
 }
 
-func providerCategory(id string) string {
-	for _, entry := range apiGitProviderCatalog {
-		if entry.ID == id {
-			return "git"
-		}
-	}
-	if _, ok := findLLMCatalogEntry(id); ok {
-		return "llm"
-	}
-	return ""
-}
+func providerCategory(id string) string { return provider.Category(id) }
 
 func (h *providerHandlers) getProvider(ctx context.Context, in *ProviderPath) (*response[Provider], error) {
 	category := providerCategory(in.Provider)

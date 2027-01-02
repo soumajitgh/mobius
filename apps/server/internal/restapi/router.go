@@ -11,6 +11,7 @@ import (
 	"github.com/soumajitgh/mobius/apps/server/internal/httpkit"
 	identitymw "github.com/soumajitgh/mobius/apps/server/internal/httpkit/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/provider"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi/editorproxy"
 	"github.com/soumajitgh/mobius/apps/server/internal/webui"
@@ -131,9 +132,9 @@ func newRouter(ctx context.Context, s Services) (chi.Router, *Spec) {
 			gitConns = s.Git
 		}
 
-		var authSessions *LLMAuthSessionStore
+		var authSessions *provider.AuthSessionStore
 		if s.LLM != nil {
-			authSessions = NewLLMAuthSessionStore(ctx)
+			authSessions = provider.NewAuthSessionStore(ctx)
 		}
 
 		prefsDeps := PreferencesDependencies{

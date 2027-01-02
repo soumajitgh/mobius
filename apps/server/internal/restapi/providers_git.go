@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/httpkit/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/provider"
 	"go.uber.org/zap"
 )
 
@@ -23,47 +24,6 @@ type GitConnectionManager interface {
 	UpdateConnection(ctx context.Context, owner uuid.UUID, kind gitprovider.Kind, id string, name, token *string) error
 	SetDefaultConnection(ctx context.Context, owner uuid.UUID, id string) error
 	Disconnect(ctx context.Context, owner uuid.UUID, kind gitprovider.Kind, id string) error
-}
-
-type gitCatalogEntry struct {
-	ID               string
-	Name             string
-	DefaultHost      string
-	HostPlaceholder  string
-	TokenLabel       string
-	TokenPlaceholder string
-	TokenURL         string
-}
-
-var apiGitProviderCatalog = []gitCatalogEntry{
-	{
-		ID:               string(gitprovider.GitHub),
-		Name:             "GitHub",
-		DefaultHost:      "github.com",
-		TokenLabel:       "Classic personal access token",
-		TokenPlaceholder: "ghp_…",
-		TokenURL:         "https://github.com/settings/tokens/new?description=Mobius&scopes=" + strings.Join(gitprovider.GitHubRequiredScopes, ","),
-	},
-	{
-		ID:               string(gitprovider.GitLab),
-		Name:             "GitLab",
-		DefaultHost:      "gitlab.com",
-		HostPlaceholder:  "gitlab.com",
-		TokenLabel:       "Personal access token",
-		TokenPlaceholder: "glpat-…",
-		TokenURL:         "https://gitlab.com/-/user_settings/personal_access_tokens?name=Mobius&scopes=" + strings.Join(gitprovider.GitLabRequiredScopes, ","),
-	},
-	{
-		ID:               string(gitprovider.Gitea),
-		Name:             "Gitea",
-		DefaultHost:      "gitea.com",
-		HostPlaceholder:  "gitea.com",
-		TokenLabel:       "Personal access token",
-		TokenPlaceholder: "Access token",
-		TokenURL:         "https://gitea.com/user/settings/applications",
-	},
-	{ID: "bitbucket", Name: "Bitbucket", TokenLabel: "Personal access token"},
-	{ID: "azure_devops", Name: "Azure DevOps", TokenLabel: "Personal access token"},
 }
 
 func (h *providerHandlers) disconnect(ctx context.Context, in *ProviderConnectionPath) (*noContent, error) {
@@ -88,11 +48,8 @@ func (h *providerHandlers) disconnect(ctx context.Context, in *ProviderConnectio
 
 func buildGitConnectionView(c gitprovider.Connection, now time.Time) ProviderConnection {
 	name := c.ProviderName
-	for _, entry := range apiGitProviderCatalog {
-		if entry.ID == string(c.Provider) {
-			name = entry.Name
-			break
-		}
+	if entry, ok := provider.FindGitCatalogEntry(string(c.Provider)); ok {
+		name = entry.Name
 	}
 	status := "connected"
 	statusLabel := "Connected"

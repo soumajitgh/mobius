@@ -5,222 +5,39 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"net/url"
 	"strings"
-	"sync"
-	"time"
 	"unicode/utf8"
 
-	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/httpkit/middleware"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm/providers/chatgpt"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/provider"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
-	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox"
 )
 
 // signInReturnPath is the dashboard page that closes a finished sign-in tab.
 const signInReturnPath = "/web/signin/return"
 
-var errAPIAuthSessionBusy = errors.New("too many auth sessions pending")
-
-type llmAuthSessionRecord struct {
-	id            string
-	provider      llmCatalogEntry
-	connectionID  string
-	owner         uuid.UUID
-	session       uuid.UUID
-	cancel        context.CancelFunc
-	status        LLMAuthSessionStatus
-	authorizeURL  string
-	wantsCode     bool
-	codeSubmitted bool
-	errorCode     string
-	errorMessage  string
-	revision      int
-	expiresAt     time.Time
-	finishedAt    time.Time
-	codes         chan string
-}
-
-// LLMAuthSessionStore manages in-flight asynchronous subscription sign-in
-// sessions for API callers.
-type LLMAuthSessionStore struct {
-	ctx context.Context
-	mu  sync.Mutex
-	all map[string]*llmAuthSessionRecord
-}
-
-func NewLLMAuthSessionStore(ctx context.Context) *LLMAuthSessionStore {
-	return &LLMAuthSessionStore{
-		ctx: ctx,
-		all: make(map[string]*llmAuthSessionRecord),
-	}
-}
-
-func (s *LLMAuthSessionStore) CancelSession(p identity.Principal) {
-	if s == nil {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for id, rec := range s.all {
-		if rec.owner == p.User.ID && rec.session == p.Session {
-			delete(s.all, id)
-			rec.cancel()
-		}
-	}
-}
-
-func (s *LLMAuthSessionStore) start(
-	p identity.Principal,
-	provider llmCatalogEntry,
-	connectionID string,
-	run func(context.Context, *llmAuthSessionRecord) error,
-) (LLMAuthSession, error) {
-	s.mu.Lock()
-	now := time.Now().UTC()
-	for id, rec := range s.all {
-		if !rec.finishedAt.IsZero() && now.Sub(rec.finishedAt) > 2*time.Minute {
-			delete(s.all, id)
-			continue
-		}
-		if rec.session == p.Session && rec.provider.ID == provider.ID && rec.finishedAt.IsZero() {
-			view := rec.view()
-			s.mu.Unlock()
-			return view, nil
-		}
-	}
-	if len(s.all) >= 64 || s.ctx.Err() != nil {
-		s.mu.Unlock()
-		return LLMAuthSession{}, errAPIAuthSessionBusy
-	}
-
-	const ttl = 5 * time.Minute
-	ctx, cancel := context.WithTimeout(s.ctx, ttl)
-	rec := &llmAuthSessionRecord{
-		id:           nanoid.New(),
-		provider:     provider,
-		connectionID: connectionID,
-		owner:        p.User.ID,
-		session:      p.Session,
-		cancel:       cancel,
-		status:       LLMAuthSessionStatusPending,
-		expiresAt:    now.Add(ttl),
-		codes:        make(chan string, 1),
-	}
-	s.all[rec.id] = rec
-	initial := rec.view()
-	s.mu.Unlock()
-
-	go func() {
-		defer cancel()
-		err := run(ctx, rec)
-		s.mu.Lock()
-		rec.authorizeURL = ""
-		rec.finishedAt = time.Now().UTC()
-		rec.revision++
-		switch {
-		case err == nil:
-			rec.status = LLMAuthSessionStatusSucceeded
-		case errors.Is(err, context.Canceled) || errors.Is(err, chatgpt.ErrDenied):
-			if rec.status != LLMAuthSessionStatusCancelled {
-				rec.status = LLMAuthSessionStatusCancelled
-			}
-			rec.errorCode, rec.errorMessage = classifyLLMAuthError(provider, err)
-		default:
-			rec.status = LLMAuthSessionStatusFailed
-			rec.errorCode, rec.errorMessage = classifyLLMAuthError(provider, err)
-		}
-		s.mu.Unlock()
-	}()
-
-	return initial, nil
-}
-
-func (s *LLMAuthSessionStore) publishURL(ctx context.Context, rec *llmAuthSessionRecord, address string, wantsCode bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	rec.authorizeURL = address
-	rec.wantsCode = wantsCode
-	if wantsCode {
-		rec.status = LLMAuthSessionStatusAwaitingCode
-	}
-	rec.revision++
-	return nil
-}
-
-func (s *LLMAuthSessionStore) read(p identity.Principal, providerID, id string) (LLMAuthSession, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	rec, ok := s.all[id]
-	if !ok || rec.owner != p.User.ID || rec.session != p.Session || rec.provider.ID != providerID {
-		return LLMAuthSession{}, false
-	}
-	if !rec.finishedAt.IsZero() && time.Since(rec.finishedAt) > 2*time.Minute {
-		delete(s.all, id)
-		return LLMAuthSession{}, false
-	}
-	return rec.view(), true
-}
-
-func (s *LLMAuthSessionStore) submitCode(p identity.Principal, providerID, id, code string) (LLMAuthSession, bool, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	rec, ok := s.all[id]
-	if !ok || rec.owner != p.User.ID || rec.session != p.Session || rec.provider.ID != providerID {
-		return LLMAuthSession{}, false, false
-	}
-	if !rec.wantsCode || rec.codeSubmitted || !rec.finishedAt.IsZero() {
-		return rec.view(), true, false
-	}
-	rec.codeSubmitted = true
-	rec.status = LLMAuthSessionStatusCompleting
-	rec.revision++
-	rec.codes <- code
-	return rec.view(), true, true
-}
-
-func (s *LLMAuthSessionStore) cancelAttempt(p identity.Principal, providerID, id string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	rec, ok := s.all[id]
-	if !ok || rec.owner != p.User.ID || rec.session != p.Session || rec.provider.ID != providerID {
-		return false
-	}
-	if rec.finishedAt.IsZero() {
-		rec.status = LLMAuthSessionStatusCancelled
-	}
-	delete(s.all, id)
-	rec.cancel()
-	return true
-}
-
-func (rec *llmAuthSessionRecord) view() LLMAuthSession {
+func authSessionView(s provider.AuthSession) LLMAuthSession {
 	out := LLMAuthSession{
-		Id:            rec.id,
-		Provider:      rec.provider.ID,
-		ConnectionId:  rec.connectionID,
-		Status:        rec.status,
-		WantsCode:     rec.wantsCode,
-		CodeSubmitted: rec.codeSubmitted,
-		Revision:      rec.revision,
-		ExpiresAt:     rec.expiresAt,
+		Id:            s.ID,
+		Provider:      s.Provider,
+		ConnectionId:  s.ConnectionID,
+		Status:        LLMAuthSessionStatus(s.Status),
+		WantsCode:     s.WantsCode,
+		CodeSubmitted: s.CodeSubmitted,
+		Revision:      s.Revision,
+		ExpiresAt:     s.ExpiresAt,
 	}
-	if rec.authorizeURL != "" {
-		u := rec.authorizeURL
+	if s.AuthorizeURL != "" {
+		u := s.AuthorizeURL
 		out.AuthorizeUrl = &u
 	}
-	if rec.errorCode != "" {
-		c := rec.errorCode
+	if s.ErrorCode != "" {
+		c := s.ErrorCode
 		out.ErrorCode = &c
 	}
-	if rec.errorMessage != "" {
-		m := rec.errorMessage
+	if s.ErrorMessage != "" {
+		m := s.ErrorMessage
 		out.ErrorMessage = &m
 	}
 	return out
@@ -278,8 +95,8 @@ type startLLMAuthSessionRequest struct {
 }
 
 func (h *providerHandlers) startAuthSession(ctx context.Context, in *startLLMAuthSessionRequest) (*created[LLMAuthSession], error) {
-	provider := in.Provider
-	entry, ok := findLLMCatalogEntry(provider)
+	providerID := in.Provider
+	entry, ok := provider.FindLLMCatalogEntry(providerID)
 	if !ok || entry.Method != "subscription" {
 		return nil, failureNotFound.problem()
 	}
@@ -301,7 +118,7 @@ func (h *providerHandlers) startAuthSession(ctx context.Context, in *startLLMAut
 		if !llm.ValidID(connectionID) {
 			return nil, invalid(fieldErrors{"connection_id": "invalid"})
 		}
-		if _, err := h.findOwnedConnection(ctx, p.User.ID, provider, connectionID); err != nil {
+		if _, err := h.findOwnedConnection(ctx, p.User.ID, providerID, connectionID); err != nil {
 			return nil, failLLMConnection(err)
 		}
 	} else {
@@ -323,7 +140,7 @@ func (h *providerHandlers) startAuthSession(ctx context.Context, in *startLLMAut
 		checkSession = func(ctx context.Context) error { return h.Identity.CheckSession(ctx, p) }
 	}
 
-	sessionView, err := h.AuthSessions.start(p, entry, connectionID, func(ctx context.Context, rec *llmAuthSessionRecord) error {
+	session, err := h.AuthSessions.Start(p, entry, connectionID, func(ctx context.Context, handle *provider.AuthSessionHandle) error {
 		if entry.ID != llm.ProviderChatGPT {
 			_, err := h.LLM.ConnectCLI(ctx, p.User.ID, llm.CLIConnectInput{
 				ID:         connectionID,
@@ -331,15 +148,10 @@ func (h *providerHandlers) startAuthSession(ctx context.Context, in *startLLMAut
 				Provider:   entry.ID,
 				BeforeSave: checkSession,
 				Prompt: func(ctx context.Context, address string) (string, error) {
-					if err := h.AuthSessions.publishURL(ctx, rec, address, true); err != nil {
+					if err := handle.PublishURL(ctx, address, true); err != nil {
 						return "", err
 					}
-					select {
-					case code := <-rec.codes:
-						return code, nil
-					case <-ctx.Done():
-						return "", ctx.Err()
-					}
+					return handle.WaitCode(ctx)
 				},
 			})
 			if err != nil && !errors.Is(err, context.Canceled) && h.Logger != nil {
@@ -353,35 +165,36 @@ func (h *providerHandlers) startAuthSession(ctx context.Context, in *startLLMAut
 			BeforeSave: checkSession,
 			ReturnURL:  returnURL,
 			Open: func(ctx context.Context, address string) error {
-				if !validOpenAIAuthorizeURL(address) {
+				if !provider.ValidOpenAIAuthorizeURL(address) {
 					return llm.ErrProviderUnavailable
 				}
-				return h.AuthSessions.publishURL(ctx, rec, address, false)
+				return handle.PublishURL(ctx, address, false)
 			},
 		})
 		return err
 	})
 	if err != nil {
-		if errors.Is(err, errAPIAuthSessionBusy) {
+		if errors.Is(err, provider.ErrAuthSessionBusy) {
 			return nil, failureAuthSessionBusy.problem()
 		}
 		return nil, failureInternalError.problem()
 	}
-	return newResource(providersPath+"/"+provider+"/auth-sessions/"+sessionView.Id, sessionView), nil
+	view := authSessionView(session)
+	return newResource(providersPath+"/"+providerID+"/auth-sessions/"+view.Id, view), nil
 }
 
 func (h *providerHandlers) getAuthSession(ctx context.Context, in *LLMAuthSessionPath) (*response[LLMAuthSession], error) {
-	provider := in.Provider
+	providerID := in.Provider
 	sessionID := in.SessionID
-	entry, ok := findLLMCatalogEntry(provider)
+	entry, ok := provider.FindLLMCatalogEntry(providerID)
 	if !ok || (entry.LocalOnly && !isDirectLoopback(httpRequest(ctx))) {
 		return nil, failureNotFound.problem()
 	}
-	view, found := h.AuthSessions.read(middleware.PrincipalFrom(ctx), provider, sessionID)
+	session, found := h.AuthSessions.Read(middleware.PrincipalFrom(ctx), providerID, sessionID)
 	if !found {
 		return nil, failureNotFound.problem()
 	}
-	return respond(view), nil
+	return respond(authSessionView(session)), nil
 }
 
 type submitLLMAuthCodeRequest struct {
@@ -390,27 +203,24 @@ type submitLLMAuthCodeRequest struct {
 }
 
 func (h *providerHandlers) submitAuthCode(ctx context.Context, in *submitLLMAuthCodeRequest) (*response[LLMAuthSession], error) {
-	provider := in.Provider
+	providerID := in.Provider
 	sessionID := in.SessionID
-	input := in.Body
-	code := strings.TrimSpace(input.Code)
+	code := strings.TrimSpace(in.Body.Code)
 	if code == "" {
 		return nil, invalid(fieldErrors{"code": "required"})
 	}
-	view, found, accepted := h.AuthSessions.submitCode(middleware.PrincipalFrom(ctx), provider, sessionID, code)
+	session, found, accepted := h.AuthSessions.SubmitCode(middleware.PrincipalFrom(ctx), providerID, sessionID, code)
 	if !found {
 		return nil, failureNotFound.problem()
 	}
 	if !accepted {
 		return nil, failureAuthCodeNotExpected.problem()
 	}
-	return respond(view), nil
+	return respond(authSessionView(session)), nil
 }
 
 func (h *providerHandlers) cancelAuthSession(ctx context.Context, in *LLMAuthSessionPath) (*noContent, error) {
-	provider := in.Provider
-	sessionID := in.SessionID
-	if !h.AuthSessions.cancelAttempt(middleware.PrincipalFrom(ctx), provider, sessionID) {
+	if !h.AuthSessions.CancelAttempt(middleware.PrincipalFrom(ctx), in.Provider, in.SessionID) {
 		return nil, failureNotFound.problem()
 	}
 	return nil, nil
@@ -432,39 +242,4 @@ func isDirectLoopback(r *http.Request) bool {
 		host = strings.Trim(r.Host, "[]")
 	}
 	return strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback()
-}
-
-func validOpenAIAuthorizeURL(address string) bool {
-	u, err := url.Parse(address)
-	return err == nil && u.Scheme == "https" && u.Host == "auth.openai.com" && u.User == nil &&
-		u.Path == "/api/accounts/authorize" && u.Fragment == ""
-}
-
-func classifyLLMAuthError(provider llmCatalogEntry, err error) (code, message string) {
-	name := provider.SignInLabel
-	if name == "" {
-		name = provider.Name
-	}
-	switch {
-	case err == nil:
-		return "", ""
-	case errors.Is(err, errAPIAuthSessionBusy):
-		return "auth_session_busy", name + " sign-in is busy. Try again shortly."
-	case errors.Is(err, context.DeadlineExceeded):
-		return "auth_session_expired", "Sign-in expired. Start again."
-	case errors.Is(err, context.Canceled), errors.Is(err, chatgpt.ErrDenied):
-		return "auth_session_cancelled", name + " sign-in was cancelled."
-	case errors.Is(err, llm.ErrChatGPTPlanPermission):
-		return "chatgpt_plan_declined", "ChatGPT plan access was declined."
-	case errors.Is(err, identity.ErrDenied):
-		return "session_ended", "Your Mobius session ended. Sign in and try again."
-	case errors.Is(err, llm.ErrConnectionConflict):
-		return "provider_connection_conflict", "This connection changed or belongs to another " + name + " account."
-	case errors.Is(err, sandbox.ErrNoBaseImage):
-		return "sandbox_image_missing", "The sandbox image " + sandbox.BaseImageTag + " is missing. Build or pull it, then start again."
-	case errors.Is(err, llm.ErrCLISignInFailed):
-		return "cli_signin_failed", name + " did not accept the sign-in. The code may be incomplete or expired. Start again to get a new one."
-	default:
-		return "provider_signin_failed", name + " sign-in could not finish. Try again."
-	}
 }
