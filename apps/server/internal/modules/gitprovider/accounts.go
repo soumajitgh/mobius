@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/preferences"
 	"gorm.io/gorm"
 )
 
@@ -167,7 +168,7 @@ func (s *Service) remove(ctx context.Context, r gitProviderTokenRecord) error {
 		if used && !r.Managed {
 			return ErrInUse
 		}
-		if err := tx.Model(&userSettingsRecord{}).Where("owner_id=? AND default_git_connection_id=?", r.OwnerID, r.ID).Update("default_git_connection_id", "").Error; err != nil {
+		if err := preferences.ClearDefaultGitConnectionTx(tx, r.OwnerID, r.ID); err != nil {
 			return err
 		}
 		if used {

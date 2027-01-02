@@ -73,14 +73,6 @@ type gitProviderTokenRecord struct {
 
 func (gitProviderTokenRecord) TableName() string { return "git_connections" }
 
-type userSettingsRecord struct {
-	OwnerID                string `gorm:"column:owner_id;primaryKey"`
-	DefaultGitConnectionID string `gorm:"column:default_git_connection_id"`
-	UpdatedAt              string `gorm:"column:updated_at"`
-}
-
-func (userSettingsRecord) TableName() string { return "user_settings" }
-
 func New(db *gorm.DB, secret []byte, registry *Registry) (*Service, error) {
 	aead, err := tokenCipher(secret)
 	if err != nil {

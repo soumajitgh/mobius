@@ -2,14 +2,13 @@ package gitprovider
 
 import (
 	"context"
-	"errors"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/preferences"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // Connections lists the owner's saved provider tokens for supported providers.
@@ -57,8 +56,8 @@ func (s *Service) Connections(ctx context.Context, owner uuid.UUID) ([]Connectio
 		}
 		out = append(out, c)
 	}
-	var settings userSettingsRecord
-	if err := s.db.WithContext(ctx).Where("owner_id=?", owner.String()).Take(&settings).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+	defaultID, err := preferences.New(s.db).DefaultGitConnection(ctx, owner)
+	if err != nil {
 		return nil, err
 	}
 	usable, only := 0, 0
@@ -66,7 +65,7 @@ func (s *Service) Connections(ctx context.Context, owner uuid.UUID) ([]Connectio
 		if !c.Usable(s.now()) {
 			continue
 		}
-		if c.ID == settings.DefaultGitConnectionID {
+		if c.ID == defaultID {
 			out[i].Default = true
 			return out, nil
 		}
@@ -94,8 +93,19 @@ func (s *Service) SetDefaultConnection(ctx context.Context, owner uuid.UUID, id 
 	if err != nil {
 		return err
 	}
-	rec := userSettingsRecord{OwnerID: owner.String(), DefaultGitConnectionID: c.ID, UpdatedAt: s.now().UTC().Format(time.RFC3339Nano)}
-	return s.db.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "owner_id"}}, DoUpdates: clause.AssignmentColumns([]string{"default_git_connection_id", "updated_at"})}).Create(&rec).Error
+	return preferences.New(s.db).SetDefaultGitConnection(ctx, owner, c.ID)
+}
+
+// ConnectionUsableTx reports whether id is a non-invalid Git connection owned
+// by owner inside an existing SQLite transaction.
+func ConnectionUsableTx(tx *gorm.DB, owner uuid.UUID, id string) (bool, error) {
+	var count int64
+	if err := tx.Table("git_connections").
+		Where("id = ? AND owner_id = ? AND status <> 'invalid'", id, owner.String()).
+		Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
 }
 
 // ProviderForRemote returns the registered provider whose default host matches

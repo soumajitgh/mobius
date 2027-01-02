@@ -2,14 +2,13 @@ package session
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"time"
 
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/preferences"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session/task"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // harnessFor returns the harness the session runs. Sessions created before
@@ -32,18 +31,14 @@ func (m *Manager) DefaultHarness(ctx context.Context, owner uuid.UUID) (string, 
 	if owner == uuid.Nil {
 		return "", fmt.Errorf("%w: owner is required", ErrInvalid)
 	}
-	var rec userSettingsRecord
-	err := m.db.WithContext(ctx).
-		Select("default_harness").
-		Where("owner_id = ?", owner.String()).
-		Take(&rec).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && !ValidHarness(rec.DefaultHarness)) {
-		return DefaultHarness, nil
-	}
+	kind, err := preferences.New(m.db).DefaultHarness(ctx, owner)
 	if err != nil {
 		return "", fmt.Errorf("read default harness: %w", err)
 	}
-	return rec.DefaultHarness, nil
+	if !ValidHarness(kind) {
+		return DefaultHarness, nil
+	}
+	return kind, nil
 }
 
 // SetDefaultHarness sets the harness kind the owner's new sessions run when
@@ -55,17 +50,7 @@ func (m *Manager) SetDefaultHarness(ctx context.Context, owner uuid.UUID, kind s
 	if !ValidHarness(kind) {
 		return fmt.Errorf("%w: unknown harness", ErrInvalid)
 	}
-	rec := userSettingsRecord{
-		OwnerID:        owner.String(),
-		DefaultHarness: kind,
-		UpdatedAt:      formatTime(time.Now().UTC()),
-	}
-	if err := m.db.WithContext(ctx).
-		Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "owner_id"}},
-			DoUpdates: clause.AssignmentColumns([]string{"default_harness", "updated_at"}),
-		}).
-		Create(&rec).Error; err != nil {
+	if err := preferences.New(m.db).SetDefaultHarness(ctx, owner, kind); err != nil {
 		return fmt.Errorf("save default harness: %w", err)
 	}
 	return nil
@@ -73,35 +58,28 @@ func (m *Manager) SetDefaultHarness(ctx context.Context, owner uuid.UUID, kind s
 
 // SavePreferences commits related account settings in one SQLite transaction.
 func (m *Manager) SavePreferences(ctx context.Context, owner uuid.UUID, harness, connection, mode string) error {
-	return m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if harness != "" || connection != "" {
-			values := map[string]any{"owner_id": owner.String(), "updated_at": formatTime(time.Now())}
-			columns := []string{"updated_at"}
-			if harness != "" {
-				if !ValidHarness(harness) {
-					return ErrInvalid
-				}
-				values["default_harness"] = harness
-				columns = append(columns, "default_harness")
-			}
-			if connection != "" {
-				var count int64
-				if err := tx.Table("git_connections").Where("id=? AND owner_id=? AND status <> 'invalid'", connection, owner.String()).Count(&count).Error; err != nil {
-					return err
-				}
-				if count == 0 {
-					return ErrNotFound
-				}
-				values["default_git_connection_id"] = connection
-				columns = append(columns, "default_git_connection_id")
-			}
-			if err := tx.Table("user_settings").Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "owner_id"}}, DoUpdates: clause.AssignmentColumns(columns)}).Create(values).Error; err != nil {
-				return err
-			}
-		}
-		if mode != "" {
+	if harness != "" && !ValidHarness(harness) {
+		return ErrInvalid
+	}
+	var extra func(tx *gorm.DB) error
+	if mode != "" {
+		extra = func(tx *gorm.DB) error {
 			return task.SaveMode(ctx, tx, owner, mode)
 		}
-		return nil
+	}
+	return preferences.New(m.db).Save(ctx, owner, preferences.BatchUpdate{
+		DefaultHarness:         harness,
+		DefaultGitConnectionID: connection,
+		CheckGitConnection: func(tx *gorm.DB, owner uuid.UUID, id string) error {
+			ok, err := gitprovider.ConnectionUsableTx(tx, owner, id)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return ErrNotFound
+			}
+			return nil
+		},
+		Extra: extra,
 	})
 }

@@ -67,14 +67,6 @@ type sessionAttachmentRecord struct {
 
 func (sessionAttachmentRecord) TableName() string { return "session_attachments" }
 
-type userSettingsRecord struct {
-	OwnerID        string `gorm:"column:owner_id;primaryKey"`
-	DefaultHarness string `gorm:"column:default_harness"`
-	UpdatedAt      string `gorm:"column:updated_at"`
-}
-
-func (userSettingsRecord) TableName() string { return "user_settings" }
-
 func (r sessionRecord) toSession() (*Session, error) {
 	s := Session{
 		GitConnectionID:  r.GitConnectionID,
