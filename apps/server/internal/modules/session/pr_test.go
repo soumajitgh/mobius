@@ -11,6 +11,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/config"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
+	gitgitea "github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider/gitea"
+	gitgithub "github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider/github"
+	gitgitlab "github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider/gitlab"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/project"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
@@ -328,7 +331,7 @@ func TestBuildPRPromptUsesProviderInstructions(t *testing.T) {
 	for i := range key {
 		key[i] = byte(i + 1)
 	}
-	gitSvc, err := gitprovider.New(db, key, gitprovider.DefaultRegistry())
+	gitSvc, err := gitprovider.New(db, key, gitprovider.NewRegistry(gitgithub.New(nil), gitgitlab.New(nil), gitgitea.New(nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

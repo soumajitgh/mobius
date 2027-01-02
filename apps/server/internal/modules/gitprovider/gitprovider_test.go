@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider/github"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -31,7 +32,7 @@ const (
 var requests atomic.Int32
 
 // fakeGitHub serves the two REST endpoints Mobius uses.
-func fakeGitHub(t *testing.T) *gitprovider.GitHubProvider {
+func fakeGitHub(t *testing.T) *github.Provider {
 	t.Helper()
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
@@ -62,7 +63,7 @@ func fakeGitHub(t *testing.T) *gitprovider.GitHubProvider {
 		}
 	}))
 	t.Cleanup(server.Close)
-	gh := gitprovider.NewGitHub(server.Client())
+	gh := github.New(server.Client())
 	gh.APIBase = server.URL
 	return gh
 }
@@ -110,7 +111,7 @@ func TestValidToken(t *testing.T) {
 }
 
 func TestGitHubParseRepository(t *testing.T) {
-	gh := gitprovider.NewGitHub(nil)
+	gh := github.New(nil)
 	for raw, want := range map[string]string{
 		"https://github.com/octocat/hello.git": "octocat/hello",
 		"https://github.com/octo-cat/hello.js": "octo-cat/hello.js",

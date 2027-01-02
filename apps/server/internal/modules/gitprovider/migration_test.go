@@ -1,6 +1,8 @@
 package gitprovider
 
 import (
+	"context"
+	"net/url"
 	"path/filepath"
 	"testing"
 
@@ -48,7 +50,7 @@ func TestMigrateLegacyGitConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		svc, err := New(db.DB, key, NewRegistry(NewGitHub(nil)))
+		svc, err := New(db.DB, key, NewRegistry(migrationStubProvider{}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -62,3 +64,15 @@ func TestMigrateLegacyGitConnection(t *testing.T) {
 		}
 	}
 }
+
+type migrationStubProvider struct{}
+
+func (migrationStubProvider) Kind() Kind                                      { return GitHub }
+func (migrationStubProvider) Name() string                                    { return "GitHub" }
+func (migrationStubProvider) Host() string                                    { return "github.com" }
+func (migrationStubProvider) ParseRepository(*url.URL) (Repository, error)    { return Repository{}, nil }
+func (migrationStubProvider) Verify(context.Context, string) (Account, error) { return Account{}, nil }
+func (migrationStubProvider) Repository(context.Context, string, Repository) (RepositoryInfo, error) {
+	return RepositoryInfo{}, nil
+}
+func (migrationStubProvider) AuthHeader(string) string { return "" }

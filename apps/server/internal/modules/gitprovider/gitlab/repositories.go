@@ -1,8 +1,9 @@
-package gitprovider
+package gitlab
 
 import (
 	"context"
 	"fmt"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
 	"net/url"
 	"time"
 )
@@ -12,21 +13,21 @@ const (
 	gitlabMaxPages = 10
 )
 
-func (g *GitLabProvider) CloneURL(repo Repository) string {
+func (g *Provider) CloneURL(repo gitprovider.Repository) string {
 	return "https://" + g.Host() + "/" + repo.Owner + "/" + repo.Name + ".git"
 }
 
-func (g *GitLabProvider) Repositories(ctx context.Context, token, query string, limit int) ([]RepositorySummary, error) {
+func (g *Provider) Repositories(ctx context.Context, token, query string, limit int) ([]gitprovider.RepositorySummary, error) {
 	if g.listings == nil {
-		g.listings = &repoListings{}
+		g.listings = &gitprovider.RepoListings{}
 	}
-	repos, err := g.listings.get(ctx, g.Host(), token, func(fetchCtx context.Context) ([]RepositorySummary, error) {
+	repos, err := g.listings.Get(ctx, g.Host(), token, func(fetchCtx context.Context) ([]gitprovider.RepositorySummary, error) {
 		return g.fetchRepositories(fetchCtx, token)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return RankRepositories(repos, query, limit), nil
+	return gitprovider.RankRepositories(repos, query, limit), nil
 }
 
 type gitlabProject struct {
@@ -39,8 +40,8 @@ type gitlabProject struct {
 	LastActivityAt    time.Time `json:"last_activity_at"`
 }
 
-func (g *GitLabProvider) fetchRepositories(ctx context.Context, token string) ([]RepositorySummary, error) {
-	var out []RepositorySummary
+func (g *Provider) fetchRepositories(ctx context.Context, token string) ([]gitprovider.RepositorySummary, error) {
+	var out []gitprovider.RepositorySummary
 	for page := 1; page <= gitlabMaxPages; page++ {
 		var batch []gitlabProject
 		path := fmt.Sprintf("/projects?membership=true&order_by=last_activity_at&sort=desc&per_page=%d&page=%d", gitlabPageSize, page)
@@ -52,7 +53,7 @@ func (g *GitLabProvider) fetchRepositories(ctx context.Context, token string) ([
 			if err != nil {
 				continue
 			}
-			out = append(out, RepositorySummary{
+			out = append(out, gitprovider.RepositorySummary{
 				Repository:    repo,
 				Description:   r.Description,
 				CloneURL:      g.CloneURL(repo),

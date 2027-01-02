@@ -1,6 +1,7 @@
 package gitprovider_test
 
 import (
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider/github"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -39,7 +40,7 @@ func TestGitHubPullRequests(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	gh := gitprovider.NewGitHub(srv.Client())
+	gh := github.New(srv.Client())
 	gh.APIBase = srv.URL
 
 	db, owner := openDB(t)

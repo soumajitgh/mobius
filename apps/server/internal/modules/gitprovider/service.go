@@ -87,7 +87,7 @@ func New(db *gorm.DB, secret []byte, registry *Registry) (*Service, error) {
 		return nil, err
 	}
 	if registry == nil {
-		registry = DefaultRegistry()
+		registry = NewRegistry()
 	}
 	if err := db.Transaction(func(tx *gorm.DB) error { return reseal(tx, aead, aead, true) }); err != nil {
 		return nil, err

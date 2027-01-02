@@ -1,8 +1,9 @@
-package gitprovider
+package gitea
 
 import (
 	"context"
 	"fmt"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
 	"slices"
 	"time"
 )
@@ -12,21 +13,21 @@ const (
 	giteaMaxPages = 10
 )
 
-func (g *GiteaProvider) CloneURL(repo Repository) string {
+func (g *Provider) CloneURL(repo gitprovider.Repository) string {
 	return "https://" + g.Host() + "/" + repo.Owner + "/" + repo.Name + ".git"
 }
 
-func (g *GiteaProvider) Repositories(ctx context.Context, token, query string, limit int) ([]RepositorySummary, error) {
+func (g *Provider) Repositories(ctx context.Context, token, query string, limit int) ([]gitprovider.RepositorySummary, error) {
 	if g.listings == nil {
-		g.listings = &repoListings{}
+		g.listings = &gitprovider.RepoListings{}
 	}
-	repos, err := g.listings.get(ctx, g.Host(), token, func(fetchCtx context.Context) ([]RepositorySummary, error) {
+	repos, err := g.listings.Get(ctx, g.Host(), token, func(fetchCtx context.Context) ([]gitprovider.RepositorySummary, error) {
 		return g.fetchRepositories(fetchCtx, token)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return RankRepositories(repos, query, limit), nil
+	return gitprovider.RankRepositories(repos, query, limit), nil
 }
 
 type giteaRepository struct {
@@ -43,8 +44,8 @@ type giteaRepository struct {
 	UpdatedAt     time.Time `json:"updated_at"`
 }
 
-func (g *GiteaProvider) fetchRepositories(ctx context.Context, token string) ([]RepositorySummary, error) {
-	var out []RepositorySummary
+func (g *Provider) fetchRepositories(ctx context.Context, token string) ([]gitprovider.RepositorySummary, error) {
+	var out []gitprovider.RepositorySummary
 	for page := 1; page <= giteaMaxPages; page++ {
 		var batch []giteaRepository
 		path := fmt.Sprintf("/user/repos?limit=%d&page=%d", giteaPageSize, page)
@@ -56,11 +57,11 @@ func (g *GiteaProvider) fetchRepositories(ctx context.Context, token string) ([]
 			if owner == "" {
 				owner = r.Owner.Username
 			}
-			repo := Repository{Owner: owner, Name: r.Name}
+			repo := gitprovider.Repository{Owner: owner, Name: r.Name}
 			if !giteaSegment.MatchString(repo.Owner) || !giteaSegment.MatchString(repo.Name) {
 				continue
 			}
-			out = append(out, RepositorySummary{
+			out = append(out, gitprovider.RepositorySummary{
 				Repository:    repo,
 				Description:   r.Description,
 				CloneURL:      g.CloneURL(repo),
@@ -76,7 +77,7 @@ func (g *GiteaProvider) fetchRepositories(ctx context.Context, token string) ([]
 		}
 	}
 	// /user/repos does not accept a sort query parameter; order most recently updated first.
-	slices.SortStableFunc(out, func(a, b RepositorySummary) int {
+	slices.SortStableFunc(out, func(a, b gitprovider.RepositorySummary) int {
 		switch {
 		case a.PushedAt.After(b.PushedAt):
 			return -1

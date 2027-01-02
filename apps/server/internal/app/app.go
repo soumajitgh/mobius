@@ -12,6 +12,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/config"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
+	gitgitea "github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider/gitea"
+	gitgithub "github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider/github"
+	gitgitlab "github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider/gitlab"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/harness"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
 	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/modules/identity/sqlite"
@@ -88,7 +91,11 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if err != nil {
 		return fmt.Errorf("initialize projects: %w", err)
 	}
-	gitService, err := gitprovider.New(db.DB, cfg.Secret, nil)
+	gitService, err := gitprovider.New(db.DB, cfg.Secret, gitprovider.NewRegistry(
+		gitgithub.New(nil),
+		gitgitlab.New(nil),
+		gitgitea.New(nil),
+	))
 	if err != nil {
 		return fmt.Errorf("configure Git providers: %w", err)
 	}

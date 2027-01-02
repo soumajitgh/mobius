@@ -1,4 +1,4 @@
-package gitprovider
+package gitea
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
 	"io"
 	"net/http"
 	"net/url"
@@ -20,38 +21,38 @@ const giteaDefaultHost = "gitea.com"
 
 // GiteaProvider supports gitea.com and self-hosted Gitea or Forgejo instances
 // using personal access tokens.
-type GiteaProvider struct {
+type Provider struct {
 	client *http.Client
 	host   string
 	// APIBase is the Gitea REST v1 API root. Tests replace it.
 	APIBase  string
-	listings *repoListings
+	listings *gitprovider.RepoListings
 }
 
-func NewGitea(client *http.Client) *GiteaProvider {
+func New(client *http.Client) *Provider {
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Second}
 	}
-	return &GiteaProvider{
+	return &Provider{
 		client:   client,
 		host:     giteaDefaultHost,
 		APIBase:  "https://" + giteaDefaultHost + "/api/v1",
-		listings: &repoListings{},
+		listings: &gitprovider.RepoListings{},
 	}
 }
 
-func (*GiteaProvider) Kind() Kind   { return Gitea }
-func (*GiteaProvider) Name() string { return "Gitea" }
+func (*Provider) Kind() gitprovider.Kind { return gitprovider.Gitea }
+func (*Provider) Name() string           { return "Gitea" }
 
-func (g *GiteaProvider) Host() string {
+func (g *Provider) Host() string {
 	if g.host != "" {
 		return g.host
 	}
 	return giteaDefaultHost
 }
 
-func (g *GiteaProvider) WithHost(rawHost string) (Provider, error) {
-	normalized, err := NormalizeHost(rawHost)
+func (g *Provider) WithHost(rawHost string) (gitprovider.Provider, error) {
+	normalized, err := gitprovider.NormalizeHost(rawHost)
 	if err != nil {
 		return nil, err
 	}
@@ -60,9 +61,9 @@ func (g *GiteaProvider) WithHost(rawHost string) (Provider, error) {
 	}
 	listings := g.listings
 	if listings == nil {
-		listings = &repoListings{}
+		listings = &gitprovider.RepoListings{}
 	}
-	return &GiteaProvider{
+	return &Provider{
 		client:   g.client,
 		host:     normalized,
 		APIBase:  "https://" + normalized + "/api/v1",
@@ -72,41 +73,41 @@ func (g *GiteaProvider) WithHost(rawHost string) (Provider, error) {
 
 var giteaSegment = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
 
-func (*GiteaProvider) ParseRepository(remote *url.URL) (Repository, error) {
+func (*Provider) ParseRepository(remote *url.URL) (gitprovider.Repository, error) {
 	parts := strings.Split(strings.Trim(remote.Path, "/"), "/")
 	if len(parts) != 2 {
-		return Repository{}, ErrInvalidRemote
+		return gitprovider.Repository{}, gitprovider.ErrInvalidRemote
 	}
-	repo := Repository{Owner: parts[0], Name: strings.TrimSuffix(parts[1], ".git")}
+	repo := gitprovider.Repository{Owner: parts[0], Name: strings.TrimSuffix(parts[1], ".git")}
 	for _, part := range []string{repo.Owner, repo.Name} {
 		if !giteaSegment.MatchString(part) || part == "." || part == ".." {
-			return Repository{}, ErrInvalidRemote
+			return gitprovider.Repository{}, gitprovider.ErrInvalidRemote
 		}
 	}
 	return repo, nil
 }
 
-func (g *GiteaProvider) Verify(ctx context.Context, token string) (Account, error) {
+func (g *Provider) Verify(ctx context.Context, token string) (gitprovider.Account, error) {
 	var user struct {
 		ID       json.Number `json:"id"`
 		Login    string      `json:"login"`
 		Username string      `json:"username"`
 	}
 	header, err := g.get(ctx, token, "/user", &user)
-	if errors.Is(err, ErrRepositoryAccess) {
-		return Account{}, ErrRejected
+	if errors.Is(err, gitprovider.ErrRepositoryAccess) {
+		return gitprovider.Account{}, gitprovider.ErrRejected
 	}
 	if err != nil {
-		return Account{}, err
+		return gitprovider.Account{}, err
 	}
 	login := user.Login
 	if login == "" {
 		login = user.Username
 	}
 	if login == "" {
-		return Account{}, ErrUnavailable
+		return gitprovider.Account{}, gitprovider.ErrUnavailable
 	}
-	account := Account{ID: user.ID.String(), Login: login}
+	account := gitprovider.Account{ID: user.ID.String(), Login: login}
 	for _, scope := range strings.Split(strings.Join(header.Values("X-OAuth-Scopes"), ","), ",") {
 		if scope = strings.TrimSpace(scope); scope != "" {
 			account.Scopes = append(account.Scopes, scope)
@@ -115,7 +116,7 @@ func (g *GiteaProvider) Verify(ctx context.Context, token string) (Account, erro
 	return account, nil
 }
 
-func (g *GiteaProvider) Repository(ctx context.Context, token string, repo Repository) (RepositoryInfo, error) {
+func (g *Provider) Repository(ctx context.Context, token string, repo gitprovider.Repository) (gitprovider.RepositoryInfo, error) {
 	var body struct {
 		DefaultBranch string `json:"default_branch"`
 		Private       bool   `json:"private"`
@@ -126,12 +127,12 @@ func (g *GiteaProvider) Repository(ctx context.Context, token string, repo Repos
 	}
 	_, err := g.get(ctx, token, "/repos/"+url.PathEscape(repo.Owner)+"/"+url.PathEscape(repo.Name), &body)
 	if err != nil {
-		return RepositoryInfo{}, err
+		return gitprovider.RepositoryInfo{}, err
 	}
 	if body.Private && !body.Permissions.Pull {
-		return RepositoryInfo{}, ErrRepositoryAccess
+		return gitprovider.RepositoryInfo{}, gitprovider.ErrRepositoryAccess
 	}
-	return RepositoryInfo{
+	return gitprovider.RepositoryInfo{
 		DefaultBranch: body.DefaultBranch,
 		Private:       body.Private,
 		CanPush:       body.Permissions.Push,
@@ -140,21 +141,21 @@ func (g *GiteaProvider) Repository(ctx context.Context, token string, repo Repos
 
 // AuthHeader uses Basic authentication with x-access-token as username and the
 // personal access token as password, which Gitea accepts over HTTPS Git.
-func (*GiteaProvider) AuthHeader(token string) string {
+func (*Provider) AuthHeader(token string) string {
 	return "Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+token))
 }
 
 var (
-	_ Provider           = (*GiteaProvider)(nil)
-	_ HostConfigurable   = (*GiteaProvider)(nil)
-	_ RepositoryBrowser  = (*GiteaProvider)(nil)
-	_ PullRequestReader  = (*GiteaProvider)(nil)
-	_ PullRequestPrompt  = (*GiteaProvider)(nil)
-	_ SandboxCredentials = (*GiteaProvider)(nil)
-	_ IdentityFormatter  = (*GiteaProvider)(nil)
+	_ gitprovider.Provider           = (*Provider)(nil)
+	_ gitprovider.HostConfigurable   = (*Provider)(nil)
+	_ gitprovider.RepositoryBrowser  = (*Provider)(nil)
+	_ gitprovider.PullRequestReader  = (*Provider)(nil)
+	_ gitprovider.PullRequestPrompt  = (*Provider)(nil)
+	_ gitprovider.SandboxCredentials = (*Provider)(nil)
+	_ gitprovider.IdentityFormatter  = (*Provider)(nil)
 )
 
-func (*GiteaProvider) SandboxSecrets(token string) []secretstore.ResolvedSecret {
+func (*Provider) SandboxSecrets(token string) []secretstore.ResolvedSecret {
 	return []secretstore.ResolvedSecret{
 		{
 			Name:        "GITEA_TOKEN",
@@ -166,28 +167,28 @@ func (*GiteaProvider) SandboxSecrets(token string) []secretstore.ResolvedSecret 
 	}
 }
 
-func (*GiteaProvider) GitAuth() GitAuthSpec {
-	return GitAuthSpec{Username: "x-access-token", TokenEnv: "GITEA_TOKEN"}
+func (*Provider) GitAuth() gitprovider.GitAuthSpec {
+	return gitprovider.GitAuthSpec{Username: "x-access-token", TokenEnv: "GITEA_TOKEN"}
 }
 
-func (g *GiteaProvider) GitIdentity(login string) (name, email string) {
+func (g *Provider) GitIdentity(login string) (name, email string) {
 	if login == "" {
 		return "", ""
 	}
-	return login, login + "@noreply." + hostWithoutPort(g.Host())
+	return login, login + "@noreply." + gitprovider.HostWithoutPort(g.Host())
 }
 
-func (g *GiteaProvider) apiBase() string {
+func (g *Provider) apiBase() string {
 	if g.APIBase != "" {
 		return strings.TrimRight(g.APIBase, "/")
 	}
 	return "https://" + g.Host() + "/api/v1"
 }
 
-func (g *GiteaProvider) get(ctx context.Context, token, path string, out any) (http.Header, error) {
+func (g *Provider) get(ctx context.Context, token, path string, out any) (http.Header, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, g.apiBase()+path, nil)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %v", gitprovider.ErrUnavailable, err)
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "token "+token)
@@ -198,19 +199,19 @@ func (g *GiteaProvider) get(ctx context.Context, token, path string, out any) (h
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, gitprovider.ErrUnavailable
 	}
 	defer resp.Body.Close()
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized:
-		return nil, ErrRejected
+		return nil, gitprovider.ErrRejected
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusForbidden:
-		return nil, ErrRepositoryAccess
+		return nil, gitprovider.ErrRepositoryAccess
 	case resp.StatusCode < 200 || resp.StatusCode > 299:
-		return nil, ErrUnavailable
+		return nil, gitprovider.ErrUnavailable
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(out); err != nil {
-		return nil, ErrUnavailable
+		return nil, gitprovider.ErrUnavailable
 	}
 	return resp.Header, nil
 }

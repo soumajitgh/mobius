@@ -193,11 +193,6 @@ func NewRegistry(providers ...Provider) *Registry {
 	return &Registry{providers: providers}
 }
 
-// DefaultRegistry contains every provider Mobius supports.
-func DefaultRegistry() *Registry {
-	return NewRegistry(NewGitHub(nil), NewGitLab(nil), NewGitea(nil))
-}
-
 func (r *Registry) Providers() []Provider { return append([]Provider(nil), r.providers...) }
 
 func (r *Registry) Get(kind Kind) (Provider, error) {
@@ -236,7 +231,8 @@ func ValidToken(token string) bool {
 
 var hostLabelPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
-func hostWithoutPort(host string) string {
+// HostWithoutPort strips any port and IPv6 brackets from host.
+func HostWithoutPort(host string) string {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		return h
 	}

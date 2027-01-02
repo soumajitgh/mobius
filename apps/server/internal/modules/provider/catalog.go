@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
+	gitgithub "github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider/github"
+	gitgitlab "github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider/gitlab"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm/providers"
 )
@@ -39,7 +41,7 @@ var GitCatalog = []GitCatalogEntry{
 		DefaultHost:      "github.com",
 		TokenLabel:       "Classic personal access token",
 		TokenPlaceholder: "ghp_…",
-		TokenURL:         "https://github.com/settings/tokens/new?description=Mobius&scopes=" + strings.Join(gitprovider.GitHubRequiredScopes, ","),
+		TokenURL:         "https://github.com/settings/tokens/new?description=Mobius&scopes=" + strings.Join(gitgithub.RequiredScopes, ","),
 	},
 	{
 		ID:               string(gitprovider.GitLab),
@@ -48,7 +50,7 @@ var GitCatalog = []GitCatalogEntry{
 		HostPlaceholder:  "gitlab.com",
 		TokenLabel:       "Personal access token",
 		TokenPlaceholder: "glpat-…",
-		TokenURL:         "https://gitlab.com/-/user_settings/personal_access_tokens?name=Mobius&scopes=" + strings.Join(gitprovider.GitLabRequiredScopes, ","),
+		TokenURL:         "https://gitlab.com/-/user_settings/personal_access_tokens?name=Mobius&scopes=" + strings.Join(gitgitlab.RequiredScopes, ","),
 	},
 	{
 		ID:               string(gitprovider.Gitea),

@@ -1,9 +1,10 @@
-package gitprovider
+package gitlab
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
 	"net/url"
 	"strconv"
 )
@@ -19,18 +20,18 @@ type gitlabMergeRequest struct {
 	SourceBranch   string `json:"source_branch"`
 }
 
-func (m gitlabMergeRequest) toPullRequest() *PullRequest {
+func (m gitlabMergeRequest) toPullRequest() *gitprovider.PullRequest {
 	draft := m.Draft || m.WorkInProgress
-	state := PRStateClosed
+	state := gitprovider.PRStateClosed
 	switch {
 	case m.State == "merged":
-		state = PRStateMerged
+		state = gitprovider.PRStateMerged
 	case m.State == "opened" && draft:
-		state = PRStateDraft
+		state = gitprovider.PRStateDraft
 	case m.State == "opened":
-		state = PRStateOpen
+		state = gitprovider.PRStateOpen
 	}
-	return &PullRequest{
+	return &gitprovider.PullRequest{
 		Number: m.IID,
 		URL:    m.WebURL,
 		Title:  m.Title,
@@ -41,7 +42,7 @@ func (m gitlabMergeRequest) toPullRequest() *PullRequest {
 	}
 }
 
-func (g *GitLabProvider) PullRequestByBranch(ctx context.Context, token string, repo Repository, branch string) (*PullRequest, error) {
+func (g *Provider) PullRequestByBranch(ctx context.Context, token string, repo gitprovider.Repository, branch string) (*gitprovider.PullRequest, error) {
 	if branch == "" {
 		return nil, nil
 	}
@@ -63,14 +64,14 @@ func (g *GitLabProvider) PullRequestByBranch(ctx context.Context, token string, 
 	return list[0].toPullRequest(), nil
 }
 
-func (g *GitLabProvider) PullRequest(ctx context.Context, token string, repo Repository, number int) (*PullRequest, error) {
+func (g *Provider) PullRequest(ctx context.Context, token string, repo gitprovider.Repository, number int) (*gitprovider.PullRequest, error) {
 	if number <= 0 {
 		return nil, nil
 	}
 	var mr gitlabMergeRequest
 	path := "/projects/" + url.PathEscape(repo.String()) + "/merge_requests/" + strconv.Itoa(number)
 	if _, err := g.get(ctx, token, path, &mr); err != nil {
-		if errors.Is(err, ErrRepositoryAccess) {
+		if errors.Is(err, gitprovider.ErrRepositoryAccess) {
 			return nil, nil
 		}
 		return nil, err
@@ -81,7 +82,7 @@ func (g *GitLabProvider) PullRequest(ctx context.Context, token string, repo Rep
 	return mr.toPullRequest(), nil
 }
 
-func (g *GitLabProvider) PRInstructions(repo Repository, existingNumber int, base, branch string, draft bool) string {
+func (g *Provider) PRInstructions(repo gitprovider.Repository, existingNumber int, base, branch string, draft bool) string {
 	endpoint := fmt.Sprintf("https://%s/api/v4/projects/%s/merge_requests", g.Host(), url.PathEscape(repo.String()))
 	if existingNumber > 0 {
 		return fmt.Sprintf("Update Merge Request !%d using the GitLab API (`PUT %s/%d` with header `PRIVATE-TOKEN: $GITLAB_TOKEN` and JSON `title` and `description` below).", existingNumber, endpoint, existingNumber)

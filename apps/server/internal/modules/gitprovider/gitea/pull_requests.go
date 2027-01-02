@@ -1,9 +1,10 @@
-package gitprovider
+package gitea
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
 	"net/url"
 	"strconv"
 )
@@ -29,17 +30,17 @@ type giteaPullRequest struct {
 	} `json:"head"`
 }
 
-func (p giteaPullRequest) toPullRequest() *PullRequest {
-	state := PRStateClosed
+func (p giteaPullRequest) toPullRequest() *gitprovider.PullRequest {
+	state := gitprovider.PRStateClosed
 	switch {
 	case p.Merged || p.MergedAt != "":
-		state = PRStateMerged
+		state = gitprovider.PRStateMerged
 	case p.State == "open" && p.Draft:
-		state = PRStateDraft
+		state = gitprovider.PRStateDraft
 	case p.State == "open":
-		state = PRStateOpen
+		state = gitprovider.PRStateOpen
 	}
-	return &PullRequest{
+	return &gitprovider.PullRequest{
 		Number: p.Number,
 		URL:    p.HTMLURL,
 		Title:  p.Title,
@@ -52,7 +53,7 @@ func (p giteaPullRequest) toPullRequest() *PullRequest {
 
 // PullRequestByBranch scans recent pull requests for repo because Gitea's list
 // endpoint does not filter by head branch on the server.
-func (g *GiteaProvider) PullRequestByBranch(ctx context.Context, token string, repo Repository, branch string) (*PullRequest, error) {
+func (g *Provider) PullRequestByBranch(ctx context.Context, token string, repo gitprovider.Repository, branch string) (*gitprovider.PullRequest, error) {
 	if branch == "" {
 		return nil, nil
 	}
@@ -80,14 +81,14 @@ func (g *GiteaProvider) PullRequestByBranch(ctx context.Context, token string, r
 	return nil, nil
 }
 
-func (g *GiteaProvider) PullRequest(ctx context.Context, token string, repo Repository, number int) (*PullRequest, error) {
+func (g *Provider) PullRequest(ctx context.Context, token string, repo gitprovider.Repository, number int) (*gitprovider.PullRequest, error) {
 	if number <= 0 {
 		return nil, nil
 	}
 	var pr giteaPullRequest
 	path := "/repos/" + url.PathEscape(repo.Owner) + "/" + url.PathEscape(repo.Name) + "/pulls/" + strconv.Itoa(number)
 	if _, err := g.get(ctx, token, path, &pr); err != nil {
-		if errors.Is(err, ErrRepositoryAccess) {
+		if errors.Is(err, gitprovider.ErrRepositoryAccess) {
 			return nil, nil
 		}
 		return nil, err
@@ -98,7 +99,7 @@ func (g *GiteaProvider) PullRequest(ctx context.Context, token string, repo Repo
 	return pr.toPullRequest(), nil
 }
 
-func (g *GiteaProvider) PRInstructions(repo Repository, existingNumber int, base, branch string, draft bool) string {
+func (g *Provider) PRInstructions(repo gitprovider.Repository, existingNumber int, base, branch string, draft bool) string {
 	endpoint := fmt.Sprintf("https://%s/api/v1/repos/%s/%s/pulls", g.Host(), url.PathEscape(repo.Owner), url.PathEscape(repo.Name))
 	if existingNumber > 0 {
 		return fmt.Sprintf("Update Pull Request #%d using the Gitea API (`PATCH %s/%d` with header `Authorization: token $GITEA_TOKEN` and JSON `title` and `body` below).", existingNumber, endpoint, existingNumber)

@@ -1,10 +1,12 @@
 package gitprovider
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -104,4 +106,46 @@ func (s *Service) RepositoryAuth(ctx context.Context, owner uuid.UUID, remote st
 		}
 	}
 	return &HTTPAuth{URL: remote, Header: provider.AuthHeader(token)}, nil
+}
+
+// RankRepositories keeps repositories matching query, ordered by how closely
+// the name matches, then by their original order. An empty query keeps the
+// first limit repositories.
+func RankRepositories(repos []RepositorySummary, query string, limit int) []RepositorySummary {
+	q := strings.ToLower(strings.TrimSpace(query))
+	type ranked struct {
+		repo  RepositorySummary
+		score int
+	}
+	var matches []ranked
+	for _, r := range repos {
+		name, full := strings.ToLower(r.Name), strings.ToLower(r.String())
+		score := -1
+		switch {
+		case q == "", name == q, full == q:
+			score = 0
+		case strings.HasPrefix(name, q):
+			score = 1
+		case strings.HasPrefix(full, q):
+			score = 2
+		case strings.Contains(name, q):
+			score = 3
+		case strings.Contains(full, q):
+			score = 4
+		case strings.Contains(strings.ToLower(r.Description), q):
+			score = 5
+		}
+		if score >= 0 {
+			matches = append(matches, ranked{r, score})
+		}
+	}
+	slices.SortStableFunc(matches, func(a, b ranked) int { return cmp.Compare(a.score, b.score) })
+	if limit > 0 && len(matches) > limit {
+		matches = matches[:limit]
+	}
+	out := make([]RepositorySummary, len(matches))
+	for i, m := range matches {
+		out[i] = m.repo
+	}
+	return out
 }

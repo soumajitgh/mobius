@@ -27,12 +27,14 @@ func (l *repoListing) expired(now time.Time) bool {
 	}
 }
 
-type repoListings struct {
+// RepoListings caches repository listings per host and token.
+type RepoListings struct {
 	mu      sync.Mutex
 	entries map[[32]byte]*repoListing
 }
 
-func (c *repoListings) get(ctx context.Context, host, token string, fetch func(context.Context) ([]RepositorySummary, error)) ([]RepositorySummary, error) {
+// Get returns a cached listing or shares an in-flight fetch.
+func (c *RepoListings) Get(ctx context.Context, host, token string, fetch func(context.Context) ([]RepositorySummary, error)) ([]RepositorySummary, error) {
 	key := sha256.Sum256([]byte(host + "\x00" + token))
 	c.mu.Lock()
 	if c.entries == nil {

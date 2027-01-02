@@ -3,6 +3,7 @@ package gitprovider_test
 import (
 	"encoding/base64"
 	"errors"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider/gitea"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -90,7 +91,7 @@ func TestGiteaVerifyRepositoriesAndPullRequests(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	gt := gitprovider.NewGitea(srv.Client())
+	gt := gitea.New(srv.Client())
 	gt.APIBase = srv.URL
 
 	db, owner := openDB(t)
@@ -234,7 +235,7 @@ func TestGiteaSelfHostedAndEnvironmentSync(t *testing.T) {
 	}
 
 	db, owner := openDB(t)
-	svc, err := gitprovider.New(db, secret(14), gitprovider.NewRegistry(gitprovider.NewGitea(client)))
+	svc, err := gitprovider.New(db, secret(14), gitprovider.NewRegistry(gitea.New(client)))
 	if err != nil {
 		t.Fatal(err)
 	}

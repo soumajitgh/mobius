@@ -3,6 +3,7 @@ package gitprovider_test
 import (
 	"errors"
 	"fmt"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider/github"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -46,7 +47,7 @@ func TestRankRepositories(t *testing.T) {
 }
 
 // fakeRepositories serves 60 repositories over two pages of /user/repos.
-func fakeRepositories(t *testing.T) (*gitprovider.GitHubProvider, *atomic.Int32) {
+func fakeRepositories(t *testing.T) (*github.Provider, *atomic.Int32) {
 	t.Helper()
 	var calls atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -83,7 +84,7 @@ func fakeRepositories(t *testing.T) (*gitprovider.GitHubProvider, *atomic.Int32)
 		}
 	}))
 	t.Cleanup(server.Close)
-	gh := gitprovider.NewGitHub(server.Client())
+	gh := github.New(server.Client())
 	gh.APIBase = server.URL
 	return gh, &calls
 }

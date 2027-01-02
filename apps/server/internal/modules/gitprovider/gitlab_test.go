@@ -3,6 +3,7 @@ package gitprovider_test
 import (
 	"encoding/base64"
 	"errors"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider/gitlab"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -17,7 +18,7 @@ import (
 const gitlabToken = "glpat-example1234567890"
 
 func TestGitLabParseRepository(t *testing.T) {
-	gl := gitprovider.NewGitLab(nil)
+	gl := gitlab.New(nil)
 	valid := []struct {
 		raw       string
 		wantOwner string
@@ -129,7 +130,7 @@ func TestGitLabVerifyRepositoriesAndMergeRequests(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	gl := gitprovider.NewGitLab(srv.Client())
+	gl := gitlab.New(srv.Client())
 	gl.APIBase = srv.URL
 
 	db, owner := openDB(t)
@@ -288,7 +289,7 @@ func TestGitLabSelfHostedCustomHost(t *testing.T) {
 	}
 
 	db, owner := openDB(t)
-	svc, err := gitprovider.New(db, secret(12), gitprovider.NewRegistry(gitprovider.NewGitLab(client)))
+	svc, err := gitprovider.New(db, secret(12), gitprovider.NewRegistry(gitlab.New(client)))
 	if err != nil {
 		t.Fatal(err)
 	}
