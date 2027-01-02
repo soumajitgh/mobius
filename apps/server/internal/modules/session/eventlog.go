@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"gorm.io/gorm"
 )
 
@@ -248,7 +249,7 @@ func loadEvents(ctx context.Context, db *gorm.DB, id string, after int64) ([]Eve
 		if err := json.Unmarshal([]byte(rec.Data), &d); err != nil {
 			return nil, fmt.Errorf("session %s event %d: %w", id, rec.Seq, err)
 		}
-		at, err := time.Parse(time.RFC3339Nano, rec.CreatedAt)
+		at, err := database.ParseTimestamp(rec.CreatedAt)
 		if err != nil {
 			return nil, err
 		}

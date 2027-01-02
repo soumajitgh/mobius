@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/preferences"
+	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"gorm.io/gorm"
 )
 
@@ -39,7 +39,7 @@ func (s *Service) UpdateConnection(ctx context.Context, owner uuid.UUID, kind Ki
 		if name == nil {
 			return ErrInvalidToken
 		}
-		return s.db.WithContext(ctx).Model(&old).Updates(map[string]any{"name": *name, "updated_at": s.now().UTC().Format(time.RFC3339Nano)}).Error
+		return s.db.WithContext(ctx).Model(&old).Updates(map[string]any{"name": *name, "updated_at": database.FormatTimestamp(s.now())}).Error
 	}
 	if !ValidToken(*token) {
 		return ErrInvalidToken
@@ -68,7 +68,7 @@ func (s *Service) save(ctx context.Context, owner uuid.UUID, p Provider, token s
 	var result Connection
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		now := s.now().UTC()
-		stamp := now.Format(time.RFC3339Nano)
+		stamp := database.FormatTimestamp(now)
 		r := gitProviderTokenRecord{ID: id, Provider: string(p.Kind()), OwnerID: owner.String(), Host: p.Host(), CreatedAt: stamp, Managed: managed}
 		if id != "" {
 			if err := tx.Where("id=? AND owner_id=? AND provider=? AND managed=?", id, owner.String(), p.Kind(), managed).Take(&r).Error; err != nil {
@@ -133,7 +133,7 @@ func (s *Service) save(ctx context.Context, owner uuid.UUID, p Provider, token s
 		r.Scopes, r.TokenHint = strings.Join(account.Scopes, ","), hint(token)
 		r.ExpiresAt = nil
 		if account.ExpiresAt != nil {
-			v := account.ExpiresAt.UTC().Format(time.RFC3339Nano)
+			v := database.FormatTimestamp(*account.ExpiresAt)
 			r.ExpiresAt = &v
 		}
 		r.SealedToken = s.aead.Seal(nil, nil, []byte(token), r.aad())

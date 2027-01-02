@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/secretstore"
 	"gorm.io/gorm"
 )
@@ -40,14 +41,14 @@ func (r projectRecord) toProject() (*Project, error) {
 		SandboxImage:      r.SandboxImage,
 	}
 	var err error
-	if p.CreatedAt, err = time.Parse(time.RFC3339Nano, r.CreatedAt); err != nil {
+	if p.CreatedAt, err = database.ParseTimestamp(r.CreatedAt); err != nil {
 		return nil, err
 	}
-	if p.UpdatedAt, err = time.Parse(time.RFC3339Nano, r.UpdatedAt); err != nil {
+	if p.UpdatedAt, err = database.ParseTimestamp(r.UpdatedAt); err != nil {
 		return nil, err
 	}
 	if r.StarredAt != "" {
-		if p.StarredAt, err = time.Parse(time.RFC3339Nano, r.StarredAt); err != nil {
+		if p.StarredAt, err = database.ParseTimestamp(r.StarredAt); err != nil {
 			return nil, err
 		}
 	}
@@ -96,8 +97,8 @@ func insertProject(ctx context.Context, tx *gorm.DB, p *Project) error {
 		DefaultBranch:     p.DefaultBranch,
 		SetupInstructions: p.SetupInstructions,
 		SandboxImage:      p.SandboxImage,
-		CreatedAt:         p.CreatedAt.Format(time.RFC3339Nano),
-		UpdatedAt:         p.UpdatedAt.Format(time.RFC3339Nano),
+		CreatedAt:         database.FormatTimestamp(p.CreatedAt),
+		UpdatedAt:         database.FormatTimestamp(p.UpdatedAt),
 	}
 	return tx.WithContext(ctx).Create(&rec).Error
 }
@@ -114,12 +115,12 @@ func updateProject(ctx context.Context, tx *gorm.DB, p *Project) error {
 			"default_branch":     p.DefaultBranch,
 			"setup_instructions": p.SetupInstructions,
 			"sandbox_image":      p.SandboxImage,
-			"updated_at":         p.UpdatedAt.Format(time.RFC3339Nano),
+			"updated_at":         database.FormatTimestamp(p.UpdatedAt),
 		}).Error
 }
 
 func (s store) delete(ctx context.Context, id string) error {
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	now := database.FormatTimestamp(time.Now())
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		res := tx.
 			Model(&projectRecord{}).
@@ -141,7 +142,7 @@ func (s store) delete(ctx context.Context, id string) error {
 func (s store) setStarred(ctx context.Context, id string, starred bool) error {
 	var val any
 	if starred {
-		val = gorm.Expr("CASE WHEN starred_at='' THEN ? ELSE starred_at END", time.Now().UTC().Format(time.RFC3339Nano))
+		val = gorm.Expr("CASE WHEN starred_at='' THEN ? ELSE starred_at END", database.FormatTimestamp(time.Now()))
 	} else {
 		val = ""
 	}

@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mattn/go-sqlite3"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
@@ -92,5 +93,40 @@ func TestDataDirReportsUnwritableDirectory(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(path, 0o700) })
 	if err := database.PrepareSQLite(filepath.Join(path, "mobius.db")); err == nil || !strings.Contains(err.Error(), path) {
 		t.Fatalf("unwritable directory error: %v", err)
+	}
+}
+
+func TestTimestampOrderingAndParsing(t *testing.T) {
+	t0 := time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC)
+	t1 := t0.Add(500 * time.Nanosecond)
+	t2 := t0.Add(500 * time.Millisecond)
+
+	s0 := database.FormatTimestamp(t0)
+	s1 := database.FormatTimestamp(t1)
+	s2 := database.FormatTimestamp(t2)
+
+	if !(s0 < s1 && s1 < s2) {
+		t.Fatalf("fixed-width timestamps did not sort chronologically: %q < %q < %q", s0, s1, s2)
+	}
+	if len(s0) != len(s1) || len(s1) != len(s2) {
+		t.Fatalf("timestamp widths differ: %q %q %q", s0, s1, s2)
+	}
+	for i, tc := range []struct {
+		raw  string
+		want time.Time
+	}{
+		{s0, t0},
+		{s1, t1},
+		{s2, t2},
+		{"2027-01-02 03:04:05.000000", t0},
+		{"2027-01-02T03:04:05Z", t0},
+	} {
+		got, err := database.ParseTimestamp(tc.raw)
+		if err != nil || !got.Equal(tc.want) {
+			t.Errorf("case %d: ParseTimestamp(%q) = (%v, %v), want %v", i, tc.raw, got, err, tc.want)
+		}
+	}
+	if got := database.FormatTimestamp(time.Time{}); got != "" {
+		t.Errorf("FormatTimestamp(zero) = %q, want empty", got)
 	}
 }

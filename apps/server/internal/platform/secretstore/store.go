@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -89,7 +90,7 @@ func (s *Store) Set(ctx context.Context, in SetInput) (Metadata, error) {
 		now := s.now().UTC()
 		createdAt := now
 		if err == nil && existing.CreatedAt != "" {
-			if parsed, parseErr := time.Parse(time.RFC3339Nano, existing.CreatedAt); parseErr == nil {
+			if parsed, parseErr := database.ParseTimestamp(existing.CreatedAt); parseErr == nil {
 				createdAt = parsed
 			}
 		}
@@ -108,8 +109,8 @@ func (s *Store) Set(ctx context.Context, in SetInput) (Metadata, error) {
 			ValueHint:   hint,
 			SealedValue: sealed,
 			Managed:     in.Managed,
-			CreatedAt:   createdAt.Format(time.RFC3339Nano),
-			UpdatedAt:   now.Format(time.RFC3339Nano),
+			CreatedAt:   database.FormatTimestamp(createdAt),
+			UpdatedAt:   database.FormatTimestamp(now),
 		}
 		if err := tx.
 			Clauses(clause.OnConflict{
@@ -172,10 +173,10 @@ func (s *Store) Get(ctx context.Context, target ScopeTarget, name string) (Secre
 		Hint:        rec.ValueHint,
 		Managed:     rec.Managed,
 	}
-	if m.CreatedAt, err = time.Parse(time.RFC3339Nano, rec.CreatedAt); err != nil {
+	if m.CreatedAt, err = database.ParseTimestamp(rec.CreatedAt); err != nil {
 		return Secret{}, fmt.Errorf("parse secret created_at: %w", err)
 	}
-	if m.UpdatedAt, err = time.Parse(time.RFC3339Nano, rec.UpdatedAt); err != nil {
+	if m.UpdatedAt, err = database.ParseTimestamp(rec.UpdatedAt); err != nil {
 		return Secret{}, fmt.Errorf("parse secret updated_at: %w", err)
 	}
 
@@ -217,10 +218,10 @@ func (s *Store) List(ctx context.Context, target ScopeTarget) ([]Metadata, error
 			Managed:     rec.Managed,
 		}
 		var err error
-		if m.CreatedAt, err = time.Parse(time.RFC3339Nano, rec.CreatedAt); err != nil {
+		if m.CreatedAt, err = database.ParseTimestamp(rec.CreatedAt); err != nil {
 			return nil, fmt.Errorf("parse secret created_at: %w", err)
 		}
-		if m.UpdatedAt, err = time.Parse(time.RFC3339Nano, rec.UpdatedAt); err != nil {
+		if m.UpdatedAt, err = database.ParseTimestamp(rec.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("parse secret updated_at: %w", err)
 		}
 		out = append(out, m)
@@ -344,7 +345,7 @@ func (s *Store) SyncManaged(ctx context.Context, owner uuid.UUID, values map[str
 			}
 		}
 
-		now := s.now().UTC().Format(time.RFC3339Nano)
+		now := database.FormatTimestamp(s.now())
 		desc := normalizeDescription(description)
 		aead := s.cipher()
 		for _, name := range names {
@@ -415,7 +416,7 @@ func resealSecrets(tx *gorm.DB, from, to cipher.AEAD, now time.Time) error {
 		return fmt.Errorf("read secrets for rekey: %w", err)
 	}
 
-	stamp := now.Format(time.RFC3339Nano)
+	stamp := database.FormatTimestamp(now)
 	for _, r := range all {
 		aad := rowAAD(r.OwnerID, Scope(r.Scope), r.ScopeID, r.Name)
 		plain, err := from.Open(nil, nil, r.SealedValue, aad)

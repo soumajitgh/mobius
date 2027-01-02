@@ -21,8 +21,36 @@ type SQLite struct {
 	Version string
 }
 
-// SQLiteTimestamp is the UTC representation used for stored identity timestamps.
-const SQLiteTimestamp = "2006-01-02 15:04:05.000000"
+// TimestampFormat is the fixed-width UTC RFC3339 format used for SQLite
+// timestamps so lexicographical ordering matches chronological order while
+// preserving full nanosecond precision.
+const TimestampFormat = "2006-01-02T15:04:05.000000000Z"
+
+// FormatTimestamp formats t as a fixed-width UTC RFC3339 timestamp, or "" if
+// t is zero.
+func FormatTimestamp(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(TimestampFormat)
+}
+
+// ParseTimestamp parses a stored SQLite timestamp in RFC3339/RFC3339Nano or
+// legacy space-separated UTC DATETIME layouts.
+func ParseTimestamp(raw string) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+		return t.UTC(), nil
+	}
+	for _, layout := range []string{
+		"2006-01-02 15:04:05.000000",
+		"2006-01-02 15:04:05",
+	} {
+		if t, err := time.Parse(layout, raw); err == nil {
+			return t.UTC(), nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("parse SQLite timestamp %q", raw)
+}
 
 // PrepareSQLite creates the database directory and file if needed.
 func PrepareSQLite(path string) error {

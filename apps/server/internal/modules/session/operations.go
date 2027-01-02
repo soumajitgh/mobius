@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
 	"gorm.io/gorm"
 )
@@ -39,7 +40,7 @@ func (m *Manager) Turn(ctx context.Context, id, turnID string) (TurnInfo, error)
 		return info, err
 	}
 	info.ID, info.Status = turnID, "running"
-	info.CreatedAt, err = time.Parse(time.RFC3339Nano, start.CreatedAt)
+	info.CreatedAt, err = database.ParseTimestamp(start.CreatedAt)
 	if err != nil {
 		return info, err
 	}

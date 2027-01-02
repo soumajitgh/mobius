@@ -5,10 +5,10 @@
 CREATE TABLE instance_state (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     initialized BOOLEAN NOT NULL DEFAULT FALSE CHECK (initialized IN (0, 1)),
-    initialized_at DATETIME,
+    initialized_at TEXT,
     onboarding_completed BOOLEAN NOT NULL DEFAULT FALSE CHECK (onboarding_completed IN (0, 1)),
-    created_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000'),
-    updated_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000'),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now') || '000000Z'),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now') || '000000Z'),
     owner_id TEXT REFERENCES users(id),
     CHECK (initialized = (initialized_at IS NOT NULL))
 );
@@ -20,11 +20,11 @@ CREATE TABLE users (
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
     is_active BOOLEAN NOT NULL DEFAULT TRUE CHECK (is_active IN (0, 1)),
-    last_login_at DATETIME,
-    password_changed_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000'),
-    created_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000'),
-    updated_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000'),
-    deleted_at DATETIME
+    last_login_at TEXT,
+    password_changed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now') || '000000Z'),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now') || '000000Z'),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now') || '000000Z'),
+    deleted_at TEXT
 );
 
 CREATE TABLE sessions (
@@ -34,10 +34,10 @@ CREATE TABLE sessions (
     refresh_token_hash TEXT NOT NULL UNIQUE,
     user_agent TEXT NOT NULL,
     ip_address TEXT,
-    expires_at DATETIME NOT NULL,
-    last_used_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000'),
-    revoked_at DATETIME,
-    created_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000'),
+    expires_at TEXT NOT NULL,
+    last_used_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now') || '000000Z'),
+    revoked_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now') || '000000Z'),
     name TEXT NOT NULL DEFAULT '' CHECK (length(name) <= 80),
     device_model TEXT NOT NULL DEFAULT '' CHECK (length(device_model) <= 80),
     kind TEXT NOT NULL DEFAULT 'unknown' CHECK (kind IN ('mobile', 'web', 'api', 'unknown'))
