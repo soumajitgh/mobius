@@ -63,8 +63,15 @@
       "cache": false
     },
     "dev": {
+      "dependsOn": ["^build"],
       "cache": false,
-      "persistent": true
+      "persistent": true,
+      "passThroughEnv": [
+        "MOBIUS_SERVER_*",
+        "MOBIUS_WEB_*",
+        "MOBIUS_MOBILE_*",
+        "CGO_ENABLED"
+      ]
     },
     "clean": {
       "cache": false

@@ -10,7 +10,7 @@ React + TypeScript + Vite web application for administering a Mobius server, mon
 
 ## Hosting
 
-The app lives under `/web/` (`base` in `vite.config.ts`). Release builds of `apps/server` embed `dist/` and serve it there. In development, run the Vite server. [Host it on another origin](../../docs/self-hosting.md#serve-over-https)
+The app lives under `/web/` (`base` in `vite.config.ts`). Release builds of `apps/server` embed `dist/` and serve it there. In development, run `make dev` from the repository root to serve both the API and the Vite dashboard on `http://127.0.0.1:8080` (Go proxies `/web` to Vite), or run `make dev-web` to start Vite standalone on `http://localhost:5173/web/`. [Host it on another origin](../../docs/self-hosting.md#serve-over-https)
 
 ## Configuration
 

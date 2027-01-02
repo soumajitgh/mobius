@@ -41,6 +41,7 @@ type Config struct {
 	SandboxImages  sandbox.Images
 	DevRootUser    *DevRootUser
 	DevAutolink    bool
+	DevWebURL      string
 	LLMEnvironment llm.EnvironmentKeys
 	GitEnvironment gitprovider.EnvironmentTokens
 	GitHosts       gitprovider.EnvironmentHosts
@@ -140,6 +141,10 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		if err != nil {
 			return Config{}, err
 		}
+		cfg.DevWebURL, err = parseDevWebURL(value("MOBIUS_SERVER_DEV_WEB_URL", ""))
+		if err != nil {
+			return Config{}, err
+		}
 	}
 	if proxy := value("MOBIUS_SERVER_TRUSTED_PROXY", ""); proxy != "" {
 		cfg.Proxy, err = netip.ParsePrefix(proxy)
@@ -225,6 +230,19 @@ func parseDevBool(value func(string, string) string, key string) (bool, error) {
 	default:
 		return false, fmt.Errorf("%s must be true or false", key)
 	}
+}
+
+func parseDevWebURL(raw string) (string, error) {
+	entry := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if entry == "" {
+		return "", nil
+	}
+	u, err := url.Parse(entry)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return "", fmt.Errorf("invalid MOBIUS_SERVER_DEV_WEB_URL %q: want an http(s) origin without a path", raw)
+	}
+	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host), nil
 }
 
 func loadDevRootUser(value func(string, string) string) (*DevRootUser, error) {

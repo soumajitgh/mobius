@@ -39,31 +39,23 @@ Start the Go API server and React web dashboard on a host with Docker, complete 
 
    Keep this secret safe and back it up with your data directory: Mobius uses it to sign tokens and encrypt stored provider credentials.
 
-4. Start the Go API server in development mode. To allow a phone on your local network to reach it, bind to `0.0.0.0`:
+4. Start the Go API server and React web dashboard in development mode. To allow a phone on your local network to reach the server, bind to `0.0.0.0`:
 
    ```bash
-   MOBIUS_SERVER_HOST=0.0.0.0 make dev-server
+   MOBIUS_SERVER_HOST=0.0.0.0 make dev
    ```
 
-   The API server listens on port `8080` and stores SQLite, credentials and project workspaces in `.mobius/` unless `MOBIUS_SERVER_DATA_DIR` is set to another absolute path.
+   The server listens on port `8080`, proxies `/` and `/web` to the Vite dev server (with hot reload), and stores SQLite, credentials and project workspaces in `.mobius/` unless `MOBIUS_SERVER_DATA_DIR` is set to another absolute path. Open `http://127.0.0.1:8080/` in your browser. (You can also run `make dev-server` and `make dev-web` in separate terminals.)
 
-   In production, run the compiled binary or container behind an HTTPS reverse proxy, and set `MOBIUS_SERVER_TRUSTED_PROXY` to the proxy CIDR. Release images and binaries serve the web dashboard at `/web`, so you can skip the next step. Set `MOBIUS_SERVER_CORS_ORIGINS` only if you host the dashboard on a separate origin.
+   In production, run the compiled binary or container behind an HTTPS reverse proxy, and set `MOBIUS_SERVER_TRUSTED_PROXY` to the proxy CIDR. Release images and binaries embed the web dashboard at `/web` directly. Set `MOBIUS_SERVER_CORS_ORIGINS` only if you host the dashboard on a separate origin.
 
-5. In a second terminal, start the React web dashboard:
-
-   ```bash
-   make dev-web
-   ```
-
-   Open `http://localhost:5173/web/` in your browser. Vite proxies `/api` and `/editor` to `http://localhost:8080` by default.
-
-6. Complete onboarding in the dashboard:
+5. Complete onboarding in the dashboard:
 
    1. Create your administrator account with your name, email and password (8 to 128 characters).
    2. Connect GitHub, GitLab or Gitea on the Git step, or select **Skip for now**. See [Connect a Git provider](./connect-git-provider.md).
    3. Connect an LLM API key or subscription on the LLM step, or select **Skip for now**. See [Connect an LLM provider](./connect-llm-provider.md).
 
-7. Pair the mobile app. Open **Dashboard** or **Connections** in the web dashboard, open the Mobius app on your phone and scan the QR code. To type the details instead, select **Connect manually** on both screens.
+6. Pair the mobile app. Open **Dashboard** or **Connections** in the web dashboard, open the Mobius app on your phone and scan the QR code. To type the details instead, select **Connect manually** on both screens.
 
 ## Check the result
 
