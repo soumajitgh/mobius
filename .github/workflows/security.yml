@@ -1,0 +1,136 @@
+name: Security
+
+# Codebase and container vulnerability scanning using GitHub's free public
+# repository features:
+# - govulncheck (`make vuln`) for Go standard library and module vulnerabilities.
+# - Trivy image scan for infra/docker/server/Dockerfile (enforced on fixed HIGH/CRITICAL).
+# - Weekly Trivy image scan for the published sandbox base image (sandbox-base.yml
+#   also scans it immediately after publishing on main).
+#
+# Runs on GitHub-hosted ubuntu-24.04 so Docker builds and security scans do not
+# contend with the single-concurrency Dokploy self-hosted runner.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/server/go.mod'
+      - 'apps/server/go.sum'
+      - 'apps/server/cmd/**'
+      - 'apps/server/internal/**'
+      - 'apps/server/migrations/**'
+      - 'apps/web/**'
+      - 'packages/**'
+      - 'infra/docker/server/**'
+      - '.go-version'
+      - '.nvmrc'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'Makefile'
+      - '.github/workflows/security.yml'
+  schedule:
+    - cron: '23 5 * * 1' # Mondays at 05:23 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  govulncheck:
+    name: Go vulnerability check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+          cache-dependency-path: apps/server/go.sum
+      - name: Run govulncheck
+        run: make vuln
+
+  trivy-server:
+    name: Scan server image (Trivy)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build server image for scanning
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: infra/docker/server/Dockerfile
+          platforms: linux/amd64
+          tags: mobius-server:scan
+          load: true
+          push: false
+          cache-from: type=gha,scope=server-linux/amd64
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=server-linux/amd64' || '' }}
+      - name: Scan server image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: mobius-server:scan
+          format: sarif
+          output: trivy-server.sarif
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Upload Trivy SARIF report
+        if: always() && hashFiles('trivy-server.sarif') != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-server.sarif
+          category: trivy-server
+
+  trivy-sandbox:
+    name: Scan sandbox image (Trivy)
+    # sandbox-base.yml scans the sandbox image on main pushes that rebuild it.
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Resolve sandbox base image tag
+        id: version
+        run: echo "tag=$(make -s sandbox-base-version)" >>"$GITHUB_OUTPUT"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Scan published sandbox image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ghcr.io/${{ github.repository_owner }}/mobius-base:${{ steps.version.outputs.tag }}
+          format: sarif
+          output: trivy-sandbox.sarif
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '0'
+      - name: Upload Trivy SARIF report
+        if: always() && hashFiles('trivy-sandbox.sarif') != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-sandbox.sarif
+          category: trivy-sandbox
