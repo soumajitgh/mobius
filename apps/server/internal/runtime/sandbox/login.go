@@ -2,11 +2,8 @@ package sandbox
 
 import (
 	"context"
-	"errors"
-	"fmt"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
 )
 
 const (
@@ -31,19 +28,11 @@ func (m *Lifecycle) sessionLogin(ctx context.Context, sessionID string) (string,
 	if m.logins.ForProfile == nil {
 		return "", nil
 	}
-	var row struct{ OwnerID, ProfileID string }
-	err := m.db.WithContext(ctx).Table("project_sessions").Select("owner_id, profile_id").Where("id = ?", sessionID).Take(&row).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", nil
-	}
-	if err != nil {
+	owner, profileID, found, err := m.store.SessionProfile(ctx, sessionID)
+	if err != nil || !found {
 		return "", err
 	}
-	owner, err := uuid.Parse(row.OwnerID)
-	if err != nil {
-		return "", fmt.Errorf("parse session owner: %w", err)
-	}
-	return m.logins.ForProfile(ctx, owner, row.ProfileID)
+	return m.logins.ForProfile(ctx, owner, profileID)
 }
 
 // RunLogin runs use in a throwaway container with only the login directory

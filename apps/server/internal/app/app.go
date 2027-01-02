@@ -121,7 +121,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if err != nil {
 		return err
 	}
-	sandboxes, err := sandbox.New(db.DB, workspace, engine, cfg.SandboxLimits, cfg.SandboxImages)
+	sandboxes, err := sandbox.New(sandboxStoreAdapter{db: db.DB}, workspace, engine, cfg.SandboxLimits, cfg.SandboxImages)
 	if err != nil {
 		return err
 	}
