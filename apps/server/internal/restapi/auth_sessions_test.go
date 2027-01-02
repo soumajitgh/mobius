@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/identity"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
 )
 
 func TestCurrentAuthSessionModel(t *testing.T) {

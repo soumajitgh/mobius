@@ -5,11 +5,11 @@ import (
 	"errors"
 
 	"github.com/google/uuid"
-	"github.com/soumajitgh/mobius/apps/server/internal/llm/drafts"
-	"github.com/soumajitgh/mobius/apps/server/internal/monitoring"
-	"github.com/soumajitgh/mobius/apps/server/internal/push"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm/drafts"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/monitoring"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/push"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox"
-	"github.com/soumajitgh/mobius/apps/server/internal/session"
 )
 
 type sandboxMetricsAdapter struct {

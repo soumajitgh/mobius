@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/soumajitgh/mobius/apps/server/internal/monitoring"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/monitoring"
 )
 
 // MonitoringRange names one of the time ranges in monitoring.Ranges.

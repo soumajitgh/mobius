@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/config"
-	"github.com/soumajitgh/mobius/apps/server/internal/identity"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
 )
 
 type principalKey struct{}

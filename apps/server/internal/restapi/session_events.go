@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/session"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 )
 
 // sessionEventView converts a domain session.Event into the JSON API model,

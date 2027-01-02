@@ -6,10 +6,10 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/llm"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
-	"github.com/soumajitgh/mobius/apps/server/internal/session"
 	"go.uber.org/zap"
 )
 

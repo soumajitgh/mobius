@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/gitdiff"
-	"github.com/soumajitgh/mobius/apps/server/internal/session"
 )
 
 type getSessionChangesRequest struct {

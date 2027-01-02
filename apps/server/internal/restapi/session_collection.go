@@ -6,10 +6,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/gitprovider"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
-	"github.com/soumajitgh/mobius/apps/server/internal/session"
 )
 
 // sessionOrders holds the list orders documented in the sort tag of

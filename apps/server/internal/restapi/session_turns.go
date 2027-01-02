@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/session"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 )
 
 type TurnPath struct {

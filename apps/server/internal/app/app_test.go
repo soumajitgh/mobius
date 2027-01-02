@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/config"
-	"github.com/soumajitgh/mobius/apps/server/internal/gitprovider"
-	"github.com/soumajitgh/mobius/apps/server/internal/llm"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox"

@@ -6,8 +6,8 @@ import (
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/system"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
-	"github.com/soumajitgh/mobius/apps/server/internal/system"
 )
 
 // SystemRoutes mounts liveness, readiness, system status and journal replay.

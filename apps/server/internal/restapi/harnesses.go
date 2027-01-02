@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/harness"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/harness"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
-	"github.com/soumajitgh/mobius/apps/server/internal/session"
 	"go.uber.org/zap"
 )
 

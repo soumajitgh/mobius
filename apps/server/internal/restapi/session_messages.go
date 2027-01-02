@@ -5,8 +5,8 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/project"
-	"github.com/soumajitgh/mobius/apps/server/internal/session"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/project"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 )
 
 type listSessionEventsRequest struct {

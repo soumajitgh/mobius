@@ -9,8 +9,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi/editorproxy"
-	"github.com/soumajitgh/mobius/apps/server/internal/session"
 )
 
 type stubSessions struct {

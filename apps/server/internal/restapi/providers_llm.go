@@ -6,8 +6,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/soumajitgh/mobius/apps/server/internal/llm"
-	"github.com/soumajitgh/mobius/apps/server/internal/llm/providers"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm/providers"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
 )

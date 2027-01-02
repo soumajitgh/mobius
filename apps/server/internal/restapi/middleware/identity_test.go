@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/config"
-	"github.com/soumajitgh/mobius/apps/server/internal/identity"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
 )
 
 func TestGuards(t *testing.T) {

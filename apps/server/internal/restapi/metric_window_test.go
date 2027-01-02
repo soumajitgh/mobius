@@ -3,7 +3,7 @@ package restapi
 import (
 	"testing"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/monitoring"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/monitoring"
 )
 
 func TestWindow(t *testing.T) {

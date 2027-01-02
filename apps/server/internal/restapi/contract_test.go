@@ -17,8 +17,8 @@ import (
 	"time"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/config"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/system"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
-	"github.com/soumajitgh/mobius/apps/server/internal/system"
 	"go.uber.org/zap"
 	"gopkg.in/yaml.v3"
 )

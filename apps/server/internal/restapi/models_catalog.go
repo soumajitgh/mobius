@@ -3,7 +3,7 @@ package restapi
 import (
 	"context"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/llm"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
 )
 

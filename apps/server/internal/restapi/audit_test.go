@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi"
-	"github.com/soumajitgh/mobius/apps/server/internal/session"
 )
 
 func TestSessionPageLongLabels(t *testing.T) {

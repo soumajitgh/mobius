@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi"
-	"github.com/soumajitgh/mobius/apps/server/internal/session"
 )
 
 func TestSessionListLifecycleFiltersSortsAndCounts(t *testing.T) {

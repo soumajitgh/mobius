@@ -9,7 +9,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	"github.com/soumajitgh/mobius/apps/server/internal/session"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 )
 
 const browserStreamWriteTimeout = 15 * time.Second

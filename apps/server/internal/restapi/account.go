@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/identity"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
 )
 

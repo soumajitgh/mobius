@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/soumajitgh/mobius/apps/server/internal/identity"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
 	"go.uber.org/zap"
 )

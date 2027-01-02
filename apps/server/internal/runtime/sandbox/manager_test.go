@@ -4,8 +4,8 @@ import (
 	"math"
 	"testing"
 
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/project"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
-	"github.com/soumajitgh/mobius/apps/server/internal/project"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox/docker"
 	"github.com/soumajitgh/mobius/apps/server/migrations"

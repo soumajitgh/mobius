@@ -4,8 +4,8 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/identity"
-	"github.com/soumajitgh/mobius/apps/server/internal/llm"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
 	"go.uber.org/zap"
 )
 

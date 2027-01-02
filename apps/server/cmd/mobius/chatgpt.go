@@ -11,11 +11,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/config"
-	"github.com/soumajitgh/mobius/apps/server/internal/identity"
-	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/identity/sqlite"
-	"github.com/soumajitgh/mobius/apps/server/internal/llm"
-	"github.com/soumajitgh/mobius/apps/server/internal/llm/filestore"
-	"github.com/soumajitgh/mobius/apps/server/internal/llm/providers/chatgpt"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
+	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/modules/identity/sqlite"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm/filestore"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm/providers/chatgpt"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 )
 

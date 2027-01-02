@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/project"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/project"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi"
-	"github.com/soumajitgh/mobius/apps/server/internal/session"
 )
 
 func TestProjectsRequireBearer(t *testing.T) {

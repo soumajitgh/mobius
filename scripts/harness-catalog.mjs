@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const root = join(import.meta.dirname, '..')
-const catalogPath = join(root, 'apps/server/internal/harness/catalog.json')
+const catalogPath = join(root, 'apps/server/internal/modules/harness/catalog.json')
 const image = join(root, 'infra/docker/sandbox')
 const dockerfilePath = join(image, 'Dockerfile')
 const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000)

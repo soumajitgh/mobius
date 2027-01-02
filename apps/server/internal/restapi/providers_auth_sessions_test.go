@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/llm"
-	"github.com/soumajitgh/mobius/apps/server/internal/llm/filestore"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm/filestore"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/system"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi"
-	"github.com/soumajitgh/mobius/apps/server/internal/system"
 	"go.uber.org/zap"
 )
 

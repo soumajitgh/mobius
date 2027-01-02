@@ -9,8 +9,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
-	"github.com/soumajitgh/mobius/apps/server/internal/session"
 )
 
 const maxAttachmentUploadBody = session.MaxAttachmentBytes + (256 << 10)

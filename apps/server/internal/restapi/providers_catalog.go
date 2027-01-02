@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/gitprovider"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
 )
 

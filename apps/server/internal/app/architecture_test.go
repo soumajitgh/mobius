@@ -11,14 +11,11 @@ import (
 	"testing"
 )
 
-// layers are the packages in internal that are not features.
-var layers = []string{"app", "config", "platform", "restapi", "runtime", "webui"}
-
 func within(pkg, root string) bool { return pkg == root || strings.HasPrefix(pkg, root+"/") }
 
-// isFeature reports whether pkg belongs to a feature, such as project.
+// isFeature reports whether pkg belongs to a feature module under internal/modules.
 func isFeature(pkg string) bool {
-	return !slices.ContainsFunc(layers, func(layer string) bool { return within(pkg, layer) })
+	return within(pkg, "modules")
 }
 
 // boundary names the rule that pkg breaks by importing dep, or returns "".
@@ -29,7 +26,7 @@ func boundary(pkg, dep string) string {
 	switch {
 	case isFeature(pkg) && in("app", "config", "restapi", "webui"):
 		return "features do not depend on HTTP, configuration or the application"
-	case isFeature(pkg) && !within(pkg, "llm") && in("llm/eino"):
+	case isFeature(pkg) && !within(pkg, "modules/llm") && in("modules/llm/eino"):
 		return "only llm uses its Eino adapter"
 	case within(pkg, "restapi") && in("app"):
 		return "the API does not know the application"
@@ -52,13 +49,13 @@ func TestBoundaryRules(t *testing.T) {
 		pkg, dep string
 		ok       bool
 	}{
-		{"project", "restapi", false},
-		{"identity", "restapi/middleware", false},
-		{"gitprovider", "config", false},
-		{"session", "project", true},
-		{"session", "llm/eino", false},
-		{"llm/filestore", "llm", true},
-		{"restapi", "project", true},
+		{"modules/project", "restapi", false},
+		{"modules/identity", "restapi/middleware", false},
+		{"modules/gitprovider", "config", false},
+		{"modules/session", "modules/project", true},
+		{"modules/session", "modules/llm/eino", false},
+		{"modules/llm/filestore", "modules/llm", true},
+		{"restapi", "modules/project", true},
 		{"restapi", "restapi/editorproxy", true},
 		{"restapi", "app", false},
 		{"restapi/editorproxy", "restapi/middleware", true},
@@ -66,11 +63,11 @@ func TestBoundaryRules(t *testing.T) {
 		{"restapi/middleware", "restapi", false},
 		{"restapi", "webui", true},
 		{"webui", "restapi", false},
-		{"session", "webui", false},
-		{"platform/database", "session", false},
-		{"runtime/sandbox", "project", false},
-		{"runtime/sandbox", "monitoring", false},
-		{"runtime/runner/browser", "session", false},
+		{"modules/session", "webui", false},
+		{"platform/database", "modules/session", false},
+		{"runtime/sandbox", "modules/project", false},
+		{"runtime/sandbox", "modules/monitoring", false},
+		{"runtime/runner/browser", "modules/session", false},
 		{"runtime/runner/browser", "runtime/protocol", true},
 	} {
 		if rule := boundary(tc.pkg, tc.dep); (rule == "") != tc.ok {

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/protocol"
-	"github.com/soumajitgh/mobius/apps/server/internal/session"
 )
 
 func (h sessionHandlers) get(ctx context.Context, in *SessionPath) (*response[Session], error) {

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/llm"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
 )
 
 func TestCatalogExcludesRemovedModelsWithoutDeletingPresets(t *testing.T) {

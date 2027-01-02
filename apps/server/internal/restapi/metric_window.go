@@ -4,7 +4,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/monitoring"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/monitoring"
 )
 
 // MetricsWindow selects retained samples at millisecond precision.

@@ -143,10 +143,10 @@ test: ## Run Go tests with the race detector
 	cd apps/server && CGO_ENABLED=1 go test -race ./...
 
 test-integration: ## Run the SQLite identity integration tests
-	cd apps/server && CGO_ENABLED=1 go test -race -count=1 ./migrations ./internal/platform/database ./internal/identity/sqlite ./internal/app
+	cd apps/server && CGO_ENABLED=1 go test -race -count=1 ./migrations ./internal/platform/database ./internal/modules/identity/sqlite ./internal/app
 
 test-sandbox: sandbox-base ## Run sandbox lifecycle and harness install tests against Docker
-	cd apps/server && MOBIUS_TEST_DOCKER=1 go test -race -count=1 -v ./internal/runtime/sandbox ./internal/harness
+	cd apps/server && MOBIUS_TEST_DOCKER=1 go test -race -count=1 -v ./internal/runtime/sandbox ./internal/modules/harness
 
 test-browser: sandbox-base ## Run the session browser tests inside the sandbox image
 	mkdir -p apps/server/bin/browser-test/state && chmod 0777 apps/server/bin/browser-test/state
