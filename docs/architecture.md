@@ -13,7 +13,7 @@ Mobius is a pnpm + Turborepo monorepo combining a Go control-plane API server (`
 | Published marketing site, user docs, and generated API reference | `apps/website` |
 | Go process entry points and CLI flags | `apps/server/cmd/{mobius,runner,migrate}` |
 | Server wiring, startup hooks, recovery, and shutdown | `apps/server/internal/app` |
-| One server feature module: logic, storage, and HTTP adapter (`httpapi/`) | `apps/server/internal/modules/{session,project,identity,harness,monitoring,system,gitprovider,llm,provider,push}` |
+| One server feature module: logic, storage, and HTTP adapter (`httpapi/`) | `apps/server/internal/modules/{session,project,identity,preferences,harness,monitoring,system,gitprovider,llm,provider,push}` |
 | Shared HTTP/OpenAPI kernel, Huma spec, pagination, idempotency, and middleware | `apps/server/internal/httpkit` |
 | REST API router assembly, `Services`, OpenAPI contract export, and end-to-end API tests | `apps/server/internal/restapi` |
 | Embedded web dashboard and API docs page | `apps/server/internal/webui` |
@@ -51,15 +51,16 @@ runtime/       sandbox/, runner/, and the protocol/ between them
 platform/      SQLite, events, IDs, diffs, and encrypted storage
 modules/       feature modules:
   identity/    auth, pairing, recovery, account, sqlite/, httpapi/
+  preferences/ user_settings storage and transactional preference updates
   project/     projects, host workspaces, httpapi/
-  session/     sessions, host, turns, eventlog, terminal/, browser/, editor/, editorproxy/, task/, harnessconfig/, workspace/, httpapi/
-  gitprovider/ Git connections, token sealing, github/, gitlab/, gitea/
-  llm/         profiles, models, filestore/, eino/, drafts/, providers/, httpapi/
-  provider/    unified Git+LLM provider catalog, async auth sessions, httpapi/
+  session/     sessions, host, turns, eventlog, attachments/, terminal/, browser/, editor/, editorproxy/, task/ (+ httpapi/), harnessconfig/, workspace/, httpapi/
+  gitprovider/ Git connections, token sealing, github/, gitlab/, gitea/, httpapi/
+  llm/         profiles, models, authsessions/, filestore/, eino/, drafts/, providers/, httpapi/
+  provider/    unified Git+LLM provider catalog and connection facade, httpapi/
   harness/     harness version catalog, updates, fallback, httpapi/
   monitoring/  host/container metrics collector, series, httpapi/
   push/        Expo push notification delivery
-  system/      readiness/uptime status, httpapi/
+  system/      readiness/uptime status, sandbox image catalog, httpapi/
 ```
 
 Nest subpackages inside the module they belong to, such as `modules/llm/providers`, `modules/gitprovider/github`, or `modules/session/terminal`.
@@ -72,7 +73,7 @@ A session request enters through the versioned REST API (`/api/v1/*`) or WebSock
 
 The task service owns queue persistence, scheduling, and host admission control. Its runtime interface lets the session manager validate ownership in the enqueue transaction, and the final claim runs under the same lock as manual sends. A turn completion trigger records the task outcome in the event transaction. Keep the lock and transaction boundaries intact when changing either feature.
 
-Session files that share core lifecycle/turn state remain in `modules/session`. Independent stateful subsystems own their own packages and locks under `modules/session/`: `terminal/`, `browser/`, `editor/`, `editorproxy/`, `task/`, `harnessconfig/` (builds harness configuration and embeds the system prompt), and `workspace/` (parses file listings and validates paths). Title and pull request generation use interfaces implemented by `modules/llm/drafts`, adapted and wired in `app`.
+Session files that share core lifecycle/turn state remain in `modules/session`. Independent stateful subsystems own their own packages and locks under `modules/session/`: `attachments/`, `terminal/`, `browser/`, `editor/`, `editorproxy/`, `task/` (with its own `httpapi/`), `harnessconfig/` (builds harness configuration and embeds the system prompt), and `workspace/` (parses file listings and validates paths). Title and pull request generation use interfaces implemented by `modules/llm/drafts`, adapted and wired in `app`.
 
 The `harness` feature selects which installed version of OpenCode, Codex, Claude Code, or Antigravity a session starts. It owns `catalog.json`, automatic update scheduling, and fallback from broken versions. Sessions, the OpenVSCode editor, and CLI logins acquire a version and hold it until exit so updates never delete binaries in use. [Harness versions](../infra/README.md#harness-versions)
 
