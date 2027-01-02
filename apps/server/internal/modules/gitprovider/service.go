@@ -54,8 +54,7 @@ type Service struct {
 type gitProviderTokenRecord struct {
 	ID           string `gorm:"column:id;primaryKey"`
 	Name         string
-	AccountID    string `gorm:"column:account_id"`
-	LegacySeal   bool
+	AccountID    string  `gorm:"column:account_id"`
 	OwnerID      string  `gorm:"column:owner_id"`
 	Provider     string  `gorm:"column:provider"`
 	Host         string  `gorm:"column:host"`
@@ -80,9 +79,6 @@ func New(db *gorm.DB, secret []byte, registry *Registry) (*Service, error) {
 	}
 	if registry == nil {
 		registry = NewRegistry()
-	}
-	if err := db.Transaction(func(tx *gorm.DB) error { return reseal(tx, aead, aead, true) }); err != nil {
-		return nil, err
 	}
 	return &Service{db: db, aead: aead, registry: registry, now: time.Now}, nil
 }
