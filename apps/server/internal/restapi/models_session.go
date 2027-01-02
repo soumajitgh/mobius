@@ -87,7 +87,7 @@ type SessionLifecycleCounts struct {
 type SessionList struct {
 	Counts     *SessionLifecycleCounts `json:"counts,omitempty" doc:"Per-lifecycle session counts matching project_id and query before applying filter."`
 	NextCursor *string                 `json:"next_cursor" doc:"Cursor for the next page; null on the last page."`
-	Sessions   []Session               `json:"sessions"`
+	Sessions   []Session               `json:"items"`
 	Total      *int                    `json:"total,omitempty" minimum:"0" doc:"Total number of sessions matching the current query and filter."`
 }
 

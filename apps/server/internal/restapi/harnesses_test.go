@@ -20,14 +20,17 @@ type stubHarnessManager struct {
 }
 
 func (s *stubHarnessManager) Statuses() map[string]harness.Status { return s.statuses }
-func (s *stubHarnessManager) Update(kind string) error {
+func (s *stubHarnessManager) UpdateInfo(kind, id string) (harness.UpdateInfo, bool) {
+	return harness.UpdateInfo{ID: id, Status: "running"}, id == "test"
+}
+func (s *stubHarnessManager) StartUpdate(kind string) (harness.UpdateInfo, error) {
 	st, ok := s.statuses[kind]
 	if !ok {
-		return harness.ErrUnknown
+		return harness.UpdateInfo{}, harness.ErrUnknown
 	}
 	st.Updating = true
 	s.statuses[kind] = st
-	return nil
+	return harness.UpdateInfo{ID: "test", Status: "running"}, nil
 }
 func (s *stubHarnessManager) UsePrevious(_ context.Context, kind string) error {
 	st, ok := s.statuses[kind]
@@ -94,12 +97,15 @@ func TestHarnessRoutes(t *testing.T) {
 		t.Fatal("expected auto_update=false")
 	}
 
-	updRec := doAuthedJSON(t, r, http.MethodPost, "/api/v1/harnesses/codex/update", "", nil)
+	updRec := doAuthedJSON(t, r, http.MethodPost, "/api/v1/harnesses/codex/updates", "", nil)
 	if updRec.Code != http.StatusAccepted {
 		t.Fatalf("POST harness update got %d: %s", updRec.Code, updRec.Body.String())
 	}
 
-	revRec := doAuthedJSON(t, r, http.MethodPost, "/api/v1/harnesses/codex/revert", "", nil)
+	if poll := doAuthedJSON(t, r, http.MethodGet, updRec.Header().Get("Location"), "", nil); poll.Code != 200 {
+		t.Fatal(poll.Body)
+	}
+	revRec := doAuthedJSON(t, r, http.MethodPost, "/api/v1/harnesses/codex/rollback", "", nil)
 	if revRec.Code != http.StatusOK {
 		t.Fatalf("POST harness revert got %d: %s", revRec.Code, revRec.Body.String())
 	}

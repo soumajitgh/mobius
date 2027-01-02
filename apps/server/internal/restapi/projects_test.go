@@ -42,7 +42,7 @@ func TestProjectsLifecycle(t *testing.T) {
 	f := newProjectFixture(t)
 	const route = "/api/v1/projects"
 
-	empty := decodeBody[restapi.ProjectList](t, f.expect(f.do("GET", route, f.token, ""), 200, `"projects":[]`))
+	empty := decodeBody[restapi.ProjectList](t, f.expect(f.do("GET", route, f.token, ""), 200, `"items":[]`))
 	if len(empty.Projects) != 0 {
 		t.Fatalf("new server lists projects: %+v", empty)
 	}
@@ -94,11 +94,11 @@ func TestProjectSandboxImage(t *testing.T) {
 	f := newProjectFixture(t)
 	const route = "/api/v1/projects"
 
-	list := decodeBody[restapi.SandboxImageList](t, f.expect(f.do("GET", "/api/v1/sandbox-images", f.token, ""), 200, ""))
+	list := decodeBody[restapi.SandboxImageList](t, f.expect(f.do("GET", "/api/v1/sandboxes/images", f.token, ""), 200, ""))
 	if len(list.Images) != 2 || list.Images[1] != (restapi.SandboxImage{Name: "ruby", Reference: "mobius-ruby:3.3", Available: true}) || list.Images[0].Available {
 		t.Fatalf("sandbox images = %+v", list)
 	}
-	f.expect(f.do("GET", "/api/v1/sandbox-images", "", ""), 401, "")
+	f.expect(f.do("GET", "/api/v1/sandboxes/images", "", ""), 401, "")
 
 	base := decodeBody[restapi.Project](t, f.expect(f.do("POST", route, f.token, `{"name":"Base"}`), 201, `"sandbox_image":""`))
 	ruby := decodeBody[restapi.Project](t, f.expect(f.do("POST", route, f.token, `{"name":"Ruby","sandbox_image":" ruby "}`), 201, `"sandbox_image":"ruby"`))
@@ -258,7 +258,7 @@ func TestProjectSessionsQuery(t *testing.T) {
 	}
 	route := "/api/v1/sessions?project_id=" + p.ID
 
-	empty := decodeBody[restapi.SessionList](t, f.expect(f.do("GET", route, f.token, ""), 200, `"sessions":[]`))
+	empty := decodeBody[restapi.SessionList](t, f.expect(f.do("GET", route, f.token, ""), 200, `"items":[]`))
 	if empty.NextCursor != nil {
 		t.Fatalf("empty list = %+v", empty)
 	}

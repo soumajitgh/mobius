@@ -95,7 +95,7 @@ func failGit(logger *zap.SugaredLogger, kind string, err error) error {
 		return problem(http.StatusNotFound, "not_found")
 	case errors.Is(err, gitprovider.ErrRejected), errors.Is(err, gitprovider.ErrInvalidToken),
 		errors.Is(err, gitprovider.ErrTokenType), errors.Is(err, gitprovider.ErrMissingScopes):
-		return problem(http.StatusConflict, "git_token_rejected")
+		return problem(http.StatusConflict, "git_connection_rejected")
 	case errors.Is(err, gitprovider.ErrUnavailable), errors.Is(err, context.DeadlineExceeded):
 		return problem(http.StatusBadGateway, "git_provider_unavailable")
 	case errors.Is(err, context.Canceled):

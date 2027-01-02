@@ -54,6 +54,7 @@ type DefaultProfileResolver interface {
 }
 
 type ProfileStore interface {
+	PatchProfile(context.Context, uuid.UUID, string, ProfilePatch) error
 	SetModelStar(context.Context, uuid.UUID, string, bool) error
 	ProfileResolver
 	DefaultProfileResolver
@@ -64,4 +65,13 @@ type ProfileStore interface {
 	ListProfiles(ctx context.Context, ownerID uuid.UUID) ([]Profile, error)
 	GetProfile(ctx context.Context, ownerID uuid.UUID, id string) (Profile, error)
 	DeleteProfile(ctx context.Context, ownerID uuid.UUID, id string) error
+}
+
+type ProfilePatch struct {
+	Name, Thinking *string
+	Starred        *bool
+}
+
+func (s *Service) PatchProfile(ctx context.Context, owner uuid.UUID, id string, p ProfilePatch) error {
+	return s.store.PatchProfile(ctx, owner, id, p)
 }

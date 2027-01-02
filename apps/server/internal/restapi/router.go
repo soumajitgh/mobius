@@ -203,6 +203,7 @@ func newRouter(ctx context.Context, s Services) (chi.Router, *Spec) {
 		GitRoutes(slowReads, gitAPI, s.Logger)
 		ProviderRoutes(fastReads, fastWrites, slowWrites, ProviderDependencies{Git: gitConns, LLM: s.LLM, Identity: s.Identity, AuthSessions: authSessions, Logger: s.Logger})
 		HarnessRoutes(fastReads, fastWrites, s.Harnesses, prefsDeps.Harness, s.Logger)
+		SandboxRoutes(fastReads, s.SandboxImages, s.Logger)
 		ProjectRoutes(fastReads, fastWrites, slowWrites, s.Projects, s.Sessions, s.SandboxImages, s.Git, s.Logger)
 		SessionRoutes(fastReads, fastWrites, slowReads, slowWrites, sessionDeps)
 		if s.Sessions != nil {

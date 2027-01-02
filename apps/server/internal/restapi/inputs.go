@@ -46,7 +46,7 @@ type AuthSessionPath struct {
 }
 
 type HarnessPath struct {
-	Kind SessionHarness `path:"kind" doc:"Harness identifier."`
+	Kind SessionHarness `path:"harnessId" doc:"Harness identifier."`
 }
 
 type LLMProfilePath struct {

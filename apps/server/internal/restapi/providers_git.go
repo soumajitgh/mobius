@@ -258,7 +258,7 @@ func (h *providerHandlers) saveGit(ctx context.Context, provider, id string, in 
 		id = c.ID
 	case makeDefault != nil:
 		if !*makeDefault || name != nil || token != nil {
-			return nil, invalid(fieldErrors{"default": "invalid"})
+			return nil, invalid(fieldErrors{"is_default": "invalid"})
 		}
 		if _, err := h.getConnection(ctx, &ProviderConnectionPath{Provider: provider, ConnectionID: id}); err != nil {
 			return nil, err

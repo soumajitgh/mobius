@@ -1,6 +1,7 @@
 package restapi_test
 
 import (
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -28,4 +29,61 @@ func TestSessionPageLongLabels(t *testing.T) {
 		t.Fatal("partial write")
 	}
 	f.expect(f.do("GET", "/api/v1/sessions?limti=1", f.token, ""), 400, "limti")
+}
+
+func TestProfileLifecycle(t *testing.T) {
+	f := newSessionsFixture(t)
+	get := func(path string) string {
+		w := f.do("GET", "/api/v1/"+path, "")
+		if w.Code != 200 {
+			t.Fatalf("%s %d %s", path, w.Code, w.Body)
+		}
+		return w.Body.String()
+	}
+	catalog := decodeBody[restapi.ModelList](t, get("models"))
+	if len(catalog.Items) == 0 {
+		t.Fatal("no models")
+	}
+	model := catalog.Items[0]
+	get("models/" + model.ID)
+	get("providers/" + model.ProviderID + "/connections/" + model.ConnectionID + "/models")
+	body := `{"name":"Test","model":"` + model.Model + `","connection_id":"` + model.ConnectionID + `"}`
+	w := f.do("POST", "/api/v1/profiles", body)
+	if w.Code != 201 {
+		t.Fatal(w.Body)
+	}
+	path := w.Header().Get("Location")
+	if w = f.do("PATCH", path, `{"name":"Work","starred":true}`); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	p := decodeBody[restapi.LLMProfile](t, f.do("GET", path, "").Body.String())
+	if p.Name != "Work" || !p.Starred {
+		t.Fatal(p)
+	}
+	if w = f.do("DELETE", path, ""); w.Code != 204 {
+		t.Fatal(w.Body)
+	}
+	if w = f.do("GET", path, ""); w.Code != 404 {
+		t.Fatal(w.Body)
+	}
+}
+
+func TestSessionIdempotency(t *testing.T) {
+	f := newSessionsFixture(t)
+	post := func(body string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest("POST", "/api/v1/sessions", strings.NewReader(body))
+		request.Header.Set("Authorization", "Bearer "+f.token)
+		request.Header.Set("Idempotency-Key", "test-session-key")
+		w := httptest.NewRecorder()
+		f.handler.ServeHTTP(w, request)
+		return w
+	}
+	payload := `{"project_id":"` + f.project.ID + `"`
+	a, b := post(payload+"}"), post(payload+"}")
+	if a.Code != 201 || a.Header().Get("Location") == "" || a.Body.String() != b.Body.String() {
+		t.Fatalf("replay mismatch %s %s", a.Body, b.Body)
+	}
+	if w := post(payload + `,"harness":"codex"}`); w.Code != 409 || !strings.Contains(w.Body.String(), "idempotency_conflict") {
+		t.Fatal(w.Body)
+	}
 }

@@ -40,7 +40,9 @@ var apiTags = []*huma.Tag{
 		Description: "The signed-in account's profile, preferences and onboarding progress.",
 	},
 	{
-		Name:        "LLM Profiles",
+		Name: "Models", Description: "Models available from connected accounts."},
+	{Name: "Sandboxes", Description: "Sandbox runtime images."},
+	{Name: "Profiles",
 		Description: "Configured LLM model profiles available for starting or switching coding sessions.",
 	},
 	{

@@ -584,9 +584,9 @@ func TestLLMProfilesAndSessionLifecycle(t *testing.T) {
 	f := newSessionsFixture(t)
 
 	// 1. List usable LLM profiles.
-	rec := f.do("GET", "/api/v1/llm-profiles", "")
+	rec := f.do("GET", "/api/v1/profiles", "")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/llm-profiles status=%d body=%s", rec.Code, rec.Body.String())
+		t.Fatalf("GET /api/v1/profiles status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var profList restapi.LLMProfileList
 	if err := decodeData(rec.Body.Bytes(), &profList); err != nil {
@@ -913,7 +913,7 @@ func TestSessionHarness(t *testing.T) {
 
 	// Profiles list the harnesses that can run them.
 	var profiles restapi.LLMProfileList
-	if err := decodeData(f.do("GET", "/api/v1/llm-profiles", "").Body.Bytes(), &profiles); err != nil {
+	if err := decodeData(f.do("GET", "/api/v1/profiles", "").Body.Bytes(), &profiles); err != nil {
 		t.Fatal(err)
 	}
 	want := map[string][]restapi.SessionHarness{
@@ -1010,7 +1010,7 @@ func TestAccountPreferences(t *testing.T) {
 		t.Fatalf("saved preferences = %+v", prefs)
 	}
 	var profiles restapi.LLMProfileList
-	_ = decodeData(f.do("GET", "/api/v1/llm-profiles", "").Body.Bytes(), &profiles)
+	_ = decodeData(f.do("GET", "/api/v1/profiles", "").Body.Bytes(), &profiles)
 	for _, p := range profiles.Profiles {
 		if p.IsDefault != (p.Id == "prof-mini") {
 			t.Fatalf("%s is_default = %v after setting prof-mini", p.Id, p.IsDefault)
@@ -1027,7 +1027,7 @@ func TestAccountPreferences(t *testing.T) {
 
 func TestModelStarAndMissingSelection(t *testing.T) {
 	f := newSessionsFixture(t)
-	if rec := f.do("PATCH", "/api/v1/llm-profiles/prof-mini", `{}`); rec.Code != http.StatusBadRequest {
+	if rec := f.do("PATCH", "/api/v1/profiles/prof-mini", `{}`); rec.Code != http.StatusBadRequest {
 		t.Fatal(rec.Code)
 	}
 	for _, starred := range []bool{true, false} {
@@ -1035,7 +1035,7 @@ func TestModelStarAndMissingSelection(t *testing.T) {
 		if starred {
 			body = `{"starred":true}`
 		}
-		rec := f.do("PATCH", "/api/v1/llm-profiles/prof-mini", body)
+		rec := f.do("PATCH", "/api/v1/profiles/prof-mini", body)
 		if rec.Code != http.StatusOK {
 			t.Fatal(rec.Code, rec.Body.String())
 		}
@@ -1044,7 +1044,7 @@ func TestModelStarAndMissingSelection(t *testing.T) {
 			t.Fatalf("updated profile = %+v, err = %v", updated, err)
 		}
 		var list restapi.LLMProfileList
-		if err := decodeData(f.do("GET", "/api/v1/llm-profiles", "").Body.Bytes(), &list); err != nil {
+		if err := decodeData(f.do("GET", "/api/v1/profiles", "").Body.Bytes(), &list); err != nil {
 			t.Fatal(err)
 		}
 		if !slices.ContainsFunc(list.Profiles, func(p restapi.LLMProfile) bool { return p.Id == "prof-mini" && p.Starred == starred }) {

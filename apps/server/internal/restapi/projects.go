@@ -39,7 +39,7 @@ type projectSessionBulkDeleter interface {
 
 const (
 	projectsPath      = "/api/v1/projects"
-	sandboxImagesPath = "/api/v1/sandbox-images"
+	sandboxImagesPath = "/api/v1/sandboxes/images"
 )
 
 // Field limits, as documented in the tags of CreateProjectInput and
@@ -56,7 +56,7 @@ const (
 // projectOrder sorts project lists. Its name goes into their cursors.
 var projectOrder = pageOrder{name: "p"}
 
-// ProjectRoutes mounts the authenticated projects and sandbox-images REST API
+// ProjectRoutes mounts the authenticated projects REST API
 // onto the caller's pre-authenticated read, write and slow-write router groups.
 func ProjectRoutes(
 	reads, writes, slowWrites Group,
@@ -115,14 +115,6 @@ func ProjectRoutes(
 		Returns: "Deleted.",
 		Errors:  []int{http.StatusNotFound},
 	}, h.delete)
-	register(reads, operation{
-		ID: "listSandboxImages", Method: http.MethodGet, Path: sandboxImagesPath, Tag: "Projects",
-		Summary: "List sandbox images",
-		Description: "Lists the sandbox images the server administrator configured in MOBIUS_SERVER_SANDBOX_IMAGES, " +
-			"which a project can choose instead of the Mobius base image. The list is empty when none are " +
-			"configured.",
-		Returns: "Configured sandbox images.",
-	}, h.sandboxImages)
 }
 
 type projectHandlers struct {

@@ -23,9 +23,7 @@ type SessionConversation interface {
 	Transcript(ctx context.Context, id string) (session.Transcript, error)
 	Subscribe(ctx context.Context, id string, after int64) (<-chan session.Event, error)
 	Send(ctx context.Context, id, text string) error
-	Cancel(ctx context.Context, id string) error
-	SetProfile(ctx context.Context, id, profileID string) error
-	SetApproval(ctx context.Context, id string, approval session.Approval) error
+
 	ReplyPermission(ctx context.Context, id, item, option string) error
 }
 
@@ -60,14 +58,6 @@ type sessionBrowser interface {
 
 type sessionStarter interface {
 	Start(ctx context.Context, id string) error
-}
-
-type sessionRenamer interface {
-	Rename(ctx context.Context, id, title string) error
-}
-
-type sessionStarrer interface {
-	SetStarred(ctx context.Context, id string, starred bool) error
 }
 
 type sessionChangesReader interface {
@@ -123,12 +113,11 @@ type SessionDependencies struct {
 
 type sessionHandlers struct {
 	SessionDependencies
-	activity    sessionActivity
-	turns       turnTracker
-	browser     sessionBrowser
-	starter     sessionStarter
-	renamer     sessionRenamer
-	starrer     sessionStarrer
+	activity sessionActivity
+	turns    turnTracker
+	browser  sessionBrowser
+	starter  sessionStarter
+
 	changesRead sessionChangesReader
 	msgSender   sessionMessageSender
 	cmdsRead    sessionCommandsReader
@@ -148,8 +137,7 @@ func newSessionHandlers(deps SessionDependencies) sessionHandlers {
 		h.turns, _ = deps.Sessions.(turnTracker)
 		h.browser, _ = deps.Sessions.(sessionBrowser)
 		h.starter, _ = deps.Sessions.(sessionStarter)
-		h.renamer, _ = deps.Sessions.(sessionRenamer)
-		h.starrer, _ = deps.Sessions.(sessionStarrer)
+
 		h.changesRead, _ = deps.Sessions.(sessionChangesReader)
 		h.filesRead, _ = deps.Sessions.(sessionFilesReader)
 		h.attachments, _ = deps.Sessions.(sessionAttachmentStore)

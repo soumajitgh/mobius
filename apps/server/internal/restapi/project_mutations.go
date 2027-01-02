@@ -203,20 +203,6 @@ func (h projectHandlers) checkSandboxImage(fields fieldErrors, name *string) {
 	}
 }
 
-func (h projectHandlers) sandboxImages(ctx context.Context, _ *noInput) (*response[SandboxImageList], error) {
-	out := SandboxImageList{Images: []SandboxImage{}}
-	if h.images != nil {
-		statuses, err := h.images.ImageStatuses(ctx)
-		if err != nil {
-			return nil, h.fail("list sandbox images", err)
-		}
-		for _, s := range statuses {
-			out.Images = append(out.Images, SandboxImage{Name: s.Name, Reference: s.Reference, Available: s.Available})
-		}
-	}
-	return respond(out), nil
-}
-
 func cloneableRemote(raw string) bool {
 	u, err := url.Parse(raw)
 	return err == nil && u.Scheme == "https" && u.Host != "" && strings.Trim(u.Path, "/") != "" &&

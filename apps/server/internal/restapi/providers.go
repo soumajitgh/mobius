@@ -76,7 +76,7 @@ func ProviderRoutes(reads, writes, slowWrites Group, deps ProviderDependencies) 
 	register(slowWrites, operation{
 		ID: "updateProviderConnection", Method: http.MethodPatch, Path: providerConnectionPath, Tag: "Providers",
 		Summary:     "Update a connection",
-		Description: "Rename a Git connection, rotate its token for the same account and host, set default to true alone, or replace an LLM key with an optional name.",
+		Description: "Rename a Git connection, rotate its token for the same account and host, set is_default to true alone, or replace an LLM key with an optional name.",
 		Returns:     "Updated connection.",
 		Errors:      []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusBadGateway},
 	}, h.update)
@@ -123,7 +123,7 @@ func (h *providerHandlers) update(ctx context.Context, in *updateProviderRequest
 		return h.saveGit(ctx, in.Provider, in.ConnectionID, CreateProviderConnectionInput{Token: in.Body.Token, Name: in.Body.Name, APIKey: in.Body.APIKey}, in.Body.Default)
 	}
 	if in.Body.Default != nil {
-		return nil, invalid(fieldErrors{"default": "invalid"})
+		return nil, invalid(fieldErrors{"is_default": "invalid"})
 	}
 	if !llm.ValidID(in.ConnectionID) {
 		return nil, problem(http.StatusNotFound, "not_found")

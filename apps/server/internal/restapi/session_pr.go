@@ -195,7 +195,7 @@ func (h sessionHandlers) pushBranch(ctx context.Context, in *pushSessionBranchRe
 
 type getSessionMetricsRequest struct {
 	SessionPath
-	After int64 `query:"after" minimum:"0" doc:"Inclusive lower timestamp bound in Unix milliseconds."`
+	MetricsWindow
 }
 
 func (h sessionHandlers) metrics(ctx context.Context, in *getSessionMetricsRequest) (*response[SessionMetrics], error) {
@@ -208,7 +208,12 @@ func (h sessionHandlers) metrics(ctx context.Context, in *getSessionMetricsReque
 	}
 	h.Monitor.Touch()
 	live := monitoring.Ranges[0]
-	data := h.Monitor.Session(s.ID, sessionMetricsSpan, in.After)
+	from, to, err := in.bounds()
+	if err != nil {
+		return nil, err
+	}
+	data := h.Monitor.Session(s.ID, sessionMetricsSpan, from)
+	data.Table = trimSeries(data.Table, from, to)
 	col := func(key string) MonitoringSeriesColumn {
 		if vals, ok := data.Table.Avg[key]; ok {
 			return toSeriesColumn(vals)

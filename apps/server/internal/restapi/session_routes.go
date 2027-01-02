@@ -59,7 +59,7 @@ func SessionRoutes(reads, writes, slowReads, slowWrites Group, deps SessionDepen
 		ID: "getSessionMetrics", Method: http.MethodGet, Path: sessionsPath + "/{sessionId}/metrics", Tag: "Sessions",
 		Summary: "Get session sandbox metrics",
 		Description: "Returns recent CPU and memory usage for the session's sandbox container as aligned time-series " +
-			"columns. Pass after (Unix ms) to fetch points incrementally.",
+			"columns. Pass from and to as RFC 3339 time boundaries.",
 		Returns: "Session sandbox metrics.",
 		Errors:  []int{http.StatusBadRequest, http.StatusNotFound},
 	}, h.metrics)

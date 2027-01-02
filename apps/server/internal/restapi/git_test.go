@@ -33,7 +33,7 @@ func TestGitConnectionRoutes(t *testing.T) {
 	f.expect(f.do("GET", "/api/v1/providers?category=git&connected=true", f.token, ""), 200, `"multiple_connections":true`)
 	f.expect(f.do("POST", projects, f.token, "{"+remote+"}"), 409, "git_connection_required")
 	f.expect(f.do("POST", projects, f.token, `{"repository_url":"https://other.com/org/test","git_connection_id":"`+work+`"}`), 400, "git_connection_id")
-	f.expect(f.do("PATCH", w, f.token, `{"default":true}`), 200, `"default":true`)
+	f.expect(f.do("PATCH", w, f.token, `{"is_default":true}`), 200, `"is_default":true`)
 	p := decodeBody[restapi.Project](t, f.expect(f.do("POST", projects, f.token, "{"+remote+"}"), 201, work))
 	path := projects + "/" + p.Id
 	f.expect(f.do("DELETE", w, f.token, ""), 409, "provider_connection_in_use")

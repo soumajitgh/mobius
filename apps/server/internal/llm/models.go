@@ -3,6 +3,9 @@ package llm
 import (
 	"context"
 	"slices"
+	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/google/uuid"
 )
@@ -48,4 +51,48 @@ func (s *Service) listModels(ctx context.Context, c Connection) ([]string, error
 		return s.validator.ValidateAPIKey(ctx, c.Metadata.Provider, c.APIKey)
 	}
 	return nil, nil
+}
+
+// ModelChoice identifies a model on a connection independently of saved presets.
+type ModelChoice struct{ ID, Provider, Connection, Model string }
+
+func (s *Service) ModelCatalog(ctx context.Context, owner uuid.UUID, provider, connection string) ([]ModelChoice, error) {
+	connections, err := s.ListConnections(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	if connection != "" {
+		index := slices.IndexFunc(connections, func(c ConnectionMetadata) bool { return c.ID == connection && c.Provider == provider })
+		if index < 0 {
+			return nil, ErrNotFound
+		}
+		connections = connections[index : index+1]
+	}
+	results := make([][]ModelChoice, len(connections))
+	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var group errgroup.Group
+	group.SetLimit(4)
+	for i, c := range connections {
+		if !c.RunsSessions() {
+			continue
+		}
+		group.Go(func() error {
+			_, models, err := s.ConnectionModels(probe, owner, c.ID)
+			if err != nil && len(models) == 0 && connection != "" {
+				return err
+			}
+			for _, model := range models {
+				if isNonChatModel(model) {
+					continue
+				}
+				results[i] = append(results[i], ModelChoice{ID: modelProfileID(c.ID, model), Provider: c.Provider, Connection: c.ID, Model: model})
+			}
+			return nil
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return nil, err
+	}
+	return slices.Concat(results...), nil
 }

@@ -39,6 +39,17 @@ func TestTaskQueue(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	page, next, err := m.TaskPage(ctx, owner, s.ID, "queued", 0, 2)
+	if err != nil || len(page) != 2 || next == 0 || page[0].Prompt != "request-3" {
+		t.Fatalf("page %v %v", page, err)
+	}
+	tail, end, err := m.TaskPage(ctx, owner, s.ID, "queued", next, 2)
+	if err != nil || end != 0 || len(tail) != 1 || tail[0].Prompt != "request-1" {
+		t.Fatalf("tail %v %v", tail, err)
+	}
+	if _, err := m.GetTask(ctx, uuid.New(), page[0].ID); !errors.Is(err, session.ErrNotFound) {
+		t.Fatal("task visible to another account")
+	}
 	board := func() session.TaskBoard {
 		b, err := m.TaskBoard(ctx, owner)
 		if err != nil {

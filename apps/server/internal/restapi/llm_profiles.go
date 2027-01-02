@@ -3,7 +3,9 @@ package restapi
 import (
 	"context"
 	"errors"
-	"net/http"
+	"slices"
+
+	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/llm"
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
@@ -11,31 +13,21 @@ import (
 	"go.uber.org/zap"
 )
 
-const llmProfilesPath = "/api/v1/llm-profiles"
+const llmProfilesPath = "/api/v1/profiles"
 
-// LLMProfileRoutes mounts the authenticated LLM profiles REST API onto the
-// caller's pre-authenticated slow-read and write router groups.
-func LLMProfileRoutes(slowReads, writes Group, service *llm.Service, logger *zap.SugaredLogger) {
+func LLMProfileRoutes(reads, writes Group, service *llm.Service, logger *zap.SugaredLogger) {
 	if service == nil {
 		return
 	}
 	h := llmProfileHandlers{llm: service, logger: logger}
-	register(slowReads, operation{
-		ID: "listLLMProfiles", Method: http.MethodGet, Path: llmProfilesPath, Tag: "LLM Profiles",
-		Summary: "List session models",
-		Description: "Lists models from the account's active API key providers and saved presets, including the " +
-			"harnesses that can run each choice. Pass the opaque id as profile_id when starting or updating a " +
-			"session. Selecting a discovered model saves its settings automatically. If discovery fails, " +
-			"cached models and saved presets remain available.",
-		Returns: "Usable LLM profiles.",
-	}, h.list)
-	register(writes, operation{
-		ID: "updateLLMProfile", Method: http.MethodPatch, Path: llmProfilesPath + "/{profileId}", Tag: "LLM Profiles",
-		Summary:     "Update LLM profile",
-		Description: "Stars or unstars a model choice for the signed-in account. A missing choice returns 404.",
-		Returns:     "Updated LLM profile.",
-		Errors:      []int{http.StatusBadRequest, http.StatusNotFound},
-	}, h.update)
+	register(reads, operation{ID: "listLLMProfiles", Method: "GET", Path: llmProfilesPath, Tag: "Profiles", Summary: "List saved profiles", Returns: "Saved model configurations."}, h.list)
+	register(reads, operation{ID: "getLLMProfile", Method: "GET", Path: llmProfilesPath + "/{profileId}", Tag: "Profiles", Summary: "Get a saved profile", Returns: "Profile.", Errors: []int{404}}, h.get)
+	register(writes, operation{ID: "createLLMProfile", Method: "POST", Path: llmProfilesPath, Tag: "Profiles", Summary: "Save a model configuration", Description: "Use connection_id and model from the model catalog. Use the new profile ID for sessions.", Status: 201, Returns: "Created profile.", Errors: []int{400, 404}}, h.create)
+	register(writes, operation{ID: "updateLLMProfile", Method: "PATCH", Path: llmProfilesPath + "/{profileId}", Tag: "Profiles", Summary: "Edit a profile label, star or thinking level", Returns: "Updated profile.", Errors: []int{400, 404}}, h.update)
+	register(writes, operation{ID: "deleteLLMProfile", Method: "DELETE", Path: llmProfilesPath + "/{profileId}", Tag: "Profiles", Summary: "Delete a profile and detach it from sessions", Status: 204, Returns: "Profile removed.", Errors: []int{404}}, h.remove)
+	register(reads, operation{ID: "listModels", Method: "GET", Path: "/api/v1/models", Tag: "Models", Summary: "List models across active connections", Returns: "Available models."}, h.models)
+	register(reads, operation{ID: "getModel", Method: "GET", Path: "/api/v1/models/{modelId}", Tag: "Models", Summary: "Get a model by catalog ID", Returns: "Model.", Errors: []int{404}}, h.model)
+	register(reads, operation{ID: "listConnectionModels", Method: "GET", Path: providerConnectionPath + "/models", Tag: "Providers", Summary: "List models on an LLM connection", Returns: "Connection models.", Errors: []int{404, 502}}, h.connectionModels)
 }
 
 type llmProfileHandlers struct {
@@ -43,20 +35,90 @@ type llmProfileHandlers struct {
 	logger *zap.SugaredLogger
 }
 
+func (h llmProfileHandlers) fail(err error) error {
+	switch {
+	case errors.Is(err, llm.ErrNotFound):
+		return problem(404, "not_found")
+	case errors.Is(err, llm.ErrInvalidProfile):
+		return invalid(fieldErrors{"body": "invalid"})
+	default:
+		if h.logger != nil {
+			h.logger.Errorw("profile operation", "error", err)
+		}
+		return problem(500, "internal_error")
+	}
+}
 func (h llmProfileHandlers) list(ctx context.Context, _ *noInput) (*response[LLMProfileList], error) {
 	owner := middleware.PrincipalFrom(ctx).User.ID
-	profiles, err := session.UsableProfiles(ctx, h.llm, owner)
+	profiles, err := h.llm.ListProfiles(ctx, owner)
 	if err != nil {
-		if h.logger != nil {
-			h.logger.Errorw("list llm profiles", "error", err)
-		}
-		return nil, problem(http.StatusInternalServerError, "internal_error")
+		return nil, h.fail(err)
+	}
+	connections, err := h.llm.ListConnections(ctx, owner)
+	if err != nil {
+		return nil, h.fail(err)
+	}
+	byID := make(map[string]llm.ConnectionMetadata)
+	for _, c := range connections {
+		byID[c.ID] = c
+	}
+	def, err := h.llm.DefaultProfile(ctx, owner)
+	if err != nil {
+		return nil, h.fail(err)
 	}
 	out := make([]LLMProfile, 0, len(profiles))
 	for _, p := range profiles {
-		out = append(out, llmProfileView(p))
+		c := byID[p.ConnectionID]
+		item := llmProfileView(session.UsableProfile{ID: p.ID, Name: p.Name, Model: p.Model, Provider: c.Provider, ConnectionID: p.ConnectionID, ConnectionName: c.Name, Thinking: p.Thinking, Starred: p.Starred, IsDefault: p.ID == def, Harnesses: session.ProfileHarnesses(c, p)})
+		out = append(out, item)
 	}
 	return respond(LLMProfileList{Profiles: out}), nil
+}
+func (h llmProfileHandlers) get(ctx context.Context, in *LLMProfilePath) (*response[LLMProfile], error) {
+	list, err := h.list(ctx, &noInput{})
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range list.Body.Data.Profiles {
+		if item.Id == in.ProfileID {
+			return respond(item), nil
+		}
+	}
+	return nil, problem(404, "not_found")
+}
+func (h llmProfileHandlers) create(ctx context.Context, in *bodyInput[CreateProfileInput]) (*created[LLMProfile], error) {
+	owner := middleware.PrincipalFrom(ctx).User.ID
+	v := in.Body
+	p := llm.Profile{ID: nanoid.New(), ConnectionID: v.ConnectionID, Model: v.Model, Name: trimmed(v.Name), Thinking: trimmed(v.Thinking)}
+	if v.Name == nil {
+		p.Name = p.Model
+	}
+	if !p.Valid() {
+		return nil, invalid(fieldErrors{"body": "invalid"})
+	}
+	connections, err := h.llm.ListConnections(ctx, owner)
+	if err != nil {
+		return nil, h.fail(err)
+	}
+	i := slices.IndexFunc(connections, func(c llm.ConnectionMetadata) bool { return c.ID == p.ConnectionID })
+	if i < 0 {
+		return nil, problem(404, "not_found")
+	}
+	c := connections[i]
+	if !c.RunsSessions() || len(session.ProfileHarnesses(c, p)) == 0 {
+		return nil, invalid(fieldErrors{"model": "invalid"})
+	}
+	if p.Thinking != "" && !slices.Contains(llm.ThinkingLevels(c.Provider, p.Model), p.Thinking) {
+		return nil, invalid(fieldErrors{"thinking": "invalid"})
+	}
+	if err := h.llm.SaveProfile(ctx, owner, p); err != nil {
+		return nil, h.fail(err)
+	}
+	result, err := h.get(ctx, &LLMProfilePath{ProfileID: p.ID})
+	if err != nil {
+		return nil, err
+	}
+	return newResource(llmProfilesPath+"/"+p.ID, result.Body.Data), nil
 }
 
 type updateLLMProfileRequest struct {
@@ -65,56 +127,28 @@ type updateLLMProfileRequest struct {
 }
 
 func (h llmProfileHandlers) update(ctx context.Context, in *updateLLMProfileRequest) (*response[LLMProfile], error) {
-	profileID := in.ProfileID
-	if !llm.ValidID(profileID) {
-		return nil, problem(http.StatusNotFound, "not_found")
+	v := in.Body
+	if v.Name == nil && v.Thinking == nil && v.Starred == nil {
+		return nil, invalid(fieldErrors{"body": "required"})
 	}
-	input := in.Body
-	if input.Starred == nil {
-		return nil, invalid(fieldErrors{"starred": "required"})
+	if !llm.ValidID(in.ProfileID) {
+		return nil, problem(404, "not_found")
 	}
-	owner := middleware.PrincipalFrom(ctx).User.ID
-	err := h.llm.SetModelStar(ctx, owner, profileID, *input.Starred)
-	switch {
-	case err == nil:
-	case errors.Is(err, llm.ErrInvalidProfile):
-		return nil, invalid(fieldErrors{"profileId": "invalid"})
-	case errors.Is(err, llm.ErrNotFound):
-		return nil, problem(http.StatusNotFound, "not_found")
-	default:
-		if h.logger != nil {
-			h.logger.Errorw("update llm profile star", "error", err)
-		}
-		return nil, problem(http.StatusInternalServerError, "internal_error")
-	}
-
-	resolved, err := h.llm.ResolveProfile(ctx, owner, profileID)
+	err := h.llm.PatchProfile(ctx, middleware.PrincipalFrom(ctx).User.ID, in.ProfileID, llm.ProfilePatch{Name: trimmedPtr(v.Name), Thinking: trimmedPtr(v.Thinking), Starred: v.Starred})
 	if err != nil {
-		if errors.Is(err, llm.ErrNotFound) {
-			return nil, problem(http.StatusNotFound, "not_found")
-		}
-		if h.logger != nil {
-			h.logger.Errorw("reload llm profile", "error", err)
-		}
-		return nil, problem(http.StatusInternalServerError, "internal_error")
+		return nil, h.fail(err)
 	}
-	defaultID, _ := h.llm.DefaultProfile(ctx, owner)
-	c := resolved.Connection.Metadata
-	p := resolved.Profile
-	return respond(llmProfileView(session.UsableProfile{
-		ID:             p.ID,
-		Name:           p.Name,
-		Model:          p.Model,
-		Provider:       c.Provider,
-		ConnectionID:   p.ConnectionID,
-		ConnectionName: c.Name,
-		Thinking:       p.Thinking,
-		Starred:        p.Starred,
-		IsDefault:      p.ID == defaultID,
-		Harnesses:      session.ProfileHarnesses(c, p),
-	})), nil
+	return h.get(ctx, &in.LLMProfilePath)
 }
-
+func (h llmProfileHandlers) remove(ctx context.Context, in *LLMProfilePath) (*noContent, error) {
+	if !llm.ValidID(in.ProfileID) {
+		return nil, problem(404, "not_found")
+	}
+	if err := h.llm.DeleteProfile(ctx, middleware.PrincipalFrom(ctx).User.ID, in.ProfileID); err != nil {
+		return nil, h.fail(err)
+	}
+	return nil, nil
+}
 func llmProfileView(p session.UsableProfile) LLMProfile {
 	harnesses := make([]SessionHarness, len(p.Harnesses))
 	for i, kind := range p.Harnesses {

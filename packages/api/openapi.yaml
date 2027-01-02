@@ -24,8 +24,12 @@ tags:
     name: Auth
   - description: The signed-in account's profile, preferences and onboarding progress.
     name: Account
+  - description: Models available from connected accounts.
+    name: Models
+  - description: Sandbox runtime images.
+    name: Sandboxes
   - description: Configured LLM model profiles available for starting or switching coding sessions.
-    name: LLM Profiles
+    name: Profiles
   - description: Projects pair a Git repository with the setup instructions its coding sessions follow, plus configured sandbox images. Each project lists its session count and last activity.
     name: Projects
   - description: First-class coding sessions. Each session owns an isolated Git clone on its own branch, a dedicated sandbox container, an authoritative event transcript, a live WebSocket event stream, workspace diffs, and pull request workflows.
@@ -541,14 +545,39 @@ paths:
       summary: List coding harnesses and version statuses
       tags:
         - Harnesses
-  /api/v1/harnesses/{kind}:
+  /api/v1/harnesses/{harnessId}:
+    get:
+      operationId: getHarness
+      parameters:
+        - description: Harness identifier.
+          in: path
+          name: harnessId
+          required: true
+          schema:
+            $ref: '#/components/schemas/SessionHarness'
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeHarnessStatus'
+          description: Harness.
+        "404":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Get harness status
+      tags:
+        - Harnesses
     patch:
       description: Enables or disables automatic updates for a coding harness.
       operationId: updateHarnessSettings
       parameters:
         - description: Harness identifier.
           in: path
-          name: kind
+          name: harnessId
           required: true
           schema:
             $ref: '#/components/schemas/SessionHarness'
@@ -576,14 +605,14 @@ paths:
       summary: Update harness settings
       tags:
         - Harnesses
-  /api/v1/harnesses/{kind}/revert:
+  /api/v1/harnesses/{harnessId}/rollback:
     post:
       description: Switches the harness back to its previously installed version.
       operationId: revertHarnessVersion
       parameters:
         - description: Harness identifier.
           in: path
-          name: kind
+          name: harnessId
           required: true
           schema:
             $ref: '#/components/schemas/SessionHarness'
@@ -605,14 +634,14 @@ paths:
       summary: Revert harness to previous version
       tags:
         - Harnesses
-  /api/v1/harnesses/{kind}/update:
+  /api/v1/harnesses/{harnessId}/updates:
     post:
       description: Starts an asynchronous update for the harness and returns its current status.
       operationId: triggerHarnessUpdate
       parameters:
         - description: Harness identifier.
           in: path
-          name: kind
+          name: harnessId
           required: true
           schema:
             $ref: '#/components/schemas/SessionHarness'
@@ -621,8 +650,13 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/EnvelopeHarnessStatus'
+                $ref: '#/components/schemas/EnvelopeHarnessUpdate'
           description: Harness update started.
+          headers:
+            Location:
+              description: Path of the new resource.
+              schema:
+                type: string
         "404":
           $ref: '#/components/responses/Problem'
         "409":
@@ -634,76 +668,101 @@ paths:
       summary: Start a harness version update
       tags:
         - Harnesses
-  /api/v1/llm-profiles:
+  /api/v1/harnesses/{harnessId}/updates/{updateId}:
     get:
-      description: Lists models from the account's active API key providers and saved presets, including the harnesses that can run each choice. Pass the opaque id as profile_id when starting or updating a session. Selecting a discovered model saves its settings automatically. If discovery fails, cached models and saved presets remain available.
-      operationId: listLLMProfiles
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/EnvelopeLLMProfileList'
-          description: Usable LLM profiles.
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: List session models
-      tags:
-        - LLM Profiles
-  /api/v1/llm-profiles/{profileId}:
-    patch:
-      description: Stars or unstars a model choice for the signed-in account. A missing choice returns 404.
-      operationId: updateLLMProfile
+      description: Retains the last 32 manual updates per harness until restart.
+      operationId: getHarnessUpdate
       parameters:
-        - description: LLM profile or discovered model choice ID.
+        - description: Harness identifier.
           in: path
-          name: profileId
+          name: harnessId
           required: true
           schema:
-            pattern: ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$
+            $ref: '#/components/schemas/SessionHarness'
+        - in: path
+          name: updateId
+          required: true
+          schema:
             type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateLLMProfileInput'
-        required: true
       responses:
         "200":
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/EnvelopeLLMProfile'
-          description: Updated LLM profile.
-        "400":
-          $ref: '#/components/responses/Problem'
+                $ref: '#/components/schemas/EnvelopeHarnessUpdate'
+          description: Update status.
         "404":
           $ref: '#/components/responses/Problem'
         default:
           $ref: '#/components/responses/Problem'
       security:
         - Bearer: []
-      summary: Update LLM profile
+      summary: Get a manual update
       tags:
-        - LLM Profiles
+        - Harnesses
+  /api/v1/models:
+    get:
+      operationId: listModels
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeModelList'
+          description: Available models.
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: List models across active connections
+      tags:
+        - Models
+  /api/v1/models/{modelId}:
+    get:
+      operationId: getModel
+      parameters:
+        - in: path
+          name: modelId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeModel'
+          description: Model.
+        "404":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Get a model by catalog ID
+      tags:
+        - Models
   /api/v1/monitoring/series:
     get:
-      description: Returns aligned time-series columns for the selected window. Pass after (Unix ms) to fetch only new points incrementally, and max_points to downsample large windows for bandwidth- and battery-constrained mobile clients.
+      description: Returns aligned time-series columns for the selected window. Pass from (RFC 3339) to fetch only new points incrementally, and max_points to downsample large windows for bandwidth- and battery-constrained mobile clients.
       operationId: getMonitoringSeries
       parameters:
         - in: query
           name: range
           schema:
             $ref: '#/components/schemas/MonitoringRange'
-        - description: Inclusive lower timestamp bound in Unix milliseconds for incremental updates.
+        - description: Inclusive RFC 3339 start.
           in: query
-          name: after
+          name: from
           schema:
-            format: int64
-            minimum: 0
-            type: integer
+            format: date-time
+            type: string
+        - description: Exclusive RFC 3339 end.
+          in: query
+          name: to
+          schema:
+            format: date-time
+            type: string
         - description: Optional maximum number of points to return; server downsamples when exceeded.
           in: query
           name: max_points
@@ -755,6 +814,138 @@ paths:
       summary: Get monitoring summary
       tags:
         - Monitoring
+  /api/v1/profiles:
+    get:
+      operationId: listLLMProfiles
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeLLMProfileList'
+          description: Saved model configurations.
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: List saved profiles
+      tags:
+        - Profiles
+    post:
+      description: Use connection_id and model from the model catalog. Use the new profile ID for sessions.
+      operationId: createLLMProfile
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProfileInput'
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeLLMProfile'
+          description: Created profile.
+          headers:
+            Location:
+              description: Path of the new resource.
+              schema:
+                type: string
+        "400":
+          $ref: '#/components/responses/Problem'
+        "404":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Save a model configuration
+      tags:
+        - Profiles
+  /api/v1/profiles/{profileId}:
+    delete:
+      operationId: deleteLLMProfile
+      parameters:
+        - description: LLM profile or discovered model choice ID.
+          in: path
+          name: profileId
+          required: true
+          schema:
+            pattern: ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$
+            type: string
+      responses:
+        "204":
+          description: Profile removed.
+        "404":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Delete a profile and detach it from sessions
+      tags:
+        - Profiles
+    get:
+      operationId: getLLMProfile
+      parameters:
+        - description: LLM profile or discovered model choice ID.
+          in: path
+          name: profileId
+          required: true
+          schema:
+            pattern: ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeLLMProfile'
+          description: Profile.
+        "404":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Get a saved profile
+      tags:
+        - Profiles
+    patch:
+      operationId: updateLLMProfile
+      parameters:
+        - description: LLM profile or discovered model choice ID.
+          in: path
+          name: profileId
+          required: true
+          schema:
+            pattern: ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateLLMProfileInput'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeLLMProfile'
+          description: Updated profile.
+        "400":
+          $ref: '#/components/responses/Problem'
+        "404":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Edit a profile label, star or thinking level
+      tags:
+        - Profiles
   /api/v1/projects:
     get:
       description: 'Lists active projects. Starred projects come first; within each group projects are most recently active first: by the time any of their sessions last changed, or when the project itself last changed if that is later. Each project carries its session count. Results come in pages; pass next_cursor as cursor to read the next one.'
@@ -1292,7 +1483,7 @@ paths:
       tags:
         - Providers
     patch:
-      description: Rename a Git connection, rotate its token for the same account and host, set default to true alone, or replace an LLM key with an optional name.
+      description: Rename a Git connection, rotate its token for the same account and host, set is_default to true alone, or replace an LLM key with an optional name.
       operationId: updateProviderConnection
       parameters:
         - description: Provider ID from the catalog.
@@ -1336,6 +1527,41 @@ paths:
       security:
         - Bearer: []
       summary: Update a connection
+      tags:
+        - Providers
+  /api/v1/providers/{providerId}/connections/{connectionId}/models:
+    get:
+      operationId: listConnectionModels
+      parameters:
+        - description: Provider ID from the catalog.
+          in: path
+          name: providerId
+          required: true
+          schema:
+            pattern: ^[a-z0-9_-]{1,32}$
+            type: string
+        - description: Connection identifier.
+          in: path
+          name: connectionId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeModelList'
+          description: Connection models.
+        "404":
+          $ref: '#/components/responses/Problem'
+        "502":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: List models on an LLM connection
       tags:
         - Providers
   /api/v1/providers/{providerId}/connections/{connectionId}/repositories:
@@ -1454,7 +1680,7 @@ paths:
       summary: List account connections
       tags:
         - Providers
-  /api/v1/sandbox-images:
+  /api/v1/sandboxes/images:
     get:
       description: Lists the sandbox images the server administrator configured in MOBIUS_SERVER_SANDBOX_IMAGES, which a project can choose instead of the Mobius base image. The list is empty when none are configured.
       operationId: listSandboxImages
@@ -1471,7 +1697,7 @@ paths:
         - Bearer: []
       summary: List sandbox images
       tags:
-        - Projects
+        - Sandboxes
   /api/v1/sessions:
     get:
       description: Lists the signed-in user's sessions across active projects, or within a single project when project_id is provided. Results are paginated by cursor.
@@ -2079,7 +2305,7 @@ paths:
         - Sessions
   /api/v1/sessions/{sessionId}/metrics:
     get:
-      description: Returns recent CPU and memory usage for the session's sandbox container as aligned time-series columns. Pass after (Unix ms) to fetch points incrementally.
+      description: Returns recent CPU and memory usage for the session's sandbox container as aligned time-series columns. Pass from and to as RFC 3339 time boundaries.
       operationId: getSessionMetrics
       parameters:
         - description: 12-character session ID.
@@ -2089,13 +2315,18 @@ paths:
           schema:
             pattern: ^[0-9a-z]{12}$
             type: string
-        - description: Inclusive lower timestamp bound in Unix milliseconds.
+        - description: Inclusive RFC 3339 start.
           in: query
-          name: after
+          name: from
           schema:
-            format: int64
-            minimum: 0
-            type: integer
+            format: date-time
+            type: string
+        - description: Exclusive RFC 3339 end.
+          in: query
+          name: to
+          schema:
+            format: date-time
+            type: string
       responses:
         "200":
           content:
@@ -2879,6 +3110,23 @@ components:
       required:
         - password
       type: object
+    CreateProfileInput:
+      additionalProperties: false
+      properties:
+        connection_id:
+          type: string
+        model:
+          type: string
+        name:
+          example: Work
+          maxLength: 128
+          type: string
+        thinking:
+          type: string
+      required:
+        - connection_id
+        - model
+      type: object
     CreateProjectInput:
       additionalProperties: false
       properties:
@@ -2905,7 +3153,7 @@ components:
           maxLength: 2048
           type: string
         sandbox_image:
-          description: Name of a sandbox image from GET /api/v1/sandbox-images. Omit it, or send an empty string, for the Mobius base image.
+          description: Name of a sandbox image from GET /api/v1/sandboxes/images. Omit it, or send an empty string, for the Mobius base image.
           maxLength: 63
           type: string
         setup_instructions:
@@ -3025,12 +3273,12 @@ components:
       type: string
     DeviceList:
       properties:
-        devices:
+        items:
           items:
             $ref: '#/components/schemas/Device'
           type: array
       required:
-        - devices
+        - items
       type: object
     DeviceStatus:
       enum:
@@ -3101,6 +3349,13 @@ components:
       required:
         - data
       type: object
+    EnvelopeHarnessUpdate:
+      properties:
+        data:
+          $ref: '#/components/schemas/HarnessUpdate'
+      required:
+        - data
+      type: object
     EnvelopeHealth:
       properties:
         data:
@@ -3133,6 +3388,20 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/LLMProfileList'
+      required:
+        - data
+      type: object
+    EnvelopeModel:
+      properties:
+        data:
+          $ref: '#/components/schemas/Model'
+      required:
+        - data
+      type: object
+    EnvelopeModelList:
+      properties:
+        data:
+          $ref: '#/components/schemas/ModelList'
       required:
         - data
       type: object
@@ -3370,8 +3639,6 @@ components:
         account_id:
           description: Stable upstream account ID when available.
           type: string
-        default:
-          type: boolean
         environment_variable:
           type: string
         expires_at:
@@ -3379,6 +3646,8 @@ components:
           type: string
         host:
           type: string
+        is_default:
+          type: boolean
         login:
           type: string
         problem:
@@ -3393,7 +3662,7 @@ components:
           format: date-time
           type: string
       required:
-        - default
+        - is_default
         - updated_at
       type: object
     GitRepository:
@@ -3437,24 +3706,24 @@ components:
       type: object
     GitRepositoryList:
       properties:
-        repositories:
+        items:
           items:
             $ref: '#/components/schemas/GitRepository'
           type: array
       required:
-        - repositories
+        - items
       type: object
     HarnessList:
       properties:
         default_harness:
           $ref: '#/components/schemas/SessionHarness'
-        harnesses:
+        items:
           items:
             $ref: '#/components/schemas/HarnessStatus'
           type: array
       required:
         - default_harness
-        - harnesses
+        - items
       type: object
     HarnessStatus:
       properties:
@@ -3494,6 +3763,27 @@ components:
         - newer
         - updating
         - version
+      type: object
+    HarnessUpdate:
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        harness_id:
+          type: string
+        id:
+          type: string
+        status:
+          enum:
+            - running
+            - completed
+            - failed
+          type: string
+      required:
+        - id
+        - harness_id
+        - status
+        - created_at
       type: object
     Health:
       properties:
@@ -3589,7 +3879,7 @@ components:
           type: string
         name:
           type: string
-        provider:
+        provider_id:
           type: string
         starred:
           type: boolean
@@ -3602,17 +3892,17 @@ components:
         - is_default
         - model
         - name
-        - provider
+        - provider_id
         - starred
       type: object
     LLMProfileList:
       properties:
-        profiles:
+        items:
           items:
             $ref: '#/components/schemas/LLMProfile'
           type: array
       required:
-        - profiles
+        - items
       type: object
     LoginInput:
       additionalProperties: false
@@ -3630,6 +3920,38 @@ components:
       required:
         - email
         - password
+      type: object
+    Model:
+      properties:
+        connection_id:
+          type: string
+        id:
+          description: Opaque model catalog identifier.
+          type: string
+        model:
+          description: Provider model name to use when creating a profile.
+          type: string
+        provider_id:
+          type: string
+        thinking_levels:
+          items:
+            type: string
+          type: array
+      required:
+        - id
+        - provider_id
+        - connection_id
+        - model
+        - thinking_levels
+      type: object
+    ModelList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/Model'
+          type: array
+      required:
+        - items
       type: object
     MonitoringEvent:
       properties:
@@ -4091,7 +4413,7 @@ components:
           description: HTTPS Git remote that sessions clone; empty for a project without a repository.
           type: string
         sandbox_image:
-          description: Name of the sandbox image the project's sessions run, from GET /api/v1/sandbox-images; empty for the Mobius base image.
+          description: Name of the sandbox image the project's sessions run, from GET /api/v1/sandboxes/images; empty for the Mobius base image.
           type: string
         session_count:
           description: Number of sessions in the project.
@@ -4124,17 +4446,17 @@ components:
       type: object
     ProjectList:
       properties:
+        items:
+          items:
+            $ref: '#/components/schemas/Project'
+          type: array
         next_cursor:
           description: Cursor for the next page; null on the last page.
           nullable: true
           type: string
-        projects:
-          items:
-            $ref: '#/components/schemas/Project'
-          type: array
       required:
         - next_cursor
-        - projects
+        - items
       type: object
     Provider:
       properties:
@@ -4251,21 +4573,21 @@ components:
       type: object
     ProviderConnectionList:
       properties:
-        connections:
+        items:
           items:
             $ref: '#/components/schemas/ProviderConnection'
           type: array
       required:
-        - connections
+        - items
       type: object
     ProviderList:
       properties:
-        providers:
+        items:
           items:
             $ref: '#/components/schemas/Provider'
           type: array
       required:
-        - providers
+        - items
       type: object
     PushBranchInput:
       additionalProperties: false
@@ -4368,13 +4690,13 @@ components:
       type: object
     SandboxImageList:
       properties:
-        images:
+        items:
           description: Configured sandbox images, ordered by name.
           items:
             $ref: '#/components/schemas/SandboxImage'
           type: array
       required:
-        - images
+        - items
       type: object
     SendMessageInput:
       additionalProperties: false
@@ -4653,12 +4975,12 @@ components:
       type: object
     SessionCommandList:
       properties:
-        commands:
+        items:
           items:
             $ref: '#/components/schemas/SessionCommand'
           type: array
       required:
-        - commands
+        - items
       type: object
     SessionEditorLaunch:
       properties:
@@ -4695,7 +5017,7 @@ components:
           items:
             $ref: '#/components/schemas/SessionFileReference'
           type: array
-        seq:
+        sequence:
           description: Monotonically increasing sequence number for persisted events; 0 for ephemeral deltas and transients.
           format: int64
           minimum: 0
@@ -4717,7 +5039,7 @@ components:
           description: Event type such as user_message, agent_message, agent_thought, tool_call, plan, turn_started, turn_ended, error, profile_changed, approval_changed, permission_requested, permission_resolved, title_changed, commands_updated, browser_changed.
           type: string
       required:
-        - seq
+        - sequence
         - time
         - type
       type: object
@@ -4729,7 +5051,7 @@ components:
           type: array
         has_more:
           type: boolean
-        latest_seq:
+        latest_sequence:
           format: int64
           minimum: 0
           type: integer
@@ -4738,19 +5060,19 @@ components:
       required:
         - events
         - has_more
-        - latest_seq
+        - latest_sequence
         - lifecycle
       type: object
     SessionFileList:
       properties:
-        files:
+        items:
           items:
             $ref: '#/components/schemas/SessionWorkspaceFile'
           type: array
         truncated:
           type: boolean
       required:
-        - files
+        - items
         - truncated
       type: object
     SessionFileReference:
@@ -4839,14 +5161,14 @@ components:
           allOf:
             - $ref: '#/components/schemas/SessionLifecycleCounts'
           description: Per-lifecycle session counts matching project_id and query before applying filter.
+        items:
+          items:
+            $ref: '#/components/schemas/Session'
+          type: array
         next_cursor:
           description: Cursor for the next page; null on the last page.
           nullable: true
           type: string
-        sessions:
-          items:
-            $ref: '#/components/schemas/Session'
-          type: array
         total:
           description: Total number of sessions matching the current query and filter.
           format: int64
@@ -4854,7 +5176,7 @@ components:
           type: integer
       required:
         - next_cursor
-        - sessions
+        - items
       type: object
     SessionMetrics:
       properties:
@@ -5080,7 +5402,7 @@ components:
             - transient
             - status
           type: string
-        latest_seq:
+        latest_sequence:
           format: int64
           type: integer
         session:
@@ -5492,11 +5814,15 @@ components:
     UpdateLLMProfileInput:
       additionalProperties: false
       properties:
+        name:
+          example: Work
+          maxLength: 128
+          type: string
         starred:
-          example: true
           type: boolean
-      required:
-        - starred
+        thinking:
+          description: Empty clears the thinking level.
+          type: string
       type: object
     UpdateProjectInput:
       additionalProperties: false
@@ -5523,7 +5849,7 @@ components:
           maxLength: 2048
           type: string
         sandbox_image:
-          description: Name of a sandbox image from GET /api/v1/sandbox-images, or an empty string for the Mobius base image.
+          description: Name of a sandbox image from GET /api/v1/sandboxes/images, or an empty string for the Mobius base image.
           maxLength: 63
           type: string
         setup_instructions:
@@ -5541,7 +5867,7 @@ components:
         api_key:
           example: YOUR_API_KEY
           type: string
-        default:
+        is_default:
           description: Send true alone to make this Git connection the default.
           example: true
           type: boolean

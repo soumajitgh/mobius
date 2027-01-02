@@ -12,7 +12,7 @@ type SessionStreamFrame struct {
 
 	Event     *SessionEvent           `json:"event,omitempty"`
 	Frame     SessionStreamFrameFrame `json:"frame"`
-	LatestSeq *int64                  `json:"latest_seq,omitempty"`
+	LatestSeq *int64                  `json:"latest_sequence,omitempty"`
 	Session   *Session                `json:"session,omitempty"`
 }
 
