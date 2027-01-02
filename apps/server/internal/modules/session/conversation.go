@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/task"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/session/task"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/protocol"
 )

@@ -15,7 +15,10 @@ import (
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/project"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/task"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/session/browser"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/session/editor"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/session/task"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/session/terminal"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/secretstore"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/protocol"
@@ -145,29 +148,12 @@ type Manager struct {
 	switching map[string]bool
 	log       eventLog
 
-	// termMu guards terminals, each session's shells, and terminalSeq,
-	// which numbers their names.
-	termMu      sync.Mutex
-	terminals   map[string][]*terminal
-	terminalSeq map[string]int
-	termGrace   time.Duration
-
 	// toolchains serializes toolchain installs per project.
 	toolchains projectLocks
 
-	// browserMu guards browsers, the sessions whose browser runs, and
-	// browserHubs, each session's live browser view.
-	browserMu    sync.Mutex
-	browsers     map[string]bool
-	browserHubs  map[string]*browserHub
-	browserGrace time.Duration
-
-	// editorMu guards editors and editorStarting, each session's live
-	// OpenVSCode Server tunnel.
-	editorMu       sync.Mutex
-	editors        map[string]*EditorTunnel
-	editorStarting map[string]chan struct{}
-	editorGrace    time.Duration
+	term    *terminal.Manager
+	browser *browser.Manager
+	editor  *editor.Manager
 }
 
 // New marks starts a previous server process left unfinished as failed, and
@@ -203,10 +189,20 @@ func New(ctx context.Context, db *gorm.DB, opts Options) (*Manager, error) {
 	m := &Manager{
 		db: db, runtime: opts.Runtime, workspace: opts.Workspace, projects: opts.Projects, git: opts.Git, gitIdentity: opts.GitIdentity, secrets: opts.Secrets, profiles: opts.Profiles, harnesses: opts.Harnesses, versions: opts.Versions, notifier: opts.Notifier, namer: opts.TitleGenerator, prDrafter: opts.PRDraftGenerator, logger: opts.Logger,
 		ctx: base, stop: stop, starts: map[string]chan struct{}{}, turns: map[string]*turn{},
-		hosts: map[string]*host{}, switching: map[string]bool{}, termGrace: opts.TerminalGrace,
-		browsers: map[string]bool{}, browserHubs: map[string]*browserHub{}, browserGrace: opts.BrowserViewGrace,
-		editors: map[string]*EditorTunnel{}, editorStarting: map[string]chan struct{}{}, editorGrace: opts.EditorGrace,
+		hosts: map[string]*host{}, switching: map[string]bool{},
 	}
+	m.term = terminal.New(terminal.Options{
+		Ctx: base, WG: &m.wg, Exec: opts.Runtime.ExecSession, Grace: opts.TerminalGrace, Logger: opts.Logger,
+	})
+	m.browser = browser.New(browser.Options{
+		Ctx: base, WG: &m.wg, Exec: opts.Runtime.ExecSession, Grace: opts.BrowserViewGrace, Logger: opts.Logger,
+		OnChanged: func(id string, running bool) {
+			m.publish(id, Event{Type: EventBrowserChanged, Transient: true, Browser: &BrowserStatus{Running: running}, Time: time.Now().UTC()})
+		},
+	})
+	m.editor = editor.New(editor.Options{
+		Ctx: base, WG: &m.wg, Exec: opts.Runtime.ExecSession, Grace: opts.EditorGrace,
+	})
 	if err := m.recoverTurns(ctx); err != nil {
 		stop()
 		return nil, fmt.Errorf("recover session turns: %w", err)

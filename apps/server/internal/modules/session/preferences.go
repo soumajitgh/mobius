@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/task"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/session/task"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
