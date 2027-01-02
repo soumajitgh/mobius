@@ -103,7 +103,15 @@ type updateProviderRequest struct {
 	Body UpdateProviderConnectionInput
 }
 
-func (h *providerHandlers) create(ctx context.Context, in *createProviderRequest) (*response[ProviderConnection], error) {
+func (h *providerHandlers) create(ctx context.Context, in *createProviderRequest) (*created[ProviderConnection], error) {
+	saved, err := h.connect(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	c := saved.Body.Data
+	return newResource(providersPath+"/"+c.ProviderID+"/connections/"+c.ID, c), nil
+}
+func (h *providerHandlers) connect(ctx context.Context, in *createProviderRequest) (*response[ProviderConnection], error) {
 	if h.supportsGit(in.Provider) {
 		return h.saveGit(ctx, in.Provider, "", in.Body, nil)
 	}

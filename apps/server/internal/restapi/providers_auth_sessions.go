@@ -277,7 +277,7 @@ type startLLMAuthSessionRequest struct {
 	Body *StartLLMAuthSessionInput
 }
 
-func (h *providerHandlers) startAuthSession(ctx context.Context, in *startLLMAuthSessionRequest) (*response[LLMAuthSession], error) {
+func (h *providerHandlers) startAuthSession(ctx context.Context, in *startLLMAuthSessionRequest) (*created[LLMAuthSession], error) {
 	provider := in.Provider
 	entry, ok := findLLMCatalogEntry(provider)
 	if !ok || entry.Method != "subscription" {
@@ -367,7 +367,7 @@ func (h *providerHandlers) startAuthSession(ctx context.Context, in *startLLMAut
 		}
 		return nil, problem(http.StatusInternalServerError, "internal_error")
 	}
-	return respond(sessionView), nil
+	return newResource(providersPath+"/"+provider+"/auth-sessions/"+sessionView.Id, sessionView), nil
 }
 
 func (h *providerHandlers) getAuthSession(ctx context.Context, in *LLMAuthSessionPath) (*response[LLMAuthSession], error) {

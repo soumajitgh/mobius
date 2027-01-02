@@ -100,11 +100,12 @@ func (h sessionHandlers) draftPR(ctx context.Context, in *SessionPath) (*respons
 }
 
 type submitSessionPullRequestRequest struct {
+	RetryHeader
 	SessionPath
 	Body SubmitPullRequestInput
 }
 
-func (h sessionHandlers) submitPR(ctx context.Context, in *submitSessionPullRequestRequest) (*noContent, error) {
+func (h sessionHandlers) submitPR(ctx context.Context, in *submitSessionPullRequestRequest) (*created[SessionTurn], error) {
 	if h.pr == nil {
 		return nil, problem(http.StatusServiceUnavailable, "unavailable")
 	}
@@ -142,10 +143,11 @@ func (h sessionHandlers) submitPR(ctx context.Context, in *submitSessionPullRequ
 		CommitMessage: commitMessage,
 		Draft:         input.Draft != nil && *input.Draft,
 	}
+	ctx, turnID := session.NewTurnContext(ctx)
 	if err := h.pr.CreateOrUpdatePR(ctx, s.ID, req); err != nil {
 		return nil, h.fail("submit session PR", err)
 	}
-	return nil, nil
+	return h.accepted(ctx, s.ID, turnID)
 }
 
 func (h sessionHandlers) syncPR(ctx context.Context, in *SessionPath) (*response[SessionPullRequestSync], error) {
@@ -164,11 +166,12 @@ func (h sessionHandlers) syncPR(ctx context.Context, in *SessionPath) (*response
 }
 
 type pushSessionBranchRequest struct {
+	RetryHeader
 	SessionPath
 	Body *PushBranchInput
 }
 
-func (h sessionHandlers) pushBranch(ctx context.Context, in *pushSessionBranchRequest) (*noContent, error) {
+func (h sessionHandlers) pushBranch(ctx context.Context, in *pushSessionBranchRequest) (*created[SessionTurn], error) {
 	if h.pr == nil {
 		return nil, problem(http.StatusServiceUnavailable, "unavailable")
 	}
@@ -183,10 +186,11 @@ func (h sessionHandlers) pushBranch(ctx context.Context, in *pushSessionBranchRe
 	if utf8.RuneCountInString(commitMessage) > maxCommitMsgLength {
 		return nil, invalid(fieldErrors{"commit_message": "max"})
 	}
+	ctx, turnID := session.NewTurnContext(ctx)
 	if err := h.pr.PushBranch(ctx, s.ID, commitMessage); err != nil {
 		return nil, h.fail("push session branch", err)
 	}
-	return nil, nil
+	return h.accepted(ctx, s.ID, turnID)
 }
 
 type getSessionMetricsRequest struct {

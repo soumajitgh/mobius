@@ -108,6 +108,9 @@ func (h sessionHandlers) start(ctx context.Context, in *SessionPath) (*response[
 	if err != nil {
 		return nil, err
 	}
+	if h.isLive(s.ID) && !h.isBusy(s.ID) {
+		return respond(h.sessionView(*s, h.projectName(ctx, s.ProjectID))), nil
+	}
 	if h.starter == nil {
 		return nil, problem(http.StatusServiceUnavailable, "unavailable")
 	}

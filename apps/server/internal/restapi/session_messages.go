@@ -69,11 +69,12 @@ func (h sessionHandlers) listEvents(ctx context.Context, in *listSessionEventsRe
 }
 
 type sendSessionMessageRequest struct {
+	RetryHeader
 	SessionPath
 	Body SendMessageInput
 }
 
-func (h sessionHandlers) sendMessage(ctx context.Context, in *sendSessionMessageRequest) (*noContent, error) {
+func (h sessionHandlers) sendMessage(ctx context.Context, in *sendSessionMessageRequest) (*created[SessionTurn], error) {
 	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
 		return nil, err
@@ -115,6 +116,7 @@ func (h sessionHandlers) sendMessage(ctx context.Context, in *sendSessionMessage
 	if text == "" && len(refs) == 0 && len(attachmentIDs) == 0 {
 		return nil, invalid(fieldErrors{"text": "required"})
 	}
+	ctx, turnID := session.NewTurnContext(ctx)
 	if h.msgSender != nil {
 		err = h.msgSender.SendMessage(ctx, s.ID, session.MessageInput{
 			Text:          text,
@@ -141,11 +143,11 @@ func (h sessionHandlers) sendMessage(ctx context.Context, in *sendSessionMessage
 	case err != nil:
 		return nil, h.fail("send session message", err)
 	default:
-		return nil, nil
+		return h.accepted(ctx, s.ID, turnID)
 	}
 }
 
-func (h sessionHandlers) cancelTurn(ctx context.Context, in *SessionPath) (*noContent, error) {
+func (h sessionHandlers) cancelTurn(ctx context.Context, in *TurnPath) (*noContent, error) {
 	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
 		return nil, err
@@ -153,7 +155,13 @@ func (h sessionHandlers) cancelTurn(ctx context.Context, in *SessionPath) (*noCo
 	if h.Conversations == nil {
 		return nil, problem(http.StatusServiceUnavailable, "unavailable")
 	}
-	if err := h.Conversations.Cancel(ctx, s.ID); err != nil {
+	target, ok := h.Conversations.(interface {
+		CancelTurn(context.Context, string, string) error
+	})
+	if !ok {
+		return nil, problem(503, "unavailable")
+	}
+	if err := target.CancelTurn(ctx, s.ID, in.TurnID); err != nil {
 		return nil, h.fail("cancel session turn", err)
 	}
 	return nil, nil

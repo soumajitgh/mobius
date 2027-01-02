@@ -90,3 +90,10 @@ func (m *Manager) EnqueueTask(ctx context.Context, owner uuid.UUID, id, prompt, 
 func (m *Manager) CancelTask(ctx context.Context, owner uuid.UUID, id string) error {
 	return m.tasks.CancelTask(ctx, owner, id)
 }
+
+func (m *Manager) GetTask(ctx context.Context, owner uuid.UUID, id string) (Task, error) {
+	return m.tasks.GetTask(ctx, owner, id)
+}
+func (m *Manager) TaskPage(ctx context.Context, owner uuid.UUID, sid, status string, before int64, limit int) ([]Task, int64, error) {
+	return m.tasks.Page(ctx, owner, sid, status, before, limit)
+}

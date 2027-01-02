@@ -309,3 +309,7 @@ func inputProblem(status int, msg string, errs []error) *Problem {
 	}
 	return invalid(fields)
 }
+
+func newResource[T any](path string, body T) *created[T] {
+	return &created[T]{Location: path, Body: Envelope[T]{Data: body}}
+}

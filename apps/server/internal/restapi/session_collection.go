@@ -118,7 +118,12 @@ func (h sessionHandlers) list(ctx context.Context, in *listSessionsRequest) (*re
 	return respond(out), nil
 }
 
-func (h sessionHandlers) create(ctx context.Context, in *bodyInput[CreateSessionInput]) (*created[Session], error) {
+type createSessionRequest struct {
+	RetryHeader
+	Body CreateSessionInput
+}
+
+func (h sessionHandlers) create(ctx context.Context, in *createSessionRequest) (*created[Session], error) {
 	input := in.Body
 	fields := fieldErrors{}
 	projectID := strings.TrimSpace(input.ProjectId)

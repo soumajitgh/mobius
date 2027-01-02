@@ -154,7 +154,7 @@ func TestSessionComposerEndpoints(t *testing.T) {
 
 	// 2. Files endpoint.
 	rec = httptest.NewRecorder()
-	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/sessions/"+sessID+"/files", nil))
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/sessions/"+sessID+"/workspace/files", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /files = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -209,7 +209,7 @@ func TestSessionComposerEndpoints(t *testing.T) {
 	// 4. Send message with references + image attachment + empty text allowed when attachments present.
 	body := `{"text":"Check this","references":[{"path":"server/main.go","kind":"file"}],"attachment_ids":["` + att.Data.Id + `"]}`
 	rec = httptest.NewRecorder()
-	r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/sessions/"+sessID+"/messages", bytes.NewBufferString(body)))
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/sessions/"+sessID+"/turns", bytes.NewBufferString(body)))
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("POST /messages = %d: %s", rec.Code, rec.Body.String())
 	}

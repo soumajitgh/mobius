@@ -509,6 +509,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/EnvelopeAccount'
           description: Account created.
+          headers:
+            Location:
+              description: Path of the new resource.
+              schema:
+                type: string
         "400":
           $ref: '#/components/responses/Problem'
         "409":
@@ -1020,6 +1025,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/EnvelopeLLMAuthSession'
           description: Subscription auth session started.
+          headers:
+            Location:
+              description: Path of the new resource.
+              schema:
+                type: string
         "400":
           $ref: '#/components/responses/Problem'
         "403":
@@ -1194,6 +1204,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/EnvelopeProviderConnection'
           description: Created connection.
+          headers:
+            Location:
+              description: Path of the new resource.
+              schema:
+                type: string
         "400":
           $ref: '#/components/responses/Problem'
         "404":
@@ -1538,6 +1553,14 @@ paths:
     post:
       description: Creates and starts a new coding session in the requested project. The session runs harness when given, otherwise the account's default harness, and keeps it for its lifetime. Uses profile_id when given, otherwise the account's default or first LLM profile the harness can run. Fails with 400 invalid_input when the harness cannot run the profile or the approval policy.
       operationId: createSession
+      parameters:
+        - description: Optional retry key. Successful results replay for ten minutes on this server process.
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 80
+            minLength: 8
+            type: string
       requestBody:
         content:
           application/json:
@@ -1688,6 +1711,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/EnvelopeSessionAttachment'
           description: Image attachment stored.
+          headers:
+            Location:
+              description: Path of the new resource.
+              schema:
+                type: string
         "400":
           $ref: '#/components/responses/Problem'
         "404":
@@ -1751,74 +1779,6 @@ paths:
       security:
         - Bearer: []
       summary: Download session image attachment
-      tags:
-        - Sessions
-  /api/v1/sessions/{sessionId}/cancel:
-    post:
-      description: Requests cancellation of the currently running turn, if any.
-      operationId: cancelSessionTurn
-      parameters:
-        - description: 12-character session ID.
-          in: path
-          name: sessionId
-          required: true
-          schema:
-            pattern: ^[0-9a-z]{12}$
-            type: string
-      responses:
-        "204":
-          description: Cancellation requested.
-        "404":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Cancel running turn
-      tags:
-        - Sessions
-  /api/v1/sessions/{sessionId}/changes:
-    get:
-      description: Reads the Git diff of the session's workspace (committed and uncommitted) against its base branch. Pass include_hunks=false for a lightweight file summary, or path to inspect a single file's hunks. Summary totals (file_count, additions, deletions) match the returned files.
-      operationId: getSessionChanges
-      parameters:
-        - description: 12-character session ID.
-          in: path
-          name: sessionId
-          required: true
-          schema:
-            pattern: ^[0-9a-z]{12}$
-            type: string
-        - description: When false, omits diff hunks to return a lightweight file summary.
-          in: query
-          name: include_hunks
-          schema:
-            default: true
-            type: boolean
-        - description: Optional repository-relative file path to filter results to a single file.
-          in: query
-          name: path
-          schema:
-            maxLength: 1024
-            type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/EnvelopeSessionChanges'
-          description: Workspace changes.
-        "400":
-          $ref: '#/components/responses/Problem'
-        "404":
-          $ref: '#/components/responses/Problem'
-        "503":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Get session workspace changes
       tags:
         - Sessions
   /api/v1/sessions/{sessionId}/commands:
@@ -1927,10 +1887,10 @@ paths:
       summary: List session transcript events
       tags:
         - Sessions
-  /api/v1/sessions/{sessionId}/files:
+  /api/v1/sessions/{sessionId}/git/pull-request:
     get:
-      description: Lists tracked and non-ignored untracked files inside the session's sandbox workspace with Git status and recent-edit metadata for file pickers and context suggestions.
-      operationId: listSessionFiles
+      description: Returns the session's branch, associated pull request (if any), Git provider connection status, uncommitted state, and branch commit log.
+      operationId: getSessionPullRequest
       parameters:
         - description: 12-character session ID.
           in: path
@@ -1944,24 +1904,28 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/EnvelopeSessionFileList'
-          description: Bounded listing of session workspace files.
+                $ref: '#/components/schemas/EnvelopeSessionPullRequestView'
+          description: Pull request state and Git history.
         "404":
-          $ref: '#/components/responses/Problem'
-        "503":
           $ref: '#/components/responses/Problem'
         default:
           $ref: '#/components/responses/Problem'
       security:
         - Bearer: []
-      summary: List session workspace files
+      summary: Get session pull request state and commit history
       tags:
         - Sessions
-  /api/v1/sessions/{sessionId}/messages:
     post:
-      description: Records the user's message (with optional workspace file/folder references and uploaded image attachments) and starts an agent turn. Fails with 409 profile_required after the selected model is removed, 409 session_busy while a turn is running, 422 unsupported_capability when images are attached for a harness that does not advertise image input, or 503 session_not_ready while the session is not ready.
-      operationId: sendSessionMessage
+      description: Dispatches an agent turn to commit, push, and create or update the session's pull request.
+      operationId: submitSessionPullRequest
       parameters:
+        - description: Optional retry key. Successful results replay for ten minutes on this server process.
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 80
+            minLength: 8
+            type: string
         - description: 12-character session ID.
           in: path
           name: sessionId
@@ -1973,20 +1937,25 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/SendMessageInput'
+              $ref: '#/components/schemas/SubmitPullRequestInput'
         required: true
       responses:
         "202":
-          description: Message accepted and turn started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeSessionTurn'
+          description: Pull request workflow started.
+          headers:
+            Location:
+              description: Path of the new resource.
+              schema:
+                type: string
         "400":
           $ref: '#/components/responses/Problem'
         "404":
           $ref: '#/components/responses/Problem'
         "409":
-          $ref: '#/components/responses/Problem'
-        "413":
-          $ref: '#/components/responses/Problem'
-        "422":
           $ref: '#/components/responses/Problem'
         "503":
           $ref: '#/components/responses/Problem'
@@ -1994,7 +1963,118 @@ paths:
           $ref: '#/components/responses/Problem'
       security:
         - Bearer: []
-      summary: Send message to session
+      summary: Create or update pull request
+      tags:
+        - Sessions
+  /api/v1/sessions/{sessionId}/git/pull-request/draft:
+    post:
+      description: Inspects the session's diff and commit history to generate a suggested pull request title, body, and commit message.
+      operationId: draftSessionPullRequest
+      parameters:
+        - description: 12-character session ID.
+          in: path
+          name: sessionId
+          required: true
+          schema:
+            pattern: ^[0-9a-z]{12}$
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeSessionPRDraft'
+          description: Generated pull request draft.
+        "404":
+          $ref: '#/components/responses/Problem'
+        "503":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Generate pull request draft
+      tags:
+        - Sessions
+  /api/v1/sessions/{sessionId}/git/pull-request/sync:
+    post:
+      description: Queries the Git provider for the latest pull request state on the session's branch.
+      operationId: syncSessionPullRequest
+      parameters:
+        - description: 12-character session ID.
+          in: path
+          name: sessionId
+          required: true
+          schema:
+            pattern: ^[0-9a-z]{12}$
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeSessionPullRequestSync'
+          description: Synced pull request metadata (or null if none exists).
+        "404":
+          $ref: '#/components/responses/Problem'
+        "503":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Sync pull request state
+      tags:
+        - Sessions
+  /api/v1/sessions/{sessionId}/git/push:
+    post:
+      description: Dispatches an agent turn to commit uncommitted changes and push the session's branch.
+      operationId: pushSessionBranch
+      parameters:
+        - description: Optional retry key. Successful results replay for ten minutes on this server process.
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 80
+            minLength: 8
+            type: string
+        - description: 12-character session ID.
+          in: path
+          name: sessionId
+          required: true
+          schema:
+            pattern: ^[0-9a-z]{12}$
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PushBranchInput'
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeSessionTurn'
+          description: Push workflow started.
+          headers:
+            Location:
+              description: Path of the new resource.
+              schema:
+                type: string
+        "400":
+          $ref: '#/components/responses/Problem'
+        "404":
+          $ref: '#/components/responses/Problem'
+        "409":
+          $ref: '#/components/responses/Problem'
+        "503":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Commit and push session branch
       tags:
         - Sessions
   /api/v1/sessions/{sessionId}/metrics:
@@ -2034,8 +2114,8 @@ paths:
       summary: Get session sandbox metrics
       tags:
         - Sessions
-  /api/v1/sessions/{sessionId}/permissions/{itemId}:
-    post:
+  /api/v1/sessions/{sessionId}/permissions/{permissionId}:
+    patch:
       description: Answers a pending tool permission request in the running turn. Fails with 409 permission_already_resolved when the request is no longer waiting.
       operationId: replySessionPermission
       parameters:
@@ -2048,7 +2128,7 @@ paths:
             type: string
         - description: Item ID of the pending permission request event.
           in: path
-          name: itemId
+          name: permissionId
           required: true
           schema:
             maxLength: 200
@@ -2061,7 +2141,7 @@ paths:
               $ref: '#/components/schemas/ReplyPermissionInput'
         required: true
       responses:
-        "202":
+        "204":
           description: Permission answer delivered.
         "400":
           $ref: '#/components/responses/Problem'
@@ -2076,10 +2156,9 @@ paths:
       summary: Answer permission request
       tags:
         - Sessions
-  /api/v1/sessions/{sessionId}/pull-request:
-    get:
-      description: Returns the session's branch, associated pull request (if any), Git provider connection status, uncommitted state, and branch commit log.
-      operationId: getSessionPullRequest
+  /api/v1/sessions/{sessionId}/runtime:
+    delete:
+      operationId: stopSessionRuntime
       parameters:
         - description: 12-character session ID.
           in: path
@@ -2089,43 +2168,8 @@ paths:
             pattern: ^[0-9a-z]{12}$
             type: string
       responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/EnvelopeSessionPullRequestView'
-          description: Pull request state and Git history.
-        "404":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Get session pull request state and commit history
-      tags:
-        - Sessions
-    post:
-      description: Dispatches an agent turn to commit, push, and create or update the session's pull request.
-      operationId: submitSessionPullRequest
-      parameters:
-        - description: 12-character session ID.
-          in: path
-          name: sessionId
-          required: true
-          schema:
-            pattern: ^[0-9a-z]{12}$
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SubmitPullRequestInput'
-        required: true
-      responses:
-        "202":
-          description: Pull request workflow started.
-        "400":
-          $ref: '#/components/responses/Problem'
+        "204":
+          description: Runtime stopped.
         "404":
           $ref: '#/components/responses/Problem'
         "409":
@@ -2136,106 +2180,10 @@ paths:
           $ref: '#/components/responses/Problem'
       security:
         - Bearer: []
-      summary: Create or update pull request
+      summary: Stop the runtime and keep the workspace
       tags:
         - Sessions
-  /api/v1/sessions/{sessionId}/pull-request/draft:
-    post:
-      description: Inspects the session's diff and commit history to generate a suggested pull request title, body, and commit message.
-      operationId: draftSessionPullRequest
-      parameters:
-        - description: 12-character session ID.
-          in: path
-          name: sessionId
-          required: true
-          schema:
-            pattern: ^[0-9a-z]{12}$
-            type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/EnvelopeSessionPRDraft'
-          description: Generated pull request draft.
-        "404":
-          $ref: '#/components/responses/Problem'
-        "503":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Generate pull request draft
-      tags:
-        - Sessions
-  /api/v1/sessions/{sessionId}/pull-request/sync:
-    post:
-      description: Queries the Git provider for the latest pull request state on the session's branch.
-      operationId: syncSessionPullRequest
-      parameters:
-        - description: 12-character session ID.
-          in: path
-          name: sessionId
-          required: true
-          schema:
-            pattern: ^[0-9a-z]{12}$
-            type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/EnvelopeSessionPullRequestSync'
-          description: Synced pull request metadata (or null if none exists).
-        "404":
-          $ref: '#/components/responses/Problem'
-        "503":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Sync pull request state
-      tags:
-        - Sessions
-  /api/v1/sessions/{sessionId}/push:
-    post:
-      description: Dispatches an agent turn to commit uncommitted changes and push the session's branch.
-      operationId: pushSessionBranch
-      parameters:
-        - description: 12-character session ID.
-          in: path
-          name: sessionId
-          required: true
-          schema:
-            pattern: ^[0-9a-z]{12}$
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PushBranchInput'
-      responses:
-        "202":
-          description: Push workflow started.
-        "400":
-          $ref: '#/components/responses/Problem'
-        "404":
-          $ref: '#/components/responses/Problem'
-        "409":
-          $ref: '#/components/responses/Problem'
-        "503":
-          $ref: '#/components/responses/Problem'
-        default:
-          $ref: '#/components/responses/Problem'
-      security:
-        - Bearer: []
-      summary: Commit and push session branch
-      tags:
-        - Sessions
-  /api/v1/sessions/{sessionId}/start:
-    post:
+    put:
       description: Starts the session's sandbox and harness. Fails with 409 session_busy when a start or turn is already in progress.
       operationId: startSession
       parameters:
@@ -2262,6 +2210,199 @@ paths:
       security:
         - Bearer: []
       summary: Start or restart session
+      tags:
+        - Sessions
+  /api/v1/sessions/{sessionId}/turns:
+    post:
+      description: Records the user's message (with optional workspace file/folder references and uploaded image attachments) and starts an agent turn. Fails with 409 profile_required after the selected model is removed, 409 session_busy while a turn is running, 422 unsupported_capability when images are attached for a harness that does not advertise image input, or 503 session_not_ready while the session is not ready.
+      operationId: createSessionTurn
+      parameters:
+        - description: Optional retry key. Successful results replay for ten minutes on this server process.
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 80
+            minLength: 8
+            type: string
+        - description: 12-character session ID.
+          in: path
+          name: sessionId
+          required: true
+          schema:
+            pattern: ^[0-9a-z]{12}$
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageInput'
+        required: true
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeSessionTurn'
+          description: Message accepted and turn started.
+          headers:
+            Location:
+              description: Path of the new resource.
+              schema:
+                type: string
+        "400":
+          $ref: '#/components/responses/Problem'
+        "404":
+          $ref: '#/components/responses/Problem'
+        "409":
+          $ref: '#/components/responses/Problem'
+        "413":
+          $ref: '#/components/responses/Problem'
+        "422":
+          $ref: '#/components/responses/Problem'
+        "503":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Send message to session
+      tags:
+        - Sessions
+  /api/v1/sessions/{sessionId}/turns/{turnId}:
+    get:
+      operationId: getSessionTurn
+      parameters:
+        - description: 12-character session ID.
+          in: path
+          name: sessionId
+          required: true
+          schema:
+            pattern: ^[0-9a-z]{12}$
+            type: string
+        - in: path
+          name: turnId
+          required: true
+          schema:
+            pattern: ^[0-9a-z]{12}$
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeSessionTurn'
+          description: Current or terminal turn status.
+        "404":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Get turn status
+      tags:
+        - Sessions
+  /api/v1/sessions/{sessionId}/turns/{turnId}/cancel:
+    post:
+      description: Requests cancellation only for the named turn. Completed turns are unchanged.
+      operationId: cancelSessionTurn
+      parameters:
+        - description: 12-character session ID.
+          in: path
+          name: sessionId
+          required: true
+          schema:
+            pattern: ^[0-9a-z]{12}$
+            type: string
+        - in: path
+          name: turnId
+          required: true
+          schema:
+            pattern: ^[0-9a-z]{12}$
+            type: string
+      responses:
+        "204":
+          description: Cancellation requested.
+        "404":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Cancel running turn
+      tags:
+        - Sessions
+  /api/v1/sessions/{sessionId}/workspace/changes:
+    get:
+      description: Reads the Git diff of the session's workspace (committed and uncommitted) against its base branch. Pass include_hunks=false for a lightweight file summary, or path to inspect a single file's hunks. Summary totals (file_count, additions, deletions) match the returned files.
+      operationId: getSessionChanges
+      parameters:
+        - description: 12-character session ID.
+          in: path
+          name: sessionId
+          required: true
+          schema:
+            pattern: ^[0-9a-z]{12}$
+            type: string
+        - description: When false, omits diff hunks to return a lightweight file summary.
+          in: query
+          name: include_hunks
+          schema:
+            default: true
+            type: boolean
+        - description: Optional repository-relative file path to filter results to a single file.
+          in: query
+          name: path
+          schema:
+            maxLength: 1024
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeSessionChanges'
+          description: Workspace changes.
+        "400":
+          $ref: '#/components/responses/Problem'
+        "404":
+          $ref: '#/components/responses/Problem'
+        "503":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Get session workspace changes
+      tags:
+        - Sessions
+  /api/v1/sessions/{sessionId}/workspace/files:
+    get:
+      description: Lists tracked and non-ignored untracked files inside the session's sandbox workspace with Git status and recent-edit metadata for file pickers and context suggestions.
+      operationId: listSessionFiles
+      parameters:
+        - description: 12-character session ID.
+          in: path
+          name: sessionId
+          required: true
+          schema:
+            pattern: ^[0-9a-z]{12}$
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeSessionFileList'
+          description: Bounded listing of session workspace files.
+        "404":
+          $ref: '#/components/responses/Problem'
+        "503":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: List session workspace files
       tags:
         - Sessions
   /api/v1/system/events:
@@ -2326,15 +2467,47 @@ paths:
         - System
   /api/v1/tasks:
     get:
-      description: Returns pending and running follow-ups and the latest 50 finished tasks in active projects, along with current queue capacity.
+      description: Lists tasks in reverse creation order.
       operationId: listTasks
+      parameters:
+        - in: query
+          name: cursor
+          schema:
+            maxLength: 32
+            type: string
+        - in: query
+          name: limit
+          schema:
+            default: 30
+            format: int64
+            maximum: 100
+            minimum: 1
+            type: integer
+        - in: query
+          name: session_id
+          schema:
+            pattern: ^[0-9a-z]{12}$
+            type: string
+        - in: query
+          name: status
+          schema:
+            enum:
+              - queued
+              - running
+              - approval
+              - done
+              - failed
+              - cancelled
+            type: string
       responses:
         "200":
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/EnvelopeTaskBoard'
-          description: Task board and queue capacity.
+                $ref: '#/components/schemas/EnvelopeTaskList'
+          description: Task page.
+        "400":
+          $ref: '#/components/responses/Problem'
         default:
           $ref: '#/components/responses/Problem'
       security:
@@ -2343,8 +2516,16 @@ paths:
       tags:
         - Tasks
     post:
-      description: Queues a follow-up prompt in an existing ready session using its model and approval policy at dispatch. Reuse request_id with the same session_id and prompt to retry idempotently. Each account can have up to 100 queued tasks.
+      description: Queues a follow-up prompt in an existing ready session using its model and approval policy at dispatch. Reuse Idempotency-Key with the same session_id and prompt to retry idempotently. Each account can have up to 100 queued tasks.
       operationId: enqueueTask
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema:
+            maxLength: 80
+            minLength: 8
+            type: string
       requestBody:
         content:
           application/json:
@@ -2358,6 +2539,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/EnvelopeAgentTask'
           description: Follow-up task accepted.
+          headers:
+            Location:
+              description: Path of the new resource.
+              schema:
+                type: string
         "400":
           $ref: '#/components/responses/Problem'
         "404":
@@ -2371,6 +2557,33 @@ paths:
       security:
         - Bearer: []
       summary: Queue a follow-up task
+      tags:
+        - Tasks
+  /api/v1/tasks/{taskId}:
+    get:
+      operationId: getTask
+      parameters:
+        - description: 12-character task ID.
+          in: path
+          name: taskId
+          required: true
+          schema:
+            pattern: ^[0-9a-z]{12}$
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAgentTask'
+          description: Current task state.
+        "404":
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Get task
       tags:
         - Tasks
   /api/v1/tasks/{taskId}/cancel:
@@ -2387,6 +2600,10 @@ paths:
             type: string
       responses:
         "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAgentTask'
           description: Cancelled, cancellation requested or already finished.
         "404":
           $ref: '#/components/responses/Problem'
@@ -2395,6 +2612,23 @@ paths:
       security:
         - Bearer: []
       summary: Cancel task
+      tags:
+        - Tasks
+  /api/v1/tasks/queue:
+    get:
+      operationId: getTaskQueue
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeTaskBoard'
+          description: Task queue.
+        default:
+          $ref: '#/components/responses/Problem'
+      security:
+        - Bearer: []
+      summary: Get queue capacity and mode
       tags:
         - Tasks
   /healthz:
@@ -3070,6 +3304,13 @@ components:
       required:
         - data
       type: object
+    EnvelopeSessionTurn:
+      properties:
+        data:
+          $ref: '#/components/schemas/SessionTurn'
+      required:
+        - data
+      type: object
     EnvelopeSystemStatus:
       properties:
         data:
@@ -3081,6 +3322,13 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/TaskBoard'
+      required:
+        - data
+      type: object
+    EnvelopeTaskList:
+      properties:
+        data:
+          $ref: '#/components/schemas/TaskList'
       required:
         - data
       type: object
@@ -4878,6 +5126,28 @@ components:
       required:
         - type
       type: object
+    SessionTurn:
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        id:
+          type: string
+        session_id:
+          type: string
+        status:
+          enum:
+            - running
+            - completed
+            - cancelled
+            - failed
+          type: string
+      required:
+        - id
+        - session_id
+        - status
+        - created_at
+      type: object
     SessionWorkspaceFile:
       properties:
         git_status:
@@ -5101,15 +5371,10 @@ components:
           type: string
         mode:
           $ref: '#/components/schemas/TaskMode'
-        tasks:
-          items:
-            $ref: '#/components/schemas/AgentTask'
-          type: array
       required:
         - capacity
         - hold
         - mode
-        - tasks
       type: object
     TaskInput:
       additionalProperties: false
@@ -5119,19 +5384,26 @@ components:
           maxLength: 4000
           minLength: 1
           type: string
-        request_id:
-          example: login-redirect-1
-          maxLength: 80
-          minLength: 8
-          type: string
         session_id:
           example: k3v9x1m7q2ab
           pattern: ^[0-9a-z]{12}$
           type: string
       required:
         - prompt
-        - request_id
         - session_id
+      type: object
+    TaskList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/AgentTask'
+          type: array
+        next_cursor:
+          nullable: true
+          type: string
+      required:
+        - items
+        - next_cursor
       type: object
     TaskMode:
       enum:

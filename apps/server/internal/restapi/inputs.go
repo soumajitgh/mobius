@@ -30,7 +30,7 @@ type AttachmentPath struct {
 
 type PermissionPath struct {
 	SessionID string `path:"sessionId" pattern:"^[0-9a-z]{12}$" doc:"12-character session ID."`
-	ItemID    string `path:"itemId" minLength:"1" maxLength:"200" doc:"Item ID of the pending permission request event."`
+	ItemID    string `path:"permissionId" minLength:"1" maxLength:"200" doc:"Item ID of the pending permission request event."`
 }
 
 type TaskPath struct {

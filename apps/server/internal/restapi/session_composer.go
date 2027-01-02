@@ -101,7 +101,7 @@ func limitAttachment(ctx huma.Context, next func(huma.Context)) {
 	next(ctx)
 }
 
-func (h sessionHandlers) uploadAttachment(ctx context.Context, in *SessionPath) (*response[SessionAttachment], error) {
+func (h sessionHandlers) uploadAttachment(ctx context.Context, in *SessionPath) (*created[SessionAttachment], error) {
 	if h.attachments == nil {
 		return nil, problem(http.StatusServiceUnavailable, "unavailable")
 	}
@@ -171,7 +171,8 @@ func (h sessionHandlers) uploadAttachment(ctx context.Context, in *SessionPath) 
 	case err != nil:
 		return nil, h.fail("save session attachment", err)
 	default:
-		return respond(sessionAttachmentView(s.ID, *att)), nil
+		view := sessionAttachmentView(s.ID, *att)
+		return newResource(view.Url, view), nil
 	}
 }
 

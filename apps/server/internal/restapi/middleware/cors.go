@@ -13,7 +13,7 @@ import (
 
 const (
 	corsAllowMethods = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
-	corsAllowHeaders = "Authorization, Content-Type, X-Client-Platform, X-Client-Version"
+	corsAllowHeaders = "Authorization, Content-Type, Idempotency-Key, X-Client-Platform, X-Client-Version"
 	corsExposeHeader = "X-Request-ID, Retry-After"
 	corsMaxAge       = "600"
 )

@@ -42,6 +42,7 @@ const (
 
 // turn is a running turn of one session.
 type turn struct {
+	id     string
 	taskID string
 	kill   context.CancelFunc
 	done   chan struct{}
@@ -186,13 +187,11 @@ func (m *Manager) sendMessage(ctx context.Context, id string, input MessageInput
 			return err
 		}
 	}
-	if _, err := m.record(ctx, id, Event{
-		Type: EventUserMessage, ItemID: "user-" + nanoid.New(),
-		Text: text, References: refs, Images: images,
-	}); err != nil {
-		return err
+	turnID, _ := ctx.Value(turnKey{}).(string)
+	if turnID == "" {
+		turnID = nanoid.New()
 	}
-	if _, err := m.record(ctx, id, Event{Type: EventTurnStarted, Profile: ref}); err != nil {
+	if err := m.commitEvents(ctx, id, nil, &Event{Type: EventUserMessage, ItemID: "user-" + nanoid.New(), Text: text, References: refs, Images: images}, &Event{Type: EventTurnStarted, ItemID: turnID, Profile: ref}); err != nil {
 		return err
 	}
 	if shouldName {
@@ -205,7 +204,7 @@ func (m *Manager) sendMessage(ctx context.Context, id string, input MessageInput
 		m.launchNaming(*s, nameSeed)
 	}
 	turnCtx, kill := context.WithTimeout(m.ctx, turnTimeout)
-	t := &turn{kill: kill, done: make(chan struct{}), pending: map[string]pendingRequest{}}
+	t := &turn{id: turnID, kill: kill, done: make(chan struct{}), pending: map[string]pendingRequest{}}
 	if task != nil {
 		t.taskID = task.ID
 	}

@@ -138,7 +138,7 @@ func (m *Manager) finishTurn(id string, state *turnState) {
 		m.recordOrLog(ctx, id, Event{Type: EventError, Text: state.problem})
 		state.stopReason = "error"
 	}
-	m.recordOrLog(ctx, id, Event{Type: EventTurnEnded, StopReason: state.stopReason})
+	m.recordOrLog(ctx, id, Event{Type: EventTurnEnded, ItemID: state.turn.id, StopReason: state.stopReason})
 	switch state.stopReason {
 	case "cancelled":
 		// The user stopped it; there is nothing to tell them.
