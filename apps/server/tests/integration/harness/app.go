@@ -65,6 +65,8 @@ type App struct {
 	LLMValidator   *FakeLLMValidator
 	ChatGPT        *FakeChatGPTAuth
 	Containers     *FakeContainers
+
+	cancel context.CancelFunc
 }
 
 type options struct {
@@ -419,6 +421,7 @@ func New(t *testing.T, opts ...Option) *App {
 		LLMValidator:   llmValidator,
 		ChatGPT:        chatGPT,
 		Containers:     containers,
+		cancel:         cancel,
 	}
 }
 
@@ -439,3 +442,7 @@ func (a *App) StartSystem(t *testing.T) {
 func (a *App) StopSystem() {
 	a.System.Stop()
 }
+
+// BeginShutdown cancels the server's context as a stop signal does, while the
+// HTTP server still answers requests.
+func (a *App) BeginShutdown() { a.cancel() }
