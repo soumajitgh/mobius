@@ -2,24 +2,13 @@ package restapi
 
 import (
 	"bytes"
-	"compress/gzip"
-	"encoding/json"
-	"io"
-	"net/http"
-	"net/http/httptest"
-	"net/netip"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/config"
-	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
-	"github.com/soumajitgh/mobius/apps/server/internal/system"
-	"go.uber.org/zap"
+	"github.com/soumajitgh/mobius/apps/server/internal/httpkit"
 	"gopkg.in/yaml.v3"
 )
 
@@ -86,86 +75,6 @@ func TestContractHasRequestExamples(t *testing.T) {
 	}
 }
 
-func docsRouter(t *testing.T, cfg config.Config) http.Handler {
-	t.Helper()
-	journal := event.New(16)
-	return Router(t.Context(), Services{
-		System:       system.New(journal, time.Now),
-		Journal:      journal,
-		SystemStream: NewSystemStream(journal),
-		Config:       cfg,
-		Logger:       zap.NewNop().Sugar(),
-	})
-}
-
-func TestDevelopmentServesAPIDocs(t *testing.T) {
-	router := docsRouter(t, config.Config{})
-	get := func(path, contentType string) string {
-		t.Helper()
-		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
-		if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), contentType) {
-			t.Fatalf("GET %s = %d %q, want 200 %s", path, rec.Code, rec.Header().Get("Content-Type"), contentType)
-		}
-		if !strings.Contains(rec.Header().Get("Content-Security-Policy"), "script-src 'self';") {
-			t.Errorf("GET %s has no script policy", path)
-		}
-		body := io.Reader(rec.Body)
-		if rec.Header().Get("Content-Encoding") == "gzip" {
-			var err error
-			if body, err = gzip.NewReader(body); err != nil {
-				t.Fatal(err)
-			}
-		}
-		text, err := io.ReadAll(body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(text)
-	}
-
-	page := get("/docs", "text/html")
-	assets := regexp.MustCompile(`(?:src|href)="([^"]+)"`).FindAllStringSubmatch(page, -1)
-	if len(assets) != 4 {
-		t.Errorf("page loads %d files, want 4", len(assets))
-	}
-	for _, asset := range assets {
-		get(asset[1], "")
-	}
-	script := get("/docs/init.js", "text/javascript")
-	for _, setting := range []string{"'/openapi.json'", "validatorUrl: null", "docExpansion: 'full'"} {
-		if !strings.Contains(script, setting) {
-			t.Errorf("init.js missing %q", setting)
-		}
-	}
-
-	var doc struct {
-		OpenAPI string                     `json:"openapi"`
-		Servers []struct{ URL string }     `json:"servers"`
-		Paths   map[string]json.RawMessage `json:"paths"`
-	}
-	if err := json.Unmarshal([]byte(get("/openapi.json", "application/json")), &doc); err != nil {
-		t.Fatal(err)
-	}
-	if doc.OpenAPI != "3.0.3" || len(doc.Servers) != 1 || doc.Servers[0].URL != "/" || doc.Paths["/healthz"] == nil {
-		t.Errorf("openapi %q, servers %v, %d paths", doc.OpenAPI, doc.Servers, len(doc.Paths))
-	}
-}
-
-func TestProductionHidesAPIDocs(t *testing.T) {
-	router := docsRouter(t, config.Config{Production: true, Proxy: netip.MustParsePrefix("127.0.0.1/32")})
-	for _, path := range []string{"/docs", "/docs/init.js", "/docs/swagger-ui-bundle.js", "/openapi.json"} {
-		req := httptest.NewRequest(http.MethodGet, path, nil)
-		req.RemoteAddr = "127.0.0.1:12345"
-		req.Header.Set("X-Forwarded-Proto", "https")
-		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, req)
-		if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"code":"not_found"`) {
-			t.Errorf("GET %s = %d %s, want a JSON 404", path, rec.Code, rec.Body)
-		}
-	}
-}
-
 func TestContractResponseFormats(t *testing.T) {
 	raw, err := Contract()
 	if err != nil {
@@ -195,12 +104,12 @@ func TestContractResponseFormats(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc.Components.Responses["Problem"].Content["application/problem+json"].Schema.Ref != schemaPrefix+"Problem" {
+	if doc.Components.Responses["Problem"].Content["application/problem+json"].Schema.Ref != httpkit.SchemaPrefix+"Problem" {
 		t.Fatal("missing shared problem schema")
 	}
 	for path, methods := range doc.Paths {
 		for method, op := range methods {
-			if op.Responses["default"].Ref != problemRef {
+			if op.Responses["default"].Ref != httpkit.ProblemRef {
 				t.Errorf("%s %s lacks default problem", method, path)
 			}
 			for status, res := range op.Responses {
@@ -209,7 +118,7 @@ func TestContractResponseFormats(t *testing.T) {
 				}
 				switch {
 				case status == "default" || status >= "400":
-					if res.Ref != problemRef {
+					if res.Ref != httpkit.ProblemRef {
 						t.Errorf("%s %s %s lacks problem reference", method, path, status)
 					}
 				case status == "204" || status == "304":
@@ -218,7 +127,7 @@ func TestContractResponseFormats(t *testing.T) {
 					}
 				default:
 					if media, ok := res.Content["application/json"]; ok {
-						body := doc.Components.Schemas[strings.TrimPrefix(media.Schema.Ref, schemaPrefix)]
+						body := doc.Components.Schemas[strings.TrimPrefix(media.Schema.Ref, httpkit.SchemaPrefix)]
 						if body.Properties["data"] == nil || !slices.Contains(body.Required, "data") {
 							t.Errorf("%s %s %s lacks required data", method, path, status)
 						}

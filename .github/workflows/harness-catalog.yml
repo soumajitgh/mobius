@@ -65,7 +65,7 @@ jobs:
           {
             printf '## Summary\n\nUpdates the harnesses in the sandbox image:\n\n'
             sed 's/^/- /' "$RUNNER_TEMP/changes"
-            printf '\n## Verification\n\nNot tested. Run `make test-sandbox` before merging.\n'
+            printf '\n## Verification\n\nVerify bundled harnesses in the sandbox image before merging.\n'
           } > "$RUNNER_TEMP/body.md"
           number=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')
           if [[ -n "$number" ]]; then

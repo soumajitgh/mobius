@@ -14,8 +14,8 @@ import (
 	"strings"
 
 	"github.com/go-playground/validator/v10"
-	"github.com/soumajitgh/mobius/apps/server/internal/gitprovider"
-	"github.com/soumajitgh/mobius/apps/server/internal/llm"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox"
 	"go.uber.org/zap/zapcore"

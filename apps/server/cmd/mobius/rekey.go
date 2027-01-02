@@ -11,8 +11,8 @@ import (
 	"syscall"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/config"
-	"github.com/soumajitgh/mobius/apps/server/internal/gitprovider"
-	"github.com/soumajitgh/mobius/apps/server/internal/llm/filestore"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm/filestore"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/apps/server/migrations"
 	"gorm.io/gorm"

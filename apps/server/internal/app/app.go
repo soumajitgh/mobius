@@ -11,30 +11,33 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/config"
-	"github.com/soumajitgh/mobius/apps/server/internal/gitprovider"
-	"github.com/soumajitgh/mobius/apps/server/internal/harness"
-	"github.com/soumajitgh/mobius/apps/server/internal/identity"
-	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/identity/sqlite"
-	"github.com/soumajitgh/mobius/apps/server/internal/llm"
-	"github.com/soumajitgh/mobius/apps/server/internal/llm/drafts"
-	"github.com/soumajitgh/mobius/apps/server/internal/llm/filestore"
-	"github.com/soumajitgh/mobius/apps/server/internal/llm/providers"
-	"github.com/soumajitgh/mobius/apps/server/internal/llm/providers/antigravity"
-	"github.com/soumajitgh/mobius/apps/server/internal/llm/providers/chatgpt"
-	"github.com/soumajitgh/mobius/apps/server/internal/llm/providers/claude"
-	"github.com/soumajitgh/mobius/apps/server/internal/monitoring"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
+	gitgitea "github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider/gitea"
+	gitgithub "github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider/github"
+	gitgitlab "github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider/gitlab"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/harness"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
+	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/modules/identity/sqlite"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm/drafts"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm/filestore"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm/providers"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm/providers/antigravity"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm/providers/chatgpt"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm/providers/claude"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/monitoring"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/project"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/push"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/system"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/secretstore"
-	"github.com/soumajitgh/mobius/apps/server/internal/project"
-	"github.com/soumajitgh/mobius/apps/server/internal/push"
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/protocol"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/runner"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox/docker"
-	"github.com/soumajitgh/mobius/apps/server/internal/session"
-	"github.com/soumajitgh/mobius/apps/server/internal/system"
 	"github.com/soumajitgh/mobius/apps/server/migrations"
 	"go.uber.org/zap"
 )
@@ -88,7 +91,11 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if err != nil {
 		return fmt.Errorf("initialize projects: %w", err)
 	}
-	gitService, err := gitprovider.New(db.DB, cfg.Secret, nil)
+	gitService, err := gitprovider.New(db.DB, cfg.Secret, gitprovider.NewRegistry(
+		gitgithub.New(nil),
+		gitgitlab.New(nil),
+		gitgitea.New(nil),
+	))
 	if err != nil {
 		return fmt.Errorf("configure Git providers: %w", err)
 	}
@@ -160,11 +167,11 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if cfg.ExpoPush {
 		expo := push.NewExpo(ctx, devices, push.ExpoURL, logger)
 		defer expo.Close()
-		notifier = expo
+		notifier = pushNotifierAdapter{expo: expo}
 	}
 	// The collector only reads host counters and Docker stats; it never runs commands.
 	collector := monitoring.New(monitoring.Options{
-		DataDir: cfg.DataDir.ProjectsPath(), Containers: sandboxes.Metrics(), CPULimit: cfg.SandboxLimits.CPUs,
+		DataDir: cfg.DataDir.ProjectsPath(), Containers: sandboxMetricsAdapter{metrics: sandboxes.Metrics()}, CPULimit: cfg.SandboxLimits.CPUs,
 		Store: monitoring.NewStore(db.DB), Logger: logger,
 	})
 	sessions, err := session.New(ctx, db.DB, session.Options{
@@ -173,7 +180,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 		GitIdentity: identityStore.GitIdentity,
 		Secrets:     secretRegistry, Profiles: llmService, Versions: harnesses,
 		TitleGenerator:   drafts.NewEinoTitleGenerator(llmService, llmService.WorkflowDefaults()),
-		PRDraftGenerator: drafts.NewEinoPRDraftGenerator(llmService, llmService.WorkflowDefaults()),
+		PRDraftGenerator: prDraftAdapter{gen: drafts.NewEinoPRDraftGenerator(llmService, llmService.WorkflowDefaults())},
 		Notifier:         notifier, Logger: logger,
 	})
 	if err != nil {

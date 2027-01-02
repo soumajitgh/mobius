@@ -159,7 +159,7 @@ EXPOSE 8081
 # which images built FROM this one inherit.
 LABEL mobius.sandbox.base="v1"
 # The harness versions this image bundles, which must match
-# apps/server/internal/harness/catalog.json. make harness-catalog updates both.
+# apps/server/internal/modules/harness/catalog.json. make harness-catalog updates both.
 LABEL mobius.sandbox.harnesses="opencode=2.6.7,codex=2.18.0,claude=0.120.1,antigravity=1.6.4"
 USER mobius
 WORKDIR /workspace

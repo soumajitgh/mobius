@@ -18,26 +18,24 @@ Run `make help` for all Make targets, or use Turborepo directly via `pnpm run <t
 
 ## Adding or changing an endpoint
 
-1. Implement the business logic in the feature's folder, such as `apps/server/internal/project/`.
-2. In `apps/server/internal/restapi/`, add the request and response types to the feature's models file, such as `models_project.go`, write a typed handler in a file named after the feature, such as `project_mutations.go`, and mount it with `register`. Mount the routes of a new feature in `router.go`, and add the feature to `Services` in `services.go`. The `operation` value holds the operation ID, tag, summary, description and responses. Struct tags such as `doc`, `maxLength`, `pattern` and `example` document fields; give request fields an `example`. The server enforces the tags of query parameters, except `pattern`. Handlers enforce patterns and the limits of body fields. Add Go tests alongside the code, and update the matching guide in `apps/website/docs/api/`.
+1. Implement the business logic in the feature module under `apps/server/internal/modules/`, such as `apps/server/internal/modules/project/`.
+2. In the module's `httpapi/` package (such as `apps/server/internal/modules/project/httpapi/`), add request and response types and write a typed handler mounted with `httpkit.Register`. Mount a new module's routes in `apps/server/internal/restapi/router.go`, and add any new dependencies to `Services` in `apps/server/internal/restapi/services.go`. The `httpkit.Operation` value holds the operation ID, tag, summary, description and responses. Struct tags such as `doc`, `maxLength`, `pattern` and `example` document fields; give request fields an `example`. The server enforces the tags of query parameters, except `pattern`. Handlers enforce patterns and the limits of body fields. Add Go tests alongside the code, and update the matching guide in `apps/website/docs/api/`.
 3. Run `make generate` (or `pnpm run generate`) to export [`packages/api/openapi.yaml`](../packages/api/openapi.yaml) and regenerate `@mobius/api` types (`packages/api/src/generated.ts`), and mobile types (`apps/mobile/src/core/api/generated.ts`).
 4. Expose new operations in `packages/api/src/endpoints/` and consume them from `apps/web` or `apps/mobile`.
-5. Run `make generate-check` and `make architecture-check`. Every generated output must be tracked by Git for drift checking.
+5. Run `make generate-check`. Every generated output must be tracked by Git for drift checking.
 
 ## Verification
 
 | Change | From the repository root |
 | --- | --- |
 | Full repository | `make check` |
-| API server | `make server-check && make test` |
+| API server | `make server-check && make test && make vuln` |
 | Embedded web dashboard | `make build-release`, or `make backend-image` for the container |
-| Identity and SQLite | `make test-integration` and `make vuln` |
 | Shared API client & web dashboard | `pnpm --filter @mobius/api fmt:check && pnpm --filter @mobius/api lint && pnpm --filter @mobius/api typecheck && pnpm --filter @mobius/web... build` |
 | Mobile app | `pnpm --filter @mobius/mobile fmt:check && pnpm --filter @mobius/mobile lint && pnpm --filter @mobius/mobile typecheck && pnpm --filter @mobius/mobile test` |
 | Docs & marketing site | `make docs-build` |
 | Formatting, lint & typecheck across all workspaces | `pnpm run fmt:check && pnpm run lint && pnpm run typecheck` |
-| Bundled harness versions | `make harness-catalog`, then `make test-sandbox` |
-| Docker sandbox & browser integration | `make test-sandbox` and `make test-browser` |
+| Bundled harness versions | `make harness-catalog` |
 
 ## Commits and CI
 

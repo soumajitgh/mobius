@@ -6,6 +6,7 @@ CREATE TABLE instance_state (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     initialized BOOLEAN NOT NULL DEFAULT FALSE CHECK (initialized IN (0, 1)),
     initialized_at DATETIME,
+    onboarding_completed BOOLEAN NOT NULL DEFAULT FALSE CHECK (onboarding_completed IN (0, 1)),
     created_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000'),
     updated_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000'),
     owner_id TEXT REFERENCES users(id),
@@ -38,6 +39,7 @@ CREATE TABLE sessions (
     revoked_at DATETIME,
     created_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000'),
     name TEXT NOT NULL DEFAULT '' CHECK (length(name) <= 80),
+    device_model TEXT NOT NULL DEFAULT '' CHECK (length(device_model) <= 80),
     kind TEXT NOT NULL DEFAULT 'unknown' CHECK (kind IN ('mobile', 'web', 'api', 'unknown'))
 );
 
@@ -46,13 +48,34 @@ CREATE TABLE refresh_history (
     session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE
 );
 
--- Projects, Git, monitoring and session history
+-- Git connections, projects, monitoring, harnesses and session history
+
+CREATE TABLE git_connections (
+    id TEXT PRIMARY KEY NOT NULL,
+    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL,
+    name TEXT NOT NULL,
+    host TEXT NOT NULL COLLATE NOCASE,
+    account_id TEXT NOT NULL DEFAULT '',
+    account_login TEXT NOT NULL DEFAULT '' COLLATE NOCASE,
+    scopes TEXT NOT NULL DEFAULT '',
+    token_hint TEXT NOT NULL DEFAULT '',
+    sealed_token BLOB NOT NULL,
+    expires_at TEXT,
+    -- Tokens synced from a server environment variable cannot be edited in Settings.
+    managed INTEGER NOT NULL DEFAULT 0 CHECK (managed IN (0, 1)),
+    status TEXT NOT NULL CHECK (status IN ('verified', 'unverified', 'invalid')),
+    status_reason TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 
 CREATE TABLE projects (
     id TEXT PRIMARY KEY NOT NULL,
     name TEXT NOT NULL CHECK(length(trim(name)) > 0),
     description TEXT NOT NULL DEFAULT '',
     repository_url TEXT NOT NULL DEFAULT '',
+    git_connection_id TEXT REFERENCES git_connections(id),
     default_branch TEXT NOT NULL DEFAULT '',
     setup_instructions TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
@@ -60,24 +83,6 @@ CREATE TABLE projects (
     deleted_at TEXT,
     starred_at TEXT NOT NULL DEFAULT '',
     sandbox_image TEXT NOT NULL DEFAULT '' CHECK (length(sandbox_image) <= 63)
-);
-
-CREATE TABLE git_provider_tokens (
-    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    provider TEXT NOT NULL CHECK (length(provider) > 0),
-    account_login TEXT NOT NULL DEFAULT '',
-    scopes TEXT NOT NULL DEFAULT '',
-    token_hint TEXT NOT NULL DEFAULT '',
-    sealed_token BLOB NOT NULL,
-    expires_at TEXT,
-    -- Tokens synced from a server environment variable cannot be edited in Settings.
-    managed INTEGER NOT NULL DEFAULT 0 CHECK (managed IN (0, 1)),
-    status TEXT NOT NULL DEFAULT 'verified' CHECK (status IN ('verified', 'unverified', 'invalid')),
-    status_reason TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    host TEXT NOT NULL DEFAULT '',
-    PRIMARY KEY (owner_id, provider)
 );
 
 CREATE TABLE metric_rollups (
@@ -115,7 +120,9 @@ CREATE TABLE project_sessions (
     harness_kind TEXT NOT NULL DEFAULT 'opencode'
     CHECK (length(trim(harness_kind)) > 0),
     commands_json TEXT NOT NULL DEFAULT '[]',
-    prompt_capabilities_json TEXT NOT NULL DEFAULT '{}'
+    prompt_capabilities_json TEXT NOT NULL DEFAULT '{}',
+    git_connection_id TEXT REFERENCES git_connections(id),
+    repository_url TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE session_events (
@@ -153,12 +160,36 @@ CREATE TABLE secrets (
     CHECK ((scope = 'user' AND scope_id = '') OR (scope != 'user' AND length(scope_id) > 0))
 );
 
+-- Harness versions
+
+-- The version of each harness sessions run. An empty current_version or
+-- previous_version is the version the sandbox image bundles.
+CREATE TABLE harness_versions (
+    harness TEXT PRIMARY KEY,
+    auto_update BOOLEAN NOT NULL DEFAULT TRUE CHECK (auto_update IN (0, 1)),
+    current_version TEXT NOT NULL DEFAULT '',
+    previous_version TEXT NOT NULL DEFAULT '',
+    latest_version TEXT NOT NULL DEFAULT '',
+    last_error TEXT NOT NULL DEFAULT '',
+    checked_at TEXT NOT NULL DEFAULT ''
+);
+
+-- Versions that failed on this server or that the owner switched away from.
+-- Automatic updates skip them.
+CREATE TABLE harness_rejected_versions (
+    harness TEXT NOT NULL,
+    version TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    rejected_at TEXT NOT NULL,
+    PRIMARY KEY (harness, version)
+);
+
 -- Account preferences
 
 CREATE TABLE user_settings (
     owner_id TEXT PRIMARY KEY NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     default_harness TEXT NOT NULL DEFAULT 'opencode' CHECK (length(trim(default_harness)) > 0),
-    default_git_provider TEXT NOT NULL DEFAULT '',
+    default_git_connection_id TEXT NOT NULL DEFAULT '',
     git_author_name TEXT NOT NULL DEFAULT '' CHECK (length(git_author_name) <= 100),
     git_author_email TEXT NOT NULL DEFAULT '' CHECK (length(git_author_email) <= 254),
     updated_at TEXT NOT NULL
@@ -206,6 +237,16 @@ CREATE INDEX sessions_user ON sessions (user_id);
 CREATE INDEX sessions_expiry ON sessions (expires_at);
 
 CREATE UNIQUE INDEX users_single_account ON users ((1)) WHERE deleted_at IS NULL;
+
+CREATE UNIQUE INDEX git_account_id ON git_connections(owner_id, provider, host, account_id) WHERE account_id <> '';
+
+CREATE UNIQUE INDEX git_login ON git_connections(owner_id, provider, host, account_login) WHERE account_login <> '';
+
+CREATE UNIQUE INDEX git_environment ON git_connections(owner_id, provider) WHERE managed = 1;
+
+CREATE INDEX projects_git_connection ON projects(git_connection_id);
+
+CREATE INDEX sessions_git_connection ON project_sessions(git_connection_id);
 
 CREATE INDEX metric_rollups_bucket ON metric_rollups (bucket);
 

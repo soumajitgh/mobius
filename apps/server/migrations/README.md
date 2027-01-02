@@ -29,9 +29,3 @@ printf 'Converted data directory %s\n' "$next"
 The script opens the source read-only, checks the copy against the initial schema and verifies integrity and foreign keys. It replaces only the copy's migration history and refuses an existing destination. For Compose, work from an offline copy of the volume. Keep the original volume available for recovery.
 
 Use the original signing secret with the new data directory. Verify the migration status, sign-in, projects, session history and credentials before switching over. To revert, use the original binary with the untouched original data directory. Changes made after switching over are only in the new copy.
-
-## Upgrade Git connections
-
-Before applying `20270101000001_git_connections.sql`, stop the server and back up the data directory and server secret. The migration assigns IDs to existing tokens and translates the saved default. It binds projects to a single matching non-invalid connection by HTTPS host and leaves ambiguous matches anonymous. Existing sessions inherit the project's repository URL and selection. Review projects with custom hosts before starting new sessions.
-
-The SQL migrator preserves encrypted tokens. The next server start or secret rotation uses the original key to reseal each token for its connection ID and host. To roll back, restore the backup with the original secret and binary.

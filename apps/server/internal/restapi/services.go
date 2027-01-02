@@ -4,13 +4,17 @@ import (
 	"time"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/config"
-	"github.com/soumajitgh/mobius/apps/server/internal/gitprovider"
-	"github.com/soumajitgh/mobius/apps/server/internal/identity"
-	"github.com/soumajitgh/mobius/apps/server/internal/llm"
-	"github.com/soumajitgh/mobius/apps/server/internal/monitoring"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
+	harnesshttp "github.com/soumajitgh/mobius/apps/server/internal/modules/harness/httpapi"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/monitoring"
+	projecthttp "github.com/soumajitgh/mobius/apps/server/internal/modules/project/httpapi"
+	sessionhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/session/httpapi"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/system"
+	systemhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/system/httpapi"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox"
-	"github.com/soumajitgh/mobius/apps/server/internal/system"
 	"go.uber.org/zap"
 )
 
@@ -21,6 +25,14 @@ type Monitor interface {
 	Query(r monitoring.Range, after int64) monitoring.Series
 	Session(id string, span time.Duration, after int64) monitoring.SessionSeries
 	Touch()
+}
+
+// SystemStream is the live system event WebSocket handler.
+type SystemStream = systemhttp.SystemStream
+
+// NewSystemStream creates a SystemStream backed by journal.
+func NewSystemStream(journal *event.Journal) *SystemStream {
+	return systemhttp.NewSystemStream(journal)
 }
 
 // Services are what the router needs to serve the API. Config, Logger, System,
@@ -38,10 +50,10 @@ type Services struct {
 	Identity      *identity.Service
 	LLM           *llm.Service
 	Git           *gitprovider.Service
-	Projects      ProjectManager
-	Sessions      ProjectSessions
-	Conversations SessionConversation
+	Projects      projecthttp.ProjectManager
+	Sessions      projecthttp.ProjectSessions
+	Conversations sessionhttp.SessionConversation
 	SandboxImages sandbox.Catalog
-	Harnesses     HarnessManager
+	Harnesses     harnesshttp.HarnessManager
 	Monitor       Monitor
 }

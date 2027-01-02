@@ -3,28 +3,48 @@ package restapi
 import (
 	"context"
 	"net/http"
-	"strings"
+	"reflect"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
-	"github.com/soumajitgh/mobius/apps/server/internal/identity"
+	"github.com/soumajitgh/mobius/apps/server/internal/httpkit"
+	identitymw "github.com/soumajitgh/mobius/apps/server/internal/httpkit/middleware"
+	githttp "github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider/httpapi"
+	harnesshttp "github.com/soumajitgh/mobius/apps/server/internal/modules/harness/httpapi"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
+	identityhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/identity/httpapi"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm/authsessions"
+	llmhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/llm/httpapi"
+	monitoringhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/monitoring/httpapi"
+	projecthttp "github.com/soumajitgh/mobius/apps/server/internal/modules/project/httpapi"
+	providerhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/provider/httpapi"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/session/editorproxy"
+	sessionhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/session/httpapi"
+	taskhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/session/task/httpapi"
+	systemhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/system/httpapi"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
-	"github.com/soumajitgh/mobius/apps/server/internal/restapi/editorproxy"
-	identitymw "github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/webui"
 	"go.uber.org/zap"
 )
 
-var allowedMethods = []string{
-	http.MethodGet,
-	http.MethodHead,
-	http.MethodPost,
-	http.MethodPut,
-	http.MethodPatch,
-	http.MethodDelete,
-	http.MethodOptions,
+// NewServer returns an HTTP server with Mobius's timeouts and limits.
+func NewServer(handler http.Handler, logger *zap.SugaredLogger) *http.Server {
+	return httpkit.NewServer(handler, logger)
+}
+
+// NewSpec creates a Mobius OpenAPI specification with all WebSocket streams registered.
+func NewSpec() *httpkit.Spec {
+	spec := httpkit.NewSpec()
+	spec.RegisterWebSocket("/api/v1/system/stream",
+		[]reflect.Type{reflect.TypeFor[systemhttp.SystemEvent](), reflect.TypeFor[systemhttp.SystemStartedEvent]()}, nil)
+	spec.RegisterWebSocket("/api/v1/sessions/{sessionId}/stream",
+		[]reflect.Type{reflect.TypeFor[sessionhttp.SessionStreamFrame]()}, nil)
+	spec.RegisterWebSocket("/api/v1/sessions/{sessionId}/browser/stream",
+		[]reflect.Type{reflect.TypeFor[sessionhttp.BrowserStreamFrame]()},
+		[]reflect.Type{reflect.TypeFor[sessionhttp.BrowserStreamMessage]()})
+	return spec
 }
 
 // Router serves the API, the web editor and, in release builds, the dashboard.
@@ -42,7 +62,7 @@ func Router(ctx context.Context, s Services) http.Handler {
 }
 
 // newRouter also returns the OpenAPI description of the routes it mounted.
-func newRouter(ctx context.Context, s Services) (chi.Router, *Spec) {
+func newRouter(ctx context.Context, s Services) (chi.Router, *httpkit.Spec) {
 	spec := NewSpec()
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
@@ -59,29 +79,29 @@ func newRouter(ctx context.Context, s Services) (chi.Router, *Spec) {
 					}
 					s.Logger.Errorf("HTTP handler panicked request_id=%s", requestID)
 					if response.Status() == 0 {
-						WriteProblem(response, http.StatusInternalServerError, "internal_error")
+						httpkit.WriteProblem(response, http.StatusInternalServerError, "internal_error")
 					}
 				}
 				status := response.Status()
 				if status == 0 {
 					status = http.StatusOK
 				}
-				logHTTPRequest(s.Logger, s.Config.Production, requestID, req.Method, requestRoute(req), status, time.Since(start))
+				httpkit.LogHTTPRequest(s.Logger, s.Config.Production, requestID, req.Method, httpkit.RequestRoute(req), status, time.Since(start))
 			}()
 			next.ServeHTTP(response, req)
 		})
 	})
 
 	r.NotFound(func(w http.ResponseWriter, req *http.Request) {
-		WriteProblem(w, http.StatusNotFound, "not_found")
+		httpkit.WriteProblem(w, http.StatusNotFound, "not_found")
 	})
 	r.MethodNotAllowed(func(w http.ResponseWriter, req *http.Request) {
-		for _, method := range allowedMethods {
+		for _, method := range httpkit.AllowedMethods {
 			if r.Match(chi.NewRouteContext(), method, req.URL.Path) {
 				w.Header().Add("Allow", method)
 			}
 		}
-		WriteProblem(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		httpkit.WriteProblem(w, http.StatusMethodNotAllowed, "method_not_allowed")
 	})
 
 	authLimit := identitymw.AuthLimit()
@@ -97,18 +117,18 @@ func newRouter(ctx context.Context, s Services) (chi.Router, *Spec) {
 	}
 
 	fast := r.With(
-		apiTimeout(10*time.Second),
+		httpkit.APITimeout(10*time.Second),
 		identitymw.APISecurity,
 		middleware.Compress(5, "application/json", "application/problem+json"),
 	)
 	slow := r.With(
-		apiTimeout(30*time.Second),
+		httpkit.APITimeout(30*time.Second),
 		identitymw.APISecurity,
 		middleware.Compress(5, "application/json", "application/problem+json"),
 	)
 
 	// Public probes and system journal endpoints.
-	SystemRoutes(spec.Public(fast), s.System, s.Journal)
+	systemhttp.SystemRoutes(spec.Public(fast), s.System, s.Journal)
 
 	if s.Identity != nil {
 		setupLimited := spec.Public(fast.With(authLimit))
@@ -116,12 +136,12 @@ func newRouter(ctx context.Context, s Services) (chi.Router, *Spec) {
 		authLimited := spec.Public(initialized.With(authLimit))
 		refreshLimited := spec.Public(initialized.With(refreshLimit))
 
-		SetupRoutes(spec.Public(fast), setupLimited, s.Identity)
-		AuthPublicRoutes(authLimited, refreshLimited, s.Identity)
-		RecoveryRoutes(authLimited, s.Identity)
+		identityhttp.SetupRoutes(spec.Public(fast), setupLimited, s.Identity)
+		identityhttp.AuthPublicRoutes(authLimited, refreshLimited, s.Identity)
+		identityhttp.RecoveryRoutes(authLimited, s.Identity)
 		if !s.Config.Production && s.Config.DevAutolink {
 			s.Logger.Warn("MOBIUS_SERVER_DEV_AUTOLINK is enabled; mobile dev clients can pair automatically without a QR code")
-			DevAutolink(authLimited, s.Identity)
+			identityhttp.DevAutolink(authLimited, s.Identity)
 		}
 
 		fastAuthed := initialized.With(identitymw.Bearer(s.Identity))
@@ -135,29 +155,37 @@ func newRouter(ctx context.Context, s Services) (chi.Router, *Spec) {
 		slowReads := spec.Authenticated(slowAuthed.With(readLimit))
 		slowWrites := spec.Authenticated(slowAuthed.With(writeLimit))
 
-		var gitAPI GitService
-		var gitConns GitConnectionManager
+		var gitAPI githttp.GitService
+		var gitConns providerhttp.GitConnectionManager
+		var gitPrefs identityhttp.GitPreferences
+		var gitOnboard identityhttp.GitConnectionLister
 		if s.Git != nil {
 			gitAPI = s.Git
 			gitConns = s.Git
+			gitPrefs = s.Git
+			gitOnboard = s.Git
 		}
 
-		var authSessions *LLMAuthSessionStore
+		var authSessions *authsessions.AuthSessionStore
 		if s.LLM != nil {
-			authSessions = NewLLMAuthSessionStore(ctx)
+			authSessions = authsessions.NewAuthSessionStore(ctx)
 		}
 
-		prefsDeps := PreferencesDependencies{
+		prefsDeps := identityhttp.PreferencesDependencies{
 			LLM:    s.LLM,
-			Git:    gitAPI,
+			Git:    gitPrefs,
 			Logger: s.Logger,
 		}
+		var harnessPrefs harnesshttp.SessionHarnessPrefs
+		var taskQueue taskhttp.TaskQueue
 		if s.Sessions != nil {
-			if h, ok := s.Sessions.(SessionHarnessPrefs); ok {
+			if h, ok := s.Sessions.(harnesshttp.SessionHarnessPrefs); ok {
 				prefsDeps.Harness = h
+				harnessPrefs = h
 			}
-			if t, ok := s.Sessions.(SessionTaskQueue); ok {
+			if t, ok := s.Sessions.(taskhttp.TaskQueue); ok {
 				prefsDeps.Tasks = t
+				taskQueue = t
 			}
 		}
 
@@ -170,7 +198,7 @@ func newRouter(ctx context.Context, s Services) (chi.Router, *Spec) {
 			}
 		}
 
-		sessionDeps := SessionDependencies{
+		sessionDeps := sessionhttp.SessionDependencies{
 			Projects:      s.Projects,
 			Sessions:      s.Sessions,
 			Conversations: s.Conversations,
@@ -184,30 +212,33 @@ func newRouter(ctx context.Context, s Services) (chi.Router, *Spec) {
 			Logger:        s.Logger,
 		}
 
-		AuthRoutes(fastWrites, s.Identity, func(p identity.Principal) {
+		identityhttp.AuthRoutes(fastWrites, s.Identity, func(p identity.Principal) {
 			if authSessions != nil {
 				authSessions.CancelSession(p)
 			}
 		})
-		PairingRoutes(authLimited, fastWrites, s.Identity)
-		AccountRoutes(fastReads, fastWrites, s.Identity, prefsDeps)
-		AuthSessionRoutes(fastReads, fastWrites, s.Identity, s.Logger)
-		OnboardingStateRoutes(fastReads, fastWrites, OnboardingDependencies{
+		identityhttp.PairingRoutes(authLimited, fastWrites, s.Identity)
+		identityhttp.AccountRoutes(fastReads, fastWrites, s.Identity, prefsDeps)
+		identityhttp.AuthSessionRoutes(fastReads, fastWrites, s.Identity, s.Logger)
+		identityhttp.OnboardingStateRoutes(fastReads, fastWrites, identityhttp.OnboardingDependencies{
 			Identity: s.Identity,
-			Git:      gitConns,
+			Git:      gitOnboard,
 			LLM:      s.LLM,
 			Logger:   s.Logger,
 		})
-		MonitoringRoutes(fastReads, s.System, s.Monitor, s.Projects, s.Sessions, s.Logger)
-		LLMProfileRoutes(slowReads, fastWrites, s.LLM, s.Logger)
-		GitRoutes(slowReads, gitAPI, s.Logger)
-		ProviderRoutes(fastReads, fastWrites, slowWrites, ProviderDependencies{Git: gitConns, LLM: s.LLM, Identity: s.Identity, AuthSessions: authSessions, Logger: s.Logger})
-		HarnessRoutes(fastReads, fastWrites, s.Harnesses, prefsDeps.Harness, s.Logger)
-		SandboxRoutes(fastReads, s.SandboxImages, s.Logger)
-		ProjectRoutes(fastReads, fastWrites, slowWrites, s.Projects, s.Sessions, s.SandboxImages, s.Git, s.Logger)
-		SessionRoutes(fastReads, fastWrites, slowReads, slowWrites, sessionDeps)
+		monitoringhttp.MonitoringRoutes(fastReads, s.System, s.Monitor, s.Projects, s.Sessions, s.Logger)
+		llmhttp.LLMProfileRoutes(slowReads, fastWrites, s.LLM, s.Logger)
+		githttp.GitRoutes(slowReads, gitAPI, s.Logger)
+		providerhttp.ProviderRoutes(fastReads, fastWrites, slowWrites, providerhttp.ProviderDependencies{
+			Git: gitConns, LLM: s.LLM, Identity: s.Identity, AuthSessions: authSessions, Logger: s.Logger,
+		})
+		harnesshttp.HarnessRoutes(fastReads, fastWrites, s.Harnesses, harnessPrefs, s.Logger)
+		systemhttp.SandboxRoutes(fastReads, s.SandboxImages, s.Logger)
+		projecthttp.ProjectRoutes(fastReads, fastWrites, slowWrites, s.Projects, s.Sessions, s.SandboxImages, s.Git, s.Logger)
+		sessionhttp.SessionRoutes(fastReads, fastWrites, slowReads, slowWrites, sessionDeps)
+		taskhttp.TaskRoutes(fastReads, fastWrites, taskQueue, s.Logger)
 		if s.Sessions != nil {
-			SessionStreamRoutes(r, sessionDeps)
+			sessionhttp.SessionStreamRoutes(r, sessionDeps)
 		}
 	}
 
@@ -229,62 +260,5 @@ func webRoutes(r chi.Router, web http.Handler) {
 		r.Method(method, "/", redirect)
 		compressed.Method(method, webui.DashboardPath, web)
 		compressed.Method(method, webui.DashboardPath+"/*", web)
-	}
-}
-
-func requestRoute(req *http.Request) string {
-	var route string
-	if rctx := chi.RouteContext(req.Context()); rctx != nil {
-		route = rctx.RoutePattern()
-	}
-	if route == "" || strings.HasSuffix(route, "/*") {
-		return req.URL.Path
-	}
-	return route
-}
-
-func formatDuration(d time.Duration) time.Duration {
-	switch {
-	case d >= time.Second:
-		return d.Round(time.Millisecond)
-	case d >= time.Millisecond:
-		return d.Round(100 * time.Microsecond)
-	default:
-		return d.Round(time.Microsecond)
-	}
-}
-
-func logHTTPRequest(logger *zap.SugaredLogger, production bool, requestID, method, route string, status int, elapsed time.Duration) {
-	logf := logger.Infof
-	if status >= http.StatusInternalServerError {
-		logf = logger.Errorf
-	} else if status >= http.StatusBadRequest {
-		logf = logger.Warnf
-	}
-	if !production {
-		shortID := requestID
-		if len(shortID) > 8 {
-			shortID = shortID[:8]
-		}
-		logf("%-4s %-28s %d %8s id=%s", method, route, status, formatDuration(elapsed), shortID)
-		return
-	}
-	logf("HTTP request request_id=%s method=%q route=%q status=%d duration=%s",
-		requestID, method, route, status, formatDuration(elapsed))
-}
-
-// apiTimeout preserves a response already sent by a handler. Only an expired
-// request with no response left to send needs the fallback problem.
-func apiTimeout(limit time.Duration) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, cancel := context.WithTimeout(r.Context(), limit)
-			defer cancel()
-			response := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
-			next.ServeHTTP(response, r.WithContext(ctx))
-			if ctx.Err() == context.DeadlineExceeded && response.Status() == 0 {
-				WriteProblem(w, http.StatusGatewayTimeout, "request_timeout")
-			}
-		})
 	}
 }

@@ -64,7 +64,6 @@ jobs:
       - run: make -C apps/server setup
       - run: make -C apps/server fmt-check validate lint
       - run: make generate-check
-      # Includes the import boundary test and the SQLite integration packages.
       - run: make test
 
   web:
