@@ -1,8 +1,9 @@
 name: CI
 
-# Runs the checks of `make check` on each push to main, skipping areas a change
-# does not touch (scripts/changed-areas.sh). Pull requests run no CI, to save
-# compute: run this workflow by hand on a branch to check it before merging.
+# Runs the full checks of `make check` on each push to main, skipping areas a
+# change does not touch (scripts/changed-areas.sh). Pull requests run slim,
+# high-frequency checks in pr.yml; run this workflow by hand on a branch when
+# you also need full packaging checks before merging.
 # Release beta requires the final "CI passed" job on main.
 #
 # Sengi bills each job by the started minute, so checks share as few jobs as
