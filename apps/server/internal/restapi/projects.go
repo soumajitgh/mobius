@@ -73,7 +73,7 @@ func ProjectRoutes(
 	register(reads, operation{
 		ID: "listProjects", Method: http.MethodGet, Path: projectsPath, Tag: "Projects",
 		Summary: "List projects",
-		Description: "Lists active projects. Starred projects come first; within each group projects are most recently " +
+		Description: "Lists active projects. With the default recent sort, starred projects come first. Each group is most recently " +
 			"active first: by the time any of their sessions last changed, or when the project itself last " +
 			"changed if that is later. Each project carries its session count. Results come in pages; pass " +
 			"next_cursor as cursor to read the next one.",
@@ -135,6 +135,18 @@ func (h projectHandlers) activity(ctx context.Context, owner uuid.UUID, projectI
 	if h.sessions == nil {
 		return out, nil
 	}
+	if source, ok := h.sessions.(interface {
+		ProjectActivity(context.Context, uuid.UUID, string) (map[string]session.ProjectActivity, error)
+	}); ok {
+		stats, err := source.ProjectActivity(ctx, owner, projectID)
+		if err != nil {
+			return nil, err
+		}
+		for id, v := range stats {
+			out[id] = sessionStats{count: v.Count, last: v.Last}
+		}
+		return out, nil
+	}
 	list, err := h.sessions.List(ctx, projectID)
 	if err != nil {
 		return nil, err
@@ -184,12 +196,24 @@ func activeAt(p project.Project, stats sessionStats) time.Time {
 	return p.UpdatedAt
 }
 
+type projectIndex interface {
+	Index(context.Context, string) ([]project.Project, error)
+	PageDetails(context.Context, []string) (map[string]project.Project, error)
+}
+
+func projectCandidates(ctx context.Context, manager ProjectManager, starred string) ([]project.Project, error) {
+	if index, ok := manager.(projectIndex); ok {
+		return index.Index(ctx, starred)
+	}
+	return manager.List(ctx)
+}
+
 type listProjectsRequest struct {
-	Query   string `query:"query" maxLength:"200" doc:"Case-insensitive project name search."`
-	Sort    string `query:"sort" enum:"recent,name,newest,oldest" default:"recent"`
-	Starred string `query:"starred" enum:"true,false" doc:"Filter by star state."`
-	Cursor  string `query:"cursor" maxLength:"1536" pattern:"^[A-Za-z0-9_-]+$" doc:"Opaque cursor from a previous page's next_cursor. Omit it for the first page. A cursor that cannot be read fails with 400 invalid_cursor."`
-	Limit   int    `query:"limit" minimum:"1" maximum:"100" default:"50" doc:"Maximum number of projects to return."`
+	Query   string     `query:"query" maxLength:"200" doc:"Case-insensitive project name search."`
+	Sort    string     `query:"sort" enum:"recent,name,newest,oldest" default:"recent" doc:"Order by activity with stars first, by name, or by creation time newest or oldest first."`
+	Starred boolFilter `query:"starred" doc:"Filter by star state."`
+	Cursor  string     `query:"cursor" maxLength:"1536" pattern:"^[A-Za-z0-9_-]+$" doc:"Opaque cursor from a previous page's next_cursor. Omit it for the first page. A cursor that cannot be read fails with 400 invalid_cursor."`
+	Limit   int        `query:"limit" minimum:"1" maximum:"100" default:"50" doc:"Maximum number of projects to return."`
 }
 
 func (h projectHandlers) list(ctx context.Context, in *listProjectsRequest) (*response[ProjectList], error) {
@@ -200,14 +224,11 @@ func (h projectHandlers) list(ctx context.Context, in *listProjectsRequest) (*re
 	case "oldest", "newest":
 		order = pageOrder{name: in.Sort, ascending: in.Sort == "oldest"}
 	}
-	if in.Starred != "" && in.Starred != "true" && in.Starred != "false" {
-		return nil, invalid(fieldErrors{"starred": "invalid"})
-	}
 	page, err := readPage(order, in.Cursor, in.Limit)
 	if err != nil {
 		return nil, err
 	}
-	projects, err := h.projects.List(ctx)
+	projects, err := projectCandidates(ctx, h.projects, string(in.Starred))
 	if err != nil {
 		return nil, h.fail("list projects", err)
 	}
@@ -232,6 +253,22 @@ func (h projectHandlers) list(ctx context.Context, in *listProjectsRequest) (*re
 		}
 		return pageKey{pinned: p.Starred(), at: activeAt(p, stats[p.ID]), id: p.ID}
 	}, page)
+	if source, ok := h.projects.(projectIndex); ok && len(items) > 0 {
+		ids := make([]string, 0, len(items))
+		for _, item := range items {
+			ids = append(ids, item.ID)
+		}
+		details, err := source.PageDetails(ctx, ids)
+		if err != nil {
+			return nil, h.fail("get project page", err)
+		}
+		items = items[:0]
+		for _, id := range ids {
+			if p, ok := details[id]; ok {
+				items = append(items, p)
+			}
+		}
+	}
 	out := ProjectList{Projects: make([]Project, 0, len(items)), NextCursor: next}
 	for _, p := range items {
 		out.Projects = append(out.Projects, projectView(p, stats[p.ID]))

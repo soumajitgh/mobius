@@ -198,7 +198,13 @@ func (contractSessionStub) Get(context.Context, string) (*session.Session, error
 }
 func (contractSessionStub) List(context.Context, string) ([]session.Session, error) { return nil, nil }
 func (contractSessionStub) Delete(context.Context, string) error                    { return nil }
-func (contractSessionStub) TaskBoard(context.Context, uuid.UUID) (session.TaskBoard, error) {
+func (contractSessionStub) GetTask(context.Context, uuid.UUID, string) (session.Task, error) {
+	return session.Task{}, session.ErrNotFound
+}
+func (contractSessionStub) TaskPage(context.Context, uuid.UUID, string, string, int64, int) ([]session.Task, int64, error) {
+	return nil, 0, nil
+}
+func (contractSessionStub) QueueStatus(context.Context, uuid.UUID) (session.TaskBoard, error) {
 	return session.TaskBoard{}, nil
 }
 func (contractSessionStub) TaskMode(context.Context, uuid.UUID) (string, error) { return "auto", nil }

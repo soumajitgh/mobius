@@ -3,7 +3,6 @@ package restapi
 import (
 	"context"
 	"errors"
-	"net/http"
 	"net/url"
 	"strings"
 	"unicode/utf8"
@@ -74,12 +73,12 @@ func (h sessionHandlers) update(ctx context.Context, in *updateSessionRequest) (
 		Patch(context.Context, string, session.Patch) error
 	})
 	if !ok {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	err = writer.Patch(ctx, s.ID, patch)
 	switch {
 	case errors.Is(err, session.ErrBusy):
-		return nil, problem(http.StatusConflict, "session_busy")
+		return nil, failureSessionBusy.problem()
 	case errors.Is(err, session.ErrInvalid):
 		return nil, invalid(fieldErrors{"body": "invalid"})
 	case err != nil:
@@ -103,20 +102,20 @@ func (h sessionHandlers) delete(ctx context.Context, in *SessionPath) (*noConten
 	return nil, nil
 }
 
-func (h sessionHandlers) start(ctx context.Context, in *SessionPath) (*response[Session], error) {
+func (h sessionHandlers) start(ctx context.Context, in *SessionPath) (*created[Session], error) {
 	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
 		return nil, err
 	}
 	if h.isLive(s.ID) && !h.isBusy(s.ID) {
-		return respond(h.sessionView(*s, h.projectName(ctx, s.ProjectID))), nil
+		return newResource(sessionsPath+"/"+s.ID, h.sessionView(*s, h.projectName(ctx, s.ProjectID))), nil
 	}
 	if h.starter == nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	if err := h.starter.Start(ctx, s.ID); err != nil {
 		if errors.Is(err, session.ErrBusy) {
-			return nil, problem(http.StatusConflict, "session_busy")
+			return nil, failureSessionBusy.problem()
 		}
 		return nil, h.fail("start session", err)
 	}
@@ -124,24 +123,24 @@ func (h sessionHandlers) start(ctx context.Context, in *SessionPath) (*response[
 	if err != nil {
 		return nil, h.fail("reload started session", err)
 	}
-	return respond(h.sessionView(*updated, h.projectName(ctx, updated.ProjectID))), nil
+	return newResource(sessionsPath+"/"+updated.ID, h.sessionView(*updated, h.projectName(ctx, updated.ProjectID))), nil
 }
 
 func (h sessionHandlers) openEditor(ctx context.Context, in *SessionPath) (*response[SessionEditorLaunch], error) {
 	if h.editor == nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
 		return nil, err
 	}
 	if s.Status != session.Ready {
-		return nil, problem(http.StatusServiceUnavailable, "session_not_ready")
+		return nil, failureSessionNotReady.problem()
 	}
 	basePath := "/editor/" + s.ID
 	if _, err := h.editor.OpenEditor(ctx, s.ID, basePath); err != nil {
 		if errors.Is(err, session.ErrNotReady) {
-			return nil, problem(http.StatusServiceUnavailable, "session_not_ready")
+			return nil, failureSessionNotReady.problem()
 		}
 		return nil, h.fail("open session editor", err)
 	}

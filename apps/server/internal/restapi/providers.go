@@ -126,7 +126,7 @@ func (h *providerHandlers) update(ctx context.Context, in *updateProviderRequest
 		return nil, invalid(fieldErrors{"is_default": "invalid"})
 	}
 	if !llm.ValidID(in.ConnectionID) {
-		return nil, problem(http.StatusNotFound, "not_found")
+		return nil, failureNotFound.problem()
 	}
 	return h.saveKey(ctx, in.Provider, in.ConnectionID, CreateProviderConnectionInput{APIKey: in.Body.APIKey, Name: in.Body.Name, Token: in.Body.Token})
 }
@@ -136,7 +136,7 @@ func (h *providerHandlers) remove(ctx context.Context, in *ProviderConnectionPat
 		return h.disconnect(ctx, in)
 	}
 	if h.LLM == nil {
-		return nil, problem(http.StatusNotFound, "not_found")
+		return nil, failureNotFound.problem()
 	}
 	return h.deleteConnection(ctx, in)
 }

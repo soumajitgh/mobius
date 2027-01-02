@@ -344,7 +344,7 @@ type getMonitoringSeriesRequest struct {
 
 func (h monitoringHandlers) series(ctx context.Context, in *getMonitoringSeriesRequest) (*response[MonitoringSeries], error) {
 	if h.monitor == nil {
-		return nil, problem(http.StatusServiceUnavailable, "metrics_unavailable")
+		return nil, failureMetricsUnavailable.problem()
 	}
 	rng := monitoring.Ranges[0]
 	if in.Range != "" {

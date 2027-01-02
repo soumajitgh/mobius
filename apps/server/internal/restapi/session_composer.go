@@ -55,7 +55,7 @@ func (h sessionHandlers) listCommands(ctx context.Context, in *SessionPath) (*re
 
 func (h sessionHandlers) listFiles(ctx context.Context, in *SessionPath) (*response[SessionFileList], error) {
 	if h.filesRead == nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
@@ -103,14 +103,14 @@ func limitAttachment(ctx huma.Context, next func(huma.Context)) {
 
 func (h sessionHandlers) uploadAttachment(ctx context.Context, in *SessionPath) (*created[SessionAttachment], error) {
 	if h.attachments == nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
 		return nil, err
 	}
 	if s.Status != session.Ready {
-		return nil, problem(http.StatusServiceUnavailable, "session_not_ready")
+		return nil, failureSessionNotReady.problem()
 	}
 	mr, err := httpRequest(ctx).MultipartReader()
 	if err != nil {
@@ -129,7 +129,7 @@ func (h sessionHandlers) uploadAttachment(ctx context.Context, in *SessionPath) 
 		if err != nil {
 			var maxErr *http.MaxBytesError
 			if errors.As(err, &maxErr) {
-				return nil, problem(http.StatusRequestEntityTooLarge, "attachment_too_large")
+				return nil, failureAttachmentTooLarge.problem()
 			}
 			return nil, invalid(fieldErrors{"file": "invalid"})
 		}
@@ -145,12 +145,12 @@ func (h sessionHandlers) uploadAttachment(ctx context.Context, in *SessionPath) 
 		if err != nil {
 			var maxErr *http.MaxBytesError
 			if errors.As(err, &maxErr) {
-				return nil, problem(http.StatusRequestEntityTooLarge, "attachment_too_large")
+				return nil, failureAttachmentTooLarge.problem()
 			}
 			return nil, invalid(fieldErrors{"file": "invalid"})
 		}
 		if len(data) > session.MaxAttachmentBytes {
-			return nil, problem(http.StatusRequestEntityTooLarge, "attachment_too_large")
+			return nil, failureAttachmentTooLarge.problem()
 		}
 		break
 	}
@@ -161,11 +161,11 @@ func (h sessionHandlers) uploadAttachment(ctx context.Context, in *SessionPath) 
 	att, err := h.attachments.SaveImageAttachment(ctx, s.ID, filename, data)
 	switch {
 	case errors.Is(err, session.ErrAttachmentTooLarge):
-		return nil, problem(http.StatusRequestEntityTooLarge, "attachment_too_large")
+		return nil, failureAttachmentTooLarge.problem()
 	case errors.Is(err, session.ErrUnsupportedMediaType):
-		return nil, problem(http.StatusUnsupportedMediaType, "unsupported_media_type")
+		return nil, failureUnsupportedMediaType.problem()
 	case errors.Is(err, session.ErrNotReady):
-		return nil, problem(http.StatusServiceUnavailable, "session_not_ready")
+		return nil, failureSessionNotReady.problem()
 	case errors.Is(err, session.ErrInvalid):
 		return nil, invalid(fieldErrors{"file": "invalid"})
 	case err != nil:
@@ -183,7 +183,7 @@ type attachmentContent struct {
 
 func (h sessionHandlers) getAttachment(ctx context.Context, in *AttachmentPath) (*attachmentContent, error) {
 	if h.attachments == nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
@@ -191,7 +191,7 @@ func (h sessionHandlers) getAttachment(ctx context.Context, in *AttachmentPath) 
 	}
 	attachmentID := in.AttachmentID
 	if !nanoid.Valid(attachmentID) {
-		return nil, problem(http.StatusNotFound, "not_found")
+		return nil, failureNotFound.problem()
 	}
 	att, fullPath, err := h.attachments.OpenImageAttachment(ctx, s.ID, attachmentID)
 	if err != nil {

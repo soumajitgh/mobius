@@ -97,3 +97,7 @@ func (m *Manager) GetTask(ctx context.Context, owner uuid.UUID, id string) (Task
 func (m *Manager) TaskPage(ctx context.Context, owner uuid.UUID, sid, status string, before int64, limit int) ([]Task, int64, error) {
 	return m.tasks.Page(ctx, owner, sid, status, before, limit)
 }
+
+func (m *Manager) QueueStatus(ctx context.Context, owner uuid.UUID) (TaskBoard, error) {
+	return m.tasks.QueueStatus(ctx, owner)
+}

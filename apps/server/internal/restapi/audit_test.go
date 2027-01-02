@@ -87,3 +87,20 @@ func TestSessionIdempotency(t *testing.T) {
 		t.Fatal(w.Body)
 	}
 }
+
+func TestProjectListFilters(t *testing.T) {
+	f := newProjectFixture(t)
+	const base = "/api/v1/projects"
+	for _, name := range []string{"Apex", "App", "Mobile"} {
+		p := decodeBody[restapi.Project](t, f.expect(f.do("POST", base, f.token, `{"name":"`+name+`"}`), 201, ""))
+		if name == "App" {
+			f.expect(f.do("PATCH", base+"/"+p.Id, f.token, `{"starred":true,"description":"web"}`), 200, "web")
+		}
+	}
+	for param, want := range map[string]string{"true": "App", "false": "Apex"} {
+		list := decodeBody[restapi.ProjectList](t, f.expect(f.do("GET", base+"?query=ap&starred="+param+"&sort=name", f.token, ""), 200, ""))
+		if len(list.Projects) != 1 || list.Projects[0].Name != want {
+			t.Fatalf("starred=%s: %+v", param, list)
+		}
+	}
+}

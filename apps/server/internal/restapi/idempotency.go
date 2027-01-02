@@ -38,7 +38,7 @@ func retriable[I, O any](handle func(context.Context, *I) (*O, error)) func(cont
 		key := middleware.PrincipalFrom(ctx).User.ID.String() + "/" + keys[0]
 		body, err := json.Marshal(in)
 		if err != nil {
-			return nil, problem(400, "invalid_input")
+			return nil, failureInvalidInput.problem()
 		}
 		digest := sha256.Sum256(body)
 		mu.Lock()
@@ -51,18 +51,18 @@ func retriable[I, O any](handle func(context.Context, *I) (*O, error)) func(cont
 		if e := entries[key]; e != nil {
 			mu.Unlock()
 			if e.digest != digest {
-				return nil, problem(409, "idempotency_conflict")
+				return nil, failureIdempotencyConflict.problem()
 			}
 			select {
 			case <-ctx.Done():
-				return nil, problem(503, "unavailable")
+				return nil, failureUnavailable.problem()
 			case <-e.done:
 				return e.value, e.err
 			}
 		}
 		if len(entries) >= 1024 {
 			mu.Unlock()
-			return nil, problem(503, "unavailable")
+			return nil, failureUnavailable.problem()
 		}
 		e := &retryEntry[O]{digest: digest, done: make(chan struct{})}
 		entries[key] = e
@@ -74,7 +74,7 @@ func retriable[I, O any](handle func(context.Context, *I) (*O, error)) func(cont
 			if err != nil || out == nil {
 				delete(entries, key)
 				if err == nil {
-					e.err = problem(500, "internal_error")
+					e.err = failureInternalError.problem()
 				}
 			} else {
 				e.expires = time.Now().Add(10 * time.Minute)

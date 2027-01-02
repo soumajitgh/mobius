@@ -409,7 +409,8 @@ func TestRunUpdatesOnRequest(t *testing.T) {
 	if err := s.Update("unknown"); !errors.Is(err, ErrUnknown) {
 		t.Errorf("updated an unknown harness: %v", err)
 	}
-	if err := s.Update(kind); err != nil {
+	update, err := s.StartUpdate(kind)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Update(kind); !errors.Is(err, ErrBusy) {
@@ -426,6 +427,9 @@ func TestRunUpdatesOnRequest(t *testing.T) {
 	}
 	cancel()
 	<-done
+	if item, found := s.UpdateInfo(kind, update.ID); !found || item.Status != "completed" {
+		t.Fatalf("manual update: %+v", item)
+	}
 	if status := s.Statuses()[kind]; status.Updating || status.Version != "2.0.0" {
 		t.Errorf("status = %+v", status)
 	}

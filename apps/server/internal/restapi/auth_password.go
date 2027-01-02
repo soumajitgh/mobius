@@ -104,9 +104,9 @@ func (h recoveryHandlers) reset(ctx context.Context, in *bodyInput[RecoveryReset
 		case errors.As(err, &fields):
 			return nil, invalid(fieldErrors(fields))
 		case errors.Is(err, identity.ErrDenied):
-			return nil, problem(http.StatusUnauthorized, "invalid_credentials")
+			return nil, failureInvalidCredentials.problem()
 		default:
-			return nil, problem(http.StatusInternalServerError, "internal_error")
+			return nil, failureInternalError.problem()
 		}
 	}
 	return nil, nil

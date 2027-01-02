@@ -515,7 +515,7 @@ paths:
           description: Account created.
           headers:
             Location:
-              description: Path of the new resource.
+              description: Path to read the resource.
               schema:
                 type: string
         "400":
@@ -654,7 +654,7 @@ paths:
           description: Harness update started.
           headers:
             Location:
-              description: Path of the new resource.
+              description: Path to read the resource.
               schema:
                 type: string
         "404":
@@ -849,12 +849,14 @@ paths:
           description: Created profile.
           headers:
             Location:
-              description: Path of the new resource.
+              description: Path to read the resource.
               schema:
                 type: string
         "400":
           $ref: '#/components/responses/Problem'
         "404":
+          $ref: '#/components/responses/Problem'
+        "502":
           $ref: '#/components/responses/Problem'
         default:
           $ref: '#/components/responses/Problem'
@@ -948,7 +950,7 @@ paths:
         - Profiles
   /api/v1/projects:
     get:
-      description: 'Lists active projects. Starred projects come first; within each group projects are most recently active first: by the time any of their sessions last changed, or when the project itself last changed if that is later. Each project carries its session count. Results come in pages; pass next_cursor as cursor to read the next one.'
+      description: 'Lists active projects. With the default recent sort, starred projects come first. Each group is most recently active first: by the time any of their sessions last changed, or when the project itself last changed if that is later. Each project carries its session count. Results come in pages; pass next_cursor as cursor to read the next one.'
       operationId: listProjects
       parameters:
         - description: Case-insensitive project name search.
@@ -957,7 +959,8 @@ paths:
           schema:
             maxLength: 200
             type: string
-        - in: query
+        - description: Order by activity with stars first, by name, or by creation time newest or oldest first.
+          in: query
           name: sort
           schema:
             default: recent
@@ -971,10 +974,7 @@ paths:
           in: query
           name: starred
           schema:
-            enum:
-              - "true"
-              - "false"
-            type: string
+            type: boolean
         - description: Opaque cursor from a previous page's next_cursor. Omit it for the first page. A cursor that cannot be read fails with 400 invalid_cursor.
           in: query
           name: cursor
@@ -1025,7 +1025,7 @@ paths:
           description: Project created.
           headers:
             Location:
-              description: Path of the new resource.
+              description: Path to read the resource.
               schema:
                 type: string
         "400":
@@ -1144,10 +1144,7 @@ paths:
           in: query
           name: connected
           schema:
-            enum:
-              - "true"
-              - "false"
-            type: string
+            type: boolean
       responses:
         "200":
           content:
@@ -1218,7 +1215,7 @@ paths:
           description: Subscription auth session started.
           headers:
             Location:
-              description: Path of the new resource.
+              description: Path to read the resource.
               schema:
                 type: string
         "400":
@@ -1397,7 +1394,7 @@ paths:
           description: Created connection.
           headers:
             Location:
-              description: Path of the new resource.
+              description: Path to read the resource.
               schema:
                 type: string
         "400":
@@ -1802,7 +1799,7 @@ paths:
           description: The newly created session.
           headers:
             Location:
-              description: Path of the new resource.
+              description: Path to read the resource.
               schema:
                 type: string
         "400":
@@ -1939,7 +1936,7 @@ paths:
           description: Image attachment stored.
           headers:
             Location:
-              description: Path of the new resource.
+              description: Path to read the resource.
               schema:
                 type: string
         "400":
@@ -2055,8 +2052,6 @@ paths:
                 $ref: '#/components/schemas/EnvelopeSessionEditorLaunch'
           description: Web editor launch URL.
         "404":
-          $ref: '#/components/responses/Problem'
-        "409":
           $ref: '#/components/responses/Problem'
         "503":
           $ref: '#/components/responses/Problem'
@@ -2174,7 +2169,7 @@ paths:
           description: Pull request workflow started.
           headers:
             Location:
-              description: Path of the new resource.
+              description: Path to read the resource.
               schema:
                 type: string
         "400":
@@ -2285,7 +2280,7 @@ paths:
           description: Push workflow started.
           headers:
             Location:
-              description: Path of the new resource.
+              description: Path to read the resource.
               schema:
                 type: string
         "400":
@@ -2432,6 +2427,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/EnvelopeSession'
           description: Session start initiated.
+          headers:
+            Location:
+              description: Path to read the resource.
+              schema:
+                type: string
         "404":
           $ref: '#/components/responses/Problem'
         "409":
@@ -2477,7 +2477,7 @@ paths:
           description: Message accepted and turn started.
           headers:
             Location:
-              description: Path of the new resource.
+              description: Path to read the resource.
               schema:
                 type: string
         "400":
@@ -2772,7 +2772,7 @@ paths:
           description: Follow-up task accepted.
           headers:
             Location:
-              description: Path of the new resource.
+              description: Path to read the resource.
               schema:
                 type: string
         "400":
@@ -2836,6 +2836,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/EnvelopeAgentTask'
           description: Cancelled, cancellation requested or already finished.
+          headers:
+            Location:
+              description: Path to read the resource.
+              schema:
+                type: string
         "404":
           $ref: '#/components/responses/Problem'
         default:

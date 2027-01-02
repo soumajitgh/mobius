@@ -43,7 +43,8 @@ func (m *Manager) Turn(ctx context.Context, id, turnID string) (TurnInfo, error)
 	if err != nil {
 		return info, err
 	}
-	err = q.Where("session_id=? AND type=? AND seq>?", id, EventTurnEnded, start.Seq).Order("seq").Take(&end).Error
+	// Recovery of interrupted turns may have written an unlabelled end.
+	err = q.Where("session_id=? AND type=? AND seq>? AND (item_id=? OR item_id='')", id, EventTurnEnded, start.Seq, turnID).Order("seq").Take(&end).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return info, nil
 	}
@@ -64,6 +65,7 @@ func (m *Manager) Turn(ctx context.Context, id, turnID string) (TurnInfo, error)
 	}
 	return info, nil
 }
+
 func (m *Manager) CancelTurn(ctx context.Context, id, turnID string) error {
 	m.mu.Lock()
 	t := m.turns[id]
@@ -89,7 +91,11 @@ func (m *Manager) StopRuntime(ctx context.Context, id string) error {
 	}
 	m.switching[id] = true
 	m.mu.Unlock()
-	defer func() { m.mu.Lock(); delete(m.switching, id); m.mu.Unlock() }()
+	defer func() {
+		m.mu.Lock()
+		delete(m.switching, id)
+		m.mu.Unlock()
+	}()
 	if h := m.dropHost(id); h != nil {
 		h.stop()
 	}

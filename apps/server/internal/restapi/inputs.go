@@ -7,6 +7,11 @@ type bodyInput[T any] struct {
 	Body T
 }
 
+// boolFilter preserves the distinction between false and an omitted filter.
+type boolFilter string
+
+func (boolFilter) Schema(huma.Registry) *huma.Schema { return &huma.Schema{Type: huma.TypeBoolean} }
+
 // onByDefault is a boolean query parameter that is true when it is absent. Huma
 // would replace an explicit false with the value of a default tag.
 type onByDefault string

@@ -22,7 +22,7 @@ func problem(status int, code string) *Problem { return middleware.NewProblem(st
 // invalid is the error a typed handler returns to answer 400 invalid_input.
 func invalid(fields fieldErrors) *Problem {
 	m := map[string]string(fields)
-	p := problem(http.StatusBadRequest, "invalid_input")
+	p := failureInvalidInput.problem()
 	p.Title = "Invalid input"
 	p.Fields = &m
 	return p
@@ -41,16 +41,16 @@ func identityError(err error, conflictCode string) error {
 	case errors.As(err, &fields):
 		return invalid(fieldErrors(fields))
 	case errors.Is(err, identity.ErrMissing):
-		return problem(http.StatusNotFound, "not_found")
+		return failureNotFound.problem()
 	case errors.Is(err, identity.ErrConflict):
 		if conflictCode == "" {
 			conflictCode = "conflict"
 		}
 		return problem(http.StatusConflict, conflictCode)
 	case errors.Is(err, identity.ErrDenied):
-		return problem(http.StatusUnauthorized, "invalid_credentials")
+		return failureInvalidCredentials.problem()
 	default:
-		return problem(http.StatusInternalServerError, "internal_error")
+		return failureInternalError.problem()
 	}
 }
 

@@ -3,7 +3,6 @@ package restapi
 import (
 	"cmp"
 	"encoding/base64"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -61,9 +60,7 @@ func (o pageOrder) encode(k pageKey) string {
 	}
 	var mid string
 	if o.byLabel {
-		label := k.label
-
-		mid = base64.RawURLEncoding.EncodeToString([]byte(label))
+		mid = base64.RawURLEncoding.EncodeToString([]byte(k.label))
 	} else {
 		mid = strconv.FormatInt(k.at.UnixNano(), 10)
 	}
@@ -109,7 +106,7 @@ func readPage(order pageOrder, cursor string, limit int) (pageRequest, error) {
 	if cursor != "" {
 		key, ok := order.decode(cursor)
 		if !ok {
-			return pageRequest{}, problem(http.StatusBadRequest, "invalid_cursor")
+			return pageRequest{}, failureInvalidCursor.problem()
 		}
 		page.after = &key
 	}

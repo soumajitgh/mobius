@@ -2,7 +2,6 @@ package restapi
 
 import (
 	"context"
-	"net/http"
 
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
@@ -141,14 +140,14 @@ func (h sessionHandlers) projectName(ctx context.Context, projectID string) stri
 
 func (h sessionHandlers) loadOwnedSession(ctx context.Context, id string) (*session.Session, error) {
 	if !nanoid.Valid(id) {
-		return nil, problem(http.StatusNotFound, "not_found")
+		return nil, failureNotFound.problem()
 	}
 	s, err := h.Sessions.Get(ctx, id)
 	if err != nil {
 		return nil, h.fail("get session", err)
 	}
 	if s == nil || s.OwnerID != middleware.PrincipalFrom(ctx).User.ID {
-		return nil, problem(http.StatusNotFound, "not_found")
+		return nil, failureNotFound.problem()
 	}
 	return s, nil
 }

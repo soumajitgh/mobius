@@ -379,3 +379,19 @@ func (m *Service) Page(ctx context.Context, owner uuid.UUID, sid, status string,
 	}
 	return out, 0, nil
 }
+
+// QueueStatus reads capacity without loading task prompts and completed history.
+func (m *Service) QueueStatus(ctx context.Context, owner uuid.UUID) (TaskBoard, error) {
+	mode, err := m.TaskMode(ctx, owner)
+	if err != nil {
+		return TaskBoard{}, err
+	}
+	var running int64
+	if err := m.db.WithContext(ctx).Model(&agentTaskRecord{}).Where("owner_id = ? AND status = 'running'", owner.String()).Count(&running).Error; err != nil {
+		return TaskBoard{}, err
+	}
+	load := m.taskHost.load(time.Now())
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return TaskBoard{Mode: mode, Capacity: min(load.capacity, taskModes[mode]), Hold: m.taskHold(load, mode, int(running), "")}, nil
+}

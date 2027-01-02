@@ -34,7 +34,8 @@ Keep the last body with its ETag and reuse it on `304`.
 | Parameter | Description |
 | --- | --- |
 | `range` | Window to read: `15m` (default), `1h`, `6h`, `24h` or `7d`. |
-| `after` | Inclusive lower bound in Unix milliseconds. Pass the last timestamp you hold to fetch only new points. |
+| `from` | Inclusive start time, e.g. `2027-01-01T10:00:00Z`. |
+| `to` | Exclusive end time, e.g. `2027-01-01T10:05:00Z`. |
 | `max_points` | 16 to 500. The server downsamples when the window has more points. |
 
 ```bash
@@ -49,6 +50,6 @@ The response says how to keep it fresh:
 - `gap_ms` is the spacing beyond which two points should not be joined in a chart.
 - `events` marks sandbox `started` and `stopped` moments to annotate the chart.
 
-Because `after` is inclusive, the first point of an incremental response can repeat your last one. Drop points whose timestamp you already hold.
+Both this endpoint and session metrics accept RFC 3339 bounds within retained data, at millisecond precision. Because `from` is inclusive, the first point of an incremental response can repeat your last one. Drop points whose timestamp you already hold.
 
 Monitoring reads share the authenticated read [rate limit](./rate-limits.md). Stop polling when the screen is not visible.

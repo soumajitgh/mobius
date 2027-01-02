@@ -115,7 +115,7 @@ Send `{"password": "your new password"}` to [`PUT /api/v1/auth/password`](/docs/
 
 ## Manage authenticated sessions
 
-[`GET /api/v1/auth/sessions`](/docs/reference/list-auth-sessions) lists signed-in clients in the `data.devices` array. Use the session UUID with `PATCH /api/v1/auth/sessions/{sessionId}` to change its label or `DELETE /api/v1/auth/sessions/{sessionId}` to revoke access.
+[`GET /api/v1/auth/sessions`](/docs/reference/list-auth-sessions) lists signed-in clients in the `data.items` array. Use the session UUID with `PATCH /api/v1/auth/sessions/{sessionId}` to change its label or `DELETE /api/v1/auth/sessions/{sessionId}` to revoke access.
 
 To report a device model, send `{"model": "Pixel 9 Pro"}` to [`PATCH /api/v1/auth/sessions/current`](/docs/reference/update-current-auth-session). Use a nonblank string of up to 80 characters without control characters. The server accepts the label with `204 No Content` and saves it on a best-effort basis. Reading the account no longer updates the label.
 

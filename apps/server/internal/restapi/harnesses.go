@@ -31,8 +31,19 @@ func HarnessRoutes(reads, writes Group, manager HarnessManager, prefs SessionHar
 		Description: "Returns the account's default harness and version/update status for every supported harness.",
 		Returns:     "Harness version statuses.",
 	}, h.list)
-	register(reads, operation{ID: "getHarness", Method: "GET", Path: "/api/v1/harnesses/{harnessId}", Tag: "Harnesses", Summary: "Get harness status", Returns: "Harness.", Errors: []int{404}}, h.get)
-	register(reads, operation{ID: "getHarnessUpdate", Method: "GET", Path: "/api/v1/harnesses/{harnessId}/updates/{updateId}", Tag: "Harnesses", Summary: "Get a manual update", Description: "Retains the last 32 manual updates per harness until restart.", Returns: "Update status.", Errors: []int{404}}, h.getUpdate)
+	register(reads, operation{
+		ID: "getHarness", Method: http.MethodGet, Path: "/api/v1/harnesses/{harnessId}", Tag: "Harnesses",
+		Summary: "Get harness status",
+		Returns: "Harness.",
+		Errors:  []int{404},
+	}, h.get)
+	register(reads, operation{
+		ID: "getHarnessUpdate", Method: http.MethodGet, Path: "/api/v1/harnesses/{harnessId}/updates/{updateId}", Tag: "Harnesses",
+		Summary:     "Get a manual update",
+		Description: "Retains the last 32 manual updates per harness until restart.",
+		Returns:     "Update status.",
+		Errors:      []int{404},
+	}, h.getUpdate)
 	register(writes, operation{
 		ID: "updateHarnessSettings", Method: http.MethodPatch, Path: "/api/v1/harnesses/{harnessId}", Tag: "Harnesses",
 		Summary:     "Update harness settings",
@@ -96,11 +107,11 @@ type updateHarnessSettingsRequest struct {
 
 func (h harnessHandlers) updateSettings(ctx context.Context, in *updateHarnessSettingsRequest) (*response[HarnessStatus], error) {
 	if h.manager == nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	kind := string(in.Kind)
 	if !session.ValidHarness(kind) {
-		return nil, problem(http.StatusNotFound, "not_found")
+		return nil, failureNotFound.problem()
 	}
 	input := in.Body
 	if err := h.manager.SetAutoUpdate(ctx, kind, input.AutoUpdate); err != nil {
@@ -122,24 +133,24 @@ type harnessUpdatePath struct {
 
 func (h harnessHandlers) get(_ context.Context, in *HarnessPath) (*response[HarnessStatus], error) {
 	if h.manager == nil {
-		return nil, problem(503, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	return h.current(string(in.Kind))
 }
 func (h harnessHandlers) getUpdate(_ context.Context, in *harnessUpdatePath) (*response[HarnessUpdate], error) {
 	if h.manager == nil {
-		return nil, problem(503, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	kind := string(in.Kind)
 	item, ok := h.manager.UpdateInfo(kind, in.UpdateID)
 	if !ok {
-		return nil, problem(404, "not_found")
+		return nil, failureNotFound.problem()
 	}
 	return respond(HarnessUpdate{ID: item.ID, HarnessID: kind, Status: item.Status, CreatedAt: item.CreatedAt}), nil
 }
 func (h harnessHandlers) triggerUpdate(_ context.Context, in *HarnessPath) (*created[HarnessUpdate], error) {
 	if h.manager == nil {
-		return nil, problem(503, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	kind := string(in.Kind)
 	item, err := h.manager.StartUpdate(kind)
@@ -151,11 +162,11 @@ func (h harnessHandlers) triggerUpdate(_ context.Context, in *HarnessPath) (*cre
 
 func (h harnessHandlers) revert(ctx context.Context, in *HarnessPath) (*response[HarnessStatus], error) {
 	if h.manager == nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	kind := string(in.Kind)
 	if !session.ValidHarness(kind) {
-		return nil, problem(http.StatusNotFound, "not_found")
+		return nil, failureNotFound.problem()
 	}
 	if err := h.manager.UsePrevious(ctx, kind); err != nil {
 		return nil, h.fail("revert harness version", err)
@@ -166,7 +177,7 @@ func (h harnessHandlers) revert(ctx context.Context, in *HarnessPath) (*response
 func (h harnessHandlers) current(kind string) (*response[HarnessStatus], error) {
 	st, ok := h.manager.Statuses()[kind]
 	if !ok {
-		return nil, problem(http.StatusNotFound, "not_found")
+		return nil, failureNotFound.problem()
 	}
 	return respond(buildHarnessStatusView(kind, st)), nil
 }
@@ -174,16 +185,16 @@ func (h harnessHandlers) current(kind string) (*response[HarnessStatus], error) 
 func (h harnessHandlers) fail(action string, err error) error {
 	switch {
 	case errors.Is(err, harness.ErrUnknown):
-		return problem(http.StatusNotFound, "not_found")
+		return failureNotFound.problem()
 	case errors.Is(err, harness.ErrBusy):
-		return problem(http.StatusConflict, "harness_update_in_progress")
+		return failureHarnessUpdateInProgress.problem()
 	case errors.Is(err, harness.ErrNoPrevious):
-		return problem(http.StatusConflict, "harness_no_previous_version")
+		return failureHarnessNoPreviousVersion.problem()
 	default:
 		if h.logger != nil {
 			h.logger.Errorw(action, "error", err)
 		}
-		return problem(http.StatusInternalServerError, "internal_error")
+		return failureInternalError.problem()
 	}
 }
 

@@ -29,7 +29,9 @@ type SessionConversation interface {
 
 // SessionTaskQueue is the follow-up task queue surface of session.Manager.
 type SessionTaskQueue interface {
-	TaskBoard(ctx context.Context, owner uuid.UUID) (session.TaskBoard, error)
+	GetTask(ctx context.Context, owner uuid.UUID, id string) (session.Task, error)
+	TaskPage(ctx context.Context, owner uuid.UUID, sessionID, status string, before int64, limit int) ([]session.Task, int64, error)
+	QueueStatus(ctx context.Context, owner uuid.UUID) (session.TaskBoard, error)
 	TaskMode(ctx context.Context, owner uuid.UUID) (string, error)
 	EnqueueTask(ctx context.Context, owner uuid.UUID, sessionID, prompt, requestID string) (session.Task, error)
 	CancelTask(ctx context.Context, owner uuid.UUID, taskID string) error

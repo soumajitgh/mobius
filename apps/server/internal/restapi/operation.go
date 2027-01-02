@@ -50,8 +50,7 @@ type operation struct {
 	// Cursors names the query parameters that answer invalid_cursor instead of
 	// invalid_input, just cursor when unset.
 	Cursors []string
-	// RawQuery leaves checking the query string to the handler.
-	RawQuery bool
+
 	// Hidden keeps the route out of the document.
 	Hidden bool
 	Before func(huma.Context, func(huma.Context))
@@ -99,7 +98,7 @@ func register[I, O any](g Group, op operation, handler func(context.Context, *I)
 		BodyReadTimeout:    bodyReadTimeout,
 		SkipValidateParams: true,
 		SkipValidateBody:   true,
-		Metadata:           map[string]any{rawQuery: op.RawQuery, cursorNames: op.Cursors},
+		Metadata:           map[string]any{cursorNames: op.Cursors},
 	}
 	if op.Before != nil {
 		item.Middlewares = huma.Middlewares{op.Before}
@@ -131,7 +130,7 @@ func respond[T any](body T) *response[T] { return &response[T]{Body: Envelope[T]
 
 // created is a JSON response that links to the new resource.
 type created[T any] struct {
-	Location string `header:"Location" doc:"Path of the new resource."`
+	Location string `header:"Location" doc:"Path to read the resource."`
 	Body     Envelope[T]
 }
 
@@ -143,7 +142,6 @@ type (
 
 // Keys of operation settings in the metadata of a huma.Operation.
 const (
-	rawQuery    = "rawQuery"
 	cursorNames = "cursors"
 )
 
@@ -161,14 +159,13 @@ func (s *Spec) prepareRequest(ctx huma.Context, next func(huma.Context)) {
 	r, w := humachi.Unwrap(ctx)
 	w.Header().Set("Cache-Control", "no-store")
 	op := ctx.Operation()
-	if op.Metadata[rawQuery] != true {
-		if err := checkQuery(s.config.Components.Schemas, r.URL.RawQuery, op); err != nil {
-			writeProblem(w, err)
-			return
-		}
-		// Huma reads "?query" as the text "true" but "?query=" as empty text.
-		r.URL.RawQuery = r.URL.Query().Encode()
+
+	if err := checkQuery(s.config.Components.Schemas, r.URL.RawQuery, op); err != nil {
+		writeProblem(w, err)
+		return
 	}
+	// Huma reads "?query" as the text "true" but "?query=" as empty text.
+	r.URL.RawQuery = r.URL.Query().Encode()
 	if op.RequestBody != nil && op.RequestBody.Content["application/json"] != nil {
 		// Clients such as curl may omit or mislabel the type of a JSON body.
 		r.Header.Set("Content-Type", "application/json")
@@ -215,7 +212,7 @@ func checkQuery(schemas huma.Registry, raw string, op *huma.Operation) *Problem 
 	case len(fields) > 0:
 		return invalid(fields)
 	case !validCursor:
-		return problem(http.StatusBadRequest, "invalid_cursor")
+		return failureInvalidCursor.problem()
 	}
 	return nil
 }
@@ -292,7 +289,7 @@ func inputProblem(status int, msg string, errs []error) *Problem {
 	case msg == unreadableBody:
 		return invalid(fieldErrors{"body": "invalid"})
 	case status >= http.StatusInternalServerError:
-		return problem(http.StatusInternalServerError, "internal_error")
+		return failureInternalError.problem()
 	}
 	fields := fieldErrors{}
 	for _, err := range errs {

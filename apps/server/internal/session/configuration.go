@@ -8,10 +8,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"gorm.io/gorm"
-
 	"github.com/soumajitgh/mobius/apps/server/internal/llm"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/protocol"
+	"gorm.io/gorm"
 )
 
 type Patch struct {
@@ -23,6 +22,7 @@ type Patch struct {
 func (m *Manager) SetProfile(ctx context.Context, id, profileID string) error {
 	return m.Patch(ctx, id, Patch{ProfileID: &profileID})
 }
+
 func (m *Manager) SetApproval(ctx context.Context, id string, approval Approval) error {
 	return m.Patch(ctx, id, Patch{Approval: &approval})
 }

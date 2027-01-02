@@ -63,7 +63,7 @@ func (h systemHandlers) status(_ context.Context, _ *noInput) (*response[SystemS
 func (h systemHandlers) readiness(_ context.Context, _ *noInput) (*response[SystemStatus], error) {
 	status := h.system.Status()
 	if !status.Ready {
-		return nil, problem(http.StatusServiceUnavailable, "not_ready")
+		return nil, failureNotReady.problem()
 	}
 	return respond(systemStatusView(status)), nil
 }
@@ -100,14 +100,14 @@ type getSystemEventsRequest struct {
 func (h systemHandlers) events(ctx context.Context, in *getSystemEventsRequest) (*response[EventPage], error) {
 	id, after, err := event.ParseCursor(httpRequest(ctx).URL.Query())
 	if err != nil {
-		return nil, problem(http.StatusBadRequest, "invalid_cursor")
+		return nil, failureInvalidCursor.problem()
 	}
 	page, err := h.journal.Replay(id, after, in.Limit)
 	switch {
 	case errors.Is(err, event.ErrReset):
-		return nil, problem(http.StatusConflict, "stream_reset")
+		return nil, failureStreamReset.problem()
 	case err != nil:
-		return nil, problem(http.StatusBadRequest, "invalid_cursor")
+		return nil, failureInvalidCursor.problem()
 	}
 	events := make([]SystemEvent, 0, len(page.Events))
 	for _, e := range page.Events {

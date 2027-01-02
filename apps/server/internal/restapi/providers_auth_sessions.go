@@ -281,10 +281,10 @@ func (h *providerHandlers) startAuthSession(ctx context.Context, in *startLLMAut
 	provider := in.Provider
 	entry, ok := findLLMCatalogEntry(provider)
 	if !ok || entry.Method != "subscription" {
-		return nil, problem(http.StatusNotFound, "not_found")
+		return nil, failureNotFound.problem()
 	}
 	if entry.LocalOnly && !isDirectLoopback(httpRequest(ctx)) {
-		return nil, problem(http.StatusForbidden, "local_server_only")
+		return nil, failureLocalServerOnly.problem()
 	}
 	var input StartLLMAuthSessionInput
 	if in.Body != nil {
@@ -363,9 +363,9 @@ func (h *providerHandlers) startAuthSession(ctx context.Context, in *startLLMAut
 	})
 	if err != nil {
 		if errors.Is(err, errAPIAuthSessionBusy) {
-			return nil, problem(http.StatusConflict, "auth_session_busy")
+			return nil, failureAuthSessionBusy.problem()
 		}
-		return nil, problem(http.StatusInternalServerError, "internal_error")
+		return nil, failureInternalError.problem()
 	}
 	return newResource(providersPath+"/"+provider+"/auth-sessions/"+sessionView.Id, sessionView), nil
 }
@@ -375,11 +375,11 @@ func (h *providerHandlers) getAuthSession(ctx context.Context, in *LLMAuthSessio
 	sessionID := in.SessionID
 	entry, ok := findLLMCatalogEntry(provider)
 	if !ok || (entry.LocalOnly && !isDirectLoopback(httpRequest(ctx))) {
-		return nil, problem(http.StatusNotFound, "not_found")
+		return nil, failureNotFound.problem()
 	}
 	view, found := h.AuthSessions.read(middleware.PrincipalFrom(ctx), provider, sessionID)
 	if !found {
-		return nil, problem(http.StatusNotFound, "not_found")
+		return nil, failureNotFound.problem()
 	}
 	return respond(view), nil
 }
@@ -399,10 +399,10 @@ func (h *providerHandlers) submitAuthCode(ctx context.Context, in *submitLLMAuth
 	}
 	view, found, accepted := h.AuthSessions.submitCode(middleware.PrincipalFrom(ctx), provider, sessionID, code)
 	if !found {
-		return nil, problem(http.StatusNotFound, "not_found")
+		return nil, failureNotFound.problem()
 	}
 	if !accepted {
-		return nil, problem(http.StatusConflict, "auth_code_not_expected")
+		return nil, failureAuthCodeNotExpected.problem()
 	}
 	return respond(view), nil
 }
@@ -411,7 +411,7 @@ func (h *providerHandlers) cancelAuthSession(ctx context.Context, in *LLMAuthSes
 	provider := in.Provider
 	sessionID := in.SessionID
 	if !h.AuthSessions.cancelAttempt(middleware.PrincipalFrom(ctx), provider, sessionID) {
-		return nil, problem(http.StatusNotFound, "not_found")
+		return nil, failureNotFound.problem()
 	}
 	return nil, nil
 }

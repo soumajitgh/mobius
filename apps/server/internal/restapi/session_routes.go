@@ -13,8 +13,19 @@ func SessionRoutes(reads, writes, slowReads, slowWrites Group, deps SessionDepen
 		return
 	}
 	h := newSessionHandlers(deps)
-	register(reads, operation{ID: "getSessionTurn", Method: http.MethodGet, Path: sessionsPath + "/{sessionId}/turns/{turnId}", Tag: "Sessions", Summary: "Get turn status", Returns: "Current or terminal turn status.", Errors: []int{404}}, h.turn)
-	register(slowWrites, operation{ID: "stopSessionRuntime", Method: http.MethodDelete, Path: sessionsPath + "/{sessionId}/runtime", Tag: "Sessions", Summary: "Stop the runtime and keep the workspace", Status: 204, Returns: "Runtime stopped.", Errors: []int{404, 409, 503}}, h.stopRuntime)
+	register(reads, operation{
+		ID: "getSessionTurn", Method: http.MethodGet, Path: sessionsPath + "/{sessionId}/turns/{turnId}", Tag: "Sessions",
+		Summary: "Get turn status",
+		Returns: "Current or terminal turn status.",
+		Errors:  []int{404},
+	}, h.turn)
+	register(slowWrites, operation{
+		ID: "stopSessionRuntime", Method: http.MethodDelete, Path: sessionsPath + "/{sessionId}/runtime", Tag: "Sessions",
+		Summary: "Stop the runtime and keep the workspace",
+		Status:  204,
+		Returns: "Runtime stopped.",
+		Errors:  []int{404, 409, 503},
+	}, h.stopRuntime)
 	// Fast reads (10s timeout + ReadLimit)
 	register(reads, operation{
 		ID: "listSessions", Method: http.MethodGet, Path: sessionsPath, Tag: "Sessions",
@@ -32,7 +43,8 @@ func SessionRoutes(reads, writes, slowReads, slowWrites Group, deps SessionDepen
 		Errors:      []int{http.StatusNotFound},
 	}, h.get)
 	register(reads, operation{
-		ID: "listSessionEvents", Method: http.MethodGet, Path: sessionsPath + "/{sessionId}/events", Tag: "Sessions",
+		Cursors: []string{"after"},
+		ID:      "listSessionEvents", Method: http.MethodGet, Path: sessionsPath + "/{sessionId}/events", Tag: "Sessions",
 		Summary: "List session transcript events",
 		Description: "Returns persisted transcript events in ascending sequence order after an exclusive cursor. " +
 			"Follow live events, streaming text deltas, and status updates on the WebSocket at " +
@@ -210,7 +222,7 @@ func SessionRoutes(reads, writes, slowReads, slowWrites Group, deps SessionDepen
 		Description: "Starts OpenVSCode Server inside the session's running sandbox and returns the URL to open its " +
 			"workspace.",
 		Returns: "Web editor launch URL.",
-		Errors:  []int{http.StatusNotFound, http.StatusConflict, http.StatusServiceUnavailable},
+		Errors:  []int{http.StatusNotFound, http.StatusServiceUnavailable},
 	}, h.openEditor)
 
 	// Tasks (10s timeout + ReadLimit/WriteLimit)

@@ -2,8 +2,9 @@ package restapi
 
 import (
 	"context"
-	"net/http"
 	"strings"
+
+	"github.com/google/uuid"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
@@ -44,7 +45,7 @@ func (h sessionHandlers) list(ctx context.Context, in *listSessionsRequest) (*re
 	names := map[string]string{}
 	if h.Projects != nil {
 		if projectID == "" {
-			projects, err := h.Projects.List(ctx)
+			projects, err := projectCandidates(ctx, h.Projects, "")
 			if err != nil {
 				return nil, h.fail("list session projects", err)
 			}
@@ -59,11 +60,20 @@ func (h sessionHandlers) list(ctx context.Context, in *listSessionsRequest) (*re
 			names[p.ID] = p.Name
 		}
 	}
-	list, err := h.Sessions.List(ctx, projectID)
+	owner := middleware.PrincipalFrom(ctx).User.ID
+	source, indexed := h.Sessions.(interface {
+		Index(context.Context, uuid.UUID, string) ([]session.Session, error)
+		PageDetails(context.Context, uuid.UUID, []string) (map[string]session.Session, error)
+	})
+	var list []session.Session
+	if indexed {
+		list, err = source.Index(ctx, owner, projectID)
+	} else {
+		list, err = h.Sessions.List(ctx, projectID)
+	}
 	if err != nil {
 		return nil, h.fail("list sessions", err)
 	}
-	owner := middleware.PrincipalFrom(ctx).User.ID
 	var counts SessionLifecycleCounts
 	filtered := make([]session.Session, 0, len(list))
 	for _, s := range list {
@@ -106,6 +116,22 @@ func (h sessionHandlers) list(ctx context.Context, in *listSessionsRequest) (*re
 			return pageKey{at: s.CreatedAt, id: s.ID}
 		}
 	}, page)
+	if indexed && len(items) > 0 {
+		ids := make([]string, 0, len(items))
+		for _, s := range items {
+			ids = append(ids, s.ID)
+		}
+		details, err := source.PageDetails(ctx, owner, ids)
+		if err != nil {
+			return nil, h.fail("get session page", err)
+		}
+		items = items[:0]
+		for _, id := range ids {
+			if s, ok := details[id]; ok {
+				items = append(items, s)
+			}
+		}
+	}
 	out := SessionList{
 		Sessions:   make([]Session, 0, len(items)),
 		NextCursor: next,
@@ -164,7 +190,7 @@ func (h sessionHandlers) create(ctx context.Context, in *createSessionRequest) (
 		}
 	}
 	if h.LLM == nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	profileID, usable, err := session.ResolveProfile(ctx, h.LLM, owner, requestedProfile, harness)
 	if err != nil {
@@ -174,7 +200,7 @@ func (h sessionHandlers) create(ctx context.Context, in *createSessionRequest) (
 		if requestedProfile != "" {
 			return nil, invalid(fieldErrors{"profile_id": "invalid"})
 		}
-		return nil, problem(http.StatusConflict, "profile_required")
+		return nil, failureProfileRequired.problem()
 	}
 	item, err := h.Sessions.Create(ctx, session.CreateRequest{
 		ProjectID: projectID,

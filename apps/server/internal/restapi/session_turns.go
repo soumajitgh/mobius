@@ -27,7 +27,7 @@ func (h sessionHandlers) turn(ctx context.Context, in *TurnPath) (*response[Sess
 	}
 	reader, ok := h.Conversations.(turnReader)
 	if !ok {
-		return nil, problem(503, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	info, err := reader.Turn(ctx, in.SessionID, in.TurnID)
 	if err != nil {
@@ -53,7 +53,7 @@ func (h sessionHandlers) stopRuntime(ctx context.Context, in *SessionPath) (*noC
 		StopRuntime(context.Context, string) error
 	})
 	if !ok {
-		return nil, problem(503, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	if err := runtime.StopRuntime(ctx, in.SessionID); err != nil {
 		return nil, h.fail("stop runtime", err)

@@ -31,7 +31,7 @@ func SetupRoutes(public, setupLimited Group, s *identity.Service) {
 func (h authHandlers) getSetupStatus(ctx context.Context, _ *noInput) (*response[InstanceStatus], error) {
 	ok, err := h.service.Initialized(ctx)
 	if err != nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	return respond(InstanceStatus{Initialized: ok}), nil
 }

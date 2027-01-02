@@ -94,6 +94,24 @@ func (m *Manager) runTurn(ctx context.Context, s Session, t *turn, state *turnSt
 		state.problem = m.hostProblem(ctx, s, h.exit, "turn")
 		return
 	}
+	// Only this goroutine can dispatch a cancel. Wait until the prompt was
+	// written and finish the cancel write before another turn can reuse h.
+	select {
+	case <-t.cancelled:
+		sent := make(chan struct{})
+		go func() { defer close(sent); _ = h.send(protocol.Command{Type: protocol.CommandCancel}) }()
+		select {
+		case <-sent:
+		case <-ctx.Done():
+			if m.dropHostIf(s.ID, h) {
+				h.kill()
+			}
+		}
+	case <-ended:
+		return
+	case <-h.done:
+	case <-ctx.Done():
+	}
 	select {
 	case <-ended:
 	case <-h.done:

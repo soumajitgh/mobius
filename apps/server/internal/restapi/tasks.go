@@ -9,8 +9,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/google/uuid"
-
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/session"
@@ -32,8 +30,17 @@ func (h sessionHandlers) taskRoutes(reads, writes Group) {
 		Summary:     "List tasks",
 		Description: "Lists tasks in reverse creation order.", Returns: "Task page.", Errors: []int{400},
 	}, h.listTasks)
-	register(reads, operation{ID: "getTask", Method: http.MethodGet, Path: tasksPath + "/{taskId}", Tag: "Tasks", Summary: "Get task", Returns: "Current task state.", Errors: []int{404}}, h.getTask)
-	register(reads, operation{ID: "getTaskQueue", Method: http.MethodGet, Path: tasksPath + "/queue", Tag: "Tasks", Summary: "Get queue capacity and mode", Returns: "Task queue."}, h.queue)
+	register(reads, operation{
+		ID: "getTask", Method: http.MethodGet, Path: tasksPath + "/{taskId}", Tag: "Tasks",
+		Summary: "Get task",
+		Returns: "Current task state.",
+		Errors:  []int{404},
+	}, h.getTask)
+	register(reads, operation{
+		ID: "getTaskQueue", Method: http.MethodGet, Path: tasksPath + "/queue", Tag: "Tasks",
+		Summary: "Get queue capacity and mode",
+		Returns: "Task queue.",
+	}, h.queue)
 	register(writes, operation{
 		ID: "enqueueTask", Method: http.MethodPost, Path: tasksPath, Tag: "Tasks",
 		Summary: "Queue a follow-up task",
@@ -75,7 +82,7 @@ func agentTaskView(t session.Task) AgentTask {
 }
 
 func (h sessionHandlers) queue(ctx context.Context, _ *noInput) (*response[TaskBoard], error) {
-	b, err := h.tasks.TaskBoard(ctx, middleware.PrincipalFrom(ctx).User.ID)
+	b, err := h.tasks.QueueStatus(ctx, middleware.PrincipalFrom(ctx).User.ID)
 	if err != nil {
 		return nil, h.fail("get task board", err)
 	}
@@ -116,11 +123,11 @@ func (h sessionHandlers) enqueueTask(ctx context.Context, in *taskRequest) (*cre
 	task, err := h.tasks.EnqueueTask(ctx, middleware.PrincipalFrom(ctx).User.ID, sessionID, prompt, reqID)
 	switch {
 	case errors.Is(err, session.ErrQueueFull):
-		return nil, problem(http.StatusConflict, "task_queue_full")
+		return nil, failureTaskQueueFull.problem()
 	case errors.Is(err, session.ErrProfileRequired):
-		return nil, problem(http.StatusConflict, "profile_required")
+		return nil, failureProfileRequired.problem()
 	case errors.Is(err, session.ErrInvalid):
-		return nil, problem(409, "idempotency_conflict")
+		return nil, failureIdempotencyConflict.problem()
 	case err != nil:
 		return nil, h.fail("enqueue task", err)
 	default:
@@ -128,21 +135,21 @@ func (h sessionHandlers) enqueueTask(ctx context.Context, in *taskRequest) (*cre
 	}
 }
 
-func (h sessionHandlers) cancelTask(ctx context.Context, in *TaskPath) (*response[AgentTask], error) {
+func (h sessionHandlers) cancelTask(ctx context.Context, in *TaskPath) (*created[AgentTask], error) {
 	taskID := in.TaskID
 	if !nanoid.Valid(taskID) {
-		return nil, problem(http.StatusNotFound, "not_found")
+		return nil, failureNotFound.problem()
 	}
 	if err := h.tasks.CancelTask(ctx, middleware.PrincipalFrom(ctx).User.ID, taskID); err != nil {
 		return nil, h.fail("cancel task", err)
 	}
-	return h.getTask(ctx, in)
+	item, err := h.getTask(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return newResource(tasksPath+"/"+taskID, item.Body.Data), nil
 }
 
-type taskReader interface {
-	GetTask(context.Context, uuid.UUID, string) (session.Task, error)
-	TaskPage(context.Context, uuid.UUID, string, string, int64, int) ([]session.Task, int64, error)
-}
 type taskQuery struct {
 	Cursor    string `query:"cursor" maxLength:"32"`
 	Limit     int    `query:"limit" minimum:"1" maximum:"100" default:"30"`
@@ -151,21 +158,14 @@ type taskQuery struct {
 }
 
 func (h sessionHandlers) getTask(ctx context.Context, in *TaskPath) (*response[AgentTask], error) {
-	reader, ok := h.tasks.(taskReader)
-	if !ok {
-		return nil, problem(503, "unavailable")
-	}
-	item, err := reader.GetTask(ctx, middleware.PrincipalFrom(ctx).User.ID, in.TaskID)
+	item, err := h.tasks.GetTask(ctx, middleware.PrincipalFrom(ctx).User.ID, in.TaskID)
 	if err != nil {
 		return nil, h.fail("get task", err)
 	}
 	return respond(agentTaskView(item)), nil
 }
+
 func (h sessionHandlers) listTasks(ctx context.Context, in *taskQuery) (*response[TaskList], error) {
-	reader, ok := h.tasks.(taskReader)
-	if !ok {
-		return nil, problem(503, "unavailable")
-	}
 	if in.SessionID != "" && !nanoid.Valid(in.SessionID) {
 		return nil, invalid(fieldErrors{"session_id": "invalid"})
 	}
@@ -174,11 +174,11 @@ func (h sessionHandlers) listTasks(ctx context.Context, in *taskQuery) (*respons
 		raw, err := base64.RawURLEncoding.DecodeString(in.Cursor)
 		n, e := strconv.ParseInt(string(raw), 10, 64)
 		if err != nil || e != nil || n <= 0 {
-			return nil, problem(400, "invalid_cursor")
+			return nil, failureInvalidCursor.problem()
 		}
 		pos = n
 	}
-	items, next, err := reader.TaskPage(ctx, middleware.PrincipalFrom(ctx).User.ID, in.SessionID, in.Status, pos, in.Limit)
+	items, next, err := h.tasks.TaskPage(ctx, middleware.PrincipalFrom(ctx).User.ID, in.SessionID, in.Status, pos, in.Limit)
 	if err != nil {
 		return nil, h.fail("list tasks", err)
 	}

@@ -2,7 +2,6 @@ package restapi
 
 import (
 	"context"
-	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -45,7 +44,7 @@ func gitCommitsView(commits []session.GitCommit) []SessionGitCommit {
 
 func (h sessionHandlers) getPR(ctx context.Context, in *SessionPath) (*response[SessionPullRequestView], error) {
 	if h.pr == nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
@@ -74,7 +73,7 @@ func (h sessionHandlers) getPR(ctx context.Context, in *SessionPath) (*response[
 
 func (h sessionHandlers) draftPR(ctx context.Context, in *SessionPath) (*response[SessionPRDraft], error) {
 	if h.pr == nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
@@ -107,7 +106,7 @@ type submitSessionPullRequestRequest struct {
 
 func (h sessionHandlers) submitPR(ctx context.Context, in *submitSessionPullRequestRequest) (*created[SessionTurn], error) {
 	if h.pr == nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
@@ -152,7 +151,7 @@ func (h sessionHandlers) submitPR(ctx context.Context, in *submitSessionPullRequ
 
 func (h sessionHandlers) syncPR(ctx context.Context, in *SessionPath) (*response[SessionPullRequestSync], error) {
 	if h.pr == nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
@@ -173,7 +172,7 @@ type pushSessionBranchRequest struct {
 
 func (h sessionHandlers) pushBranch(ctx context.Context, in *pushSessionBranchRequest) (*created[SessionTurn], error) {
 	if h.pr == nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
@@ -200,7 +199,7 @@ type getSessionMetricsRequest struct {
 
 func (h sessionHandlers) metrics(ctx context.Context, in *getSessionMetricsRequest) (*response[SessionMetrics], error) {
 	if h.Monitor == nil {
-		return nil, problem(http.StatusServiceUnavailable, "metrics_unavailable")
+		return nil, failureMetricsUnavailable.problem()
 	}
 	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
