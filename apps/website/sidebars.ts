@@ -8,9 +8,10 @@ const sidebars: SidebarsConfig = {
     { type: 'doc', id: 'guides/set-up-server', label: 'Set up a server' },
     {
       type: 'category',
-      label: 'UI design guides',
+      label: 'Design guides',
       collapsible: false,
       items: [
+        { type: 'doc', id: 'design/database', label: 'Database' },
         { type: 'doc', id: 'design/mobile', label: 'Mobile' },
         { type: 'doc', id: 'design/web', label: 'Web' },
       ],

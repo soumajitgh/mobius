@@ -8,7 +8,7 @@ On **Projects** in the dashboard, search for sessions by title or project name, 
 
 To give a project's sessions the runtimes and system packages its repository needs, [install a toolchain](./guides/toolchain.md) or [use a project sandbox image](./guides/sandbox-image.md). To manage coding agent versions, see [Update a harness](./guides/harness-versions.md).
 
-When you contribute to the user interfaces, follow the [web design guide](./design/web.md) for the React dashboard and the [mobile design guide](./design/mobile.md) for the Expo app.
+When you contribute to Mobius, follow the [database design guide](./design/database.md) for server storage, the [web design guide](./design/web.md) for the React dashboard and the [mobile design guide](./design/mobile.md) for the Expo app.
 
 ## Build on the API
 
