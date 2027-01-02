@@ -15,6 +15,7 @@ import (
 	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/modules/identity/sqlite"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
 	projecthttp "github.com/soumajitgh/mobius/apps/server/internal/modules/project/httpapi"
+	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"golang.org/x/crypto/argon2"
 )
 
@@ -143,6 +144,20 @@ func (a *App) SeedGitConnection(t *testing.T, ownerID uuid.UUID, login string) g
 		t.Fatalf("seed Git connection %q: %v", login, err)
 	}
 	return conn
+}
+
+// SeedOtherUser stores a second user, so tests can prove that one account
+// cannot reach another's data. The user is a deleted one, because the database
+// allows a single active account.
+func (a *App) SeedOtherUser(t *testing.T) uuid.UUID {
+	t.Helper()
+	id := uuid.New()
+	err := a.DB.WithContext(t.Context()).Exec(
+		`INSERT INTO users (id, name, email, password_hash, deleted_at) VALUES (?, 'Other', 'other@example.com', '', ?)`, id.String(), database.FormatTimestamp(a.Clock.Now())).Error
+	if err != nil {
+		t.Fatalf("seed second user: %v", err)
+	}
+	return id
 }
 
 // FailInserts makes every later INSERT (including upserts) into table fail, so
