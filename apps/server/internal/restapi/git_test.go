@@ -1,6 +1,7 @@
 package restapi_test
 
 import (
+	githttp "github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider/httpapi"
 	projecthttp "github.com/soumajitgh/mobius/apps/server/internal/modules/project/httpapi"
 	providerhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/provider/httpapi"
 	"strings"
@@ -57,7 +58,7 @@ func TestGitRepositoryPicker(t *testing.T) {
 	repos := "/api/v1/providers/github/connections/" + c.ID + "/repositories"
 	f.expect(f.do("PATCH", "/api/v1/account/preferences", f.token, `{"default_git_connection_id":"`+c.ID+`"}`), 200, c.ID)
 	f.expect(f.do("PATCH", "/api/v1/account/preferences", f.token, `{"default_git_connection_id":"BAD!"}`), 400, "invalid")
-	all := decodeBody[providerhttp.GitRepositoryList](t, f.expect(f.do("GET", repos, f.token, ""), 200, ""))
+	all := decodeBody[githttp.GitRepositoryList](t, f.expect(f.do("GET", repos, f.token, ""), 200, ""))
 	if len(all.Repositories) != 2 {
 		t.Fatalf("repositories = %+v", all)
 	}
@@ -66,11 +67,11 @@ func TestGitRepositoryPicker(t *testing.T) {
 		site.PushedAt == nil || all.Repositories[1].PushedAt != nil || !all.Repositories[1].Private {
 		t.Fatalf("repositories = %+v", all)
 	}
-	matched := decodeBody[providerhttp.GitRepositoryList](t, f.expect(f.do("GET", repos+"?query=mob&limit=5", f.token, ""), 200, ""))
+	matched := decodeBody[githttp.GitRepositoryList](t, f.expect(f.do("GET", repos+"?query=mob&limit=5", f.token, ""), 200, ""))
 	if len(matched.Repositories) != 1 || matched.Repositories[0].Name != "mobius" {
 		t.Fatalf("query results = %+v", matched)
 	}
-	limited := decodeBody[providerhttp.GitRepositoryList](t, f.expect(f.do("GET", repos+"?limit=1", f.token, ""), 200, ""))
+	limited := decodeBody[githttp.GitRepositoryList](t, f.expect(f.do("GET", repos+"?limit=1", f.token, ""), 200, ""))
 	if len(limited.Repositories) != 1 {
 		t.Fatalf("limit=1 returned %d", len(limited.Repositories))
 	}

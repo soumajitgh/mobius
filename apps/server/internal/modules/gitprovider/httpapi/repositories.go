@@ -14,13 +14,17 @@ import (
 	"go.uber.org/zap"
 )
 
-// GitService is the compile-time contract the Git and preferences APIs need
+const providerConnectionPath = "/api/v1/providers/{providerId}/connections/{connectionId}"
+
+type ProviderConnectionPath struct {
+	Provider     string `path:"providerId" pattern:"^[a-z0-9_-]{1,32}$" doc:"Provider ID from the catalog."`
+	ConnectionID string `path:"connectionId" doc:"Connection identifier."`
+}
+
+// GitService is the compile-time contract the Git repository picker needs
 // from gitprovider.Service.
 type GitService interface {
-	Providers() []gitprovider.Provider
 	Browsable(gitprovider.Kind) bool
-	Connections(context.Context, uuid.UUID) ([]gitprovider.Connection, error)
-	SetDefaultConnection(ctx context.Context, owner uuid.UUID, id string) error
 	Repositories(ctx context.Context, owner uuid.UUID, kind gitprovider.Kind, query string, limit int) ([]gitprovider.RepositorySummary, error)
 }
 

@@ -233,3 +233,24 @@ func (h *providerHandlers) saveGit(ctx context.Context, provider, id string, in 
 	}
 	return h.getConnection(ctx, &ProviderConnectionPath{Provider: provider, ConnectionID: id})
 }
+
+func failGit(logger *zap.SugaredLogger, kind string, err error) error {
+	switch {
+	case errors.Is(err, gitprovider.ErrUnavailableConnection), errors.Is(err, gitprovider.ErrUnsupported):
+		return httpkit.FailureNotFound.Problem()
+	case errors.Is(err, gitprovider.ErrNotConnected):
+		return httpkit.FailureGitProviderNotConnected.Problem()
+	case errors.Is(err, gitprovider.ErrRejected), errors.Is(err, gitprovider.ErrInvalidToken),
+		errors.Is(err, gitprovider.ErrTokenType), errors.Is(err, gitprovider.ErrMissingScopes):
+		return httpkit.FailureGitConnectionRejected.Problem()
+	case errors.Is(err, gitprovider.ErrUnavailable), errors.Is(err, context.DeadlineExceeded):
+		return httpkit.FailureGitProviderUnavailable.Problem()
+	case errors.Is(err, context.Canceled):
+		return httpkit.FailureUnavailable.Problem()
+	default:
+		if logger != nil {
+			logger.Warnw("Git provider operation failed", "provider", kind, "error", err)
+		}
+		return httpkit.FailureGitProviderUnavailable.Problem()
+	}
+}

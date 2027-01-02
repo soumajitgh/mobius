@@ -11,13 +11,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/httpkit"
 	identitymw "github.com/soumajitgh/mobius/apps/server/internal/httpkit/middleware"
+	githttp "github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider/httpapi"
 	harnesshttp "github.com/soumajitgh/mobius/apps/server/internal/modules/harness/httpapi"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
 	identityhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/identity/httpapi"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm/authsessions"
 	llmhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/llm/httpapi"
 	monitoringhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/monitoring/httpapi"
 	projecthttp "github.com/soumajitgh/mobius/apps/server/internal/modules/project/httpapi"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/provider"
 	providerhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/provider/httpapi"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session/editorproxy"
 	sessionhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/session/httpapi"
@@ -153,7 +154,7 @@ func newRouter(ctx context.Context, s Services) (chi.Router, *httpkit.Spec) {
 		slowReads := spec.Authenticated(slowAuthed.With(readLimit))
 		slowWrites := spec.Authenticated(slowAuthed.With(writeLimit))
 
-		var gitAPI providerhttp.GitService
+		var gitAPI githttp.GitService
 		var gitConns providerhttp.GitConnectionManager
 		var gitPrefs identityhttp.GitPreferences
 		var gitOnboard identityhttp.GitConnectionLister
@@ -164,9 +165,9 @@ func newRouter(ctx context.Context, s Services) (chi.Router, *httpkit.Spec) {
 			gitOnboard = s.Git
 		}
 
-		var authSessions *provider.AuthSessionStore
+		var authSessions *authsessions.AuthSessionStore
 		if s.LLM != nil {
-			authSessions = provider.NewAuthSessionStore(ctx)
+			authSessions = authsessions.NewAuthSessionStore(ctx)
 		}
 
 		prefsDeps := identityhttp.PreferencesDependencies{
@@ -224,12 +225,12 @@ func newRouter(ctx context.Context, s Services) (chi.Router, *httpkit.Spec) {
 		})
 		monitoringhttp.MonitoringRoutes(fastReads, s.System, s.Monitor, s.Projects, s.Sessions, s.Logger)
 		llmhttp.LLMProfileRoutes(slowReads, fastWrites, s.LLM, s.Logger)
-		providerhttp.GitRoutes(slowReads, gitAPI, s.Logger)
+		githttp.GitRoutes(slowReads, gitAPI, s.Logger)
 		providerhttp.ProviderRoutes(fastReads, fastWrites, slowWrites, providerhttp.ProviderDependencies{
 			Git: gitConns, LLM: s.LLM, Identity: s.Identity, AuthSessions: authSessions, Logger: s.Logger,
 		})
 		harnesshttp.HarnessRoutes(fastReads, fastWrites, s.Harnesses, harnessPrefs, s.Logger)
-		projecthttp.SandboxRoutes(fastReads, s.SandboxImages, s.Logger)
+		systemhttp.SandboxRoutes(fastReads, s.SandboxImages, s.Logger)
 		projecthttp.ProjectRoutes(fastReads, fastWrites, slowWrites, s.Projects, s.Sessions, s.SandboxImages, s.Git, s.Logger)
 		sessionhttp.SessionRoutes(fastReads, fastWrites, slowReads, slowWrites, sessionDeps)
 		if s.Sessions != nil {

@@ -7,7 +7,7 @@ import (
 
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
-	"github.com/soumajitgh/mobius/apps/server/internal/modules/provider"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm/authsessions"
 	"go.uber.org/zap"
 )
 
@@ -22,7 +22,7 @@ type ProviderDependencies struct {
 	Git          GitConnectionManager
 	LLM          *llm.Service
 	Identity     *identity.Service
-	AuthSessions *provider.AuthSessionStore
+	AuthSessions *authsessions.AuthSessionStore
 	Logger       *zap.SugaredLogger
 }
 

@@ -11,6 +11,7 @@ import (
 
 	"github.com/soumajitgh/mobius/apps/server/internal/httpkit/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm/authsessions"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/provider"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
 )
@@ -18,7 +19,7 @@ import (
 // signInReturnPath is the dashboard page that closes a finished sign-in tab.
 const signInReturnPath = "/web/signin/return"
 
-func authSessionView(s provider.AuthSession) LLMAuthSession {
+func authSessionView(s authsessions.AuthSession) LLMAuthSession {
 	out := LLMAuthSession{
 		Id:            s.ID,
 		Provider:      s.Provider,
@@ -141,7 +142,9 @@ func (h *providerHandlers) startAuthSession(ctx context.Context, in *startLLMAut
 		checkSession = func(ctx context.Context) error { return h.Identity.CheckSession(ctx, p) }
 	}
 
-	session, err := h.AuthSessions.Start(p, entry, connectionID, func(ctx context.Context, handle *provider.AuthSessionHandle) error {
+	session, err := h.AuthSessions.Start(p, authsessions.Provider{
+		ID: entry.ID, Name: entry.Name, SignInLabel: entry.SignInLabel,
+	}, connectionID, func(ctx context.Context, handle *authsessions.AuthSessionHandle) error {
 		if entry.ID != llm.ProviderChatGPT {
 			_, err := h.LLM.ConnectCLI(ctx, p.User.ID, llm.CLIConnectInput{
 				ID:         connectionID,
@@ -166,7 +169,7 @@ func (h *providerHandlers) startAuthSession(ctx context.Context, in *startLLMAut
 			BeforeSave: checkSession,
 			ReturnURL:  returnURL,
 			Open: func(ctx context.Context, address string) error {
-				if !provider.ValidOpenAIAuthorizeURL(address) {
+				if !authsessions.ValidOpenAIAuthorizeURL(address) {
 					return llm.ErrProviderUnavailable
 				}
 				return handle.PublishURL(ctx, address, false)
@@ -175,7 +178,7 @@ func (h *providerHandlers) startAuthSession(ctx context.Context, in *startLLMAut
 		return err
 	})
 	if err != nil {
-		if errors.Is(err, provider.ErrAuthSessionBusy) {
+		if errors.Is(err, authsessions.ErrAuthSessionBusy) {
 			return nil, httpkit.FailureAuthSessionBusy.Problem()
 		}
 		return nil, httpkit.FailureInternalError.Problem()

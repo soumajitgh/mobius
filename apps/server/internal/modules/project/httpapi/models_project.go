@@ -66,13 +66,3 @@ type UpdateProjectInput struct {
 	SetupInstructions *string               `json:"setup_instructions,omitempty" maxLength:"8000" example:"Run npm install before the tests."`
 	Starred           *bool                 `json:"starred,omitempty" example:"true" doc:"Stars or unstars the project."`
 }
-
-type SandboxImage struct {
-	Available bool   `json:"available" doc:"True when the image is on the server's Docker host and built from the Mobius base image."`
-	Name      string `json:"name" doc:"Name a project sets as sandbox_image."`
-	Reference string `json:"reference" doc:"Docker image reference the server runs for this name."`
-}
-
-type SandboxImageList struct {
-	Images []SandboxImage `json:"items" doc:"Configured sandbox images, ordered by name."`
-}

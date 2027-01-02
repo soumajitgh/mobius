@@ -38,10 +38,7 @@ type projectSessionBulkDeleter interface {
 	DeleteByProject(ctx context.Context, projectID string) error
 }
 
-const (
-	projectsPath      = "/api/v1/projects"
-	sandboxImagesPath = "/api/v1/sandboxes/images"
-)
+const projectsPath = "/api/v1/projects"
 
 // Field limits, as documented in the tags of CreateProjectInput and
 // UpdateProjectInput.

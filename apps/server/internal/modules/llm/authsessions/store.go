@@ -1,4 +1,6 @@
-package provider
+// Package authsessions tracks in-flight asynchronous LLM subscription sign-in
+// attempts (OAuth and CLI-backed login flows).
+package authsessions
 
 import (
 	"context"
@@ -66,9 +68,16 @@ func (h *AuthSessionHandle) WaitCode(ctx context.Context) (string, error) {
 	}
 }
 
+// Provider describes the LLM provider metadata needed by an auth session.
+type Provider struct {
+	ID          string
+	Name        string
+	SignInLabel string
+}
+
 type authSessionRecord struct {
 	id            string
-	provider      LLMCatalogEntry
+	provider      Provider
 	connectionID  string
 	owner         uuid.UUID
 	session       uuid.UUID
@@ -118,7 +127,7 @@ func (s *AuthSessionStore) CancelSession(p identity.Principal) {
 // Start launches (or returns an existing in-flight) sign-in session.
 func (s *AuthSessionStore) Start(
 	p identity.Principal,
-	entry LLMCatalogEntry,
+	entry Provider,
 	connectionID string,
 	run func(context.Context, *AuthSessionHandle) error,
 ) (AuthSession, error) {
@@ -271,7 +280,7 @@ func ValidOpenAIAuthorizeURL(address string) bool {
 }
 
 // ClassifyAuthError maps a sign-in failure into a public code and user-facing message.
-func ClassifyAuthError(entry LLMCatalogEntry, err error) (code, message string) {
+func ClassifyAuthError(entry Provider, err error) (code, message string) {
 	name := entry.SignInLabel
 	if name == "" {
 		name = entry.Name

@@ -5,6 +5,7 @@ import (
 	"github.com/soumajitgh/mobius/apps/server/internal/httpkit"
 	projecthttp "github.com/soumajitgh/mobius/apps/server/internal/modules/project/httpapi"
 	sessionhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/session/httpapi"
+	systemhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/system/httpapi"
 	"net/http"
 	"slices"
 	"strings"
@@ -96,8 +97,8 @@ func TestProjectSandboxImage(t *testing.T) {
 	f := newProjectFixture(t)
 	const route = "/api/v1/projects"
 
-	list := decodeBody[projecthttp.SandboxImageList](t, f.expect(f.do("GET", "/api/v1/sandboxes/images", f.token, ""), 200, ""))
-	if len(list.Images) != 2 || list.Images[1] != (projecthttp.SandboxImage{Name: "ruby", Reference: "mobius-ruby:3.3", Available: true}) || list.Images[0].Available {
+	list := decodeBody[systemhttp.SandboxImageList](t, f.expect(f.do("GET", "/api/v1/sandboxes/images", f.token, ""), 200, ""))
+	if len(list.Images) != 2 || list.Images[1] != (systemhttp.SandboxImage{Name: "ruby", Reference: "mobius-ruby:3.3", Available: true}) || list.Images[0].Available {
 		t.Fatalf("sandbox images = %+v", list)
 	}
 	f.expect(f.do("GET", "/api/v1/sandboxes/images", "", ""), 401, "")
