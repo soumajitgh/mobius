@@ -267,16 +267,32 @@ func (m *Manager) launchHost(ctx context.Context, s Session, launch protocol.Sta
 		close(h.done)
 	}()
 
-	select {
-	case e := <-ready:
+	if e, ok := awaitReady(ctx, ready, h.done); ok {
 		return h, e, "", false
-	case <-h.done:
+	}
+	if h.exited() {
 		faulty = h.exit.err == nil && ctx.Err() == nil && m.ctx.Err() == nil
 		return nil, protocol.Event{}, m.hostProblem(ctx, s, h.exit, "start"), faulty
+	}
+	kill()
+	<-h.done
+	return nil, protocol.Event{}, m.hostProblem(ctx, s, h.exit, "start"), false
+}
+
+// awaitReady waits until a host reports ready, exits or runs out of time. A host
+// that reported ready did start, even if it exited before the caller noticed.
+func awaitReady(ctx context.Context, ready <-chan protocol.Event, done <-chan struct{}) (protocol.Event, bool) {
+	select {
+	case e := <-ready:
+		return e, true
+	case <-done:
 	case <-ctx.Done():
-		kill()
-		<-h.done
-		return nil, protocol.Event{}, m.hostProblem(ctx, s, h.exit, "start"), false
+	}
+	select {
+	case e := <-ready:
+		return e, true
+	default:
+		return protocol.Event{}, false
 	}
 }
 
