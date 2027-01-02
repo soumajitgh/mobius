@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/soumajitgh/mobius/apps/server/internal/httpkit/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
-	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
 )
 
 func PairingRoutes(authLimited, writes Group, s *identity.Service) {

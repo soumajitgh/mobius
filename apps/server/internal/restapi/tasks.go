@@ -9,9 +9,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/soumajitgh/mobius/apps/server/internal/httpkit/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
-	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
 )
 
 const (

@@ -1,6 +1,7 @@
-// Package restapi serves the Mobius API: its router, operations, request and
-// response types, and the OpenAPI contract they describe.
-package restapi
+// Package httpkit provides the shared HTTP, OpenAPI (Huma), problem detail,
+// pagination, idempotency, and WebSocket handshake primitives used by Mobius
+// API modules.
+package httpkit
 
 import (
 	"bytes"
@@ -15,15 +16,23 @@ import (
 )
 
 const (
-	apiVersion   = "0.1.0"
-	schemaPrefix = "#/components/schemas/"
-	problemRef   = "#/components/responses/Problem"
+	apiVersion = "0.1.0"
+	// SchemaPrefix is the JSON pointer prefix for OpenAPI component schemas.
+	SchemaPrefix = "#/components/schemas/"
+	// ProblemRef is the JSON pointer to the shared Problem response.
+	ProblemRef = "#/components/responses/Problem"
+)
+
+const (
+	schemaPrefix = SchemaPrefix
+	problemRef   = ProblemRef
 )
 
 // Spec is the OpenAPI document of the routes registered through its groups.
-// packages/api/openapi.yaml is its export; see Contract.
+// packages/api/openapi.yaml is its export.
 type Spec struct {
-	config huma.Config
+	config     huma.Config
+	websockets map[string]any
 }
 
 // Group mounts typed operations on a chi router and describes them in a Spec.
@@ -35,6 +44,7 @@ type Group struct {
 // NewSpec returns a document without operations.
 func NewSpec() *Spec {
 	schemas := huma.NewMapRegistry(schemaPrefix, huma.DefaultSchemaNamer)
+	websockets := map[string]any{}
 	doc := &huma.OpenAPI{
 		// Huma builds OpenAPI 3.1. JSON and YAML export 3.0.3.
 		OpenAPI: "3.1.0",
@@ -60,9 +70,34 @@ func NewSpec() *Spec {
 				"Bearer": {Type: "http", Scheme: "bearer", BearerFormat: "JWT"},
 			},
 		},
-		Extensions: map[string]any{"x-websockets": webSocketFrames(schemas)},
+		Extensions: map[string]any{"x-websockets": websockets},
 	}
-	return &Spec{config: huma.Config{OpenAPI: doc, Formats: map[string]huma.Format{"application/json": jsonFormat, "json": jsonFormat}}}
+	return &Spec{
+		config:     huma.Config{OpenAPI: doc, Formats: map[string]huma.Format{"application/json": jsonFormat, "json": jsonFormat}},
+		websockets: websockets,
+	}
+}
+
+// RegisterWebSocket documents a WebSocket stream under x-websockets and registers
+// its server and client frame schemas in the OpenAPI document.
+func (s *Spec) RegisterWebSocket(path string, serverTypes, clientTypes []reflect.Type) {
+	r := s.config.Components.Schemas
+	entry := map[string]any{}
+	if len(serverTypes) > 0 {
+		list := make([]*huma.Schema, 0, len(serverTypes))
+		for _, t := range serverTypes {
+			list = append(list, r.Schema(t, true, ""))
+		}
+		entry["server"] = list
+	}
+	if len(clientTypes) > 0 {
+		list := make([]*huma.Schema, 0, len(clientTypes))
+		for _, t := range clientTypes {
+			list = append(list, r.Schema(t, true, ""))
+		}
+		entry["client"] = list
+	}
+	s.websockets[path] = entry
 }
 
 // Public groups operations that need no access token.
@@ -77,24 +112,6 @@ func (s *Spec) Authenticated(r chi.Router) Group {
 	g := s.Public(r)
 	g.security = []map[string][]string{{"Bearer": {}}}
 	return g
-}
-
-// webSocketFrames documents the streams that OpenAPI cannot describe as
-// operations, and keeps the schemas of their frames in the document.
-func webSocketFrames(r huma.Registry) map[string]any {
-	ref := func(t reflect.Type) *huma.Schema { return r.Schema(t, true, "") }
-	return map[string]any{
-		"/api/v1/system/stream": map[string]any{
-			"server": []*huma.Schema{ref(reflect.TypeFor[SystemEvent]()), ref(reflect.TypeFor[SystemStartedEvent]())},
-		},
-		sessionsPath + "/{sessionId}/stream": map[string]any{
-			"server": []*huma.Schema{ref(reflect.TypeFor[SessionStreamFrame]())},
-		},
-		sessionsPath + "/{sessionId}/browser/stream": map[string]any{
-			"server": []*huma.Schema{ref(reflect.TypeFor[BrowserStreamFrame]())},
-			"client": []*huma.Schema{ref(reflect.TypeFor[BrowserStreamMessage]())},
-		},
-	}
 }
 
 // JSON exports the document as OpenAPI 3.0.3, for the server that serves it.
@@ -264,8 +281,8 @@ func normalize(value any) any {
 	return value
 }
 
-// enumSchema describes a string type by its values.
-func enumSchema[T ~string](values []T) *huma.Schema {
+// EnumSchema describes a string type by its values.
+func EnumSchema[T ~string](values []T) *huma.Schema {
 	s := &huma.Schema{Type: huma.TypeString}
 	for _, v := range values {
 		s.Enum = append(s.Enum, string(v))
@@ -273,17 +290,17 @@ func enumSchema[T ~string](values []T) *huma.Schema {
 	return s
 }
 
-// namedSchema registers s as a component and returns a reference to it.
-func namedSchema(r huma.Registry, name string, s *huma.Schema) *huma.Schema {
+// NamedSchema registers s as a component and returns a reference to it.
+func NamedSchema(r huma.Registry, name string, s *huma.Schema) *huma.Schema {
 	if r.Map()[name] == nil {
 		r.Map()[name] = s
 	}
 	return &huma.Schema{Ref: schemaPrefix + name}
 }
 
-// nullableRef lets a property that refers to an object be null, which struct
+// NullableRef lets a property that refers to an object be null, which struct
 // tags cannot express.
-func nullableRef(s *huma.Schema, property string) *huma.Schema {
+func NullableRef(s *huma.Schema, property string) *huma.Schema {
 	p := s.Properties[property]
 	s.Properties[property] = &huma.Schema{
 		Description: p.Description,

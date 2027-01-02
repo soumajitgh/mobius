@@ -1,4 +1,4 @@
-package restapi
+package httpkit
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 type probeRequest struct {
 	Cursor string      `query:"cursor" pattern:"^[a-z]+$"`
 	Limit  int         `query:"limit" minimum:"1" maximum:"5" default:"3"`
-	Flag   onByDefault `query:"flag"`
+	Flag   OnByDefault `query:"flag"`
 	Sort   string      `query:"sort" enum:"up,down" default:"up"`
 	Text   string      `query:"text" maxLength:"4"`
 	Body   struct {
@@ -37,13 +37,13 @@ type probeResult struct {
 
 func probeRouter() http.Handler {
 	r := chi.NewRouter()
-	register(NewSpec().Public(r), operation{ID: "probe", Method: http.MethodPost, Path: "/probe", BodyLimit: 64},
-		func(_ context.Context, in *probeRequest) (*response[probeResult], error) {
-			return respond(probeResult{in.Limit, in.Flag.on(), in.Sort, in.Text, in.Body.Name}), nil
+	Register(NewSpec().Public(r), Operation{ID: "probe", Method: http.MethodPost, Path: "/probe", BodyLimit: 64},
+		func(_ context.Context, in *probeRequest) (*Response[probeResult], error) {
+			return Respond(probeResult{in.Limit, in.Flag.On(), in.Sort, in.Text, in.Body.Name}), nil
 		})
-	register(NewSpec().Public(r), operation{ID: "probeOptional", Method: http.MethodPost, Path: "/optional"},
-		func(_ context.Context, in *bodyInput[*probeResult]) (*response[bool], error) {
-			return respond(in.Body != nil), nil
+	Register(NewSpec().Public(r), Operation{ID: "probeOptional", Method: http.MethodPost, Path: "/optional"},
+		func(_ context.Context, in *BodyInput[*probeResult]) (*Response[bool], error) {
+			return Respond(in.Body != nil), nil
 		})
 	return r
 }
@@ -126,8 +126,8 @@ func TestRegisterAnswersUnreadableBody(t *testing.T) {
 
 func TestResponseFormats(t *testing.T) {
 	r := probeRouter()
-	timeout := apiTimeout(0)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	handshake := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = acceptSocket(w, r) })
+	timeout := APITimeout(0)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	handshake := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = AcceptSocket(w, r) })
 	for _, tc := range []struct {
 		name       string
 		handler    http.Handler

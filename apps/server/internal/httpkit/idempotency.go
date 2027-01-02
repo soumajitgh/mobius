@@ -1,4 +1,4 @@
-package restapi
+package httpkit
 
 import (
 	"context"
@@ -7,9 +7,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
+	"github.com/soumajitgh/mobius/apps/server/internal/httpkit/middleware"
 )
 
+// RetryHeader declares the optional Idempotency-Key request header.
 type RetryHeader struct {
 	Key string `header:"Idempotency-Key" minLength:"8" maxLength:"80" doc:"Optional retry key. Successful results replay for ten minutes on this server process."`
 }
@@ -22,23 +23,23 @@ type retryEntry[T any] struct {
 	expires time.Time
 }
 
-// retriable scopes keys to the account and operation. Cache only successful
+// Retriable scopes keys to the account and operation. Cache only successful
 // non-secret responses. Concurrent retries wait for the original handler.
-func retriable[I, O any](handle func(context.Context, *I) (*O, error)) func(context.Context, *I) (*O, error) {
+func Retriable[I, O any](handle func(context.Context, *I) (*O, error)) func(context.Context, *I) (*O, error) {
 	var mu sync.Mutex
 	entries := map[string]*retryEntry[O]{}
 	return func(ctx context.Context, in *I) (out *O, err error) {
-		keys := httpRequest(ctx).Header.Values("Idempotency-Key")
+		keys := HTTPRequest(ctx).Header.Values("Idempotency-Key")
 		if len(keys) == 0 {
 			return handle(ctx, in)
 		}
 		if len(keys) != 1 || len(keys[0]) < 8 || len(keys[0]) > 80 {
-			return nil, invalid(fieldErrors{"Idempotency-Key": "invalid"})
+			return nil, Invalid(FieldErrors{"Idempotency-Key": "invalid"})
 		}
 		key := middleware.PrincipalFrom(ctx).User.ID.String() + "/" + keys[0]
 		body, err := json.Marshal(in)
 		if err != nil {
-			return nil, failureInvalidInput.problem()
+			return nil, FailureInvalidInput.Problem()
 		}
 		digest := sha256.Sum256(body)
 		mu.Lock()
@@ -51,18 +52,18 @@ func retriable[I, O any](handle func(context.Context, *I) (*O, error)) func(cont
 		if e := entries[key]; e != nil {
 			mu.Unlock()
 			if e.digest != digest {
-				return nil, failureIdempotencyConflict.problem()
+				return nil, FailureIdempotencyConflict.Problem()
 			}
 			select {
 			case <-ctx.Done():
-				return nil, failureUnavailable.problem()
+				return nil, FailureUnavailable.Problem()
 			case <-e.done:
 				return e.value, e.err
 			}
 		}
 		if len(entries) >= 1024 {
 			mu.Unlock()
-			return nil, failureUnavailable.problem()
+			return nil, FailureUnavailable.Problem()
 		}
 		e := &retryEntry[O]{digest: digest, done: make(chan struct{})}
 		entries[key] = e
@@ -74,7 +75,7 @@ func retriable[I, O any](handle func(context.Context, *I) (*O, error)) func(cont
 			if err != nil || out == nil {
 				delete(entries, key)
 				if err == nil {
-					e.err = failureInternalError.problem()
+					e.err = FailureInternalError.Problem()
 				}
 			} else {
 				e.expires = time.Now().Add(10 * time.Minute)

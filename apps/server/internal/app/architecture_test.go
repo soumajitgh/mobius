@@ -24,14 +24,18 @@ func boundary(pkg, dep string) string {
 		return slices.ContainsFunc(roots, func(root string) bool { return within(dep, root) })
 	}
 	switch {
-	case isFeature(pkg) && in("app", "config", "restapi", "webui"):
+	case isFeature(pkg) && in("app", "config", "httpkit", "restapi", "webui"):
 		return "features do not depend on HTTP, configuration or the application"
 	case isFeature(pkg) && !within(pkg, "modules/llm") && in("modules/llm/eino"):
 		return "only llm uses its Eino adapter"
+	case within(pkg, "httpkit") && in("app", "restapi", "webui"):
+		return "httpkit does not depend on the application, router, or webui"
+	case pkg == "httpkit" && isFeature(dep):
+		return "httpkit core does not depend on features"
 	case within(pkg, "restapi") && in("app"):
 		return "the API does not know the application"
-	case strings.HasPrefix(pkg, "restapi/") && in("restapi") && !in("restapi/middleware"):
-		return "the editor proxy and the middleware are independent of the API"
+	case strings.HasPrefix(pkg, "restapi/") && in("restapi"):
+		return "the editor proxy is independent of the API"
 	case within(pkg, "webui"):
 		return "webui only serves files"
 	case within(pkg, "platform") && !in("platform"):
@@ -50,17 +54,18 @@ func TestBoundaryRules(t *testing.T) {
 		ok       bool
 	}{
 		{"modules/project", "restapi", false},
-		{"modules/identity", "restapi/middleware", false},
+		{"modules/identity", "httpkit/middleware", false},
 		{"modules/gitprovider", "config", false},
 		{"modules/session", "modules/project", true},
 		{"modules/session", "modules/llm/eino", false},
 		{"modules/llm/filestore", "modules/llm", true},
+		{"httpkit", "modules/project", false},
+		{"httpkit/middleware", "restapi", false},
 		{"restapi", "modules/project", true},
 		{"restapi", "restapi/editorproxy", true},
 		{"restapi", "app", false},
-		{"restapi/editorproxy", "restapi/middleware", true},
+		{"restapi/editorproxy", "httpkit/middleware", true},
 		{"restapi/editorproxy", "restapi", false},
-		{"restapi/middleware", "restapi", false},
 		{"restapi", "webui", true},
 		{"webui", "restapi", false},
 		{"modules/session", "webui", false},

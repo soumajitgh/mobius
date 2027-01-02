@@ -3,8 +3,8 @@ package restapi
 import (
 	"context"
 
+	"github.com/soumajitgh/mobius/apps/server/internal/httpkit/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
-	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
 )
 
 type modelPath struct {

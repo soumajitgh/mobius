@@ -3,37 +3,9 @@ package restapi
 import (
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
-	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
 )
-
-// fieldErrors maps request field or query parameter names to machine-readable
-// validation failure reasons ("required", "invalid", "max", etc.).
-type fieldErrors map[string]string
-
-func (fieldErrors) Error() string { return "invalid_input" }
-
-type Problem = middleware.Problem
-
-func problem(status int, code string) *Problem { return middleware.NewProblem(status, code) }
-
-// invalid is the error a typed handler returns to answer 400 invalid_input.
-func invalid(fields fieldErrors) *Problem {
-	m := map[string]string(fields)
-	p := failureInvalidInput.problem()
-	p.Title = "Invalid input"
-	p.Fields = &m
-	return p
-}
-
-// WriteProblem writes an RFC 9457 Problem Details JSON response.
-func WriteProblem(w http.ResponseWriter, status int, code string) {
-	writeProblem(w, problem(status, code))
-}
-
-func writeProblem(w http.ResponseWriter, p *Problem) { p.Write(w) }
 
 func identityError(err error, conflictCode string) error {
 	var fields identity.Fields
@@ -52,19 +24,4 @@ func identityError(err error, conflictCode string) error {
 	default:
 		return failureInternalError.problem()
 	}
-}
-
-func trimmed(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return strings.TrimSpace(*s)
-}
-
-func trimmedPtr(s *string) *string {
-	if s == nil {
-		return nil
-	}
-	v := strings.TrimSpace(*s)
-	return &v
 }

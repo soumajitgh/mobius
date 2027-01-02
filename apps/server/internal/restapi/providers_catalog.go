@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/soumajitgh/mobius/apps/server/internal/httpkit/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
-	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
 )
 
 type providerFilter struct {

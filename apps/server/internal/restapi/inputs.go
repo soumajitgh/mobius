@@ -1,27 +1,5 @@
 package restapi
 
-import "github.com/danielgtaylor/huma/v2"
-
-// bodyInput is the input of an operation with a JSON body and no parameters.
-type bodyInput[T any] struct {
-	Body T
-}
-
-// boolFilter preserves the distinction between false and an omitted filter.
-type boolFilter string
-
-func (boolFilter) Schema(huma.Registry) *huma.Schema { return &huma.Schema{Type: huma.TypeBoolean} }
-
-// onByDefault is a boolean query parameter that is true when it is absent. Huma
-// would replace an explicit false with the value of a default tag.
-type onByDefault string
-
-func (onByDefault) Schema(huma.Registry) *huma.Schema {
-	return &huma.Schema{Type: huma.TypeBoolean, Default: true}
-}
-
-func (v onByDefault) on() bool { return v != "false" }
-
 // The path types hold path parameters. Huma only reads embedded structs whose
 // type is exported.
 type SessionPath struct {

@@ -7,10 +7,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/apps/server/internal/httpkit/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/project"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
-	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox"
 	"go.uber.org/zap"
 )
@@ -54,7 +54,7 @@ const (
 )
 
 // projectOrder sorts project lists. Its name goes into their cursors.
-var projectOrder = pageOrder{name: "p"}
+var projectOrder = pageOrder{Name: "p"}
 
 // ProjectRoutes mounts the authenticated projects REST API
 // onto the caller's pre-authenticated read, write and slow-write router groups.
@@ -220,9 +220,9 @@ func (h projectHandlers) list(ctx context.Context, in *listProjectsRequest) (*re
 	order := projectOrder
 	switch in.Sort {
 	case "name":
-		order = pageOrder{name: "pn", ascending: true, byLabel: true}
+		order = pageOrder{Name: "pn", Ascending: true, ByLabel: true}
 	case "oldest", "newest":
-		order = pageOrder{name: in.Sort, ascending: in.Sort == "oldest"}
+		order = pageOrder{Name: in.Sort, Ascending: in.Sort == "oldest"}
 	}
 	page, err := readPage(order, in.Cursor, in.Limit)
 	if err != nil {
@@ -245,13 +245,13 @@ func (h projectHandlers) list(ctx context.Context, in *listProjectsRequest) (*re
 		}
 	}
 	items, next := paginate(filtered, func(p project.Project) pageKey {
-		if order.byLabel {
-			return pageKey{label: strings.ToLower(p.Name), id: p.ID}
+		if order.ByLabel {
+			return pageKey{Label: strings.ToLower(p.Name), ID: p.ID}
 		}
 		if in.Sort == "oldest" || in.Sort == "newest" {
-			return pageKey{at: p.CreatedAt, id: p.ID}
+			return pageKey{At: p.CreatedAt, ID: p.ID}
 		}
-		return pageKey{pinned: p.Starred(), at: activeAt(p, stats[p.ID]), id: p.ID}
+		return pageKey{Pinned: p.Starred(), At: activeAt(p, stats[p.ID]), ID: p.ID}
 	}, page)
 	if source, ok := h.projects.(projectIndex); ok && len(items) > 0 {
 		ids := make([]string, 0, len(items))

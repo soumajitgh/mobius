@@ -7,10 +7,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/soumajitgh/mobius/apps/server/internal/httpkit/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/project"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
-	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
 )
 
 func (h projectHandlers) withActivity(ctx context.Context, p *project.Project) (*response[Project], error) {

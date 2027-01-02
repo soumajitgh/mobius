@@ -12,11 +12,11 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/apps/server/internal/httpkit/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/monitoring"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/project"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/system"
-	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
 	"go.uber.org/zap"
 )
 

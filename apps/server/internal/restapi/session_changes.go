@@ -29,7 +29,7 @@ func (h sessionHandlers) changes(ctx context.Context, in *getSessionChangesReque
 	if err != nil {
 		return nil, h.fail("read session changes", err)
 	}
-	return respond(sessionChangesView(changes, in.IncludeHunks.on(), strings.TrimSpace(in.Path))), nil
+	return respond(sessionChangesView(changes, in.IncludeHunks.On(), strings.TrimSpace(in.Path))), nil
 }
 
 func sessionChangesView(c session.Changes, includeHunks bool, filterPath string) SessionChanges {

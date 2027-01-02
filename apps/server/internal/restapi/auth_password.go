@@ -8,8 +8,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
+	"github.com/soumajitgh/mobius/apps/server/internal/httpkit/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
-	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
 )
 
 // RecoveryRoutes mounts the two-step JSON password recovery endpoints onto the

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/soumajitgh/mobius/apps/server/internal/httpkit/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
 	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/modules/identity/sqlite"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/monitoring"
@@ -19,7 +20,6 @@ import (
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi"
-	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
 	"github.com/soumajitgh/mobius/apps/server/migrations"
 	"go.uber.org/zap"
 )

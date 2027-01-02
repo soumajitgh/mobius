@@ -3,29 +3,18 @@ package restapi
 import (
 	"context"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/apps/server/internal/httpkit"
+	identitymw "github.com/soumajitgh/mobius/apps/server/internal/httpkit/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
 	"github.com/soumajitgh/mobius/apps/server/internal/restapi/editorproxy"
-	identitymw "github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/webui"
-	"go.uber.org/zap"
 )
-
-var allowedMethods = []string{
-	http.MethodGet,
-	http.MethodHead,
-	http.MethodPost,
-	http.MethodPut,
-	http.MethodPatch,
-	http.MethodDelete,
-	http.MethodOptions,
-}
 
 // Router serves the API, the web editor and, in release builds, the dashboard.
 func Router(ctx context.Context, s Services) http.Handler {
@@ -66,7 +55,7 @@ func newRouter(ctx context.Context, s Services) (chi.Router, *Spec) {
 				if status == 0 {
 					status = http.StatusOK
 				}
-				logHTTPRequest(s.Logger, s.Config.Production, requestID, req.Method, requestRoute(req), status, time.Since(start))
+				httpkit.LogHTTPRequest(s.Logger, s.Config.Production, requestID, req.Method, httpkit.RequestRoute(req), status, time.Since(start))
 			}()
 			next.ServeHTTP(response, req)
 		})
@@ -76,7 +65,7 @@ func newRouter(ctx context.Context, s Services) (chi.Router, *Spec) {
 		WriteProblem(w, http.StatusNotFound, "not_found")
 	})
 	r.MethodNotAllowed(func(w http.ResponseWriter, req *http.Request) {
-		for _, method := range allowedMethods {
+		for _, method := range httpkit.AllowedMethods {
 			if r.Match(chi.NewRouteContext(), method, req.URL.Path) {
 				w.Header().Add("Allow", method)
 			}
@@ -97,12 +86,12 @@ func newRouter(ctx context.Context, s Services) (chi.Router, *Spec) {
 	}
 
 	fast := r.With(
-		apiTimeout(10*time.Second),
+		httpkit.APITimeout(10*time.Second),
 		identitymw.APISecurity,
 		middleware.Compress(5, "application/json", "application/problem+json"),
 	)
 	slow := r.With(
-		apiTimeout(30*time.Second),
+		httpkit.APITimeout(30*time.Second),
 		identitymw.APISecurity,
 		middleware.Compress(5, "application/json", "application/problem+json"),
 	)
@@ -229,62 +218,5 @@ func webRoutes(r chi.Router, web http.Handler) {
 		r.Method(method, "/", redirect)
 		compressed.Method(method, webui.DashboardPath, web)
 		compressed.Method(method, webui.DashboardPath+"/*", web)
-	}
-}
-
-func requestRoute(req *http.Request) string {
-	var route string
-	if rctx := chi.RouteContext(req.Context()); rctx != nil {
-		route = rctx.RoutePattern()
-	}
-	if route == "" || strings.HasSuffix(route, "/*") {
-		return req.URL.Path
-	}
-	return route
-}
-
-func formatDuration(d time.Duration) time.Duration {
-	switch {
-	case d >= time.Second:
-		return d.Round(time.Millisecond)
-	case d >= time.Millisecond:
-		return d.Round(100 * time.Microsecond)
-	default:
-		return d.Round(time.Microsecond)
-	}
-}
-
-func logHTTPRequest(logger *zap.SugaredLogger, production bool, requestID, method, route string, status int, elapsed time.Duration) {
-	logf := logger.Infof
-	if status >= http.StatusInternalServerError {
-		logf = logger.Errorf
-	} else if status >= http.StatusBadRequest {
-		logf = logger.Warnf
-	}
-	if !production {
-		shortID := requestID
-		if len(shortID) > 8 {
-			shortID = shortID[:8]
-		}
-		logf("%-4s %-28s %d %8s id=%s", method, route, status, formatDuration(elapsed), shortID)
-		return
-	}
-	logf("HTTP request request_id=%s method=%q route=%q status=%d duration=%s",
-		requestID, method, route, status, formatDuration(elapsed))
-}
-
-// apiTimeout preserves a response already sent by a handler. Only an expired
-// request with no response left to send needs the fallback problem.
-func apiTimeout(limit time.Duration) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, cancel := context.WithTimeout(r.Context(), limit)
-			defer cancel()
-			response := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
-			next.ServeHTTP(response, r.WithContext(ctx))
-			if ctx.Err() == context.DeadlineExceeded && response.Status() == 0 {
-				WriteProblem(w, http.StatusGatewayTimeout, "request_timeout")
-			}
-		})
 	}
 }

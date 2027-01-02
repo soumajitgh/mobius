@@ -1,4 +1,4 @@
-package restapi
+package httpkit
 
 import (
 	"bytes"
@@ -25,8 +25,8 @@ const (
 	bodyReadTimeout = 10 * time.Second
 )
 
-// operation describes a route for the OpenAPI document and sets its limits.
-type operation struct {
+// Operation describes a route for the OpenAPI document and sets its limits.
+type Operation struct {
 	ID          string
 	Method      string
 	Path        string
@@ -56,13 +56,13 @@ type operation struct {
 	Before func(huma.Context, func(huma.Context))
 }
 
-// register mounts a typed handler. Path, query and header parameters, and the
+// Register mounts a typed handler. Path, query and header parameters, and the
 // request and response bodies, come from the fields of I and O. Struct tags
 // document limits. prepareRequest enforces those of query parameters, except
 // pattern. Handlers enforce the others, because they normalize the values first.
 // Huma applies a default tag to an explicit zero as well, so use one only where
 // zero is invalid.
-func register[I, O any](g Group, op operation, handler func(context.Context, *I) (*O, error)) {
+func Register[I, O any](g Group, op Operation, handler func(context.Context, *I) (*O, error)) {
 	if op.Status == 0 {
 		op.Status = http.StatusOK
 	}
@@ -121,24 +121,51 @@ type Envelope[T any] struct {
 	Data T `json:"data"`
 }
 
-// response is a JSON response without extra headers.
-type response[T any] struct {
+// Response is a JSON response without extra headers.
+type Response[T any] struct {
 	Body Envelope[T]
 }
 
-func respond[T any](body T) *response[T] { return &response[T]{Body: Envelope[T]{Data: body}} }
+// Respond wraps body in an Envelope Response.
+func Respond[T any](body T) *Response[T] { return &Response[T]{Body: Envelope[T]{Data: body}} }
 
-// created is a JSON response that links to the new resource.
-type created[T any] struct {
+// Created is a JSON response that links to the new resource.
+type Created[T any] struct {
 	Location string `header:"Location" doc:"Path to read the resource."`
 	Body     Envelope[T]
 }
 
-// noInput and noContent are for operations without parameters or a response body.
+// NewResource returns a Created response with Location and an Envelope body.
+func NewResource[T any](path string, body T) *Created[T] {
+	return &Created[T]{Location: path, Body: Envelope[T]{Data: body}}
+}
+
+// NoInput and NoContent are for operations without parameters or a response body.
 type (
-	noInput   struct{}
-	noContent struct{}
+	NoInput   struct{}
+	NoContent struct{}
 )
+
+// BodyInput is the input of an operation with a JSON body and no parameters.
+type BodyInput[T any] struct {
+	Body T
+}
+
+// BoolFilter preserves the distinction between false and an omitted filter.
+type BoolFilter string
+
+func (BoolFilter) Schema(huma.Registry) *huma.Schema { return &huma.Schema{Type: huma.TypeBoolean} }
+
+// OnByDefault is a boolean query parameter that is true when it is absent. Huma
+// would replace an explicit false with the value of a default tag.
+type OnByDefault string
+
+func (OnByDefault) Schema(huma.Registry) *huma.Schema {
+	return &huma.Schema{Type: huma.TypeBoolean, Default: true}
+}
+
+// On reports whether the flag is enabled (absent or not "false").
+func (v OnByDefault) On() bool { return v != "false" }
 
 // Keys of operation settings in the metadata of a huma.Operation.
 const (
@@ -147,9 +174,9 @@ const (
 
 type requestKey struct{}
 
-// httpRequest returns the request a typed handler serves, for what its input
+// HTTPRequest returns the request a typed handler serves, for what its input
 // does not declare, such as the client address.
-func httpRequest(ctx context.Context) *http.Request {
+func HTTPRequest(ctx context.Context) *http.Request {
 	return ctx.Value(requestKey{}).(*http.Request)
 }
 
@@ -161,7 +188,7 @@ func (s *Spec) prepareRequest(ctx huma.Context, next func(huma.Context)) {
 	op := ctx.Operation()
 
 	if err := checkQuery(s.config.Components.Schemas, r.URL.RawQuery, op); err != nil {
-		writeProblem(w, err)
+		err.Write(w)
 		return
 	}
 	// Huma reads "?query" as the text "true" but "?query=" as empty text.
@@ -178,9 +205,9 @@ func (s *Spec) prepareRequest(ctx huma.Context, next func(huma.Context)) {
 func checkQuery(schemas huma.Registry, raw string, op *huma.Operation) *Problem {
 	values, err := url.ParseQuery(raw)
 	if err != nil {
-		return invalid(fieldErrors{"query": "invalid"})
+		return Invalid(FieldErrors{"query": "invalid"})
 	}
-	fields := fieldErrors{}
+	fields := FieldErrors{}
 	cursors, _ := op.Metadata[cursorNames].([]string)
 	validCursor := true
 	for _, p := range op.Parameters {
@@ -210,9 +237,9 @@ func checkQuery(schemas huma.Registry, raw string, op *huma.Operation) *Problem 
 	}
 	switch {
 	case len(fields) > 0:
-		return invalid(fields)
+		return Invalid(fields)
 	case !validCursor:
-		return failureInvalidCursor.problem()
+		return FailureInvalidCursor.Problem()
 	}
 	return nil
 }
@@ -285,13 +312,13 @@ const unreadableBody = "cannot read request body"
 func inputProblem(status int, msg string, errs []error) *Problem {
 	switch {
 	case status == http.StatusRequestEntityTooLarge:
-		return problem(status, "body_too_large")
+		return NewProblem(status, "body_too_large")
 	case msg == unreadableBody:
-		return invalid(fieldErrors{"body": "invalid"})
+		return Invalid(FieldErrors{"body": "invalid"})
 	case status >= http.StatusInternalServerError:
-		return failureInternalError.problem()
+		return FailureInternalError.Problem()
 	}
-	fields := fieldErrors{}
+	fields := FieldErrors{}
 	for _, err := range errs {
 		name := "body"
 		if detail, ok := errors.AsType[*huma.ErrorDetail](err); ok {
@@ -304,9 +331,5 @@ func inputProblem(status int, msg string, errs []error) *Problem {
 	if len(fields) == 0 {
 		fields["body"] = "invalid"
 	}
-	return invalid(fields)
-}
-
-func newResource[T any](path string, body T) *created[T] {
-	return &created[T]{Location: path, Body: Envelope[T]{Data: body}}
+	return Invalid(fields)
 }

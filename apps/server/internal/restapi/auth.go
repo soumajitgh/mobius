@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/soumajitgh/mobius/apps/server/internal/httpkit/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
-	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
 )
 
 type authHandlers struct {

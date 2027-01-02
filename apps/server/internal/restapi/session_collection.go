@@ -6,21 +6,21 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/soumajitgh/mobius/apps/server/internal/httpkit/middleware"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
-	"github.com/soumajitgh/mobius/apps/server/internal/restapi/middleware"
 )
 
 // sessionOrders holds the list orders documented in the sort tag of
 // listSessionsRequest. Each order's name goes into its cursors.
 var sessionOrders = map[string]pageOrder{
-	"recent":     {name: "r"},
-	"recent_asc": {name: "ra", ascending: true},
-	"newest":     {name: "n"},
-	"oldest":     {name: "o", ascending: true},
-	"title":      {name: "t", ascending: true, byLabel: true},
-	"project":    {name: "pr", ascending: true, byLabel: true},
+	"recent":     {Name: "r"},
+	"recent_asc": {Name: "ra", Ascending: true},
+	"newest":     {Name: "n"},
+	"oldest":     {Name: "o", Ascending: true},
+	"title":      {Name: "t", Ascending: true, ByLabel: true},
+	"project":    {Name: "pr", Ascending: true, ByLabel: true},
 }
 
 type listSessionsRequest struct {
@@ -105,15 +105,15 @@ func (h sessionHandlers) list(ctx context.Context, in *listSessionsRequest) (*re
 	}
 	total := len(filtered)
 	items, next := paginate(filtered, func(s session.Session) pageKey {
-		switch params.order.name {
-		case sessionOrders["recent"].name, sessionOrders["recent_asc"].name:
-			return pageKey{at: s.UpdatedAt, id: s.ID}
-		case sessionOrders["title"].name:
-			return pageKey{label: strings.ToLower(s.Title), id: s.ID}
-		case sessionOrders["project"].name:
-			return pageKey{label: strings.ToLower(names[s.ProjectID]), id: s.ID}
+		switch params.order.Name {
+		case sessionOrders["recent"].Name, sessionOrders["recent_asc"].Name:
+			return pageKey{At: s.UpdatedAt, ID: s.ID}
+		case sessionOrders["title"].Name:
+			return pageKey{Label: strings.ToLower(s.Title), ID: s.ID}
+		case sessionOrders["project"].Name:
+			return pageKey{Label: strings.ToLower(names[s.ProjectID]), ID: s.ID}
 		default:
-			return pageKey{at: s.CreatedAt, id: s.ID}
+			return pageKey{At: s.CreatedAt, ID: s.ID}
 		}
 	}, page)
 	if indexed && len(items) > 0 {

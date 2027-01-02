@@ -1,4 +1,4 @@
-package restapi
+package httpkit
 
 import (
 	"net/http"
@@ -6,10 +6,10 @@ import (
 	"github.com/coder/websocket"
 )
 
-// acceptSocket runs after the route has checked the origin. The WebSocket
+// AcceptSocket runs after the route has checked the origin. The WebSocket
 // library writes plain text on handshake failure. Preserve its status and
 // protocol headers while replacing that body with the API's problem format.
-func acceptSocket(w http.ResponseWriter, r *http.Request) (*websocket.Conn, error) {
+func AcceptSocket(w http.ResponseWriter, r *http.Request) (*websocket.Conn, error) {
 	return websocket.Accept(&handshakeWriter{ResponseWriter: w}, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 }
 
