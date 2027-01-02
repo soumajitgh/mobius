@@ -1,10 +1,14 @@
 package harness
 
 import (
+	"fmt"
 	"net/http"
+	"os"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
 	identityhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/identity/httpapi"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
 	projecthttp "github.com/soumajitgh/mobius/apps/server/internal/modules/project/httpapi"
@@ -100,4 +104,73 @@ func (a *App) SeedLLMProfile(t *testing.T, ownerID uuid.UUID) llm.Profile {
 		t.Fatalf("expected at least one LLM profile after seeding connection")
 	}
 	return profiles[0]
+}
+
+// SeedGitConnection connects the FakeGitProvider account named login. The App
+// must be built with WithGitProviders(NewFakeGitProvider()), because the default
+// adapters call the real provider APIs.
+func (a *App) SeedGitConnection(t *testing.T, ownerID uuid.UUID, login string) gitprovider.Connection {
+	t.Helper()
+	for _, p := range a.Git.Providers() {
+		fake, ok := p.(*FakeGitProvider)
+		if !ok {
+			continue
+		}
+		conn, err := a.Git.Connect(t.Context(), ownerID, fake.Kind(), fake.Token(login))
+		if err != nil {
+			t.Fatalf("seed Git connection %q: %v", login, err)
+		}
+		return conn
+	}
+	t.Fatal("SeedGitConnection requires harness.New(t, harness.WithGitProviders(harness.NewFakeGitProvider()))")
+	return gitprovider.Connection{}
+}
+
+// FailInserts makes every later INSERT (including upserts) into table fail, so
+// tests can prove that a multi-table write rolls back.
+func (a *App) FailInserts(t *testing.T, table string) {
+	t.Helper()
+	trigger := fmt.Sprintf(
+		`CREATE TRIGGER fail_%[1]s BEFORE INSERT ON %[1]s BEGIN SELECT RAISE(ABORT, 'forced by test'); END`, table)
+	if err := a.DB.WithContext(t.Context()).Exec(trigger).Error; err != nil {
+		t.Fatalf("install failing trigger on %s: %v", table, err)
+	}
+}
+
+// BreakTable renames table so that every later query on it fails, as a damaged
+// database would.
+func (a *App) BreakTable(t *testing.T, table string) {
+	t.Helper()
+	if err := a.DB.WithContext(t.Context()).Exec(fmt.Sprintf("ALTER TABLE %[1]s RENAME TO broken_%[1]s", table)).Error; err != nil {
+		t.Fatalf("break table %s: %v", table, err)
+	}
+}
+
+// CorruptLLMStore overwrites the encrypted LLM store with unreadable content.
+func (a *App) CorruptLLMStore(t *testing.T) {
+	t.Helper()
+	if err := os.WriteFile(a.DataDir.LLMStorePath(), []byte("not a credential store"), 0o600); err != nil {
+		t.Fatalf("corrupt LLM store: %v", err)
+	}
+}
+
+// Concurrently sends requests at the same time and returns their responses in
+// order. Stay within the write limit's burst of 20 requests per account.
+func Concurrently(t *testing.T, requests ...func() *Response) []*Response {
+	t.Helper()
+	responses := make([]*Response, len(requests))
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i, send := range requests {
+		wg.Go(func() {
+			<-start
+			responses[i] = send()
+		})
+	}
+	close(start)
+	wg.Wait()
+	if t.Failed() {
+		t.FailNow()
+	}
+	return responses
 }

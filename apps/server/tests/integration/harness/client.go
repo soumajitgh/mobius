@@ -252,3 +252,13 @@ func (r *Response) ExpectProblem(t *testing.T, wantStatus int, wantCode string) 
 	}
 	return p
 }
+
+// ExpectInvalid verifies a 400 invalid_input response whose field errors are
+// exactly fields.
+func (r *Response) ExpectInvalid(t *testing.T, fields map[string]string) {
+	t.Helper()
+	p := r.ExpectProblem(t, http.StatusBadRequest, "invalid_input")
+	if !maps.Equal(p.Fields, fields) {
+		t.Fatalf("%s %s: problem.fields = %v, want %v", r.Method, r.Path, p.Fields, fields)
+	}
+}

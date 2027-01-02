@@ -7,6 +7,8 @@ import (
 	"io"
 	"slices"
 	"sync"
+	"testing"
+	"time"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/protocol"
@@ -143,6 +145,24 @@ func (f *FakeRunner) Requests() []protocol.StartRequest {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.requests)
+}
+
+// WaitForRequest returns the latest StartRequest for sessionID, waiting for the
+// session's background start to reach the runner.
+func (f *FakeRunner) WaitForRequest(t *testing.T, sessionID string) protocol.StartRequest {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		for _, req := range slices.Backward(f.Requests()) {
+			if req.Session == sessionID {
+				return req
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("runner received no start request for session %s", sessionID)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 // RemovedSessions returns a snapshot of session IDs passed to RemoveSession.
