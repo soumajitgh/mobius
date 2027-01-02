@@ -31,6 +31,7 @@ Run `make help` for all Make targets, or use Turborepo directly via `pnpm run <t
 | --- | --- |
 | Full repository | `make check` |
 | API server | `make server-check && make test && make vuln` |
+| API integration tests | `make test-integration` |
 | Embedded web dashboard | `make build-release`, or `make backend-image` for the container |
 | Shared API client & web dashboard | `pnpm --filter @mobius/api fmt:check && pnpm --filter @mobius/api lint && pnpm --filter @mobius/api typecheck && pnpm --filter @mobius/web... build` |
 | Mobile app | `pnpm --filter @mobius/mobile fmt:check && pnpm --filter @mobius/mobile lint && pnpm --filter @mobius/mobile typecheck && pnpm --filter @mobius/mobile test` |

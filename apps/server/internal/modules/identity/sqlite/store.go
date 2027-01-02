@@ -139,14 +139,68 @@ func (s *Store) SyncRoot(c context.Context, email, name string, hash func() stri
 	})
 	return action, err
 }
+
+type accountRow struct {
+	ID             uuid.UUID
+	Name           string
+	Email          string
+	Role           string
+	IsActive       bool
+	LastLoginAt    *string
+	GitAuthorName  string
+	GitAuthorEmail string
+}
+
+func (r accountRow) account() identity.Account {
+	acc := identity.Account{
+		ID:             r.ID,
+		Name:           r.Name,
+		Email:          r.Email,
+		Role:           r.Role,
+		IsActive:       r.IsActive,
+		GitAuthorName:  r.GitAuthorName,
+		GitAuthorEmail: r.GitAuthorEmail,
+	}
+	if r.LastLoginAt != nil && *r.LastLoginAt != "" {
+		if t, err := database.ParseTimestamp(*r.LastLoginAt); err == nil {
+			acc.LastLoginAt = &t
+		}
+	}
+	return acc
+}
+
 func accounts(db *gorm.DB) *gorm.DB { return db.Table("users").Where("deleted_at IS NULL") }
-func (s *Store) ByEmail(c context.Context, email string) (u identity.Credentials, e error) {
-	e = dbError(accounts(s.db.WithContext(c)).
-		Select("users.*,coalesce(user_settings.git_author_name,'') AS git_author_name,coalesce(user_settings.git_author_email,'') AS git_author_email").
+func (s *Store) ByEmail(c context.Context, email string) (identity.Credentials, error) {
+	var row struct {
+		ID             uuid.UUID
+		Name           string
+		Email          string
+		Role           string
+		IsActive       bool
+		LastLoginAt    *string
+		PasswordHash   string
+		GitAuthorName  string
+		GitAuthorEmail string
+	}
+	err := dbError(accounts(s.db.WithContext(c)).
+		Select("users.id,users.name,users.email,users.role,users.is_active,users.last_login_at,users.password_hash,coalesce(user_settings.git_author_name,'') AS git_author_name,coalesce(user_settings.git_author_email,'') AS git_author_email").
 		Joins("LEFT JOIN user_settings ON user_settings.owner_id=users.id").
 		Where("lower(users.email)=? AND users.id=(SELECT owner_id FROM instance_state WHERE id=1)", email).
-		Take(&u).Error)
-	return
+		Take(&row).Error)
+	if err != nil {
+		return identity.Credentials{}, err
+	}
+	acc := accountRow{
+		ID:             row.ID,
+		Name:           row.Name,
+		Email:          row.Email,
+		Role:           row.Role,
+		IsActive:       row.IsActive,
+		LastLoginAt:    row.LastLoginAt,
+		GitAuthorName:  row.GitAuthorName,
+		GitAuthorEmail: row.GitAuthorEmail,
+	}.account()
+	return identity.Credentials{Account: acc, PasswordHash: row.PasswordHash}, nil
 }
 func (s *Store) Open(c context.Context, u identity.Credentials, id uuid.UUID, hash, agent, ip, kind, replacement string) error {
 	if ip != "" {
@@ -339,13 +393,17 @@ func parseTimestamp(raw string) time.Time {
 }
 
 // Owner returns the sole account, while keeping archived rows available to foreign keys.
-func (s *Store) Owner(c context.Context) (u identity.Account, e error) {
-	e = dbError(accounts(s.db.WithContext(c)).
+func (s *Store) Owner(c context.Context) (identity.Account, error) {
+	var row accountRow
+	err := dbError(accounts(s.db.WithContext(c)).
 		Select("users.id,users.name,users.email,users.role,users.is_active,users.last_login_at,coalesce(user_settings.git_author_name,'') AS git_author_name,coalesce(user_settings.git_author_email,'') AS git_author_email").
 		Joins("LEFT JOIN user_settings ON user_settings.owner_id=users.id").
 		Where("users.id=(SELECT owner_id FROM instance_state WHERE id=1) AND users.is_active AND users.role='admin'").
-		Take(&u).Error)
-	return
+		Take(&row).Error)
+	if err != nil {
+		return identity.Account{}, err
+	}
+	return row.account(), nil
 }
 
 // GitIdentity returns the effective Git author name and email configured for

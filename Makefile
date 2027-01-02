@@ -139,9 +139,12 @@ migrate-up migrate-status migrate-down:
 clean: ## Remove binaries, bundle exports, coverage and documentation output
 	pnpm run clean
 
-.PHONY: test vuln
+.PHONY: test test-integration vuln
 test: ## Run Go tests with the race detector
 	cd apps/server && CGO_ENABLED=1 go test -race ./...
+
+test-integration: ## Run Go API integration tests with the race detector
+	+$(MAKE) -C apps/server test-integration
 
 vuln: ## Check server dependencies against the Go vulnerability database
 	cd apps/server && go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
