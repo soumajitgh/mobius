@@ -155,6 +155,15 @@ func (m *Manager) commitEvents(ctx context.Context, id string, change func(*gorm
 				return err
 			}
 		}
+		var maxSeq int64
+		if len(events) > 0 {
+			if err := tx.Model(&sessionEventRecord{}).
+				Select("COALESCE(MAX(seq), 0)").
+				Where("session_id = ?", id).
+				Scan(&maxSeq).Error; err != nil {
+				return err
+			}
+		}
 		for _, e := range events {
 			data, err := json.Marshal(eventData{
 				Text: e.Text, Tool: e.Tool, Plan: e.Plan,
@@ -165,14 +174,8 @@ func (m *Manager) commitEvents(ctx context.Context, id string, change func(*gorm
 				return err
 			}
 			e.Time = time.Now().UTC()
-			var maxSeq int64
-			if err := tx.Model(&sessionEventRecord{}).
-				Select("COALESCE(MAX(seq), 0)").
-				Where("session_id = ?", id).
-				Scan(&maxSeq).Error; err != nil {
-				return err
-			}
-			e.Seq = maxSeq + 1
+			maxSeq++
+			e.Seq = maxSeq
 			rec := sessionEventRecord{
 				SessionID: id,
 				Seq:       e.Seq,

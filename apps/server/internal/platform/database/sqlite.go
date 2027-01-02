@@ -120,6 +120,9 @@ func OpenSQLite(ctx context.Context, path string) (_ *SQLite, err error) {
 	if journal != "wal" || foreignKeys != 1 || busyTimeout != 5000 || synchronous != 2 {
 		return nil, fmt.Errorf("unexpected SQLite settings for %q: journal_mode=%s foreign_keys=%d busy_timeout=%d synchronous=%d", path, journal, foreignKeys, busyTimeout, synchronous)
 	}
+	if _, err := pool.ExecContext(startup, "PRAGMA temp_store = MEMORY"); err != nil {
+		return nil, fmt.Errorf("configure SQLite temp_store for %q: %w", path, err)
+	}
 	db, err := gorm.Open(sqlite.New(sqlite.Config{Conn: pool}), &gorm.Config{
 		DisableAutomaticPing: true,
 		Logger:               logger.Default.LogMode(logger.Silent),
@@ -128,4 +131,15 @@ func OpenSQLite(ctx context.Context, path string) (_ *SQLite, err error) {
 		return nil, fmt.Errorf("configure GORM for SQLite %q: %w", path, err)
 	}
 	return &SQLite{DB: db, Pool: pool, Version: version}, nil
+}
+
+// Close runs SQLite query-planner optimization and closes the underlying pool.
+func (s *SQLite) Close() error {
+	if s == nil || s.Pool == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	_, _ = s.Pool.ExecContext(ctx, "PRAGMA optimize")
+	cancel()
+	return s.Pool.Close()
 }

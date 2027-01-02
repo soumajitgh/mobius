@@ -73,7 +73,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if err != nil {
 		return err
 	}
-	defer db.Pool.Close()
+	defer db.Close()
 	logger.Infow("opened SQLite database", "version", db.Version)
 
 	provider, err := migrations.Provider(db.Pool, nil)

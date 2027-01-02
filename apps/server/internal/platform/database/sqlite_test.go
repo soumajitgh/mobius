@@ -34,7 +34,7 @@ func TestSQLiteFileAndReplacementConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = db.Pool.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 	info, err = os.Stat(path)
 	if err != nil {
 		t.Fatal(err)

@@ -76,7 +76,7 @@ func rekey(ctx context.Context, input io.Reader, lookup func(string) (string, bo
 	if err != nil {
 		return err
 	}
-	defer db.Pool.Close()
+	defer db.Close()
 	migration, err := migrations.Provider(db.Pool, nil)
 	if err != nil {
 		return err

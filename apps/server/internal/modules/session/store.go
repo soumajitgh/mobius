@@ -100,10 +100,14 @@ func (r sessionRecord) toSession() (*Session, error) {
 		s.PR = pr
 	}
 	if r.CommandsJSON != "" {
-		_ = json.Unmarshal([]byte(r.CommandsJSON), &s.Commands)
+		if err := json.Unmarshal([]byte(r.CommandsJSON), &s.Commands); err != nil {
+			return nil, fmt.Errorf("session %s commands: %w", s.ID, err)
+		}
 	}
 	if r.PromptCapabilitiesJSON != "" {
-		_ = json.Unmarshal([]byte(r.PromptCapabilitiesJSON), &s.PromptCapabilities)
+		if err := json.Unmarshal([]byte(r.PromptCapabilitiesJSON), &s.PromptCapabilities); err != nil {
+			return nil, fmt.Errorf("session %s prompt capabilities: %w", s.ID, err)
+		}
 	}
 	if s.CreatedAt, err = database.ParseTimestamp(r.CreatedAt); err != nil {
 		return nil, err
