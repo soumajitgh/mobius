@@ -3,11 +3,11 @@ SHELL := /bin/sh
 .NOTPARALLEL:
 
 SPA_DIST := internal/webui/dist
-GO_SOURCES := $(shell find cmd internal migrations -name '*.go')
+GO_SOURCES := $(shell find cmd internal migrations tests -name '*.go')
 CONTRACT := ../../packages/api/openapi.yaml
 
 .PHONY: help setup dev dev-tool generate generate-check build build-release web-dist \
-	lint fmt fmt-check check verify validate image clean
+	lint fmt fmt-check check verify validate test test-integration image clean
 
 help: ## Show server commands
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -61,6 +61,12 @@ verify: fmt-check validate lint
 validate:
 	go mod verify
 	go mod tidy -diff
+
+test: ## Run all Go tests with the race detector
+	CGO_ENABLED=1 go test -race ./...
+
+test-integration: ## Run API integration tests with the race detector
+	CGO_ENABLED=1 go test -race -count=1 ./tests/integration/...
 
 image: ## Build the local API server container image
 	cd ../.. && docker build -f infra/docker/server/Dockerfile -t mobius-backend:local .
