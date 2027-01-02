@@ -9,7 +9,7 @@ RUN install -d /opt/mobius/opencode \
 
 # Install the Codex ACP adapter from its lock file, for the target platform:
 # npm keeps only the Codex binary for the image's architecture.
-FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS codex
+FROM node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS codex
 WORKDIR /opt/mobius/codex-acp
 COPY infra/docker/sandbox/codex/package.json infra/docker/sandbox/codex/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
@@ -19,7 +19,7 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
 
 # Install the Claude Code ACP adapter from its lock file, for the target
 # platform: npm keeps only the Claude CLI binary for the image's architecture.
-FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS claude
+FROM node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS claude
 WORKDIR /opt/mobius/claude-acp
 COPY infra/docker/sandbox/claude/package.json infra/docker/sandbox/claude/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
@@ -50,7 +50,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
 # the headless Chromium build that Playwright release pins, for the target
 # platform. Drop the ffmpeg Playwright adds for video recording, which Mobius
 # does not use.
-FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS browser
+FROM node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS browser
 WORKDIR /opt/mobius/browser/mcp
 COPY infra/docker/sandbox/browser/package.json infra/docker/sandbox/browser/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
