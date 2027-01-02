@@ -76,6 +76,7 @@ type options struct {
 	sandboxImages  []sandbox.ImageStatus
 	runnerScript   RunnerScript
 	gitProviders   []gitprovider.Provider
+	prDrafter      session.PRDraftGenerator
 	startTime      time.Time
 }
 
@@ -339,6 +340,8 @@ func New(t *testing.T, opts ...Option) *App {
 		Profiles:    llmService,
 		Versions:    harnesses,
 		Logger:      cfgOpts.logger,
+
+		PRDraftGenerator: cfgOpts.prDrafter,
 	})
 	if err != nil {
 		_ = db.Close()

@@ -3,9 +3,11 @@ package harness
 import (
 	"cmp"
 	"encoding/json"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,6 +23,7 @@ import (
 
 // GitServer is a local HTTPS server that answers the GitHub, GitLab and Gitea
 // API calls Mobius makes, so tests run the real adapters without the network.
+// It also serves clones of repositories that have a Dir.
 // Wire it with WithGitProviders(server.Providers()...).
 type GitServer struct {
 	server *httptest.Server
@@ -50,6 +53,23 @@ type GitRepository struct {
 	Owner, Name, Description, DefaultBranch string
 	Private, Archived, Fork                 bool
 	UpdatedAt                               time.Time
+	// Unreadable marks a repository whose details the token can see but whose
+	// code it cannot read.
+	Unreadable bool
+	// PullRequests are its pull requests, most recently updated first.
+	PullRequests []GitPullRequest
+	// Dir is a bare repository to serve to git clone, see NewGitRemote.
+	Dir string
+}
+
+// GitPullRequest is a pull request, or a merge request on GitLab.
+type GitPullRequest struct {
+	Number int
+	Title  string
+	// State is one of the gitprovider.PRState constants.
+	State string
+	// Head is the branch to merge into Base.
+	Head, Base string
 }
 
 // GitRequest is one API call the server received.
@@ -68,15 +88,26 @@ func NewGitServer(t *testing.T) *GitServer {
 	githubToken := func(r *http.Request) string { return bearer(r, "Bearer ") }
 	giteaToken := func(r *http.Request) string { return bearer(r, "token ") }
 	gitlabToken := func(r *http.Request) string { return r.Header.Get("PRIVATE-TOKEN") }
+	cloneToken := func(r *http.Request) string {
+		_, password, _ := r.BasicAuth()
+		return password
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /user", s.handle(githubToken, githubUser))
 	mux.HandleFunc("GET /user/repos", s.handle(githubToken, githubRepositories))
+	mux.HandleFunc("GET /repos/{owner}/{name}", s.handle(githubToken, oneRepository("pushed_at")))
+	mux.HandleFunc("GET /repos/{owner}/{name}/pulls", s.handle(githubToken, githubPullRequests))
 	mux.HandleFunc("GET /api/v4/user", s.handle(gitlabToken, gitlabUser))
 	mux.HandleFunc("GET /api/v4/personal_access_tokens/self", s.handle(gitlabToken, gitlabTokenDetails))
 	mux.HandleFunc("GET /api/v4/projects", s.handle(gitlabToken, gitlabProjects))
+	mux.HandleFunc("GET /api/v4/projects/{path}", s.handle(gitlabToken, gitlabProject))
+	mux.HandleFunc("GET /api/v4/projects/{path}/merge_requests", s.handle(gitlabToken, gitlabMergeRequests))
 	mux.HandleFunc("GET /api/v1/user", s.handle(giteaToken, giteaUser))
 	mux.HandleFunc("GET /api/v1/user/repos", s.handle(giteaToken, giteaRepositories))
+	mux.HandleFunc("GET /api/v1/repos/{owner}/{name}", s.handle(giteaToken, oneRepository("updated_at")))
+	mux.HandleFunc("GET /api/v1/repos/{owner}/{name}/pulls", s.handle(giteaToken, giteaPullRequests))
+	mux.HandleFunc("GET /{owner}/{name}/{file...}", s.handle(cloneToken, serveClone))
 
 	s.server = httptest.NewTLSServer(mux)
 	t.Cleanup(s.server.Close)
@@ -95,7 +126,13 @@ func (s *GitServer) Providers() []gitprovider.Provider {
 // from another GitServer's Providers can reach it too.
 func (s *GitServer) Host() string { return s.server.Listener.Addr().String() }
 
-// SetAccount makes token valid for account, replacing what it meant before.
+// Certificate is the server's certificate in PEM form, for clients to trust.
+func (s *GitServer) Certificate() string {
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.server.Certificate().Raw}))
+}
+
+// SetAccount makes token valid for account, replacing what it meant before. An
+// empty token stands for anonymous requests.
 func (s *GitServer) SetAccount(token string, account GitAccount) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -194,23 +231,57 @@ func gitlabProjects(w http.ResponseWriter, r *http.Request, a GitAccount) {
 	if q.Get("order_by") == "last_activity_at" && q.Get("sort") == "desc" {
 		repos = newestFirst(repos)
 	}
-	writePage(w, r, "per_page", repos, func(repo GitRepository) map[string]any {
-		visibility := "public"
-		if repo.Private {
-			visibility = "private"
+	writePage(w, r, "per_page", repos, gitlabProjectView)
+}
+
+func gitlabProject(w http.ResponseWriter, r *http.Request, a GitAccount) {
+	if repo, ok := findRepository(w, r, a); ok {
+		writeJSON(w, gitlabProjectView(repo))
+	}
+}
+
+func gitlabProjectView(repo GitRepository) map[string]any {
+	visibility := "public"
+	if repo.Private {
+		visibility = "private"
+	}
+	project := map[string]any{
+		"path_with_namespace": repo.Owner + "/" + repo.Name,
+		"description":         repo.Description,
+		"default_branch":      repo.DefaultBranch,
+		"visibility":          visibility,
+		"archived":            repo.Archived,
+		"last_activity_at":    repo.UpdatedAt,
+	}
+	if repo.Fork {
+		project["forked_from_project"] = map[string]any{"id": 1}
+	}
+	return project
+}
+
+func gitlabMergeRequests(w http.ResponseWriter, r *http.Request, a GitAccount) {
+	repo, ok := findRepository(w, r, a)
+	if !ok {
+		return
+	}
+	branch := r.URL.Query().Get("source_branch")
+	found := slices.DeleteFunc(slices.Clone(repo.PullRequests), func(pr GitPullRequest) bool {
+		return branch != "" && pr.Head != branch
+	})
+	writePage(w, r, "per_page", found, func(pr GitPullRequest) map[string]any {
+		state := pr.State
+		if isOpen(pr) {
+			state = "opened"
 		}
-		project := map[string]any{
-			"path_with_namespace": repo.Owner + "/" + repo.Name,
-			"description":         repo.Description,
-			"default_branch":      repo.DefaultBranch,
-			"visibility":          visibility,
-			"archived":            repo.Archived,
-			"last_activity_at":    repo.UpdatedAt,
+		return map[string]any{
+			"iid":           pr.Number,
+			"title":         pr.Title,
+			"state":         state,
+			"draft":         pr.State == gitprovider.PRStateDraft,
+			"web_url":       pullRequestURL(r, repo, "-/merge_requests", pr),
+			"source_branch": pr.Head,
+			"target_branch": pr.Base,
 		}
-		if repo.Fork {
-			project["forked_from_project"] = map[string]any{"id": 1}
-		}
-		return project
 	})
 }
 
@@ -224,6 +295,94 @@ func giteaRepositories(w http.ResponseWriter, r *http.Request, a GitAccount) {
 	})
 }
 
+func githubPullRequests(w http.ResponseWriter, r *http.Request, a GitAccount) {
+	// GitHub names the head branch together with its owner.
+	writePullRequests(w, r, a, "per_page", "pull", func(repo GitRepository, pr GitPullRequest) bool {
+		head := r.URL.Query().Get("head")
+		return head == "" || head == repo.Owner+":"+pr.Head
+	})
+}
+
+func giteaPullRequests(w http.ResponseWriter, r *http.Request, a GitAccount) {
+	// Gitea cannot filter by head branch, so it lists every pull request.
+	writePullRequests(w, r, a, "limit", "pulls", func(GitRepository, GitPullRequest) bool { return true })
+}
+
+// writePullRequests answers with the pull request shape GitHub and Gitea share.
+// Both list only open pull requests unless asked for all.
+func writePullRequests(w http.ResponseWriter, r *http.Request, a GitAccount, sizeParam, urlPart string, match func(GitRepository, GitPullRequest) bool) {
+	repo, ok := findRepository(w, r, a)
+	if !ok {
+		return
+	}
+	found := slices.DeleteFunc(slices.Clone(repo.PullRequests), func(pr GitPullRequest) bool {
+		return !match(repo, pr) || r.URL.Query().Get("state") != "all" && !isOpen(pr)
+	})
+	writePage(w, r, sizeParam, found, func(pr GitPullRequest) map[string]any {
+		out := map[string]any{
+			"number":    pr.Number,
+			"title":     pr.Title,
+			"state":     "closed",
+			"draft":     pr.State == gitprovider.PRStateDraft,
+			"merged_at": nil,
+			"html_url":  pullRequestURL(r, repo, urlPart, pr),
+			"head":      map[string]any{"ref": pr.Head},
+			"base":      map[string]any{"ref": pr.Base},
+		}
+		if isOpen(pr) {
+			out["state"] = "open"
+		}
+		if pr.State == gitprovider.PRStateMerged {
+			out["merged_at"] = repo.UpdatedAt
+		}
+		return out
+	})
+}
+
+func isOpen(pr GitPullRequest) bool {
+	return pr.State == gitprovider.PRStateOpen || pr.State == gitprovider.PRStateDraft
+}
+
+func pullRequestURL(r *http.Request, repo GitRepository, part string, pr GitPullRequest) string {
+	return "https://" + r.Host + "/" + repo.Owner + "/" + repo.Name + "/" + part + "/" + strconv.Itoa(pr.Number)
+}
+
+// findRepository returns the repository named in the request path, or answers
+// 404 as every provider does for one the token cannot see.
+func findRepository(w http.ResponseWriter, r *http.Request, a GitAccount) (GitRepository, bool) {
+	path := cmp.Or(r.PathValue("path"), r.PathValue("owner")+"/"+strings.TrimSuffix(r.PathValue("name"), ".git"))
+	for _, repo := range a.Repositories {
+		if repo.Owner+"/"+repo.Name == path {
+			return repo, true
+		}
+	}
+	w.WriteHeader(http.StatusNotFound)
+	return GitRepository{}, false
+}
+
+// oneRepository answers with a repository in the shape GitHub and Gitea share.
+func oneRepository(updated string) func(http.ResponseWriter, *http.Request, GitAccount) {
+	return func(w http.ResponseWriter, r *http.Request, a GitAccount) {
+		if repo, ok := findRepository(w, r, a); ok {
+			writeJSON(w, hostedRepository(repo, updated))
+		}
+	}
+}
+
+// serveClone serves the files of a bare repository, which is all Git needs to
+// clone it.
+func serveClone(w http.ResponseWriter, r *http.Request, a GitAccount) {
+	repo, ok := findRepository(w, r, a)
+	if !ok {
+		return
+	}
+	if repo.Dir == "" {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	http.ServeFileFS(w, r, os.DirFS(repo.Dir), r.PathValue("file"))
+}
+
 // hostedRepository is the repository shape GitHub and Gitea share.
 func hostedRepository(repo GitRepository, updated string) map[string]any {
 	return map[string]any{
@@ -234,6 +393,7 @@ func hostedRepository(repo GitRepository, updated string) map[string]any {
 		"private":        repo.Private,
 		"archived":       repo.Archived,
 		"fork":           repo.Fork,
+		"permissions":    map[string]any{"pull": !repo.Unreadable, "push": !repo.Unreadable},
 		updated:          repo.UpdatedAt,
 	}
 }
@@ -244,16 +404,16 @@ func newestFirst(repos []GitRepository) []GitRepository {
 	})
 }
 
-// writePage writes the requested page, 30 repositories long unless the query
-// says otherwise.
-func writePage(w http.ResponseWriter, r *http.Request, sizeParam string, repos []GitRepository, view func(GitRepository) map[string]any) {
+// writePage writes the requested page, 30 items long unless the query says
+// otherwise.
+func writePage[T any](w http.ResponseWriter, r *http.Request, sizeParam string, items []T, view func(T) map[string]any) {
 	size, _ := strconv.Atoi(r.URL.Query().Get(sizeParam))
 	size = cmp.Or(size, 30)
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	start := min((max(page, 1)-1)*size, len(repos))
+	start := min((max(page, 1)-1)*size, len(items))
 	out := []map[string]any{}
-	for _, repo := range repos[start:min(start+size, len(repos))] {
-		out = append(out, view(repo))
+	for _, item := range items[start:min(start+size, len(items))] {
+		out = append(out, view(item))
 	}
 	writeJSON(w, out)
 }
