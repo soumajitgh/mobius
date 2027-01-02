@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session/task"
@@ -100,4 +101,8 @@ func (m *Manager) TaskPage(ctx context.Context, owner uuid.UUID, sid, status str
 
 func (m *Manager) QueueStatus(ctx context.Context, owner uuid.UUID) (TaskBoard, error) {
 	return m.tasks.QueueStatus(ctx, owner)
+}
+
+func (m *Manager) PruneTasks(ctx context.Context, before time.Time) (int64, error) {
+	return m.tasks.Prune(ctx, before)
 }

@@ -225,6 +225,17 @@ func (s *Store) Close(c context.Context, id uuid.UUID) error {
 	return s.db.WithContext(c).Exec("UPDATE sessions SET revoked_at=? WHERE id=? AND revoked_at IS NULL", database.FormatTimestamp(time.Now()), id).Error
 }
 
+// PruneSessions deletes expired sessions and sessions revoked at or before
+// revokedBefore. Cascading deletes remove their refresh_history entries.
+func (s *Store) PruneSessions(c context.Context, now, revokedBefore time.Time) (int64, error) {
+	r := s.db.WithContext(c).Exec(
+		"DELETE FROM sessions WHERE expires_at <= ? OR (revoked_at IS NOT NULL AND revoked_at <= ?)",
+		database.FormatTimestamp(now),
+		database.FormatTimestamp(revokedBefore),
+	)
+	return r.RowsAffected, r.Error
+}
+
 func (s *Store) ListSessions(c context.Context, owner uuid.UUID) ([]identity.Device, error) {
 	now := database.FormatTimestamp(time.Now())
 	var rows []struct {

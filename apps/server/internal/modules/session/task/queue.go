@@ -396,3 +396,12 @@ func (m *Service) QueueStatus(ctx context.Context, owner uuid.UUID) (TaskBoard, 
 	defer m.mu.Unlock()
 	return TaskBoard{Mode: mode, Capacity: min(load.capacity, taskModes[mode]), Hold: m.taskHold(load, mode, int(running), "")}, nil
 }
+
+// Prune deletes terminal tasks (done, failed, cancelled) last updated before
+// cutoff while keeping queued and running work intact.
+func (m *Service) Prune(ctx context.Context, before time.Time) (int64, error) {
+	res := m.db.WithContext(ctx).
+		Where("status IN ? AND updated_at < ?", []string{"done", "failed", "cancelled"}, formatTime(before)).
+		Delete(&agentTaskRecord{})
+	return res.RowsAffected, res.Error
+}
