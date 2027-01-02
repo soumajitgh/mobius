@@ -45,7 +45,7 @@ export function ProtectedRoute({
   const accountQuery = useQuery(accountQueryOptions(Boolean(accessToken)));
   const onboardingStateQuery = useQuery({
     queryKey: ["onboarding", "state"],
-    queryFn: ({ signal }) => api.onboarding.getState({ signal }),
+    queryFn: ({ signal }) => api.account.getOnboarding({ signal }),
     enabled: Boolean(accessToken) && requireCompletedOnboarding,
     staleTime: 10_000,
   });

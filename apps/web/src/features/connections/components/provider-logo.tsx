@@ -11,9 +11,11 @@ const LLM_LOGOS: Record<string, { src: string; mono?: boolean }> = {
   openai: { src: openaiLogo, mono: true },
   codex: { src: openaiLogo, mono: true },
   claude: { src: claudeLogo },
+  "claude-subscription": { src: claudeLogo },
   claude_code: { src: claudeLogo },
   anthropic: { src: anthropicLogo, mono: true },
   antigravity: { src: antigravityLogo },
+  "antigravity-subscription": { src: antigravityLogo },
   gemini: { src: geminiLogo },
   openrouter: { src: openrouterLogo, mono: true },
 };

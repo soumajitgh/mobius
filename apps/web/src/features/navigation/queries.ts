@@ -37,7 +37,7 @@ export function sidebarProjectsQueryOptions() {
     queryKey: navigationKeys.projects(),
     queryFn: async ({ signal }): Promise<SidebarProjectsData> => {
       const result = await api.projects.list({ limit: 50, signal });
-      const sorted = [...result.projects].sort((a, b) => {
+      const sorted = [...result.items].sort((a, b) => {
         const diff = projectSortTime(b) - projectSortTime(a);
         if (diff !== 0) return diff;
         return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
@@ -81,7 +81,7 @@ function updateSessionInPages(
     ...data,
     pages: data.pages.map((page) => ({
       ...page,
-      sessions: page.sessions.map((session) =>
+      items: page.items.map((session) =>
         session.id === sessionId ? updater(session) : session,
       ),
     })),
@@ -97,7 +97,7 @@ function removeSessionFromPages(
     ...data,
     pages: data.pages.map((page) => ({
       ...page,
-      sessions: page.sessions.filter((session) => session.id !== sessionId),
+      items: page.items.filter((session) => session.id !== sessionId),
     })),
   };
 }

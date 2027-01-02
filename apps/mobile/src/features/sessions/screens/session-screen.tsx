@@ -240,6 +240,13 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
     totals?.file_count ?? 0,
     draft,
   );
+  const latestTurnIdRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!transcript.running) {
+      latestTurnIdRef.current = undefined;
+    }
+  }, [transcript.running]);
+
   const handleSend = useCallback(
     async ({
       text,
@@ -253,11 +260,12 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
       setActionError(null);
       jumpToLatest();
       try {
-        await sendMessage.mutateAsync({
+        const turn = await sendMessage.mutateAsync({
           text: text || undefined,
           references: refs.length > 0 ? refs : undefined,
           attachment_ids: attachmentIds.length > 0 ? attachmentIds : undefined,
         });
+        latestTurnIdRef.current = turn.id;
         const slashMatch = /^\/([^\s]+)/.exec(text);
         if (slashMatch) {
           const matched = commands.find(
@@ -311,11 +319,16 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
   );
 
   const handleCancel = useCallback(() => {
+    const turnId = transcript.activeTurnId ?? latestTurnIdRef.current;
+    if (!turnId) {
+      setActionError("No active turn to stop.");
+      return;
+    }
     setActionError(null);
-    cancelTurn.mutate(undefined, {
+    cancelTurn.mutate(turnId, {
       onError: (err) => setActionError(errorText(err, "Couldn't stop turn.")),
     });
-  }, [cancelTurn]);
+  }, [cancelTurn, transcript.activeTurnId]);
 
   const handleReplyPermission = useCallback(
     (itemId: string, optionId: string) => {
@@ -687,7 +700,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
           <FilePickerSheet
             isOpen={filePickerOpen}
             onClose={() => setFilePickerOpen(false)}
-            files={filesQuery.data?.files ?? []}
+            files={filesQuery.data?.items ?? []}
             truncated={filesQuery.data?.truncated}
             isPending={filesQuery.isPending}
             error={filesQuery.error}

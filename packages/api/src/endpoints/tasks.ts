@@ -1,34 +1,92 @@
-import type { AxiosInstance } from "axios";
+import type { Client } from "openapi-fetch";
+import { unwrapData } from "../http.js";
 import type {
   AgentTask,
+  IdempotentRequestOptions,
+  paths,
   RequestOptions,
   TaskBoard,
   TaskInput,
+  TaskList,
+  TasksListQuery,
 } from "../types.js";
 
-export interface TasksEndpoints {
-  list: (options?: RequestOptions) => Promise<TaskBoard>;
-  enqueue: (body: TaskInput) => Promise<AgentTask>;
-  cancel: (taskId: string) => Promise<AgentTask>;
+function generateIdempotencyKey(): string {
+  if (
+    typeof globalThis.crypto !== "undefined" &&
+    typeof globalThis.crypto.randomUUID === "function"
+  ) {
+    return globalThis.crypto.randomUUID();
+  }
+  const partA = Date.now().toString(36);
+  const partB = Math.random().toString(36).slice(2, 12);
+  const partC = Math.random().toString(36).slice(2, 12);
+  return `task-${partA}-${partB}${partC}`;
 }
 
-export function createTasksEndpoints(http: AxiosInstance): TasksEndpoints {
+export type TasksEndpoints = {
+  list: (params?: TasksListQuery & RequestOptions) => Promise<TaskList>;
+  enqueue: (
+    body: TaskInput,
+    options?: IdempotentRequestOptions,
+  ) => Promise<AgentTask>;
+  get: (taskId: string, options?: RequestOptions) => Promise<AgentTask>;
+  cancel: (taskId: string, options?: RequestOptions) => Promise<AgentTask>;
+  getQueue: (options?: RequestOptions) => Promise<TaskBoard>;
+};
+
+export function createTasksEndpoints(raw: Client<paths>): TasksEndpoints {
   return {
-    async list(options) {
-      const { data } = await http.get<TaskBoard>("/api/v1/tasks", {
-        signal: options?.signal,
-      });
-      return data;
-    },
-    async enqueue(body) {
-      const { data } = await http.post<AgentTask>("/api/v1/tasks", body);
-      return data;
-    },
-    async cancel(taskId) {
-      const { data } = await http.post<AgentTask>(
-        `/api/v1/tasks/${encodeURIComponent(taskId)}/cancel`,
+    async list(params) {
+      return unwrapData(
+        await raw.GET("/api/v1/tasks", {
+          params: params
+            ? {
+                query: {
+                  cursor: params.cursor,
+                  limit: params.limit,
+                  session_id: params.session_id,
+                  status: params.status,
+                },
+              }
+            : undefined,
+          signal: params?.signal,
+        }),
       );
-      return data;
+    },
+    async enqueue(body, options) {
+      const idempotencyKey =
+        options?.idempotencyKey ?? generateIdempotencyKey();
+      return unwrapData(
+        await raw.POST("/api/v1/tasks", {
+          params: {
+            header: { "Idempotency-Key": idempotencyKey },
+          },
+          body,
+          signal: options?.signal,
+        }),
+      );
+    },
+    async get(taskId, options) {
+      return unwrapData(
+        await raw.GET("/api/v1/tasks/{taskId}", {
+          params: { path: { taskId } },
+          signal: options?.signal,
+        }),
+      );
+    },
+    async cancel(taskId, options) {
+      return unwrapData(
+        await raw.POST("/api/v1/tasks/{taskId}/cancel", {
+          params: { path: { taskId } },
+          signal: options?.signal,
+        }),
+      );
+    },
+    async getQueue(options) {
+      return unwrapData(
+        await raw.GET("/api/v1/tasks/queue", { signal: options?.signal }),
+      );
     },
   };
 }

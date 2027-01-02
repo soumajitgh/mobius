@@ -1,51 +1,70 @@
-import type { AxiosInstance } from "axios";
+import type { Client } from "openapi-fetch";
+import { unwrapData } from "../http.js";
 import type {
   Account,
   AccountPreferences,
+  OnboardingState,
+  paths,
   RequestOptions,
   UpdateAccountInput,
   UpdateAccountPreferencesInput,
 } from "../types.js";
 
-export interface AccountEndpoints {
-  get: (
-    options?: RequestOptions & { deviceModel?: string },
+export type AccountEndpoints = {
+  get: (options?: RequestOptions) => Promise<Account>;
+  update: (
+    body: UpdateAccountInput,
+    options?: RequestOptions,
   ) => Promise<Account>;
-  update: (body: UpdateAccountInput) => Promise<Account>;
   getPreferences: (options?: RequestOptions) => Promise<AccountPreferences>;
   updatePreferences: (
     body: UpdateAccountPreferencesInput,
+    options?: RequestOptions,
   ) => Promise<AccountPreferences>;
-}
+  getOnboarding: (options?: RequestOptions) => Promise<OnboardingState>;
+  completeOnboarding: (options?: RequestOptions) => Promise<OnboardingState>;
+};
 
-export function createAccountEndpoints(http: AxiosInstance): AccountEndpoints {
+export function createAccountEndpoints(raw: Client<paths>): AccountEndpoints {
   return {
     async get(options) {
-      const { data } = await http.get<Account>("/api/v1/account", {
-        signal: options?.signal,
-        headers: options?.deviceModel
-          ? { "X-Mobius-Device-Model": encodeURIComponent(options.deviceModel) }
-          : undefined,
-      });
-      return data;
+      return unwrapData(
+        await raw.GET("/api/v1/account", { signal: options?.signal }),
+      );
     },
-    async update(body) {
-      const { data } = await http.patch<Account>("/api/v1/account", body);
-      return data;
+    async update(body, options) {
+      return unwrapData(
+        await raw.PATCH("/api/v1/account", { body, signal: options?.signal }),
+      );
     },
     async getPreferences(options) {
-      const { data } = await http.get<AccountPreferences>(
-        "/api/v1/account/preferences",
-        { signal: options?.signal },
+      return unwrapData(
+        await raw.GET("/api/v1/account/preferences", {
+          signal: options?.signal,
+        }),
       );
-      return data;
     },
-    async updatePreferences(body) {
-      const { data } = await http.patch<AccountPreferences>(
-        "/api/v1/account/preferences",
-        body,
+    async updatePreferences(body, options) {
+      return unwrapData(
+        await raw.PATCH("/api/v1/account/preferences", {
+          body,
+          signal: options?.signal,
+        }),
       );
-      return data;
+    },
+    async getOnboarding(options) {
+      return unwrapData(
+        await raw.GET("/api/v1/account/onboarding", {
+          signal: options?.signal,
+        }),
+      );
+    },
+    async completeOnboarding(options) {
+      return unwrapData(
+        await raw.POST("/api/v1/account/onboarding/complete", {
+          signal: options?.signal,
+        }),
+      );
     },
   };
 }

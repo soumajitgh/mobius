@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { LLMProviderCatalogItem } from "@mobius/api";
+import type { Provider } from "@mobius/api";
 import { ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,7 +12,7 @@ import {
 } from "../queries";
 
 interface LLMApiKeyFormProps {
-  provider: LLMProviderCatalogItem;
+  provider: Provider;
   /** When set, replaces the API key of an existing connection instead of creating one. */
   connectionId?: string;
   initialName?: string;

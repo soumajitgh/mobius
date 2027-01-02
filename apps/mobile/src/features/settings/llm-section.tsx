@@ -22,8 +22,8 @@ import {
   useDefaultHarness,
   useSetDefaultHarness,
   useSetDefaultProfile,
-  type AgentCredential,
   type LLMProfile,
+  type ProviderConnection,
   type SessionHarness,
 } from "./use-llm-settings";
 
@@ -44,19 +44,31 @@ function Loading({ label }: { label: string }) {
 
 const webLLMPath = "/web/settings/llm";
 
-function ProvidersSetting({ credentials }: { credentials: AgentCredential[] }) {
+function ProvidersSetting({
+  credentials,
+}: {
+  credentials: ProviderConnection[];
+}) {
   const [open, setOpen] = useState(false);
   const groups = [
     {
       title: "Subscriptions",
-      data: credentials.filter((c) => isSubscription(c.provider)),
+      data: credentials.filter(
+        (c) =>
+          c.auth_method === "subscription" || isSubscription(c.provider_id),
+      ),
     },
     {
       title: "API keys",
-      data: credentials.filter((c) => !isSubscription(c.provider)),
+      data: credentials.filter(
+        (c) =>
+          c.auth_method !== "subscription" && !isSubscription(c.provider_id),
+      ),
     },
   ].filter((group) => group.data.length > 0);
-  const names = [...new Set(credentials.map((c) => providerName(c.provider)))];
+  const names = [
+    ...new Set(credentials.map((c) => providerName(c.provider_id))),
+  ];
   return (
     <>
       <SettingRow
@@ -91,13 +103,13 @@ function ProvidersSetting({ credentials }: { credentials: AgentCredential[] }) {
                   className="min-h-16 justify-center gap-0.5 border-b border-border py-3"
                 >
                   <Text className="font-sans-medium text-[15px] text-foreground">
-                    {providerName(credential.provider)}
+                    {providerName(credential.provider_id)}
                   </Text>
                   <Text
                     selectable
                     className="font-mono text-[13px] leading-5 text-muted-foreground"
                   >
-                    {credential.id}
+                    {credential.name || credential.id}
                   </Text>
                 </View>
               ))}
@@ -198,7 +210,7 @@ export function LLMSection() {
     if (profiles.isError) void profiles.refetch();
     if (failedHarness) void harness.refetch();
   };
-  const usable = profiles.data?.profiles;
+  const usable = profiles.data?.items;
 
   return (
     <>

@@ -21,7 +21,7 @@ Run `make help` for all Make targets, or use Turborepo directly via `pnpm run <t
 
 1. Implement the business logic in the feature module under `apps/server/internal/modules/`, such as `apps/server/internal/modules/project/`.
 2. In the module's `httpapi/` package (such as `apps/server/internal/modules/project/httpapi/`), add request and response types and write a typed handler mounted with `httpkit.Register`. Mount a new module's routes in `apps/server/internal/restapi/router.go`, and add any new dependencies to `Services` in `apps/server/internal/restapi/services.go`. The `httpkit.Operation` value holds the operation ID, tag, summary, description and responses. Struct tags such as `doc`, `maxLength`, `pattern` and `example` document fields; give request fields an `example`. The server enforces the tags of query parameters, except `pattern`. Handlers enforce patterns and the limits of body fields. Add Go tests alongside the code, and update the matching guide in `apps/website/docs/api/`.
-3. Run `make generate` (or `pnpm run generate`) to export [`packages/api/openapi.yaml`](../packages/api/openapi.yaml) and regenerate `@mobius/api` types (`packages/api/src/generated.ts`), and mobile types (`apps/mobile/src/core/api/generated.ts`).
+3. Run `make generate` (or `pnpm run generate`) to export [`packages/api/openapi.yaml`](../packages/api/openapi.yaml) and regenerate `@mobius/api` types (`packages/api/src/generated.ts`).
 4. Expose new operations in `packages/api/src/endpoints/` and consume them from `apps/web` or `apps/mobile`.
 5. Run `make generate-check`. Every generated output must be tracked by Git for drift checking.
 

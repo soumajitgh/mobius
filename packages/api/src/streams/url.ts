@@ -1,6 +1,9 @@
+const HTTP_ORIGIN_RE = /^(https?):\/\/([^/?#]+)(?:[/?#].*)?$/i;
+
 /**
  * Converts an HTTP/HTTPS API origin (or empty string on same-origin web) into
- * its corresponding `ws://` or `wss://` origin.
+ * its corresponding `ws://` or `wss://` origin without requiring a global `URL`
+ * polyfill in React Native runtimes.
  */
 export function toWebSocketOrigin(baseUrl: string): string {
   const effective =
@@ -9,10 +12,10 @@ export function toWebSocketOrigin(baseUrl: string): string {
       ? globalThis.location.origin
       : "");
 
-  const url = new URL(effective);
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
+  const match = HTTP_ORIGIN_RE.exec(effective);
+  if (!match) {
     throw new Error("Expected an HTTP or HTTPS API origin.");
   }
-  const scheme = url.protocol === "https:" ? "wss://" : "ws://";
-  return `${scheme}${url.host}`;
+  const scheme = match[1]?.toLowerCase() === "https" ? "wss://" : "ws://";
+  return `${scheme}${match[2]}`;
 }

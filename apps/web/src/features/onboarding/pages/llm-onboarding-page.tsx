@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { LLMProviderCatalogItem } from "@mobius/api";
+import type { Provider, ProviderConnection } from "@mobius/api";
 import { useQuery } from "@tanstack/react-query";
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
@@ -8,7 +8,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { IdentityLayout } from "@/features/auth";
 import {
+  isSubscriptionProvider,
   LLMApiKeyForm,
+  llmConnectionsQueryOptions,
   LLMOAuthFlow,
   LLMProviderLogo,
 } from "@/features/connections";
@@ -23,6 +25,7 @@ const LLM_DOCS_URL =
 export function LLMOnboardingPage() {
   const navigate = useNavigate();
   const stateQuery = useQuery(onboardingStateQueryOptions());
+  const llmQuery = useQuery(llmConnectionsQueryOptions());
   const completeMutation = useCompleteOnboardingMutation();
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -30,11 +33,21 @@ export function LLMOnboardingPage() {
     return <Navigate to="/" replace />;
   }
 
-  const providers = stateQuery.data?.llm_providers ?? [];
-  const connected = (stateQuery.data?.steps.llm.connected_count ?? 0) > 0;
-  const subscriptions = providers.filter((p) => p.subscription);
-  const apiKeys = providers.filter((p) => !p.subscription);
-  const selected: LLMProviderCatalogItem | undefined = selectedId
+  const providers = llmQuery.data?.providers ?? [];
+  const connections = llmQuery.data?.connections ?? [];
+  const connectionByProvider = new Map<string, ProviderConnection>();
+  for (const conn of connections) {
+    if (!connectionByProvider.has(conn.provider_id)) {
+      connectionByProvider.set(conn.provider_id, conn);
+    }
+  }
+
+  const connected =
+    (stateQuery.data?.steps.llm.connected_count ?? 0) > 0 ||
+    connections.length > 0;
+  const subscriptions = providers.filter(isSubscriptionProvider);
+  const apiKeys = providers.filter((p) => !isSubscriptionProvider(p));
+  const selected: Provider | undefined = selectedId
     ? providers.find((p) => p.id === selectedId && p.available)
     : undefined;
 
@@ -64,7 +77,7 @@ export function LLMOnboardingPage() {
             </h1>
           </div>
 
-          {selected.subscription ? (
+          {isSubscriptionProvider(selected) ? (
             <LLMOAuthFlow
               key={selected.id}
               provider={selected}
@@ -96,13 +109,16 @@ export function LLMOnboardingPage() {
     );
   }
 
-  function renderGroup(title: string, items: LLMProviderCatalogItem[]) {
+  function renderGroup(title: string, items: Provider[]) {
     if (items.length === 0) return null;
     return (
       <div className="grid gap-2.5">
         <h2 className="text-sm font-medium text-muted-foreground">{title}</h2>
         <ul className="grid gap-2.5" aria-label={title}>
           {items.map((provider) => {
+            const conn = connectionByProvider.get(provider.id);
+            const warning = Boolean(conn?.warning);
+            const statusLabel = conn?.status_label || conn?.status;
             const interactive = provider.available && !provider.connected;
             const content = (
               <>
@@ -117,15 +133,17 @@ export function LLMOnboardingPage() {
                 </span>
                 {!provider.available ? (
                   <span className="text-xs font-normal text-muted-foreground">
-                    {provider.unavailable_reason || "Unavailable"}
+                    {provider.capabilities.local_only
+                      ? "Localhost only"
+                      : "Unavailable"}
                   </span>
-                ) : provider.warning ? (
+                ) : warning ? (
                   <Badge variant="destructive">
-                    {provider.status || "Attention"}
+                    {statusLabel || "Attention"}
                   </Badge>
                 ) : provider.connected ? (
                   <Badge variant="secondary">
-                    {provider.status || "Connected"}
+                    {statusLabel || "Connected"}
                   </Badge>
                 ) : null}
                 {interactive ? (
@@ -170,7 +188,7 @@ export function LLMOnboardingPage() {
           Set up an LLM connection
         </h1>
 
-        {stateQuery.isPending ? (
+        {stateQuery.isPending || llmQuery.isPending ? (
           <div className="grid gap-3">
             <div className="h-12 animate-pulse rounded-[0.65rem] bg-card" />
             <div className="h-12 animate-pulse rounded-[0.65rem] bg-card" />

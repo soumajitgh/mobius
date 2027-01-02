@@ -69,7 +69,7 @@ export function useSessionStream(sessionId: string) {
         if (page.events.length > 0) {
           cursor = Math.max(
             cursor,
-            page.events[page.events.length - 1]?.seq ?? cursor,
+            page.events[page.events.length - 1]?.sequence ?? cursor,
           );
         }
         hasMore = page.has_more && page.events.length > 0;
@@ -138,7 +138,7 @@ export function useSessionStream(sessionId: string) {
                 }
                 if (ev.type === "commands_updated" && ev.commands) {
                   cache.setQueryData(sessionKeys.commands(sessionId), {
-                    commands: ev.commands,
+                    items: ev.commands,
                   });
                 }
                 setTranscript((prev) => foldTranscriptEvents(prev, [ev]));

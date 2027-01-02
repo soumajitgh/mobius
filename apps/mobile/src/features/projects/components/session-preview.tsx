@@ -23,7 +23,7 @@ export function SessionPreview({
 }) {
   const open = useOpenSession();
   const query = useSessionPreview(project.id);
-  const sessions = query.data?.sessions ?? [];
+  const sessions = query.data?.items ?? [];
   return (
     <VStack className="ml-1 border-l border-input pl-4 mb-2">
       {(offline || query.isPaused) && !sessions.length ? (

@@ -1,4 +1,8 @@
-import type { BrowserStreamFrame, BrowserViewMode } from "../types.js";
+import type {
+  BrowserStreamFrame,
+  BrowserStreamMessage,
+  BrowserViewMode,
+} from "../types.js";
 import { toWebSocketOrigin } from "./url.js";
 
 export type BrowserStreamState =
@@ -134,9 +138,11 @@ export function createBrowserStream(
       clearTimeout(connectTimer);
       connectTimer = undefined;
       try {
-        ws.send(JSON.stringify({ type: "auth", token }));
+        const authMsg: BrowserStreamMessage = { type: "auth", token };
+        ws.send(JSON.stringify(authMsg));
         if (mode !== initialMode) {
-          ws.send(JSON.stringify({ type: "mode", mode }));
+          const modeMsg: BrowserStreamMessage = { type: "mode", mode };
+          ws.send(JSON.stringify(modeMsg));
         }
       } catch {
         disconnect();
@@ -194,7 +200,8 @@ export function createBrowserStream(
       const ws = socket;
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
       try {
-        ws.send(JSON.stringify({ type: "mode", mode: next }));
+        const modeMsg: BrowserStreamMessage = { type: "mode", mode: next };
+        ws.send(JSON.stringify(modeMsg));
       } catch {
         // A reconnect asks for the new mode in its URL.
       }

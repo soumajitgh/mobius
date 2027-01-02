@@ -1,8 +1,8 @@
-import type { BrowserStreamState } from "../../../core/api/streams/browser-stream";
-import type { components } from "../../../core/api/generated";
-
-type BrowserStreamFrame = components["schemas"]["BrowserStreamFrame"];
-type BrowserTab = components["schemas"]["BrowserTab"];
+import type {
+  BrowserStreamFrame,
+  BrowserStreamState,
+  BrowserTab,
+} from "@mobius/api";
 
 export type BrowserPicture = {
   uri: string;

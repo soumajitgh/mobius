@@ -1,11 +1,12 @@
 import type {
-  CreateLLMConnectionInput,
+  CreateProviderConnectionInput,
   HarnessList,
   LLMAuthSession,
+  Provider,
+  ProviderConnection,
   SessionHarness,
   StartLLMAuthSessionInput,
-  UpdateLLMConnectionInput,
-  UpsertGitConnectionInput,
+  UpdateProviderConnectionInput,
 } from "@mobius/api";
 import {
   queryOptions,
@@ -14,6 +15,15 @@ import {
 } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, isApiError } from "@/lib/api-client";
+
+export interface CategoryConnectionsData {
+  providers: Provider[];
+  connections: ProviderConnection[];
+}
+
+export function isSubscriptionProvider(provider: Provider): boolean {
+  return provider.auth_methods.includes("subscription");
+}
 
 export const connectionsKeys = {
   all: ["connections"] as const,
@@ -27,7 +37,16 @@ export const connectionsKeys = {
 export function gitConnectionsQueryOptions() {
   return queryOptions({
     queryKey: connectionsKeys.git(),
-    queryFn: ({ signal }) => api.connections.git.list({ signal }),
+    queryFn: async ({ signal }): Promise<CategoryConnectionsData> => {
+      const [providers, connections] = await Promise.all([
+        api.providers.list({ category: "git", signal }),
+        api.providers.listConnections({ category: "git", signal }),
+      ]);
+      return {
+        providers: providers.items,
+        connections: connections.items,
+      };
+    },
     staleTime: 15_000,
   });
 }
@@ -35,7 +54,16 @@ export function gitConnectionsQueryOptions() {
 export function llmConnectionsQueryOptions() {
   return queryOptions({
     queryKey: connectionsKeys.llm(),
-    queryFn: ({ signal }) => api.connections.llm.list({ signal }),
+    queryFn: async ({ signal }): Promise<CategoryConnectionsData> => {
+      const [providers, connections] = await Promise.all([
+        api.providers.list({ category: "llm", signal }),
+        api.providers.listConnections({ category: "llm", signal }),
+      ]);
+      return {
+        providers: providers.items,
+        connections: connections.items,
+      };
+    },
     staleTime: 15_000,
   });
 }
@@ -47,7 +75,7 @@ export function harnessesQueryOptions() {
     staleTime: 10_000,
     refetchInterval: (query) => {
       const data = query.state.data as HarnessList | undefined;
-      return data?.harnesses.some((h) => h.updating) ? 2_000 : false;
+      return data?.items.some((h) => h.updating) ? 2_000 : false;
     },
     refetchIntervalInBackground: false,
   });
@@ -60,7 +88,7 @@ export function llmAuthSessionQueryOptions(
   return queryOptions({
     queryKey: connectionsKeys.llmAuthSession(provider, sessionId ?? ""),
     queryFn: ({ signal }) =>
-      api.connections.llm.getAuthSession(provider, sessionId!, { signal }),
+      api.providers.getAuthSession(provider, sessionId!, { signal }),
     enabled: Boolean(provider && sessionId),
     staleTime: 0,
     refetchInterval: (query) => {
@@ -81,11 +109,19 @@ export function useUpsertGitConnectionMutation() {
   return useMutation({
     mutationFn: ({
       provider,
+      connectionId,
       body,
     }: {
       provider: string;
-      body: UpsertGitConnectionInput;
-    }) => api.connections.git.upsert(provider, body),
+      connectionId?: string;
+      body: CreateProviderConnectionInput;
+    }) =>
+      connectionId
+        ? api.providers.updateConnection(provider, connectionId, {
+            token: body.token,
+            name: body.name,
+          })
+        : api.providers.createConnection(provider, body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: connectionsKeys.git() });
       void qc.invalidateQueries({ queryKey: ["onboarding"] });
@@ -97,8 +133,16 @@ export function useSetDefaultGitMutation() {
   const qc = useQueryClient();
 
   return useMutation({
-    mutationFn: (provider: string) =>
-      api.connections.git.update(provider, { default: true }),
+    mutationFn: ({
+      provider,
+      connectionId,
+    }: {
+      provider: string;
+      connectionId: string;
+    }) =>
+      api.providers.updateConnection(provider, connectionId, {
+        is_default: true,
+      }),
     onSuccess: (updated) => {
       toast.success(`${updated.name} set as default Git provider.`);
       void qc.invalidateQueries({ queryKey: connectionsKeys.git() });
@@ -117,7 +161,13 @@ export function useDisconnectGitMutation() {
   const qc = useQueryClient();
 
   return useMutation({
-    mutationFn: (provider: string) => api.connections.git.disconnect(provider),
+    mutationFn: ({
+      provider,
+      connectionId,
+    }: {
+      provider: string;
+      connectionId: string;
+    }) => api.providers.deleteConnection(provider, connectionId),
     onSuccess: () => {
       toast.success("Git provider disconnected.");
       void qc.invalidateQueries({ queryKey: connectionsKeys.git() });
@@ -140,8 +190,8 @@ export function useCreateLLMConnectionMutation() {
       body,
     }: {
       provider: string;
-      body: CreateLLMConnectionInput;
-    }) => api.connections.llm.create(provider, body),
+      body: CreateProviderConnectionInput;
+    }) => api.providers.createConnection(provider, body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: connectionsKeys.llm() });
       void qc.invalidateQueries({ queryKey: ["onboarding"] });
@@ -160,8 +210,8 @@ export function useUpdateLLMConnectionMutation() {
     }: {
       provider: string;
       connectionId: string;
-      body: UpdateLLMConnectionInput;
-    }) => api.connections.llm.update(provider, connectionId, body),
+      body: UpdateProviderConnectionInput;
+    }) => api.providers.updateConnection(provider, connectionId, body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: connectionsKeys.llm() });
     },
@@ -178,7 +228,7 @@ export function useDeleteLLMConnectionMutation() {
     }: {
       provider: string;
       connectionId: string;
-    }) => api.connections.llm.delete(provider, connectionId),
+    }) => api.providers.deleteConnection(provider, connectionId),
     onSuccess: () => {
       toast.success("Provider connection removed.");
       void qc.invalidateQueries({ queryKey: connectionsKeys.llm() });
@@ -202,7 +252,7 @@ export function useSignOutLLMConnectionMutation() {
     }: {
       provider: string;
       connectionId: string;
-    }) => api.connections.llm.signOut(provider, connectionId),
+    }) => api.providers.signOutConnection(provider, connectionId),
     onSuccess: () => {
       toast.success("Signed out of subscription.");
       void qc.invalidateQueries({ queryKey: connectionsKeys.llm() });
@@ -223,7 +273,7 @@ export function useStartLLMAuthSessionMutation() {
     }: {
       provider: string;
       body?: StartLLMAuthSessionInput;
-    }) => api.connections.llm.startAuthSession(provider, body),
+    }) => api.providers.startAuthSession(provider, body),
   });
 }
 
@@ -239,10 +289,10 @@ export function useSubmitLLMAuthCodeMutation() {
       provider: string;
       sessionId: string;
       code: string;
-    }) => api.connections.llm.submitAuthCode(provider, sessionId, code),
+    }) => api.providers.submitAuthCode(provider, sessionId, code),
     onSuccess: (updated) => {
       qc.setQueryData(
-        connectionsKeys.llmAuthSession(updated.provider, updated.id),
+        connectionsKeys.llmAuthSession(updated.provider_id, updated.id),
         updated,
       );
     },
@@ -257,7 +307,7 @@ export function useCancelLLMAuthSessionMutation() {
     }: {
       provider: string;
       sessionId: string;
-    }) => api.connections.llm.cancelAuthSession(provider, sessionId),
+    }) => api.providers.cancelAuthSession(provider, sessionId),
   });
 }
 
@@ -299,7 +349,7 @@ export function useRevertHarnessMutation() {
   const qc = useQueryClient();
 
   return useMutation({
-    mutationFn: (kind: SessionHarness) => api.harnesses.revert(kind),
+    mutationFn: (kind: SessionHarness) => api.harnesses.rollback(kind),
     onSuccess: (updated) => {
       toast.success(`${updated.name} switched to ${updated.version}.`);
       void qc.invalidateQueries({ queryKey: connectionsKeys.harnesses() });

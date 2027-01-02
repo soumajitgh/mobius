@@ -146,7 +146,7 @@ export function SessionComposer({
   const hasPayload =
     trimmed.length > 0 || references.length > 0 || readyImageIds.length > 0;
   const models = useLLMProfiles();
-  const profiles = models.data?.profiles ?? [];
+  const profiles = models.data?.items ?? [];
   const selectedModel = profiles.find(
     (p) => p.id === session.profile_id && p.harnesses.includes(session.harness),
   );

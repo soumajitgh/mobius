@@ -1,4 +1,9 @@
 import {
+  createMobiusApiClient,
+  isApiError,
+  type MobiusApiClient,
+} from "@mobius/api";
+import {
   focusManager,
   onlineManager,
   QueryClient,
@@ -16,12 +21,7 @@ import {
 import { AppState, Platform, type AppStateStatus } from "react-native";
 
 import { useAuth } from "@/core/auth/auth-context";
-
-import { isApiError } from "../api/errors";
-import {
-  createMobiusApiClient,
-  type MobiusApiClient,
-} from "../api/http-client";
+import { mobileClientHeaders } from "@/core/auth/pairing";
 
 const ApiClientContext = createContext<MobiusApiClient | null>(null);
 
@@ -98,18 +98,38 @@ export function ApiProvider({ children }: { children: ReactNode }) {
     () =>
       createMobiusApiClient({
         baseUrl: serverUrl,
-        initialSession: session,
-        onSessionRefreshed: updateSession,
+        clientHeaders: mobileClientHeaders(),
+        initialTokens: session
+          ? {
+              accessToken: session.accessToken,
+              refreshToken: session.refreshToken,
+            }
+          : null,
+        onTokensRefreshed(pair) {
+          if (!serverUrl) return;
+          return updateSession({
+            serverUrl,
+            accessToken: pair.access_token,
+            refreshToken: pair.refresh_token,
+          });
+        },
         onSessionRevoked: handleSessionRevoked,
       }),
-    // Recreate client only when switching servers; token rotations update in place via setSession.
+    // Recreate client only when switching servers; token rotations update in place via setTokens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [serverUrl, updateSession, handleSessionRevoked],
   );
 
   // Keep the client's active token pair synchronized and clear caches on unpair.
   useEffect(() => {
-    apiClient.setSession(session);
+    apiClient.setTokens(
+      session
+        ? {
+            accessToken: session.accessToken,
+            refreshToken: session.refreshToken,
+          }
+        : null,
+    );
     if (!session) {
       apiClient.clearCache();
       queryClient.clear();

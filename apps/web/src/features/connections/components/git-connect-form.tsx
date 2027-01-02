@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { GitProviderCatalogItem } from "@mobius/api";
+import type { Provider } from "@mobius/api";
 import { ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +9,8 @@ import { isApiError } from "@/lib/api-client";
 import { useUpsertGitConnectionMutation } from "../queries";
 
 interface GitConnectFormProps {
-  provider: GitProviderCatalogItem;
+  provider: Provider;
+  connectionId?: string;
   initialHost?: string;
   submitLabel?: string;
   onSuccess: () => void;
@@ -18,6 +19,7 @@ interface GitConnectFormProps {
 
 export function GitConnectForm({
   provider,
+  connectionId,
   initialHost,
   submitLabel = "Verify and connect",
   onSuccess,
@@ -46,9 +48,10 @@ export function GitConnectForm({
     try {
       await upsert.mutateAsync({
         provider: provider.id,
+        connectionId,
         body: {
           token: trimmedToken,
-          ...(provider.supports_custom_host && host.trim()
+          ...(!connectionId && provider.capabilities.custom_host && host.trim()
             ? { host: host.trim() }
             : {}),
         },
@@ -83,7 +86,7 @@ export function GitConnectForm({
         </p>
       ) : null}
 
-      {provider.supports_custom_host ? (
+      {!connectionId && provider.capabilities.custom_host ? (
         <div className="grid gap-2">
           <Label htmlFor="git-host">Host (optional)</Label>
           <Input
@@ -109,7 +112,9 @@ export function GitConnectForm({
 
       <div className="grid gap-2">
         <div className="flex items-center justify-between gap-2">
-          <Label htmlFor="git-token">{provider.token_label}</Label>
+          <Label htmlFor="git-token">
+            {provider.token_label || "Access token"}
+          </Label>
           {provider.token_url ? (
             <a
               href={provider.token_url}

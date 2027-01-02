@@ -13,7 +13,7 @@ export const onboardingKeys = {
 export function onboardingStateQueryOptions(enabled: boolean = true) {
   return queryOptions({
     queryKey: onboardingKeys.state(),
-    queryFn: ({ signal }) => api.onboarding.getState({ signal }),
+    queryFn: ({ signal }) => api.account.getOnboarding({ signal }),
     enabled,
     staleTime: 10_000,
   });
@@ -23,7 +23,7 @@ export function useCompleteOnboardingMutation() {
   const qc = useQueryClient();
 
   return useMutation({
-    mutationFn: () => api.onboarding.complete(),
+    mutationFn: () => api.account.completeOnboarding(),
     onSuccess: (updated) => {
       qc.setQueryData(onboardingKeys.state(), updated);
     },

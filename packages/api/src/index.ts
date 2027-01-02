@@ -4,32 +4,29 @@ export {
   type MobiusApiClientConfig,
 } from "./client.js";
 export type { AccountEndpoints } from "./endpoints/account.js";
-export type { AgentCredentialsEndpoints } from "./endpoints/agent-credentials.js";
-export type { AuthEndpoints } from "./endpoints/auth.js";
-export type {
-  ConnectionsEndpoints,
-  GitConnectionsEndpoints,
-  LLMConnectionsEndpoints,
-} from "./endpoints/connections.js";
-export type { DeviceFilter, DevicesEndpoints } from "./endpoints/devices.js";
-export type { GitEndpoints } from "./endpoints/git.js";
-export type { HarnessEndpoints } from "./endpoints/harness.js";
+export type { AuthEndpoints, LoginOptions } from "./endpoints/auth.js";
 export type { HarnessesEndpoints } from "./endpoints/harnesses.js";
-export type { LLMProfilesEndpoints } from "./endpoints/llm-profiles.js";
-export type { MonitoringEndpoints } from "./endpoints/monitoring.js";
-export type { OnboardingEndpoints } from "./endpoints/onboarding.js";
+export type { ModelsEndpoints } from "./endpoints/models.js";
+export type {
+  MonitoringEndpoints,
+  MonitoringSummaryOptions,
+} from "./endpoints/monitoring.js";
+export type { ProfilesEndpoints } from "./endpoints/profiles.js";
 export type { ProjectsEndpoints } from "./endpoints/projects.js";
-export type { SandboxImagesEndpoints } from "./endpoints/sandbox-images.js";
+export type { ProvidersEndpoints } from "./endpoints/providers.js";
+export type { SandboxesEndpoints } from "./endpoints/sandboxes.js";
 export type { SessionsEndpoints } from "./endpoints/sessions.js";
 export type { SystemEndpoints } from "./endpoints/system.js";
 export type { TasksEndpoints } from "./endpoints/tasks.js";
 export {
   ApiError,
   apiErrorFromResponse,
+  isAbortError,
   isApiError,
   normalizeApiError,
   type ApiErrorOptions,
 } from "./errors.js";
+export { fetchWithDeadline } from "./http.js";
 export {
   browserStreamURL,
   createBrowserStream,

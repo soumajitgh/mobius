@@ -1,21 +1,6 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import test from "node:test";
-
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier === "react-native-url-polyfill") {
-      return {
-        shortCircuit: true,
-        url: "data:text/javascript,export const URL = globalThis.URL;",
-      };
-    }
-    return nextResolve(specifier, context);
-  },
-});
-
-const { createBrowserStream } =
-  await import("../src/core/api/streams/browser-stream.ts");
+import { createBrowserStream } from "@mobius/api";
 
 class FakeWebSocket {
   static CONNECTING = 0;

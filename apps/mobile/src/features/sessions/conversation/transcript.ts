@@ -52,6 +52,7 @@ export type TranscriptState = {
   latestSeq: number;
   running: boolean;
   turnStartedAt?: string;
+  activeTurnId?: string;
 };
 
 export const EMPTY_TRANSCRIPT: TranscriptState = {
@@ -83,12 +84,12 @@ function turnNote(reason?: string): string {
 }
 
 function eventToChatItem(e: SessionEvent): ChatItem | null {
-  const id = e.item_id ? `item-${e.item_id}` : `seq-${e.seq}`;
+  const id = e.item_id ? `item-${e.item_id}` : `seq-${e.sequence}`;
   const text = e.text ?? "";
   const base = {
     id,
     itemId: e.item_id,
-    seq: e.seq,
+    seq: e.sequence,
     text,
     time: e.time,
     truncated: e.truncated,
@@ -169,6 +170,7 @@ export function foldTranscriptEvents(
   let latestSeq = initial.latestSeq;
   let running = initial.running;
   let turnStartedAt = initial.turnStartedAt;
+  let activeTurnId = initial.activeTurnId;
   let cloned = false;
 
   const ensureClone = () => {
@@ -180,21 +182,25 @@ export function foldTranscriptEvents(
   };
 
   for (const e of events) {
-    const isPersisted = !e.delta && !e.transient && e.seq > 0;
-    if (isPersisted && e.seq <= latestSeq) {
+    const isPersisted = !e.delta && !e.transient && e.sequence > 0;
+    if (isPersisted && e.sequence <= latestSeq) {
       continue;
     }
 
     if (e.type === "turn_started") {
       running = true;
       turnStartedAt = e.time;
+      if (e.item_id) {
+        activeTurnId = e.item_id;
+      }
     } else if (e.type === "turn_ended" || e.type === "error") {
       running = false;
       turnStartedAt = undefined;
+      activeTurnId = undefined;
     }
 
     if (isPersisted) {
-      latestSeq = Math.max(latestSeq, e.seq);
+      latestSeq = Math.max(latestSeq, e.sequence);
     }
 
     if (e.delta && e.item_id) {
@@ -247,6 +253,7 @@ export function foldTranscriptEvents(
     !cloned &&
     latestSeq === initial.latestSeq &&
     turnStartedAt === initial.turnStartedAt &&
+    activeTurnId === initial.activeTurnId &&
     running === initial.running
   ) {
     return initial;
@@ -259,5 +266,6 @@ export function foldTranscriptEvents(
     latestSeq,
     running,
     turnStartedAt,
+    activeTurnId,
   };
 }

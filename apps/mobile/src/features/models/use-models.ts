@@ -1,14 +1,14 @@
-import type { components } from "@/core/api/generated";
+import type { LLMProfile, LLMProfileList } from "@mobius/api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useApiClient } from "@/core/providers/api-provider";
-type LLMProfile = components["schemas"]["LLMProfile"];
 
 export const modelKeys = { llmProfiles: () => ["llm-profiles"] as const };
+
 export function useLLMProfiles() {
   const api = useApiClient();
   return useQuery({
     queryKey: modelKeys.llmProfiles(),
-    queryFn: ({ signal }) => api.llmProfiles.list({ signal }),
+    queryFn: ({ signal }) => api.profiles.list({ signal }),
     staleTime: 60_000,
   });
 }
@@ -17,14 +17,15 @@ export function useModelStar() {
   const api = useApiClient();
   const cache = useQueryClient();
   return useMutation({
-    mutationFn: (p: LLMProfile) => api.llmProfiles.setStar(p.id, !p.starred),
-    onSuccess: (_, p) => {
-      cache.setQueryData<{ profiles: LLMProfile[] }>(
+    mutationFn: (p: LLMProfile) =>
+      api.profiles.update(p.id, { starred: !p.starred }),
+    onSuccess: (updated) => {
+      cache.setQueryData<LLMProfileList>(
         modelKeys.llmProfiles(),
         (current) =>
           current && {
-            profiles: current.profiles.map((item) =>
-              item.id === p.id ? { ...item, starred: !p.starred } : item,
+            items: current.items.map((item) =>
+              item.id === updated.id ? updated : item,
             ),
           },
       );

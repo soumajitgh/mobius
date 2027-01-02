@@ -43,10 +43,10 @@ export function dashboardProjectsQueryOptions() {
     queryKey: dashboardKeys.projects(),
     queryFn: async ({ signal }): Promise<Project[]> => {
       const result = await api.projects.list({ limit: 50, signal });
-      const active = result.projects
+      const active = result.items
         .filter((p) => p.session_count > 0)
         .sort((a, b) => projectActivityTime(b) - projectActivityTime(a));
-      const unused = result.projects
+      const unused = result.items
         .filter((p) => p.session_count === 0)
         .sort((a, b) =>
           a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),

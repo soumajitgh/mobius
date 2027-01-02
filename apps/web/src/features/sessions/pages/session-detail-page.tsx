@@ -50,7 +50,13 @@ import {
   useSwitchSessionProfileMutation,
 } from "../queries";
 
-const SUBSCRIPTION_PROVIDERS = new Set(["chatgpt", "claude", "antigravity"]);
+const SUBSCRIPTION_PROVIDERS = new Set([
+  "chatgpt",
+  "claude",
+  "claude-subscription",
+  "antigravity",
+  "antigravity-subscription",
+]);
 
 interface SessionDetailPageProps {
   projectId: string;
@@ -85,14 +91,14 @@ export function SessionDetailPage({ sessionId }: SessionDetailPageProps) {
   const deleteSession = useDeleteSessionMutation();
 
   const compatibleProfiles = useMemo(() => {
-    const all = profilesQuery.data?.profiles ?? [];
+    const all = profilesQuery.data?.items ?? [];
     if (!session) return { subscriptions: [], apiKeys: [] };
     const usable = all.filter((p) => p.harnesses.includes(session.harness));
     return {
       subscriptions: usable.filter((p) =>
-        SUBSCRIPTION_PROVIDERS.has(p.provider),
+        SUBSCRIPTION_PROVIDERS.has(p.provider_id),
       ),
-      apiKeys: usable.filter((p) => !SUBSCRIPTION_PROVIDERS.has(p.provider)),
+      apiKeys: usable.filter((p) => !SUBSCRIPTION_PROVIDERS.has(p.provider_id)),
     };
   }, [profilesQuery.data, session]);
 
@@ -322,7 +328,7 @@ export function SessionDetailPage({ sessionId }: SessionDetailPageProps) {
                         <SelectLabel>Subscriptions</SelectLabel>
                         {compatibleProfiles.subscriptions.map((p) => (
                           <SelectItem key={p.id} value={p.id}>
-                            {p.connection_name || p.provider} · {p.model}
+                            {p.connection_name || p.provider_id} · {p.model}
                           </SelectItem>
                         ))}
                       </SelectGroup>
@@ -332,7 +338,7 @@ export function SessionDetailPage({ sessionId }: SessionDetailPageProps) {
                         <SelectLabel>API keys</SelectLabel>
                         {compatibleProfiles.apiKeys.map((p) => (
                           <SelectItem key={p.id} value={p.id}>
-                            {p.connection_name || p.provider} · {p.model}
+                            {p.connection_name || p.provider_id} · {p.model}
                           </SelectItem>
                         ))}
                       </SelectGroup>

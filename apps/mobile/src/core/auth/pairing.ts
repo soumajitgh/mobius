@@ -1,23 +1,22 @@
+import { createMobiusApiClient, isApiError, type Account } from "@mobius/api";
 import Constants from "expo-constants";
 import { modelName } from "expo-device";
 import { Platform } from "react-native";
 import { URL } from "react-native-url-polyfill";
 
-import type { components, paths } from "@/core/api/generated";
-
 import type { PairedSession } from "./storage";
 
-export type Account = components["schemas"]["Account"];
-type TokenPair = components["schemas"]["TokenPair"];
+export type { Account };
 
-const pairPath = "/api/v1/auth/pair" satisfies keyof paths;
-const signinPath = "/api/v1/auth/signin" satisfies keyof paths;
-const refreshPath = "/api/v1/auth/refresh" satisfies keyof paths;
-const mePath = "/api/v1/account" satisfies keyof paths;
-const logoutPath = "/api/v1/auth/logout" satisfies keyof paths;
-const devAutolinkPath = "/api/v1/auth/dev-autolink";
+const REQUEST_TIMEOUT_MS = 8_000;
 
-const REQUEST_TIMEOUT_MS = 8000;
+export function mobileClientHeaders(): Record<string, string> {
+  const version = Constants.expoConfig?.version ?? "1.0.0";
+  return {
+    "X-Client-Platform": `mobile-${Platform.OS}`,
+    "X-Client-Version": version,
+  };
+}
 
 export class AuthRevokedError extends Error {
   constructor(message = "Your session has expired. Please pair again.") {
@@ -100,97 +99,64 @@ export function parsePairingPayload(
   }
 }
 
-async function fetchWithTimeout(
-  url: string,
-  init: RequestInit,
-  signal?: AbortSignal,
-): Promise<Response> {
-  const controller = new AbortController();
-  const onAbort = () => controller.abort();
-  signal?.addEventListener("abort", onAbort);
-  if (signal?.aborted) controller.abort();
-
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, REQUEST_TIMEOUT_MS);
-
-  try {
-    return await fetch(url, { ...init, signal: controller.signal });
-  } catch (error) {
-    if (timedOut) {
-      throw new Error(
-        "The server did not respond in time. Check the URL and network.",
-      );
-    }
-    if (error instanceof TypeError) {
-      throw new Error(
-        "Could not reach the server. Make sure your phone and server are on the same network.",
-      );
-    }
-    throw error;
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener("abort", onAbort);
-  }
+function createAuthClient(
+  serverUrl: string,
+  tokens?: { accessToken: string; refreshToken: string },
+) {
+  return createMobiusApiClient({
+    baseUrl: serverUrl,
+    clientHeaders: mobileClientHeaders(),
+    initialTokens: tokens ?? null,
+    timeoutMs: REQUEST_TIMEOUT_MS,
+  });
 }
 
-function parseTokenPair(body: unknown): TokenPair {
-  if (
-    typeof body !== "object" ||
-    body === null ||
-    typeof (body as Record<string, unknown>).access_token !== "string" ||
-    typeof (body as Record<string, unknown>).refresh_token !== "string"
-  ) {
-    throw new Error(
-      "The server returned an unexpected authentication response.",
-    );
+async function reportDeviceModelBestEffort(
+  serverUrl: string,
+  accessToken: string,
+  refreshToken: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const model = modelName?.trim();
+  if (!model) return;
+  try {
+    const client = createAuthClient(serverUrl, { accessToken, refreshToken });
+    await client.auth.updateCurrentSession({ model }, { signal });
+  } catch {
+    // Device model reporting is best-effort.
   }
-  const pair = body as TokenPair;
-  if (!pair.access_token || !pair.refresh_token) {
-    throw new Error("The server returned an empty authentication token.");
-  }
-  return pair;
 }
 
 async function fetchAccount(
   serverUrl: string,
   accessToken: string,
+  refreshToken: string,
   signal?: AbortSignal,
 ): Promise<Account> {
-  const response = await fetchWithTimeout(
-    serverUrl + mePath,
-    {
-      method: "GET",
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${accessToken}`,
-        ...(modelName && {
-          "X-Mobius-Device-Model": encodeURIComponent(modelName),
-        }),
-      },
-    },
-    signal,
-  );
-
-  if (response.status === 401 || response.status === 403) {
-    throw new AuthRevokedError();
+  const client = createAuthClient(serverUrl, { accessToken, refreshToken });
+  try {
+    const account = await client.account.get({ signal });
+    void reportDeviceModelBestEffort(serverUrl, accessToken, refreshToken);
+    return account;
+  } catch (error) {
+    if (isApiError(error)) {
+      if (error.status === 401 || error.status === 403) {
+        throw new AuthRevokedError();
+      }
+      if (error.isTimeout) {
+        throw new Error(
+          "The server did not respond in time. Check the URL and network.",
+        );
+      }
+      if (error.isNetworkError) {
+        throw new Error(
+          "Could not reach the server. Make sure your phone and server are on the same network.",
+        );
+      }
+      throw new Error(`Could not verify account (HTTP ${error.status}).`);
+    }
+    throw error;
   }
-  if (!response.ok) {
-    throw new Error(`Could not verify account (HTTP ${response.status}).`);
-  }
-
-  const data: unknown = await response.json();
-  if (
-    typeof data !== "object" ||
-    data === null ||
-    typeof (data as Record<string, unknown>).id !== "string" ||
-    typeof (data as Record<string, unknown>).email !== "string"
-  ) {
-    throw new Error("The server returned an unexpected account response.");
-  }
-  return data as Account;
 }
 
 export async function pairWithCode(
@@ -204,36 +170,48 @@ export async function pairWithCode(
     throw new Error("Enter the pairing code shown in your dashboard.");
   }
 
-  const response = await fetchWithTimeout(
-    serverUrl + pairPath,
-    {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ code }),
-    },
+  const client = createAuthClient(serverUrl);
+  let tokens;
+  try {
+    tokens = await client.auth.exchangePairingCode({ code }, { signal });
+  } catch (error) {
+    if (isApiError(error)) {
+      if (error.isTimeout) {
+        throw new Error(
+          "The server did not respond in time. Check the URL and network.",
+        );
+      }
+      if (error.isNetworkError) {
+        throw new Error(
+          "Could not reach the server. Make sure your phone and server are on the same network.",
+        );
+      }
+      if (error.status === 401) {
+        throw new Error(
+          "Pairing code is invalid or expired. Refresh the QR code in your dashboard and try again.",
+        );
+      }
+      if (error.status === 409) {
+        throw new Error(
+          "This mobius server has not completed initial setup yet.",
+        );
+      }
+      if (error.status === 429) {
+        throw new Error(
+          "Too many pairing attempts. Wait a moment and try again.",
+        );
+      }
+      throw new Error(`Pairing failed (HTTP ${error.status}).`);
+    }
+    throw error;
+  }
+
+  const account = await fetchAccount(
+    serverUrl,
+    tokens.access_token,
+    tokens.refresh_token,
     signal,
   );
-
-  if (response.status === 401) {
-    throw new Error(
-      "Pairing code is invalid or expired. Refresh the QR code in your dashboard and try again.",
-    );
-  }
-  if (response.status === 409) {
-    throw new Error("This mobius server has not completed initial setup yet.");
-  }
-  if (response.status === 429) {
-    throw new Error("Too many pairing attempts. Wait a moment and try again.");
-  }
-  if (!response.ok) {
-    throw new Error(`Pairing failed (HTTP ${response.status}).`);
-  }
-
-  const tokens = parseTokenPair(await response.json());
-  const account = await fetchAccount(serverUrl, tokens.access_token, signal);
 
   return {
     session: {
@@ -260,34 +238,46 @@ export async function signInWithPassword(
     throw new Error("Enter your account password.");
   }
 
-  const response = await fetchWithTimeout(
-    serverUrl + signinPath,
-    {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ email, password }),
-    },
+  const client = createAuthClient(serverUrl);
+  let tokens;
+  try {
+    tokens = await client.auth.login({ email, password }, { signal });
+  } catch (error) {
+    if (isApiError(error)) {
+      if (error.isTimeout) {
+        throw new Error(
+          "The server did not respond in time. Check the URL and network.",
+        );
+      }
+      if (error.isNetworkError) {
+        throw new Error(
+          "Could not reach the server. Make sure your phone and server are on the same network.",
+        );
+      }
+      if (error.status === 401) {
+        throw new Error("Invalid email or password.");
+      }
+      if (error.status === 409) {
+        throw new Error(
+          "This mobius server has not completed initial setup yet.",
+        );
+      }
+      if (error.status === 429) {
+        throw new Error(
+          "Too many sign-in attempts. Wait a moment and try again.",
+        );
+      }
+      throw new Error(`Sign-in failed (HTTP ${error.status}).`);
+    }
+    throw error;
+  }
+
+  const account = await fetchAccount(
+    serverUrl,
+    tokens.access_token,
+    tokens.refresh_token,
     signal,
   );
-
-  if (response.status === 401) {
-    throw new Error("Invalid email or password.");
-  }
-  if (response.status === 409) {
-    throw new Error("This mobius server has not completed initial setup yet.");
-  }
-  if (response.status === 429) {
-    throw new Error("Too many sign-in attempts. Wait a moment and try again.");
-  }
-  if (!response.ok) {
-    throw new Error(`Sign-in failed (HTTP ${response.status}).`);
-  }
-
-  const tokens = parseTokenPair(await response.json());
-  const account = await fetchAccount(serverUrl, tokens.access_token, signal);
 
   return {
     session: {
@@ -303,51 +293,41 @@ export async function verifyOrRefreshSession(
   session: PairedSession,
   signal?: AbortSignal,
 ): Promise<{ session: PairedSession; account: Account }> {
-  try {
-    const account = await fetchAccount(
-      session.serverUrl,
-      session.accessToken,
-      signal,
-    );
-    return { session, account };
-  } catch (error) {
-    if (!(error instanceof AuthRevokedError)) {
-      throw error;
-    }
-  }
-
-  const refreshResponse = await fetchWithTimeout(
-    session.serverUrl + refreshPath,
-    {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ refresh_token: session.refreshToken }),
+  let latestSession = session;
+  const client = createMobiusApiClient({
+    baseUrl: session.serverUrl,
+    clientHeaders: mobileClientHeaders(),
+    initialTokens: {
+      accessToken: session.accessToken,
+      refreshToken: session.refreshToken,
     },
-    signal,
-  );
+    timeoutMs: REQUEST_TIMEOUT_MS,
+    onTokensRefreshed(pair) {
+      latestSession = {
+        serverUrl: session.serverUrl,
+        accessToken: pair.access_token,
+        refreshToken: pair.refresh_token,
+      };
+    },
+    onSessionRevoked() {
+      // Handled below via AuthRevokedError.
+    },
+  });
 
-  if (refreshResponse.status === 401 || refreshResponse.status === 403) {
-    throw new AuthRevokedError();
+  try {
+    const account = await client.account.get({ signal });
+    void reportDeviceModelBestEffort(
+      latestSession.serverUrl,
+      latestSession.accessToken,
+      latestSession.refreshToken,
+    );
+    return { session: latestSession, account };
+  } catch (error) {
+    if (isApiError(error) && (error.status === 401 || error.status === 403)) {
+      throw new AuthRevokedError();
+    }
+    throw error;
   }
-  if (!refreshResponse.ok) {
-    throw new Error(`Session refresh failed (HTTP ${refreshResponse.status}).`);
-  }
-
-  const tokens = parseTokenPair(await refreshResponse.json());
-  const updated: PairedSession = {
-    serverUrl: session.serverUrl,
-    accessToken: tokens.access_token,
-    refreshToken: tokens.refresh_token,
-  };
-  const account = await fetchAccount(
-    updated.serverUrl,
-    updated.accessToken,
-    signal,
-  );
-  return { session: updated, account };
 }
 
 export function isDevAutolinkEnabled(): boolean {
@@ -385,23 +365,14 @@ export async function devAutolink(
   signal?: AbortSignal,
 ): Promise<{ session: PairedSession; account: Account }> {
   const serverUrl = normalizeServerUrl(rawServerUrl);
-  const response = await fetchWithTimeout(
-    serverUrl + devAutolinkPath,
-    {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-      },
-    },
+  const client = createAuthClient(serverUrl);
+  const tokens = await client.auth.devAutolink({ signal });
+  const account = await fetchAccount(
+    serverUrl,
+    tokens.access_token,
+    tokens.refresh_token,
     signal,
   );
-
-  if (!response.ok) {
-    throw new Error(`Dev auto-link failed (HTTP ${response.status}).`);
-  }
-
-  const tokens = parseTokenPair(await response.json());
-  const account = await fetchAccount(serverUrl, tokens.access_token, signal);
 
   return {
     session: {
@@ -415,12 +386,11 @@ export async function devAutolink(
 
 export async function logoutSession(session: PairedSession): Promise<void> {
   try {
-    await fetchWithTimeout(session.serverUrl + logoutPath, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${session.accessToken}`,
-      },
+    const client = createAuthClient(session.serverUrl, {
+      accessToken: session.accessToken,
+      refreshToken: session.refreshToken,
     });
+    await client.auth.logout();
   } catch {
     // Best-effort revocation; local unpair still succeeds offline.
   }

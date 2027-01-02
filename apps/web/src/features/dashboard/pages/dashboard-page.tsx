@@ -97,14 +97,14 @@ export function DashboardPage({ status, page }: DashboardPageProps) {
 
   const sessionData = sessionsQuery.data;
   const counts = sessionData?.counts ?? {
-    all: sessionData?.sessions.length ?? 0,
+    all: sessionData?.items.length ?? 0,
     running: 0,
     starting: 0,
     idle: 0,
     failed: 0,
   };
   const hasSessions = counts.all > 0;
-  const allRows = sessionData?.sessions ?? [];
+  const allRows = sessionData?.items ?? [];
   const totalMatching = sessionData?.total ?? allRows.length;
   const safePage = Math.max(1, page);
   const startIdx = (safePage - 1) * PAGE_SIZE;

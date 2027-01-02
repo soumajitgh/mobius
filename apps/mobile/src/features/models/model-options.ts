@@ -1,6 +1,4 @@
-import type { components } from "@/core/api/generated";
-type LLMProfile = components["schemas"]["LLMProfile"];
-type Session = components["schemas"]["Session"];
+import type { LLMProfile, Session } from "@mobius/api";
 
 /** Provider names as the web dashboard shows them. */
 const providerNames: Record<string, string> = {
@@ -37,10 +35,10 @@ export function modelSections(
   const terms = query.trim().toLowerCase().split(/\s+/);
   for (const p of profiles) {
     if (harness && !p.harnesses.includes(harness)) continue;
-    const title = providerName(p.provider);
+    const title = providerName(p.provider_id);
     const text = [
       title,
-      p.provider,
+      p.provider_id,
       p.connection_name,
       p.connection_id,
       p.model,
@@ -50,7 +48,7 @@ export function modelSections(
       .join(" ")
       .toLowerCase();
     if (!terms.every((term) => text.includes(term))) continue;
-    const key = p.starred ? "starred" : p.provider;
+    const key = p.starred ? "starred" : p.provider_id;
     const group = groups.get(key) ?? {
       key,
       title: p.starred ? "Starred" : title,

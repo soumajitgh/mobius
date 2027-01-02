@@ -107,7 +107,7 @@ export function ProjectsPage({
     const seen = new Set<string>();
     const out: Session[] = [];
     for (const page of sessionsQuery.data?.pages ?? []) {
-      for (const s of page.sessions) {
+      for (const s of page.items) {
         if (seen.has(s.id)) continue;
         seen.add(s.id);
         out.push(s);

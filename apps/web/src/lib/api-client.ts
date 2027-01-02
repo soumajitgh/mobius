@@ -39,11 +39,7 @@ export const api = createMobiusApiClient({
       : run();
   },
   onTokensRefreshed(tokens) {
-    useAuthStore.getState().setTokens({
-      access_token: tokens.accessToken,
-      refresh_token: tokens.refreshToken,
-      expires_in: 900,
-    });
+    useAuthStore.getState().setTokens(tokens);
   },
   onSessionRevoked() {
     useAuthStore.getState().clearSession();

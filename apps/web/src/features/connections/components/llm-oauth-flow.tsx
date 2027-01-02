@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { LLMAuthSession, LLMProviderCatalogItem } from "@mobius/api";
+import type { LLMAuthSession, Provider } from "@mobius/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ import {
 } from "../queries";
 
 interface LLMOAuthFlowProps {
-  provider: LLMProviderCatalogItem;
+  provider: Provider;
   connectionId?: string;
   name?: string;
   onSuccess: () => void;

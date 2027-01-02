@@ -6,7 +6,7 @@ shift
 outputs=(packages/api/openapi.yaml)
 target=(-C apps/server generate)
 if [[ "$scope" == all ]]; then
-  outputs+=(packages/api/src/generated.ts apps/mobile/src/core/api/generated.ts)
+  outputs+=(packages/api/src/generated.ts)
   target=(generate)
 fi
 snapshot=$(mktemp -d "${TMPDIR:-/tmp}/mobius-generate.XXXXXX")

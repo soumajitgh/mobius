@@ -88,7 +88,7 @@ export function sessionPRQueryOptions(
 export function llmProfilesQueryOptions(enabled: boolean = true) {
   return queryOptions({
     queryKey: sessionsKeys.llmProfiles(),
-    queryFn: ({ signal }) => api.llmProfiles.list({ signal }),
+    queryFn: ({ signal }) => api.profiles.list({ signal }),
     enabled,
     staleTime: 30_000,
   });
@@ -98,7 +98,7 @@ export function useStartSessionMutation(sessionId: string) {
   const qc = useQueryClient();
 
   return useMutation({
-    mutationFn: () => api.sessions.start(sessionId),
+    mutationFn: () => api.sessions.startRuntime(sessionId),
     onSuccess: (updated) => {
       qc.setQueryData(sessionsKeys.detail(sessionId), updated);
       void qc.invalidateQueries({ queryKey: navigationKeys.sessions() });
@@ -213,7 +213,10 @@ export function usePushBranchMutation(sessionId: string) {
 
   return useMutation({
     mutationFn: (commitMessage?: string) =>
-      api.sessions.pushBranch(sessionId, commitMessage),
+      api.sessions.pushBranch(
+        sessionId,
+        commitMessage ? { commit_message: commitMessage } : {},
+      ),
     onSuccess: () => {
       toast.success("Branch push started.");
       void qc.invalidateQueries({ queryKey: sessionsKeys.pr(sessionId) });

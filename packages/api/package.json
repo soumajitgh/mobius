@@ -21,7 +21,7 @@
     "clean": "rm -rf dist *.tsbuildinfo"
   },
   "dependencies": {
-    "axios": "^1.23.0"
+    "openapi-fetch": "^0.17.0"
   },
   "devDependencies": {
     "@mobius/eslint-config": "workspace:*",

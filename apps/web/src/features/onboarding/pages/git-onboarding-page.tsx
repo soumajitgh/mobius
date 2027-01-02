@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { GitProviderCatalogItem } from "@mobius/api";
+import type { Provider, ProviderConnection } from "@mobius/api";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
@@ -7,7 +7,11 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { IdentityLayout } from "@/features/auth";
-import { GitConnectForm, GitProviderLogo } from "@/features/connections";
+import {
+  GitConnectForm,
+  gitConnectionsQueryOptions,
+  GitProviderLogo,
+} from "@/features/connections";
 import { onboardingStateQueryOptions } from "../queries";
 
 const GIT_DOCS_URL =
@@ -15,16 +19,30 @@ const GIT_DOCS_URL =
 
 export function GitOnboardingPage() {
   const stateQuery = useQuery(onboardingStateQueryOptions());
+  const gitQuery = useQuery(gitConnectionsQueryOptions());
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   if (stateQuery.data?.completed) {
     return <Navigate to="/" replace />;
   }
 
-  const providers = stateQuery.data?.git_providers ?? [];
-  const connected = (stateQuery.data?.steps.git.connected_count ?? 0) > 0;
-  const selected: GitProviderCatalogItem | undefined = selectedId
+  const providers = gitQuery.data?.providers ?? [];
+  const connections = gitQuery.data?.connections ?? [];
+  const connectionByProvider = new Map<string, ProviderConnection>();
+  for (const conn of connections) {
+    if (!connectionByProvider.has(conn.provider_id)) {
+      connectionByProvider.set(conn.provider_id, conn);
+    }
+  }
+
+  const connected =
+    (stateQuery.data?.steps.git.connected_count ?? 0) > 0 ||
+    connections.length > 0;
+  const selected: Provider | undefined = selectedId
     ? providers.find((p) => p.id === selectedId && p.available)
+    : undefined;
+  const selectedConn = selected
+    ? connectionByProvider.get(selected.id)
     : undefined;
 
   if (selected) {
@@ -43,6 +61,8 @@ export function GitOnboardingPage() {
           <GitConnectForm
             key={selected.id}
             provider={selected}
+            connectionId={selectedConn?.id}
+            initialHost={selectedConn?.git?.host}
             onSuccess={() => {
               toast.success(`${selected.name} connected.`);
               setSelectedId(null);
@@ -68,7 +88,7 @@ export function GitOnboardingPage() {
           Set up a Git connection
         </h1>
 
-        {stateQuery.isPending ? (
+        {stateQuery.isPending || gitQuery.isPending ? (
           <div className="grid gap-3">
             <div className="h-12 animate-pulse rounded-[0.65rem] bg-card" />
             <div className="h-12 animate-pulse rounded-[0.65rem] bg-card" />
@@ -80,10 +100,14 @@ export function GitOnboardingPage() {
         ) : (
           <ul className="grid gap-3" aria-label="Git providers">
             {providers.map((provider) => {
+              const conn = connectionByProvider.get(provider.id);
+              const warning = Boolean(conn?.warning);
+              const managed = Boolean(conn?.managed);
+              const login = conn?.git?.login;
+              const statusLabel = conn?.status_label || conn?.status;
               const interactive =
                 provider.available &&
-                (!provider.connected ||
-                  (Boolean(provider.warning) && !provider.managed));
+                (!provider.connected || (warning && !managed));
               const content = (
                 <>
                   <span className="grid size-7 shrink-0 place-items-center">
@@ -91,9 +115,9 @@ export function GitOnboardingPage() {
                   </span>
                   <span className="min-w-0 flex-1 truncate text-left text-sm font-medium">
                     {provider.name}
-                    {provider.login ? (
+                    {login ? (
                       <span className="ml-1.5 font-normal text-muted-foreground">
-                        @{provider.login}
+                        @{login}
                       </span>
                     ) : null}
                   </span>
@@ -101,13 +125,13 @@ export function GitOnboardingPage() {
                     <span className="text-xs font-normal text-muted-foreground">
                       Coming soon
                     </span>
-                  ) : provider.warning ? (
+                  ) : warning ? (
                     <Badge variant="destructive">
-                      {provider.status || "Attention"}
+                      {statusLabel || "Attention"}
                     </Badge>
                   ) : provider.connected ? (
                     <Badge variant="secondary">
-                      {provider.status || "Connected"}
+                      {statusLabel || "Connected"}
                     </Badge>
                   ) : null}
                   {interactive ? (
