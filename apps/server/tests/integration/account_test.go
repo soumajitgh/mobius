@@ -1,6 +1,7 @@
 package integration_test
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -289,5 +290,48 @@ func TestAccountEndpointsRequireAuth(t *testing.T) {
 		client.Patch(t, "/api/v1/account", map[string]any{"name": "Mallory"}).ExpectProblem(t, http.StatusUnauthorized, "invalid_credentials")
 		client.Get(t, "/api/v1/account/onboarding").ExpectProblem(t, http.StatusUnauthorized, "invalid_credentials")
 		client.Post(t, "/api/v1/account/onboarding/complete", nil).ExpectProblem(t, http.StatusUnauthorized, "invalid_credentials")
+	}
+}
+
+func TestAccountConcurrentGitAuthorUpdates(t *testing.T) {
+	t.Parallel()
+
+	app := harness.New(t)
+	owner, _, authed := app.BootstrapAndLogin(t)
+
+	// Both overrides share a row, so neither request may write back the other's old value.
+	for round := range 9 {
+		name, email := fmt.Sprintf("Ada %d", round), fmt.Sprintf("ada-%d@example.com", round)
+		for _, resp := range harness.Concurrently(t,
+			func() *harness.Response {
+				return authed.Patch(t, "/api/v1/account", identityhttp.UpdateAccountInput{GitAuthorName: &name})
+			},
+			func() *harness.Response {
+				return authed.Patch(t, "/api/v1/account", identityhttp.UpdateAccountInput{GitAuthorEmail: &email})
+			},
+		) {
+			resp.ExpectStatus(t, http.StatusOK)
+		}
+		if got := readStoredAccount(t, app, owner.Id); got.GitAuthorName != name || got.GitAuthorEmail != email {
+			t.Fatalf("round %d lost an update: %+v, want %s <%s>", round, got, name, email)
+		}
+	}
+}
+
+func TestOnboardingReportsUnavailableServices(t *testing.T) {
+	t.Parallel()
+
+	for name, breakService := range map[string]func(*testing.T, *harness.App){
+		"Git connections": func(t *testing.T, app *harness.App) { app.BreakTable(t, "git_connections") },
+		"LLM connections": func(t *testing.T, app *harness.App) { app.CorruptLLMStore(t) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			app := harness.New(t)
+			_, _, authed := app.BootstrapAndLogin(t)
+			authed.Get(t, "/api/v1/account/onboarding").ExpectStatus(t, http.StatusOK)
+			breakService(t, app)
+			authed.Get(t, "/api/v1/account/onboarding").ExpectProblem(t, http.StatusServiceUnavailable, "unavailable")
+		})
 	}
 }

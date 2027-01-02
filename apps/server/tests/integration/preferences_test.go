@@ -4,15 +4,19 @@ import (
 	"encoding/json"
 	"net/http"
 	"reflect"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/httpkit"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
 	identityhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/identity/httpapi"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
 	projecthttp "github.com/soumajitgh/mobius/apps/server/internal/modules/project/httpapi"
 	sessionhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/session/httpapi"
 	taskhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/session/task/httpapi"
+	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/apps/server/tests/integration/harness"
 )
 
@@ -266,5 +270,213 @@ func TestPreferencesRequireAuth(t *testing.T) {
 
 	expectPreferences(t, authed, authed.Get(t, preferencesPath), identityhttp.AccountPreferences{
 		DefaultHarness: httpkit.Opencode, TaskMode: httpkit.TaskModeAuto,
+	})
+}
+
+func TestPreferencesFollowGitDisconnects(t *testing.T) {
+	t.Parallel()
+
+	app := harness.New(t, harness.WithGitProviders(harness.NewFakeGitProvider()))
+	owner, _, authed := app.BootstrapAndLogin(t)
+	personal := app.SeedGitConnection(t, owner.Id, "ada")
+	work := app.SeedGitConnection(t, owner.Id, "ada-work")
+	spare := app.SeedGitConnection(t, owner.Id, "ada-spare")
+	disconnect := func(id string) *harness.Response {
+		t.Helper()
+		return authed.Delete(t, "/api/v1/providers/github/connections/"+id)
+	}
+	want := identityhttp.AccountPreferences{DefaultHarness: httpkit.Opencode, TaskMode: httpkit.TaskModeAuto}
+	setDefault := func(id string) {
+		t.Helper()
+		want.DefaultGitConnectionID = &id
+		expectPreferences(t, authed, authed.Patch(t, preferencesPath, identityhttp.UpdateAccountPreferencesInput{
+			DefaultGitConnectionID: &id,
+		}), want)
+	}
+
+	// A project keeps its connection, so a refused disconnect keeps the default too.
+	setDefault(work.ID)
+	authed.Post(t, "/api/v1/projects", map[string]any{"repository_url": "https://github.com/octocat/hello-world"}).
+		ExpectStatus(t, http.StatusCreated)
+	disconnect(work.ID).ExpectProblem(t, http.StatusConflict, "provider_connection_in_use")
+	expectPreferences(t, authed, authed.Get(t, preferencesPath), want)
+
+	// Disconnecting the default leaves none while several connections remain.
+	setDefault(spare.ID)
+	disconnect(spare.ID).ExpectStatus(t, http.StatusNoContent)
+	want.DefaultGitConnectionID = nil
+	expectPreferences(t, authed, authed.Get(t, preferencesPath), want)
+
+	// The last usable connection becomes the default again.
+	disconnect(personal.ID).ExpectStatus(t, http.StatusNoContent)
+	want.DefaultGitConnectionID = &work.ID
+	expectPreferences(t, authed, authed.Get(t, preferencesPath), want)
+}
+
+func TestPreferencesForgetRemovedEnvironmentToken(t *testing.T) {
+	t.Parallel()
+
+	git := harness.NewFakeGitProvider()
+	app := harness.New(t, harness.WithGitProviders(git))
+	owner, _, authed := app.BootstrapAndLogin(t)
+	app.SeedGitConnection(t, owner.Id, "ada")
+	app.SeedGitConnection(t, owner.Id, "ada-work")
+	syncToken := func(token string) {
+		t.Helper()
+		if _, err := app.Git.SyncEnvironment(t.Context(), owner.Id, gitprovider.EnvironmentTokens{gitprovider.GitHub: token}); err != nil {
+			t.Fatalf("sync environment token: %v", err)
+		}
+	}
+	syncToken(git.Token("server"))
+	connections, err := app.Git.Connections(t.Context(), owner.Id)
+	if err != nil {
+		t.Fatalf("list Git connections: %v", err)
+	}
+	managed := connections[slices.IndexFunc(connections, func(c gitprovider.Connection) bool { return c.Managed })].ID
+
+	want := identityhttp.AccountPreferences{
+		DefaultHarness: httpkit.Opencode, TaskMode: httpkit.TaskModeAuto, DefaultGitConnectionID: &managed,
+	}
+	choose := identityhttp.UpdateAccountPreferencesInput{DefaultGitConnectionID: &managed}
+	expectPreferences(t, authed, authed.Patch(t, preferencesPath, choose), want)
+	authed.Post(t, "/api/v1/projects", map[string]any{"repository_url": "https://github.com/octocat/hello-world"}).
+		ExpectStatus(t, http.StatusCreated)
+
+	// The project keeps the connection as an invalid placeholder, which cannot be the default.
+	syncToken("")
+	want.DefaultGitConnectionID = nil
+	expectPreferences(t, authed, authed.Get(t, preferencesPath), want)
+	authed.Patch(t, preferencesPath, choose).ExpectProblem(t, http.StatusNotFound, "not_found")
+
+	// Restoring the token revives the connection but not the forgotten choice.
+	syncToken(git.Token("server"))
+	expectPreferences(t, authed, authed.Get(t, preferencesPath), want)
+	want.DefaultGitConnectionID = &managed
+	expectPreferences(t, authed, authed.Patch(t, preferencesPath, choose), want)
+}
+
+func TestPreferencesRefuseExpiredGitConnection(t *testing.T) {
+	t.Parallel()
+
+	app := harness.New(t, harness.WithGitProviders(harness.NewFakeGitProvider()))
+	owner, _, authed := app.BootstrapAndLogin(t)
+	app.SeedGitConnection(t, owner.Id, "ada")
+	app.SeedGitConnection(t, owner.Id, "ada-work")
+	expiring := app.SeedGitConnection(t, owner.Id, "ada-expiring")
+	want := identityhttp.AccountPreferences{
+		DefaultHarness: httpkit.Opencode, TaskMode: httpkit.TaskModeAuto, DefaultGitConnectionID: &expiring.ID,
+	}
+	expectPreferences(t, authed, authed.Patch(t, preferencesPath, identityhttp.UpdateAccountPreferencesInput{
+		DefaultGitConnectionID: &expiring.ID,
+	}), want)
+
+	// Git connections expire by wall clock, which FakeClock does not drive.
+	expiredAt := database.FormatTimestamp(time.Now().Add(-time.Hour))
+	if err := app.DB.WithContext(t.Context()).
+		Exec("UPDATE git_connections SET expires_at = ? WHERE id = ?", expiredAt, expiring.ID).Error; err != nil {
+		t.Fatalf("expire Git connection: %v", err)
+	}
+	want.DefaultGitConnectionID = nil
+	expectPreferences(t, authed, authed.Get(t, preferencesPath), want)
+
+	// It is refused alone and, without saving the rest, in a combined update.
+	for _, in := range []identityhttp.UpdateAccountPreferencesInput{
+		{DefaultGitConnectionID: &expiring.ID},
+		{DefaultGitConnectionID: &expiring.ID, DefaultHarness: new(httpkit.Claude), TaskMode: new(httpkit.TaskModeOne)},
+	} {
+		authed.Patch(t, preferencesPath, in).ExpectProblem(t, http.StatusNotFound, "not_found")
+		expectPreferences(t, authed, authed.Get(t, preferencesPath), want)
+	}
+}
+
+func TestPreferencesFollowProfileDeletion(t *testing.T) {
+	t.Parallel()
+
+	app := harness.New(t)
+	owner, _, authed := app.BootstrapAndLogin(t)
+	first := app.SeedLLMProfile(t, owner.Id)
+	second := seedSecondProfile(t, app, owner.Id, first)
+	want := identityhttp.AccountPreferences{
+		DefaultHarness: httpkit.Opencode, TaskMode: httpkit.TaskModeAuto, DefaultProfileId: &second.ID,
+	}
+	expectPreferences(t, authed, authed.Patch(t, preferencesPath, identityhttp.UpdateAccountPreferencesInput{
+		DefaultProfileId: &second.ID,
+	}), want)
+
+	// A remaining profile takes over, and deleting the last one leaves no default.
+	authed.Delete(t, "/api/v1/profiles/"+second.ID).ExpectStatus(t, http.StatusNoContent)
+	want.DefaultProfileId = &first.ID
+	expectPreferences(t, authed, authed.Get(t, preferencesPath), want)
+	authed.Delete(t, "/api/v1/profiles/"+first.ID).ExpectStatus(t, http.StatusNoContent)
+	want.DefaultProfileId = nil
+	expectPreferences(t, authed, authed.Get(t, preferencesPath), want)
+}
+
+func TestPreferencesReadFailure(t *testing.T) {
+	t.Parallel()
+
+	app := harness.New(t)
+	_, _, authed := app.BootstrapAndLogin(t)
+	app.BreakTable(t, "git_connections")
+	authed.Get(t, preferencesPath).ExpectProblem(t, http.StatusInternalServerError, "internal_error")
+}
+
+func TestPreferencesConcurrentUpdates(t *testing.T) {
+	t.Parallel()
+
+	patch := func(t *testing.T, client *harness.Client, in identityhttp.UpdateAccountPreferencesInput) func() *harness.Response {
+		return func() *harness.Response { return client.Patch(t, preferencesPath, in) }
+	}
+	read := func(t *testing.T, client *harness.Client) identityhttp.AccountPreferences {
+		t.Helper()
+		var got identityhttp.AccountPreferences
+		client.Get(t, preferencesPath).ExpectStatus(t, http.StatusOK).DecodeData(t, &got)
+		return got
+	}
+	a := identityhttp.UpdateAccountPreferencesInput{DefaultHarness: new(httpkit.Claude), TaskMode: new(httpkit.TaskModeOne)}
+	b := identityhttp.UpdateAccountPreferencesInput{DefaultHarness: new(httpkit.Codex), TaskMode: new(httpkit.TaskModeTwo)}
+
+	t.Run("different settings are all kept", func(t *testing.T) {
+		t.Parallel()
+		app := harness.New(t, harness.WithGitProviders(harness.NewFakeGitProvider()))
+		owner, _, authed := app.BootstrapAndLogin(t)
+		connections := []string{app.SeedGitConnection(t, owner.Id, "ada").ID, app.SeedGitConnection(t, owner.Id, "ada-work").ID}
+		for round := range 6 {
+			in := []identityhttp.UpdateAccountPreferencesInput{a, b}[round%2]
+			conn := connections[round%2]
+			for _, resp := range harness.Concurrently(t,
+				patch(t, authed, identityhttp.UpdateAccountPreferencesInput{DefaultHarness: in.DefaultHarness}),
+				patch(t, authed, identityhttp.UpdateAccountPreferencesInput{TaskMode: in.TaskMode}),
+				patch(t, authed, identityhttp.UpdateAccountPreferencesInput{DefaultGitConnectionID: &conn}),
+			) {
+				resp.ExpectStatus(t, http.StatusOK)
+			}
+			want := identityhttp.AccountPreferences{
+				DefaultHarness: *in.DefaultHarness, TaskMode: *in.TaskMode, DefaultGitConnectionID: &conn,
+			}
+			if got := read(t, authed); !reflect.DeepEqual(got, want) {
+				t.Fatalf("round %d lost an update: %+v, want %+v", round, got, want)
+			}
+		}
+	})
+
+	t.Run("combined updates never mix", func(t *testing.T) {
+		t.Parallel()
+		app := harness.New(t)
+		_, _, authed := app.BootstrapAndLogin(t)
+		for round := range 3 {
+			for _, resp := range harness.Concurrently(t,
+				patch(t, authed, a), patch(t, authed, b), patch(t, authed, a),
+				patch(t, authed, b), patch(t, authed, a), patch(t, authed, b),
+			) {
+				resp.ExpectStatus(t, http.StatusOK)
+			}
+			got := read(t, authed)
+			isA := got.DefaultHarness == *a.DefaultHarness && got.TaskMode == *a.TaskMode
+			isB := got.DefaultHarness == *b.DefaultHarness && got.TaskMode == *b.TaskMode
+			if !isA && !isB {
+				t.Fatalf("round %d mixed two updates: harness %s with task mode %s", round, got.DefaultHarness, got.TaskMode)
+			}
+		}
 	})
 }

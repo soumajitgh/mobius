@@ -222,16 +222,16 @@ func TestRateLimiting(t *testing.T) {
 
 		// AuthLimit allows a burst of 10 POST requests shared across setup/login/pairing;
 		// BootstrapOwner consumed 1 token, so rapid login attempts trip 429 within 12 calls.
+		// Invalid input skips password hashing, which is slow enough under load for the
+		// limiter to refill between calls.
 		var throttled *harness.Response
 		for range 12 {
-			resp := client.Post(t, "/api/v1/auth/login", identityhttp.LoginInput{
-				Email: owner.Email, Password: "wrong password value",
-			})
+			resp := client.Post(t, "/api/v1/auth/login", identityhttp.LoginInput{Email: owner.Email})
 			if resp.StatusCode == http.StatusTooManyRequests {
 				throttled = resp
 				break
 			}
-			resp.ExpectStatus(t, http.StatusUnauthorized)
+			resp.ExpectStatus(t, http.StatusBadRequest)
 		}
 		if throttled == nil {
 			t.Fatal("expected AuthLimit to return 429 rate_limited within 12 rapid POST requests")
