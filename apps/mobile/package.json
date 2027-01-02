@@ -32,6 +32,7 @@
     "@gluestack-ui/core": "^5.0.18",
     "@gluestack-ui/utils": "^5.0.6",
     "@legendapp/motion": "^2.5.3",
+    "@react-native-async-storage/async-storage": "2.2.0",
     "@tanstack/react-query": "^5.108.7",
     "drizzle-orm": "^0.45.4",
     "expo": "~58.1.3",

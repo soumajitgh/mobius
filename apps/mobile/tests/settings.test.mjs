@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {
+  nextCommandUsage,
+  parseCommandUsageJSON,
+  parseSettingsJSON,
+  pruneCommandUsage,
+} from "../src/core/settings/command-usage.ts";
 import { matchSettings } from "../src/features/settings/search.ts";
 
 test("settings search matches groups, synonyms and multiword queries", () => {
@@ -68,5 +74,73 @@ test("llm matches providers, profiles and harnesses only when paired", () => {
       llm: "conn-openai OpenAI Platform Fast gpt-4o",
     }).llm,
     true,
+  );
+});
+
+test("settings and command usage JSON parsers ignore corrupt payloads", () => {
+  assert.deepEqual(parseSettingsJSON(null), {});
+  assert.deepEqual(parseSettingsJSON("not-json"), {});
+  assert.deepEqual(parseSettingsJSON("[]"), {});
+  assert.deepEqual(
+    parseSettingsJSON(JSON.stringify({ data_saver_mode: "on", bad: 123 })),
+    { data_saver_mode: "on" },
+  );
+
+  assert.deepEqual(parseCommandUsageJSON(null), []);
+  assert.deepEqual(parseCommandUsageJSON("{"), []);
+  assert.deepEqual(
+    parseCommandUsageJSON(
+      JSON.stringify([
+        {
+          harnessKind: "claude",
+          projectId: "p1",
+          commandName: "review",
+          count: 2,
+          frecency: 1.5,
+          lastUsedAt: 1000,
+        },
+        { harnessKind: "claude", count: "bad" },
+      ]),
+    ),
+    [
+      {
+        harnessKind: "claude",
+        projectId: "p1",
+        commandName: "review",
+        count: 2,
+        frecency: 1.5,
+        lastUsedAt: 1000,
+      },
+    ],
+  );
+});
+
+test("nextCommandUsage decays frecency and pruneCommandUsage bounds records", () => {
+  const day = 24 * 60 * 60 * 1000;
+  const first = nextCommandUsage(undefined, "claude", "p1", "review", 1000);
+  assert.equal(first.count, 1);
+  assert.equal(first.frecency, 1);
+
+  const second = nextCommandUsage(
+    first,
+    "claude",
+    "p1",
+    "review",
+    1000 + 7 * day,
+  );
+  assert.equal(second.count, 2);
+  assert.ok(Math.abs(second.frecency - 1.5) < 1e-9);
+
+  const pruned = pruneCommandUsage(
+    [
+      { ...first, commandName: "old", lastUsedAt: 10 },
+      { ...first, commandName: "new", lastUsedAt: 30 },
+      { ...first, commandName: "mid", lastUsedAt: 20 },
+    ],
+    2,
+  );
+  assert.deepEqual(
+    pruned.map((r) => r.commandName),
+    ["new", "mid"],
   );
 });
