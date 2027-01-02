@@ -15,7 +15,7 @@ Mobius is a pnpm + Turborepo monorepo combining a Go control-plane API server (`
 | Server wiring, startup hooks, recovery, and shutdown | `apps/server/internal/app` |
 | One server feature module: logic, storage, and HTTP adapter (`httpapi/`) | `apps/server/internal/modules/{session,project,identity,preferences,harness,monitoring,system,gitprovider,llm,provider,push}` |
 | Shared HTTP/OpenAPI kernel, Huma spec, pagination, idempotency, and middleware | `apps/server/internal/httpkit` |
-| REST API router assembly, `Services`, OpenAPI contract export, and end-to-end API tests | `apps/server/internal/restapi` |
+| REST API router assembly, `Services`, and OpenAPI contract export | `apps/server/internal/restapi` |
 | Embedded web dashboard and API docs page | `apps/server/internal/webui` |
 | Sandbox lifecycle, runner, and host communication protocol | `apps/server/internal/runtime` |
 | Server configuration from the environment | `apps/server/internal/config` |
@@ -28,7 +28,7 @@ Mobius is a pnpm + Turborepo monorepo combining a Go control-plane API server (`
 
 A single Go module (`github.com/soumajitgh/mobius/apps/server`) builds the API server (`mobius`), the in-container sandbox runner (`mobius-runner`), and the standalone migration CLI (`mobius-migrate`). Builds with the `embedweb` tag, which releases use, also embed the web dashboard, and `webui` serves it at `/web`. Other builds serve only the API and the editor tunnel, so Go development needs no web build.
 
-Package import boundaries are enforced by `TestImportBoundaries` in `apps/server/internal/app/architecture_test.go`:
+Package import boundaries:
 
 - A module's core logic (`modules/<feature>`) never imports `httpkit`, `modules/*/httpapi`, `modules/*/editorproxy`, `restapi`, `webui`, `config`, or `app`. Only `modules/llm` imports `modules/llm/eino`.
 - A module's HTTP adapter (`modules/<feature>/httpapi`, `modules/session/editorproxy`) imports `httpkit` and domain packages, never `app`, `restapi`, `webui`, or another module's HTTP adapter.
@@ -45,7 +45,7 @@ Each feature module under `apps/server/internal/modules/` owns its domain logic,
 app/           composition root: DI wiring, adapters, startup, and shutdown
 config/        settings from the environment
 httpkit/       Huma OpenAPI spec, Operation/Register, Problem, pagination, idempotency, middleware/
-restapi/       top-level router assembly, Services, OpenAPI Contract(), and API integration tests
+restapi/       top-level router assembly, Services, and OpenAPI Contract()
 webui/         web dashboard of release builds, and the API docs page
 runtime/       sandbox/, runner/, and the protocol/ between them
 platform/      SQLite, events, IDs, diffs, and encrypted storage
