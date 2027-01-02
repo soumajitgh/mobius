@@ -1,0 +1,90 @@
+# Dependabot configuration for Mobius.
+# Commit prefixes match scripts/check-commits.sh (Conventional Commits) and use
+# build/ci types so dependency updates stay out of Release Please feature bumps.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /apps/server
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      go-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  # Covers the root pnpm workspace (apps/web, apps/mobile, apps/website,
+  # apps/server, and packages/*).
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      js-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  # Pins Playwright MCP and headless Chromium for the sandbox image.
+  # infra/docker/sandbox/codex and infra/docker/sandbox/claude are intentionally
+  # excluded because .github/workflows/harness-catalog.yml updates them together
+  # with apps/server/internal/modules/harness/catalog.json and Dockerfile labels.
+  - package-ecosystem: npm
+    directory: /infra/docker/sandbox/browser
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: build
+      include: scope
+
+  - package-ecosystem: docker
+    directory: /infra/docker/server
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: build
+      include: scope
+
+  - package-ecosystem: docker
+    directory: /infra/docker/sandbox
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: build
+      include: scope
+    ignore:
+      # Managed by .github/workflows/harness-catalog.yml alongside catalog.json.
+      - dependency-name: ghcr.io/anomalyco/opencode
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch

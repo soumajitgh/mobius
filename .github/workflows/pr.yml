@@ -16,8 +16,7 @@ on:
     branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: pr-${{ github.event.pull_request.number || github.ref }}
@@ -28,6 +27,8 @@ jobs:
     name: PR checks
     runs-on: ${{ fromJSON((github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted", "linux", "mobius"]' || '"ubuntu-24.04"') }}
     timeout-minutes: 20
+    permissions:
+      contents: read
     env:
       # Bound parallelism and heap to fit the 2 vCPU / 2 GB RAM Dokploy runner.
       GOMAXPROCS: '2'
@@ -78,6 +79,20 @@ jobs:
         if: steps.areas.outputs.server == 'true' && steps.areas.outputs.web != 'true' && steps.areas.outputs.mobile != 'true' && steps.areas.outputs.docs != 'true'
         run: corepack enable && pnpm install --frozen-lockfile --ignore-scripts
 
+      - name: Ensure server build tools
+        if: steps.areas.outputs.server == 'true'
+        run: |
+          if ! command -v make >/dev/null 2>&1 || ! (command -v gcc >/dev/null 2>&1 || command -v cc >/dev/null 2>&1); then
+            if [ "$(id -u)" -eq 0 ]; then
+              apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential
+            elif command -v sudo >/dev/null 2>&1; then
+              sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential
+            else
+              echo "Missing build-essential (make and gcc) and cannot install without root/sudo" >&2
+              exit 1
+            fi
+          fi
+
       - name: Server static checks and generated files
         if: steps.areas.outputs.server == 'true'
         run: |
@@ -120,4 +135,6 @@ jobs:
 
       - name: Documentation build
         if: steps.areas.outputs.docs == 'true'
-        run: make docs-build
+        run: |
+          pnpm --filter @mobius/website typecheck
+          pnpm --filter @mobius/website build

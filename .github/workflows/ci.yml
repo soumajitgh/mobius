@@ -15,8 +15,7 @@ on:
     branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -26,6 +25,8 @@ jobs:
   changes:
     name: Changes
     runs-on: ${{ vars.RUNNER_X64 || 'sengi-basic-2-ubuntu-2404' }}
+    permissions:
+      contents: read
     outputs:
       server: ${{ steps.areas.outputs.server }}
       web: ${{ steps.areas.outputs.web }}
@@ -50,6 +51,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.server == 'true'
     runs-on: ${{ vars.RUNNER_X64 || 'sengi-basic-2-ubuntu-2404' }}
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,6 +75,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ${{ vars.RUNNER_X64 || 'sengi-basic-2-ubuntu-2404' }}
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,6 +99,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.mobile == 'true'
     runs-on: ${{ vars.RUNNER_X64 || 'sengi-basic-2-ubuntu-2404' }}
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -115,6 +122,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs == 'true'
     runs-on: ${{ vars.RUNNER_X64 || 'sengi-basic-2-ubuntu-2404' }}
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

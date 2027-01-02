@@ -6,8 +6,7 @@ name: Self-hosted Runner Test
 on:
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   test:
@@ -18,6 +17,7 @@ jobs:
       - name: System information
         run: |
           hostname
+          id
           uname -a
           nproc
           free -h
