@@ -13,7 +13,19 @@ func SessionRoutes(reads, writes, slowReads, slowWrites Group, deps SessionDepen
 		return
 	}
 	h := newSessionHandlers(deps)
-
+	register(reads, operation{
+		ID: "getSessionTurn", Method: http.MethodGet, Path: sessionsPath + "/{sessionId}/turns/{turnId}", Tag: "Sessions",
+		Summary: "Get turn status",
+		Returns: "Current or terminal turn status.",
+		Errors:  []int{404},
+	}, h.turn)
+	register(slowWrites, operation{
+		ID: "stopSessionRuntime", Method: http.MethodDelete, Path: sessionsPath + "/{sessionId}/runtime", Tag: "Sessions",
+		Summary: "Stop the runtime and keep the workspace",
+		Status:  204,
+		Returns: "Runtime stopped.",
+		Errors:  []int{404, 409, 503},
+	}, h.stopRuntime)
 	// Fast reads (10s timeout + ReadLimit)
 	register(reads, operation{
 		ID: "listSessions", Method: http.MethodGet, Path: sessionsPath, Tag: "Sessions",
@@ -31,7 +43,8 @@ func SessionRoutes(reads, writes, slowReads, slowWrites Group, deps SessionDepen
 		Errors:      []int{http.StatusNotFound},
 	}, h.get)
 	register(reads, operation{
-		ID: "listSessionEvents", Method: http.MethodGet, Path: sessionsPath + "/{sessionId}/events", Tag: "Sessions",
+		Cursors: []string{"after"},
+		ID:      "listSessionEvents", Method: http.MethodGet, Path: sessionsPath + "/{sessionId}/events", Tag: "Sessions",
 		Summary: "List session transcript events",
 		Description: "Returns persisted transcript events in ascending sequence order after an exclusive cursor. " +
 			"Follow live events, streaming text deltas, and status updates on the WebSocket at " +
@@ -58,7 +71,7 @@ func SessionRoutes(reads, writes, slowReads, slowWrites Group, deps SessionDepen
 		ID: "getSessionMetrics", Method: http.MethodGet, Path: sessionsPath + "/{sessionId}/metrics", Tag: "Sessions",
 		Summary: "Get session sandbox metrics",
 		Description: "Returns recent CPU and memory usage for the session's sandbox container as aligned time-series " +
-			"columns. Pass after (Unix ms) to fetch points incrementally.",
+			"columns. Pass from and to as RFC 3339 time boundaries.",
 		Returns: "Session sandbox metrics.",
 		Errors:  []int{http.StatusBadRequest, http.StatusNotFound},
 	}, h.metrics)
@@ -74,7 +87,7 @@ func SessionRoutes(reads, writes, slowReads, slowWrites Group, deps SessionDepen
 		Status:  http.StatusCreated,
 		Returns: "The newly created session.",
 		Errors:  []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict},
-	}, h.create)
+	}, retriable(h.create))
 	register(writes, operation{
 		ID: "updateSession", Method: http.MethodPatch, Path: sessionsPath + "/{sessionId}", Tag: "Sessions",
 		Summary: "Update session",
@@ -93,7 +106,7 @@ func SessionRoutes(reads, writes, slowReads, slowWrites Group, deps SessionDepen
 		Errors:      []int{http.StatusNotFound},
 	}, h.delete)
 	register(writes, operation{
-		ID: "startSession", Method: http.MethodPost, Path: sessionsPath + "/{sessionId}/start", Tag: "Sessions",
+		ID: "startSession", Method: http.MethodPut, Path: sessionsPath + "/{sessionId}/runtime", Tag: "Sessions",
 		Summary: "Start or restart session",
 		Description: "Starts the session's sandbox and harness. Fails with 409 session_busy when a start or turn is " +
 			"already in progress.",
@@ -102,7 +115,7 @@ func SessionRoutes(reads, writes, slowReads, slowWrites Group, deps SessionDepen
 		Errors:  []int{http.StatusNotFound, http.StatusConflict},
 	}, h.start)
 	register(writes, operation{
-		ID: "sendSessionMessage", Method: http.MethodPost, Path: sessionsPath + "/{sessionId}/messages", Tag: "Sessions",
+		ID: "createSessionTurn", Method: http.MethodPost, Path: sessionsPath + "/{sessionId}/turns", Tag: "Sessions",
 		Summary: "Send message to session",
 		Description: "Records the user's message (with optional workspace file/folder references and uploaded image " +
 			"attachments) and starts an agent turn. Fails with 409 profile_required after the selected model " +
@@ -113,45 +126,45 @@ func SessionRoutes(reads, writes, slowReads, slowWrites Group, deps SessionDepen
 		Returns:   "Message accepted and turn started.",
 		Errors:    []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity, http.StatusServiceUnavailable},
 		BodyLimit: 64 << 10,
-	}, h.sendMessage)
+	}, retriable(h.sendMessage))
 	register(writes, operation{
-		ID: "cancelSessionTurn", Method: http.MethodPost, Path: sessionsPath + "/{sessionId}/cancel", Tag: "Sessions",
+		ID: "cancelSessionTurn", Method: http.MethodPost, Path: sessionsPath + "/{sessionId}/turns/{turnId}/cancel", Tag: "Sessions",
 		Summary:     "Cancel running turn",
-		Description: "Requests cancellation of the currently running turn, if any.",
+		Description: "Requests cancellation only for the named turn. Completed turns are unchanged.",
 		Status:      http.StatusNoContent,
 		Returns:     "Cancellation requested.",
 		Errors:      []int{http.StatusNotFound},
 	}, h.cancelTurn)
 	register(writes, operation{
-		ID: "replySessionPermission", Method: http.MethodPost, Path: sessionsPath + "/{sessionId}/permissions/{itemId}", Tag: "Sessions",
+		ID: "replySessionPermission", Method: http.MethodPatch, Path: sessionsPath + "/{sessionId}/permissions/{permissionId}", Tag: "Sessions",
 		Summary: "Answer permission request",
 		Description: "Answers a pending tool permission request in the running turn. Fails with 409 " +
 			"permission_already_resolved when the request is no longer waiting.",
-		Status:  http.StatusAccepted,
+		Status:  http.StatusNoContent,
 		Returns: "Permission answer delivered.",
 		Errors:  []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict},
 	}, h.replyPermission)
 	register(writes, operation{
-		ID: "submitSessionPullRequest", Method: http.MethodPost, Path: sessionsPath + "/{sessionId}/pull-request", Tag: "Sessions",
+		ID: "submitSessionPullRequest", Method: http.MethodPost, Path: sessionsPath + "/{sessionId}/git/pull-request", Tag: "Sessions",
 		Summary:     "Create or update pull request",
 		Description: "Dispatches an agent turn to commit, push, and create or update the session's pull request.",
 		Status:      http.StatusAccepted,
 		Returns:     "Pull request workflow started.",
 		Errors:      []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusServiceUnavailable},
 		BodyLimit:   32 << 10,
-	}, h.submitPR)
+	}, retriable(h.submitPR))
 	register(writes, operation{
-		ID: "pushSessionBranch", Method: http.MethodPost, Path: sessionsPath + "/{sessionId}/push", Tag: "Sessions",
+		ID: "pushSessionBranch", Method: http.MethodPost, Path: sessionsPath + "/{sessionId}/git/push", Tag: "Sessions",
 		Summary:     "Commit and push session branch",
 		Description: "Dispatches an agent turn to commit uncommitted changes and push the session's branch.",
 		Status:      http.StatusAccepted,
 		Returns:     "Push workflow started.",
 		Errors:      []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusServiceUnavailable},
-	}, h.pushBranch)
+	}, retriable(h.pushBranch))
 
 	// Slow reads (30s timeout + ReadLimit)
 	register(slowReads, operation{
-		ID: "getSessionChanges", Method: http.MethodGet, Path: sessionsPath + "/{sessionId}/changes", Tag: "Sessions",
+		ID: "getSessionChanges", Method: http.MethodGet, Path: sessionsPath + "/{sessionId}/workspace/changes", Tag: "Sessions",
 		Summary: "Get session workspace changes",
 		Description: "Reads the Git diff of the session's workspace (committed and uncommitted) against its base " +
 			"branch. Pass include_hunks=false for a lightweight file summary, or path to inspect a single " +
@@ -160,7 +173,7 @@ func SessionRoutes(reads, writes, slowReads, slowWrites Group, deps SessionDepen
 		Errors:  []int{http.StatusBadRequest, http.StatusNotFound, http.StatusServiceUnavailable},
 	}, h.changes)
 	register(slowReads, operation{
-		ID: "listSessionFiles", Method: http.MethodGet, Path: sessionsPath + "/{sessionId}/files", Tag: "Sessions",
+		ID: "listSessionFiles", Method: http.MethodGet, Path: sessionsPath + "/{sessionId}/workspace/files", Tag: "Sessions",
 		Summary: "List session workspace files",
 		Description: "Lists tracked and non-ignored untracked files inside the session's sandbox workspace with Git " +
 			"status and recent-edit metadata for file pickers and context suggestions.",
@@ -168,7 +181,7 @@ func SessionRoutes(reads, writes, slowReads, slowWrites Group, deps SessionDepen
 		Errors:  []int{http.StatusNotFound, http.StatusServiceUnavailable},
 	}, h.listFiles)
 	register(slowReads, operation{
-		ID: "getSessionPullRequest", Method: http.MethodGet, Path: sessionsPath + "/{sessionId}/pull-request", Tag: "Sessions",
+		ID: "getSessionPullRequest", Method: http.MethodGet, Path: sessionsPath + "/{sessionId}/git/pull-request", Tag: "Sessions",
 		Summary: "Get session pull request state and commit history",
 		Description: "Returns the session's branch, associated pull request (if any), Git provider connection status, " +
 			"uncommitted state, and branch commit log.",
@@ -189,7 +202,7 @@ func SessionRoutes(reads, writes, slowReads, slowWrites Group, deps SessionDepen
 		Before:  limitAttachment,
 	}, h.uploadAttachment)
 	register(slowWrites, operation{
-		ID: "draftSessionPullRequest", Method: http.MethodPost, Path: sessionsPath + "/{sessionId}/pull-request/draft", Tag: "Sessions",
+		ID: "draftSessionPullRequest", Method: http.MethodPost, Path: sessionsPath + "/{sessionId}/git/pull-request/draft", Tag: "Sessions",
 		Summary: "Generate pull request draft",
 		Description: "Inspects the session's diff and commit history to generate a suggested pull request title, body, " +
 			"and commit message.",
@@ -197,7 +210,7 @@ func SessionRoutes(reads, writes, slowReads, slowWrites Group, deps SessionDepen
 		Errors:  []int{http.StatusNotFound, http.StatusServiceUnavailable},
 	}, h.draftPR)
 	register(slowWrites, operation{
-		ID: "syncSessionPullRequest", Method: http.MethodPost, Path: sessionsPath + "/{sessionId}/pull-request/sync", Tag: "Sessions",
+		ID: "syncSessionPullRequest", Method: http.MethodPost, Path: sessionsPath + "/{sessionId}/git/pull-request/sync", Tag: "Sessions",
 		Summary:     "Sync pull request state",
 		Description: "Queries the Git provider for the latest pull request state on the session's branch.",
 		Returns:     "Synced pull request metadata (or null if none exists).",
@@ -209,7 +222,7 @@ func SessionRoutes(reads, writes, slowReads, slowWrites Group, deps SessionDepen
 		Description: "Starts OpenVSCode Server inside the session's running sandbox and returns the URL to open its " +
 			"workspace.",
 		Returns: "Web editor launch URL.",
-		Errors:  []int{http.StatusNotFound, http.StatusConflict, http.StatusServiceUnavailable},
+		Errors:  []int{http.StatusNotFound, http.StatusServiceUnavailable},
 	}, h.openEditor)
 
 	// Tasks (10s timeout + ReadLimit/WriteLimit)

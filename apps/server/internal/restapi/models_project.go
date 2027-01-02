@@ -30,7 +30,7 @@ type Project struct {
 	LastActivityAt    *time.Time `json:"last_activity_at" doc:"When any of the project's sessions last changed; null when it has none."`
 	Name              string     `json:"name"`
 	RepositoryUrl     string     `json:"repository_url" doc:"HTTPS Git remote that sessions clone; empty for a project without a repository."`
-	SandboxImage      string     `json:"sandbox_image" doc:"Name of the sandbox image the project's sessions run, from GET /api/v1/sandbox-images; empty for the Mobius base image."`
+	SandboxImage      string     `json:"sandbox_image" doc:"Name of the sandbox image the project's sessions run, from GET /api/v1/sandboxes/images; empty for the Mobius base image."`
 	SessionCount      int        `json:"session_count" minimum:"0" doc:"Number of sessions in the project."`
 	SetupInstructions string     `json:"setup_instructions" doc:"Instructions the agent follows to set up the workspace."`
 	Starred           bool       `json:"starred" doc:"True when the project is pinned to the top of project lists."`
@@ -39,7 +39,7 @@ type Project struct {
 
 type ProjectList struct {
 	NextCursor *string   `json:"next_cursor" doc:"Cursor for the next page; null on the last page."`
-	Projects   []Project `json:"projects"`
+	Projects   []Project `json:"items"`
 }
 
 type CreateProjectInput struct {
@@ -48,7 +48,7 @@ type CreateProjectInput struct {
 	Description       *string               `json:"description,omitempty" maxLength:"2000" example:"Example project"`
 	Name              *string               `json:"name,omitempty" maxLength:"200" example:"Hello World" doc:"Defaults to the repository name from repository_url. Required without one."`
 	RepositoryUrl     *string               `json:"repository_url,omitempty" maxLength:"2048" example:"https://github.com/octocat/Hello-World" doc:"Credential-free HTTPS Git remote, such as a clone_url from the repository search."`
-	SandboxImage      *string               `json:"sandbox_image,omitempty" maxLength:"63" doc:"Name of a sandbox image from GET /api/v1/sandbox-images. Omit it, or send an empty string, for the Mobius base image."`
+	SandboxImage      *string               `json:"sandbox_image,omitempty" maxLength:"63" doc:"Name of a sandbox image from GET /api/v1/sandboxes/images. Omit it, or send an empty string, for the Mobius base image."`
 	SetupInstructions *string               `json:"setup_instructions,omitempty" maxLength:"8000" example:"Run npm install before the tests."`
 }
 
@@ -58,7 +58,7 @@ type UpdateProjectInput struct {
 	Description       *string               `json:"description,omitempty" maxLength:"2000" example:"Example project"`
 	Name              *string               `json:"name,omitempty" minLength:"1" maxLength:"200" example:"Hello World"`
 	RepositoryUrl     *string               `json:"repository_url,omitempty" maxLength:"2048" example:"https://github.com/octocat/Hello-World"`
-	SandboxImage      *string               `json:"sandbox_image,omitempty" maxLength:"63" doc:"Name of a sandbox image from GET /api/v1/sandbox-images, or an empty string for the Mobius base image."`
+	SandboxImage      *string               `json:"sandbox_image,omitempty" maxLength:"63" doc:"Name of a sandbox image from GET /api/v1/sandboxes/images, or an empty string for the Mobius base image."`
 	SetupInstructions *string               `json:"setup_instructions,omitempty" maxLength:"8000" example:"Run npm install before the tests."`
 	Starred           *bool                 `json:"starred,omitempty" example:"true" doc:"Stars or unstars the project."`
 }
@@ -70,5 +70,5 @@ type SandboxImage struct {
 }
 
 type SandboxImageList struct {
-	Images []SandboxImage `json:"images" doc:"Configured sandbox images, ordered by name."`
+	Images []SandboxImage `json:"items" doc:"Configured sandbox images, ordered by name."`
 }

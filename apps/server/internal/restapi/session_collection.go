@@ -2,8 +2,9 @@ package restapi
 
 import (
 	"context"
-	"net/http"
 	"strings"
+
+	"github.com/google/uuid"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/gitprovider"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
@@ -23,7 +24,7 @@ var sessionOrders = map[string]pageOrder{
 }
 
 type listSessionsRequest struct {
-	Cursor    string `query:"cursor" maxLength:"256" pattern:"^[A-Za-z0-9_-]+$" doc:"Opaque cursor from a previous page's next_cursor. Omit it for the first page. A cursor that cannot be read fails with 400 invalid_cursor."`
+	Cursor    string `query:"cursor" maxLength:"1536" pattern:"^[A-Za-z0-9_-]+$" doc:"Opaque cursor from a previous page's next_cursor. Omit it for the first page. A cursor that cannot be read fails with 400 invalid_cursor."`
 	ProjectID string `query:"project_id" pattern:"^[0-9a-z]{12}$" doc:"Optional 12-character project ID to scope the list."`
 	Query     string `query:"query" maxLength:"200" doc:"Case-insensitive text the session title or project name must contain."`
 	Sort      string `query:"sort" enum:"recent,recent_asc,newest,oldest,title,project" default:"recent" doc:"recent and recent_asc order by when sessions last changed; newest and oldest order by when sessions were created; title and project order alphabetically by session title or project name."`
@@ -44,7 +45,7 @@ func (h sessionHandlers) list(ctx context.Context, in *listSessionsRequest) (*re
 	names := map[string]string{}
 	if h.Projects != nil {
 		if projectID == "" {
-			projects, err := h.Projects.List(ctx)
+			projects, err := projectCandidates(ctx, h.Projects, "")
 			if err != nil {
 				return nil, h.fail("list session projects", err)
 			}
@@ -59,11 +60,20 @@ func (h sessionHandlers) list(ctx context.Context, in *listSessionsRequest) (*re
 			names[p.ID] = p.Name
 		}
 	}
-	list, err := h.Sessions.List(ctx, projectID)
+	owner := middleware.PrincipalFrom(ctx).User.ID
+	source, indexed := h.Sessions.(interface {
+		Index(context.Context, uuid.UUID, string) ([]session.Session, error)
+		PageDetails(context.Context, uuid.UUID, []string) (map[string]session.Session, error)
+	})
+	var list []session.Session
+	if indexed {
+		list, err = source.Index(ctx, owner, projectID)
+	} else {
+		list, err = h.Sessions.List(ctx, projectID)
+	}
 	if err != nil {
 		return nil, h.fail("list sessions", err)
 	}
-	owner := middleware.PrincipalFrom(ctx).User.ID
 	var counts SessionLifecycleCounts
 	filtered := make([]session.Session, 0, len(list))
 	for _, s := range list {
@@ -106,6 +116,22 @@ func (h sessionHandlers) list(ctx context.Context, in *listSessionsRequest) (*re
 			return pageKey{at: s.CreatedAt, id: s.ID}
 		}
 	}, page)
+	if indexed && len(items) > 0 {
+		ids := make([]string, 0, len(items))
+		for _, s := range items {
+			ids = append(ids, s.ID)
+		}
+		details, err := source.PageDetails(ctx, owner, ids)
+		if err != nil {
+			return nil, h.fail("get session page", err)
+		}
+		items = items[:0]
+		for _, id := range ids {
+			if s, ok := details[id]; ok {
+				items = append(items, s)
+			}
+		}
+	}
 	out := SessionList{
 		Sessions:   make([]Session, 0, len(items)),
 		NextCursor: next,
@@ -118,7 +144,12 @@ func (h sessionHandlers) list(ctx context.Context, in *listSessionsRequest) (*re
 	return respond(out), nil
 }
 
-func (h sessionHandlers) create(ctx context.Context, in *bodyInput[CreateSessionInput]) (*created[Session], error) {
+type createSessionRequest struct {
+	RetryHeader
+	Body CreateSessionInput
+}
+
+func (h sessionHandlers) create(ctx context.Context, in *createSessionRequest) (*created[Session], error) {
 	input := in.Body
 	fields := fieldErrors{}
 	projectID := strings.TrimSpace(input.ProjectId)
@@ -159,7 +190,7 @@ func (h sessionHandlers) create(ctx context.Context, in *bodyInput[CreateSession
 		}
 	}
 	if h.LLM == nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	profileID, usable, err := session.ResolveProfile(ctx, h.LLM, owner, requestedProfile, harness)
 	if err != nil {
@@ -169,7 +200,7 @@ func (h sessionHandlers) create(ctx context.Context, in *bodyInput[CreateSession
 		if requestedProfile != "" {
 			return nil, invalid(fieldErrors{"profile_id": "invalid"})
 		}
-		return nil, problem(http.StatusConflict, "profile_required")
+		return nil, failureProfileRequired.problem()
 	}
 	item, err := h.Sessions.Create(ctx, session.CreateRequest{
 		ProjectID: projectID,

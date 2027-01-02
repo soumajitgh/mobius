@@ -141,10 +141,10 @@ func (m *Service) EnqueueTask(ctx context.Context, owner uuid.UUID, id, prompt, 
 	if err != nil {
 		return Task{}, err
 	}
-	return m.getTask(ctx, owner, taskID)
+	return m.GetTask(ctx, owner, taskID)
 }
 
-func (m *Service) getTask(ctx context.Context, owner uuid.UUID, id string) (Task, error) {
+func (m *Service) GetTask(ctx context.Context, owner uuid.UUID, id string) (Task, error) {
 	var r taskBoardRow
 	err := m.db.WithContext(ctx).
 		Table("agent_tasks t").
@@ -159,6 +159,11 @@ func (m *Service) getTask(ctx context.Context, owner uuid.UUID, id string) (Task
 	if err != nil {
 		return Task{}, err
 	}
+	return m.view(r)
+}
+
+func (m *Service) view(r taskBoardRow) (Task, error) {
+	var err error
 	t := Task{
 		ID:           r.ID,
 		SessionID:    r.SessionID,
@@ -174,6 +179,13 @@ func (m *Service) getTask(ctx context.Context, owner uuid.UUID, id string) (Task
 	}
 	if t.UpdatedAt, err = time.Parse(time.RFC3339Nano, r.UpdatedAt); err != nil {
 		return Task{}, err
+	}
+	if t.Status == "running" {
+		m.mu.Lock()
+		if m.runtime.Pending(t.SessionID, t.ID) {
+			t.Status = "approval"
+		}
+		m.mu.Unlock()
 	}
 	return t, nil
 }
@@ -196,11 +208,14 @@ func (m *Service) TaskMode(ctx context.Context, owner uuid.UUID) (string, error)
 var ErrQueueFull = errors.New("task queue full")
 
 func (m *Service) SetTaskMode(ctx context.Context, owner uuid.UUID, mode string) error {
+	return SaveMode(ctx, m.db, owner, mode)
+}
+func SaveMode(ctx context.Context, db *gorm.DB, owner uuid.UUID, mode string) error {
 	if _, ok := taskModes[mode]; !ok {
 		return sessionerr.ErrInvalid
 	}
 	rec := taskSettingsRecord{OwnerID: owner.String(), Mode: mode}
-	return m.db.WithContext(ctx).
+	return db.WithContext(ctx).
 		Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "owner_id"}},
 			DoUpdates: clause.AssignmentColumns([]string{"mode"}),
@@ -232,6 +247,7 @@ func (m *Service) CancelTask(ctx context.Context, owner uuid.UUID, id string) er
 }
 
 type taskBoardRow struct {
+	Position     int64
 	ID           string `gorm:"column:id"`
 	SessionID    string `gorm:"column:session_id"`
 	ProjectName  string `gorm:"column:project_name"`
@@ -318,4 +334,64 @@ func (m *Service) TaskBoard(ctx context.Context, owner uuid.UUID) (TaskBoard, er
 		}
 	}
 	return b, nil
+}
+
+// Page uses insertion order so state changes do not reorder pending work.
+func (m *Service) Page(ctx context.Context, owner uuid.UUID, sid, status string, before int64, limit int) ([]Task, int64, error) {
+	q := m.db.WithContext(ctx).Table("agent_tasks t").
+		Select("t.position,t.id,t.session_id,p.name AS project_name,s.title AS session_title,s.harness_kind,t.prompt,t.status,t.detail,t.created_at,t.updated_at").
+		Joins("JOIN project_sessions s ON s.id=t.session_id AND s.owner_id=t.owner_id").
+		Joins("JOIN projects p ON p.id=s.project_id AND p.deleted_at IS NULL").
+		Where("t.owner_id=?", owner.String())
+	if sid != "" {
+		q = q.Where("t.session_id=?", sid)
+	}
+	if before > 0 {
+		q = q.Where("t.position < ?", before)
+	}
+	if status == "approval" || status == "running" {
+		q = q.Where("t.status='running'")
+	} else {
+		if status != "" {
+			q = q.Where("t.status=?", status)
+		}
+		q = q.Limit(limit + 1)
+	}
+	var rows []taskBoardRow
+	if err := q.Order("t.position DESC").Scan(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+	var last int64
+	out := make([]Task, 0, limit)
+	for _, r := range rows {
+		t, err := m.view(r)
+		if err != nil {
+			return nil, 0, err
+		}
+		if status != "" && status != t.Status {
+			continue
+		}
+		if len(out) == limit {
+			return out, last, nil
+		}
+		out = append(out, t)
+		last = r.Position
+	}
+	return out, 0, nil
+}
+
+// QueueStatus reads capacity without loading task prompts and completed history.
+func (m *Service) QueueStatus(ctx context.Context, owner uuid.UUID) (TaskBoard, error) {
+	mode, err := m.TaskMode(ctx, owner)
+	if err != nil {
+		return TaskBoard{}, err
+	}
+	var running int64
+	if err := m.db.WithContext(ctx).Model(&agentTaskRecord{}).Where("owner_id = ? AND status = 'running'", owner.String()).Count(&running).Error; err != nil {
+		return TaskBoard{}, err
+	}
+	load := m.taskHost.load(time.Now())
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return TaskBoard{Mode: mode, Capacity: min(load.capacity, taskModes[mode]), Hold: m.taskHold(load, mode, int(running), "")}, nil
 }

@@ -2,7 +2,6 @@ package restapi
 
 import (
 	"context"
-	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -45,7 +44,7 @@ func gitCommitsView(commits []session.GitCommit) []SessionGitCommit {
 
 func (h sessionHandlers) getPR(ctx context.Context, in *SessionPath) (*response[SessionPullRequestView], error) {
 	if h.pr == nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
@@ -74,7 +73,7 @@ func (h sessionHandlers) getPR(ctx context.Context, in *SessionPath) (*response[
 
 func (h sessionHandlers) draftPR(ctx context.Context, in *SessionPath) (*response[SessionPRDraft], error) {
 	if h.pr == nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
@@ -100,13 +99,14 @@ func (h sessionHandlers) draftPR(ctx context.Context, in *SessionPath) (*respons
 }
 
 type submitSessionPullRequestRequest struct {
+	RetryHeader
 	SessionPath
 	Body SubmitPullRequestInput
 }
 
-func (h sessionHandlers) submitPR(ctx context.Context, in *submitSessionPullRequestRequest) (*noContent, error) {
+func (h sessionHandlers) submitPR(ctx context.Context, in *submitSessionPullRequestRequest) (*created[SessionTurn], error) {
 	if h.pr == nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
@@ -142,15 +142,16 @@ func (h sessionHandlers) submitPR(ctx context.Context, in *submitSessionPullRequ
 		CommitMessage: commitMessage,
 		Draft:         input.Draft != nil && *input.Draft,
 	}
+	ctx, turnID := session.NewTurnContext(ctx)
 	if err := h.pr.CreateOrUpdatePR(ctx, s.ID, req); err != nil {
 		return nil, h.fail("submit session PR", err)
 	}
-	return nil, nil
+	return h.accepted(ctx, s.ID, turnID)
 }
 
 func (h sessionHandlers) syncPR(ctx context.Context, in *SessionPath) (*response[SessionPullRequestSync], error) {
 	if h.pr == nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
@@ -164,13 +165,14 @@ func (h sessionHandlers) syncPR(ctx context.Context, in *SessionPath) (*response
 }
 
 type pushSessionBranchRequest struct {
+	RetryHeader
 	SessionPath
 	Body *PushBranchInput
 }
 
-func (h sessionHandlers) pushBranch(ctx context.Context, in *pushSessionBranchRequest) (*noContent, error) {
+func (h sessionHandlers) pushBranch(ctx context.Context, in *pushSessionBranchRequest) (*created[SessionTurn], error) {
 	if h.pr == nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
@@ -183,20 +185,21 @@ func (h sessionHandlers) pushBranch(ctx context.Context, in *pushSessionBranchRe
 	if utf8.RuneCountInString(commitMessage) > maxCommitMsgLength {
 		return nil, invalid(fieldErrors{"commit_message": "max"})
 	}
+	ctx, turnID := session.NewTurnContext(ctx)
 	if err := h.pr.PushBranch(ctx, s.ID, commitMessage); err != nil {
 		return nil, h.fail("push session branch", err)
 	}
-	return nil, nil
+	return h.accepted(ctx, s.ID, turnID)
 }
 
 type getSessionMetricsRequest struct {
 	SessionPath
-	After int64 `query:"after" minimum:"0" doc:"Inclusive lower timestamp bound in Unix milliseconds."`
+	MetricsWindow
 }
 
 func (h sessionHandlers) metrics(ctx context.Context, in *getSessionMetricsRequest) (*response[SessionMetrics], error) {
 	if h.Monitor == nil {
-		return nil, problem(http.StatusServiceUnavailable, "metrics_unavailable")
+		return nil, failureMetricsUnavailable.problem()
 	}
 	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
@@ -204,7 +207,12 @@ func (h sessionHandlers) metrics(ctx context.Context, in *getSessionMetricsReque
 	}
 	h.Monitor.Touch()
 	live := monitoring.Ranges[0]
-	data := h.Monitor.Session(s.ID, sessionMetricsSpan, in.After)
+	from, to, err := in.bounds()
+	if err != nil {
+		return nil, err
+	}
+	data := h.Monitor.Session(s.ID, sessionMetricsSpan, from)
+	data.Table = trimSeries(data.Table, from, to)
 	col := func(key string) MonitoringSeriesColumn {
 		if vals, ok := data.Table.Avg[key]; ok {
 			return toSeriesColumn(vals)

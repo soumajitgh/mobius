@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/protocol"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -69,10 +70,11 @@ type Service struct {
 	requests chan string
 
 	// mu guards the fields below.
-	mu       sync.Mutex
-	states   map[string]state
-	rejected map[string]map[string]rejection
-	busy     map[string]bool
+	mu            sync.Mutex
+	states        map[string]state
+	rejected      map[string]map[string]rejection
+	busy          map[string]bool
+	manualUpdates map[string][]UpdateInfo
 	// bundled holds the versions in the sandbox image, once known.
 	bundled map[string]string
 	// leases counts the running harnesses of each version directory.
@@ -208,18 +210,43 @@ func (s *Service) claimDue(kind string) bool {
 // Update checks a harness for a new version now and installs it in the
 // background. It also installs a version published in the last day, or one
 // this server rejected before.
-func (s *Service) Update(kind string) error {
+func (s *Service) Update(kind string) error { _, err := s.StartUpdate(kind); return err }
+
+type UpdateInfo struct {
+	ID, Status string
+	CreatedAt  time.Time
+}
+
+// StartUpdate keeps the last 32 manual checks per harness in this process.
+func (s *Service) StartUpdate(kind string) (UpdateInfo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.catalog[kind]; !ok {
-		return ErrUnknown
+		return UpdateInfo{}, ErrUnknown
 	}
 	if s.busy[kind] {
-		return ErrBusy
+		return UpdateInfo{}, ErrBusy
 	}
+	if s.manualUpdates == nil {
+		s.manualUpdates = map[string][]UpdateInfo{}
+	}
+	item := UpdateInfo{ID: nanoid.New(), Status: "running", CreatedAt: s.now().UTC()}
+	records := append(s.manualUpdates[kind], item)
+	s.manualUpdates[kind] = records[max(0, len(records)-32):]
 	s.busy[kind] = true
 	s.requests <- kind
-	return nil
+	return item, nil
+}
+
+func (s *Service) UpdateInfo(kind, id string) (UpdateInfo, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, item := range s.manualUpdates[kind] {
+		if item.ID == id {
+			return item, true
+		}
+	}
+	return UpdateInfo{}, false
 }
 
 // update installs the newest version of a busy harness. Manual updates skip
@@ -229,6 +256,11 @@ func (s *Service) update(ctx context.Context, kind string, manual bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.busy, kind)
+	var record *UpdateInfo
+	if history := s.manualUpdates[kind]; manual && len(history) > 0 {
+		record = &history[len(history)-1]
+		record.Status = "failed"
+	}
 	if ctx.Err() != nil {
 		return
 	}
@@ -256,8 +288,10 @@ func (s *Service) update(ctx context.Context, kind string, manual bool) {
 		st.PreviousVersion, st.CurrentVersion = st.CurrentVersion, next
 		s.logger.Infow("updated harness", "harness", kind, "version", version)
 	}
-	if err := s.commit(ctx, st, reject, accept); err != nil {
-		s.logger.Errorw("save harness version", "harness", kind, "version", version, "error", err)
+	if saveErr := s.commit(ctx, st, reject, accept); saveErr != nil {
+		s.logger.Errorw("save harness version", "harness", kind, "version", version, "error", saveErr)
+	} else if record != nil && err == nil {
+		record.Status = "completed"
 	}
 }
 

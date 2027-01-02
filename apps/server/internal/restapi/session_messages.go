@@ -3,7 +3,6 @@ package restapi
 import (
 	"context"
 	"errors"
-	"net/http"
 	"strings"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/project"
@@ -22,20 +21,32 @@ func (h sessionHandlers) listEvents(ctx context.Context, in *listSessionEventsRe
 		return nil, err
 	}
 	if h.Conversations == nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
-	transcript, err := h.Conversations.Transcript(ctx, s.ID)
-	if err != nil {
-		return nil, h.fail("load session transcript", err)
-	}
+	var filtered []session.Event
 	var latestSeq int64
-	filtered := make([]session.Event, 0, len(transcript.Events))
-	for _, e := range transcript.Events {
-		if e.Seq > latestSeq {
-			latestSeq = e.Seq
+	var running bool
+	if reader, ok := h.Conversations.(interface {
+		EventPage(context.Context, string, int64, int) ([]session.Event, int64, error)
+	}); ok {
+		filtered, latestSeq, err = reader.EventPage(ctx, s.ID, in.After, in.Limit)
+		if err != nil {
+			return nil, h.fail("load event page", err)
 		}
-		if e.Seq > in.After {
-			filtered = append(filtered, e)
+	} else {
+		transcript, err := h.Conversations.Transcript(ctx, s.ID)
+		if err != nil {
+			return nil, h.fail("load session transcript", err)
+		}
+		running = transcript.Running
+		filtered = make([]session.Event, 0, len(transcript.Events))
+		for _, e := range transcript.Events {
+			if e.Seq > latestSeq {
+				latestSeq = e.Seq
+			}
+			if e.Seq > in.After {
+				filtered = append(filtered, e)
+			}
 		}
 	}
 	hasMore := false
@@ -47,7 +58,7 @@ func (h sessionHandlers) listEvents(ctx context.Context, in *listSessionEventsRe
 	for _, e := range filtered {
 		out = append(out, sessionEventView(s.ID, e))
 	}
-	lifecycle := computeSessionLifecycle(*s, transcript.Running || h.isBusy(s.ID), h.isLive(s.ID), h.activity != nil || h.turns != nil)
+	lifecycle := computeSessionLifecycle(*s, running || h.isBusy(s.ID), h.isLive(s.ID), h.activity != nil || h.turns != nil)
 	return respond(SessionEventPage{
 		Events:    out,
 		LatestSeq: latestSeq,
@@ -57,20 +68,21 @@ func (h sessionHandlers) listEvents(ctx context.Context, in *listSessionEventsRe
 }
 
 type sendSessionMessageRequest struct {
+	RetryHeader
 	SessionPath
 	Body SendMessageInput
 }
 
-func (h sessionHandlers) sendMessage(ctx context.Context, in *sendSessionMessageRequest) (*noContent, error) {
+func (h sessionHandlers) sendMessage(ctx context.Context, in *sendSessionMessageRequest) (*created[SessionTurn], error) {
 	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
 		return nil, err
 	}
 	if h.Conversations == nil || s.Status != session.Ready {
-		return nil, problem(http.StatusServiceUnavailable, "session_not_ready")
+		return nil, failureSessionNotReady.problem()
 	}
 	if s.ProfileID == "" {
-		return nil, problem(http.StatusConflict, "profile_required")
+		return nil, failureProfileRequired.problem()
 	}
 	input := in.Body
 	text := ""
@@ -78,7 +90,7 @@ func (h sessionHandlers) sendMessage(ctx context.Context, in *sendSessionMessage
 		text = strings.TrimSpace(*input.Text)
 	}
 	if len(text) > maxMessageBytes {
-		return nil, problem(http.StatusRequestEntityTooLarge, "message_too_large")
+		return nil, failureMessageTooLarge.problem()
 	}
 	var refs []session.FileReference
 	if input.References != nil {
@@ -103,6 +115,7 @@ func (h sessionHandlers) sendMessage(ctx context.Context, in *sendSessionMessage
 	if text == "" && len(refs) == 0 && len(attachmentIDs) == 0 {
 		return nil, invalid(fieldErrors{"text": "required"})
 	}
+	ctx, turnID := session.NewTurnContext(ctx)
 	if h.msgSender != nil {
 		err = h.msgSender.SendMessage(ctx, s.ID, session.MessageInput{
 			Text:          text,
@@ -117,31 +130,37 @@ func (h sessionHandlers) sendMessage(ctx context.Context, in *sendSessionMessage
 	}
 	switch {
 	case errors.Is(err, session.ErrProfileRequired):
-		return nil, problem(http.StatusConflict, "profile_required")
+		return nil, failureProfileRequired.problem()
 	case errors.Is(err, session.ErrBusy):
-		return nil, problem(http.StatusConflict, "session_busy")
+		return nil, failureSessionBusy.problem()
 	case errors.Is(err, session.ErrNotReady):
-		return nil, problem(http.StatusServiceUnavailable, "session_not_ready")
+		return nil, failureSessionNotReady.problem()
 	case errors.Is(err, session.ErrUnsupportedCapability):
-		return nil, problem(http.StatusUnprocessableEntity, "unsupported_capability")
+		return nil, failureUnsupportedCapability.problem()
 	case errors.Is(err, session.ErrInvalid):
 		return nil, invalid(fieldErrors{"text": "invalid"})
 	case err != nil:
 		return nil, h.fail("send session message", err)
 	default:
-		return nil, nil
+		return h.accepted(ctx, s.ID, turnID)
 	}
 }
 
-func (h sessionHandlers) cancelTurn(ctx context.Context, in *SessionPath) (*noContent, error) {
+func (h sessionHandlers) cancelTurn(ctx context.Context, in *TurnPath) (*noContent, error) {
 	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {
 		return nil, err
 	}
 	if h.Conversations == nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
-	if err := h.Conversations.Cancel(ctx, s.ID); err != nil {
+	target, ok := h.Conversations.(interface {
+		CancelTurn(context.Context, string, string) error
+	})
+	if !ok {
+		return nil, failureUnavailable.problem()
+	}
+	if err := target.CancelTurn(ctx, s.ID, in.TurnID); err != nil {
 		return nil, h.fail("cancel session turn", err)
 	}
 	return nil, nil
@@ -158,7 +177,7 @@ func (h sessionHandlers) replyPermission(ctx context.Context, in *replySessionPe
 		return nil, err
 	}
 	if h.Conversations == nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	itemID := strings.TrimSpace(in.ItemID)
 	if itemID == "" {
@@ -172,7 +191,7 @@ func (h sessionHandlers) replyPermission(ctx context.Context, in *replySessionPe
 	err = h.Conversations.ReplyPermission(ctx, s.ID, itemID, optionID)
 	switch {
 	case errors.Is(err, session.ErrInvalid):
-		return nil, problem(http.StatusConflict, "permission_already_resolved")
+		return nil, failurePermissionAlreadyResolved.problem()
 	case err != nil:
 		return nil, h.fail("reply session permission", err)
 	default:
@@ -183,19 +202,19 @@ func (h sessionHandlers) replyPermission(ctx context.Context, in *replySessionPe
 func (h sessionHandlers) fail(action string, err error) *Problem {
 	switch {
 	case errors.Is(err, session.ErrNotFound), errors.Is(err, project.ErrNotFound), errors.Is(err, project.ErrInvalid):
-		return problem(http.StatusNotFound, "not_found")
+		return failureNotFound.problem()
 	case errors.Is(err, session.ErrBusy):
-		return problem(http.StatusConflict, "session_busy")
+		return failureSessionBusy.problem()
 	case errors.Is(err, session.ErrNotReady):
-		return problem(http.StatusServiceUnavailable, "session_not_ready")
+		return failureSessionNotReady.problem()
 	case errors.Is(err, session.ErrInvalid):
-		return problem(http.StatusBadRequest, "invalid_input")
+		return failureInvalidInput.problem()
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
-		return problem(http.StatusServiceUnavailable, "unavailable")
+		return failureUnavailable.problem()
 	default:
 		if h.Logger != nil {
 			h.Logger.Errorw(action, "error", err)
 		}
-		return problem(http.StatusInternalServerError, "internal_error")
+		return failureInternalError.problem()
 	}
 }

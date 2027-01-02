@@ -114,6 +114,11 @@ func (m *manager) Update(ctx context.Context, id string, req UpdateRequest) erro
 		if err := p.validate(); err != nil {
 			return err
 		}
+		if req.Starred != nil {
+			if err := (store{db: tx}).setStarred(ctx, id, *req.Starred); err != nil {
+				return err
+			}
+		}
 		if *p == original {
 			return nil
 		}

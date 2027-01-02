@@ -26,7 +26,6 @@ func AuthSessionRoutes(reads, writes Group, s *identity.Service, logger *zap.Sug
 		Description: "Returns active paired mobile devices, web browsers, and API sessions for the signed-in account.",
 		Returns:     "Connected device sessions.",
 		Errors:      []int{http.StatusBadRequest},
-		RawQuery:    true,
 	}, h.list)
 	register(writes, operation{
 		ID: "renameAuthSession", Method: http.MethodPatch, Path: "/api/v1/auth/sessions/{sessionId}", Tag: "Auth",
@@ -71,9 +70,8 @@ type listAuthSessionsRequest struct {
 	Filter string `query:"filter" enum:"all,mobile,web,api" doc:"Filter by client kind."`
 }
 
-func (h deviceHandlers) list(ctx context.Context, _ *listAuthSessionsRequest) (*response[DeviceList], error) {
-	// Huma would read a filter without a value as the text "true".
-	filter := strings.ToLower(strings.TrimSpace(httpRequest(ctx).URL.Query().Get("filter")))
+func (h deviceHandlers) list(ctx context.Context, in *listAuthSessionsRequest) (*response[DeviceList], error) {
+	filter := in.Filter
 	switch filter {
 	case "", "all", identity.DeviceKindMobile, identity.DeviceKindWeb, identity.DeviceKindAPI:
 	default:
@@ -85,7 +83,7 @@ func (h deviceHandlers) list(ctx context.Context, _ *listAuthSessionsRequest) (*
 		if h.logger != nil {
 			h.logger.Errorw("list devices", "error", err)
 		}
-		return nil, problem(http.StatusInternalServerError, "internal_error")
+		return nil, failureInternalError.problem()
 	}
 	now := time.Now().UTC()
 	out := make([]Device, 0, len(devices))
@@ -107,7 +105,7 @@ type renameAuthSessionRequest struct {
 func (h deviceHandlers) rename(ctx context.Context, in *renameAuthSessionRequest) (*response[Device], error) {
 	deviceID, err := uuid.Parse(in.SessionID)
 	if err != nil {
-		return nil, problem(http.StatusNotFound, "not_found")
+		return nil, failureNotFound.problem()
 	}
 	input := in.Body
 	principal := middleware.PrincipalFrom(ctx)
@@ -119,7 +117,7 @@ func (h deviceHandlers) rename(ctx context.Context, in *renameAuthSessionRequest
 		if h.logger != nil {
 			h.logger.Errorw("reload renamed device", "error", err)
 		}
-		return nil, problem(http.StatusInternalServerError, "internal_error")
+		return nil, failureInternalError.problem()
 	}
 	now := time.Now().UTC()
 	for _, dev := range devices {
@@ -127,23 +125,23 @@ func (h deviceHandlers) rename(ctx context.Context, in *renameAuthSessionRequest
 			return respond(buildDeviceView(dev, principal.Session, now)), nil
 		}
 	}
-	return nil, problem(http.StatusNotFound, "not_found")
+	return nil, failureNotFound.problem()
 }
 
 func (h deviceHandlers) unpair(ctx context.Context, in *AuthSessionPath) (*noContent, error) {
 	deviceID, err := uuid.Parse(in.SessionID)
 	if err != nil {
-		return nil, problem(http.StatusNotFound, "not_found")
+		return nil, failureNotFound.problem()
 	}
 	principal := middleware.PrincipalFrom(ctx)
 	if err := h.service.UnpairDevice(ctx, principal.User.ID, deviceID); err != nil {
 		if errors.Is(err, identity.ErrMissing) {
-			return nil, problem(http.StatusNotFound, "not_found")
+			return nil, failureNotFound.problem()
 		}
 		if h.logger != nil {
 			h.logger.Errorw("unpair device", "error", err)
 		}
-		return nil, problem(http.StatusInternalServerError, "internal_error")
+		return nil, failureInternalError.problem()
 	}
 	return nil, nil
 }

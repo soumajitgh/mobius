@@ -7,6 +7,11 @@ type bodyInput[T any] struct {
 	Body T
 }
 
+// boolFilter preserves the distinction between false and an omitted filter.
+type boolFilter string
+
+func (boolFilter) Schema(huma.Registry) *huma.Schema { return &huma.Schema{Type: huma.TypeBoolean} }
+
 // onByDefault is a boolean query parameter that is true when it is absent. Huma
 // would replace an explicit false with the value of a default tag.
 type onByDefault string
@@ -30,7 +35,7 @@ type AttachmentPath struct {
 
 type PermissionPath struct {
 	SessionID string `path:"sessionId" pattern:"^[0-9a-z]{12}$" doc:"12-character session ID."`
-	ItemID    string `path:"itemId" minLength:"1" maxLength:"200" doc:"Item ID of the pending permission request event."`
+	ItemID    string `path:"permissionId" minLength:"1" maxLength:"200" doc:"Item ID of the pending permission request event."`
 }
 
 type TaskPath struct {
@@ -46,7 +51,7 @@ type AuthSessionPath struct {
 }
 
 type HarnessPath struct {
-	Kind SessionHarness `path:"kind" doc:"Harness identifier."`
+	Kind SessionHarness `path:"harnessId" doc:"Harness identifier."`
 }
 
 type LLMProfilePath struct {

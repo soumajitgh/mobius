@@ -32,11 +32,11 @@ type ProviderCapabilities struct {
 }
 
 type ProviderList struct {
-	Providers []Provider `json:"providers"`
+	Providers []Provider `json:"items"`
 }
 
 type ProviderConnectionList struct {
-	Connections []ProviderConnection `json:"connections"`
+	Connections []ProviderConnection `json:"items"`
 }
 
 type ProviderConnection struct {
@@ -61,7 +61,7 @@ type LLMConnectionDetails struct {
 
 type GitConnectionDetails struct {
 	AccountID           string     `json:"account_id,omitempty" doc:"Stable upstream account ID when available."`
-	Default             bool       `json:"default"`
+	Default             bool       `json:"is_default"`
 	EnvironmentVariable *string    `json:"environment_variable,omitempty"`
 	ExpiresAt           *time.Time `json:"expires_at,omitempty"`
 	Host                *string    `json:"host,omitempty"`
@@ -83,7 +83,7 @@ type UpdateProviderConnectionInput struct {
 	Token   *string `json:"token,omitempty" example:"YOUR_ACCESS_TOKEN" doc:"Replacement token for the same Git account."`
 	APIKey  *string `json:"api_key,omitempty" example:"YOUR_API_KEY"`
 	Name    *string `json:"name,omitempty" maxLength:"100" example:"Work"`
-	Default *bool   `json:"default,omitempty" example:"true" doc:"Send true alone to make this Git connection the default."`
+	Default *bool   `json:"is_default,omitempty" example:"true" doc:"Send true alone to make this Git connection the default."`
 }
 
 type StartLLMAuthSessionInput struct {

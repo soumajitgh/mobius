@@ -3,7 +3,6 @@ package restapi
 import (
 	"context"
 	"errors"
-	"net/http"
 	"strings"
 	"time"
 	"unicode"
@@ -74,16 +73,16 @@ func (h *providerHandlers) disconnect(ctx context.Context, in *ProviderConnectio
 	case err == nil:
 		return nil, nil
 	case errors.Is(err, gitprovider.ErrNotConnected):
-		return nil, problem(http.StatusNotFound, "not_found")
+		return nil, failureNotFound.problem()
 	case errors.Is(err, gitprovider.ErrInUse):
-		return nil, problem(http.StatusConflict, "provider_connection_in_use")
+		return nil, failureProviderConnectionInUse.problem()
 	case errors.Is(err, gitprovider.ErrManaged):
-		return nil, problem(http.StatusConflict, "provider_connection_managed")
+		return nil, failureProviderConnectionManaged.problem()
 	default:
 		if h.Logger != nil {
 			h.Logger.Errorw("disconnect Git provider", "provider", provider, "error", err)
 		}
-		return nil, problem(http.StatusInternalServerError, "internal_error")
+		return nil, failureInternalError.problem()
 	}
 }
 
@@ -192,28 +191,28 @@ func failGitConnectionWrite(logger *zap.SugaredLogger, provider string, err erro
 	var missing *gitprovider.MissingScopesError
 	switch {
 	case errors.Is(err, gitprovider.ErrManaged):
-		return problem(http.StatusConflict, "provider_connection_managed")
+		return failureProviderConnectionManaged.problem()
 	case errors.Is(err, gitprovider.ErrConflict):
-		return problem(http.StatusConflict, "provider_connection_conflict")
+		return failureProviderConnectionConflict.problem()
 	case errors.Is(err, gitprovider.ErrNotConnected):
-		return problem(http.StatusNotFound, "not_found")
+		return failureNotFound.problem()
 	case errors.Is(err, gitprovider.ErrInvalidHost):
 		return invalid(fieldErrors{"host": "invalid"})
 	case errors.Is(err, gitprovider.ErrInvalidToken):
 		return invalid(fieldErrors{"token": "invalid"})
 	case errors.Is(err, gitprovider.ErrTokenType):
-		return problem(http.StatusUnprocessableEntity, "git_token_type_unsupported")
+		return failureGitTokenTypeUnsupported.problem()
 	case errors.As(err, &missing):
-		return problem(http.StatusUnprocessableEntity, "git_missing_scopes")
+		return failureGitMissingScopes.problem()
 	case errors.Is(err, gitprovider.ErrRejected):
-		return problem(http.StatusUnprocessableEntity, "git_token_rejected")
+		return failureGitTokenRejected.problem()
 	case errors.Is(err, gitprovider.ErrUnavailable), errors.Is(err, context.DeadlineExceeded):
-		return problem(http.StatusBadGateway, "git_provider_unavailable")
+		return failureGitProviderUnavailable.problem()
 	default:
 		if logger != nil {
 			logger.Errorw("save Git provider connection", "provider", provider, "error", err)
 		}
-		return problem(http.StatusInternalServerError, "internal_error")
+		return failureInternalError.problem()
 	}
 }
 
@@ -258,7 +257,7 @@ func (h *providerHandlers) saveGit(ctx context.Context, provider, id string, in 
 		id = c.ID
 	case makeDefault != nil:
 		if !*makeDefault || name != nil || token != nil {
-			return nil, invalid(fieldErrors{"default": "invalid"})
+			return nil, invalid(fieldErrors{"is_default": "invalid"})
 		}
 		if _, err := h.getConnection(ctx, &ProviderConnectionPath{Provider: provider, ConnectionID: id}); err != nil {
 			return nil, err

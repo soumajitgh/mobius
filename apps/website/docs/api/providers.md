@@ -19,7 +19,7 @@ curl 'http://127.0.0.1:8080/api/v1/providers?category=llm&connected=true' \
 An account with no saved LLM connections receives this response.
 
 ```json
-{"data":{"providers":[]}}
+{"data":{"items":[]}}
 ```
 
 Use [`GET /api/v1/providers/{providerId}`](/docs/reference/get-provider) to read one entry. Check `available` and `auth_methods` before presenting a sign-in option. An environment-only provider can appear with an empty list of methods. A saved connection counts toward `connection_count` and sets `connected` even if its credentials have expired.
@@ -40,7 +40,7 @@ After a timeout, list connections before retrying. Repeating a Git create for th
 Use `GET`, `PATCH` or `DELETE` on `/api/v1/providers/{providerId}/connections/{connectionId}`. Use the opaque connection ID returned by the server.
 
 - To rotate credentials, send the new token or key with `PATCH`. A Git token must belong to the same account on the same host. Use a new connection for another host or account.
-- To rename a Git connection, send `{"name":"Personal"}`. To make it the default, send `{"default":true}` alone. You can also set `default_git_connection_id` in [account preferences](/docs/reference/update-account-preferences).
+- To rename a Git connection, send `{"name":"Personal"}`. To make it the default, send `{"is_default":true}` alone. You can also set `default_git_connection_id` in [account preferences](/docs/reference/update-account-preferences).
 - To remove a connection, send `DELETE`. Success returns `204 No Content`. Environment-managed credentials must be changed on the server. An LLM profile, project or session that uses a connection prevents removal. Changing the project connection affects future sessions. Existing sessions keep their original connection. See [Provider errors](./errors.md#provider-connections).
 
 ## Connect a subscription
@@ -53,4 +53,4 @@ To sign out and retain the registration, send `POST` to `/api/v1/providers/{prov
 
 ## Migrate existing clients
 
-The former `/api/v1/connections/git`, `/api/v1/connections/llm` and `/api/v1/agent-credentials` routes have been removed. List existing connections to recover their IDs. Onboarding still reports progress and counts. Load its provider choices from the catalog. Replace `/api/v1/git/sources` with `GET /api/v1/providers/connections?category=git` and [browse repositories by connection](./projects.md). Replace `default_git_provider` with `default_git_connection_id`. Model selection stays under `/api/v1/llm-profiles`.
+The former `/api/v1/connections/git`, `/api/v1/connections/llm` and `/api/v1/agent-credentials` routes have been removed. List existing connections to recover their IDs. Onboarding still reports progress and counts. Load its provider choices from the catalog. Replace `/api/v1/git/sources` with `GET /api/v1/providers/connections?category=git` and [browse repositories by connection](./projects.md). Replace `default_git_provider` with `default_git_connection_id`. Use `/api/v1/models` for model discovery and `/api/v1/profiles` for saved configurations.

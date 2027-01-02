@@ -31,12 +31,12 @@ func SetupRoutes(public, setupLimited Group, s *identity.Service) {
 func (h authHandlers) getSetupStatus(ctx context.Context, _ *noInput) (*response[InstanceStatus], error) {
 	ok, err := h.service.Initialized(ctx)
 	if err != nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	return respond(InstanceStatus{Initialized: ok}), nil
 }
 
-func (h authHandlers) setupAccount(ctx context.Context, in *bodyInput[SetupInput]) (*response[Account], error) {
+func (h authHandlers) setupAccount(ctx context.Context, in *bodyInput[SetupInput]) (*created[Account], error) {
 	input := in.Body
 	account, err := h.service.Bootstrap(ctx, identity.BootstrapInput{
 		Name:         input.Name,
@@ -47,5 +47,5 @@ func (h authHandlers) setupAccount(ctx context.Context, in *bodyInput[SetupInput
 	if err != nil {
 		return nil, identityError(err, "already_initialized")
 	}
-	return respond(accountView(account)), nil
+	return newResource("/api/v1/account", accountView(account)), nil
 }

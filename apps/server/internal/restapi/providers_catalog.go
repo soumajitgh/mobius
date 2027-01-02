@@ -2,7 +2,6 @@ package restapi
 
 import (
 	"context"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -12,8 +11,8 @@ import (
 )
 
 type providerFilter struct {
-	Category  string `query:"category" enum:"git,llm" doc:"Restrict results to Git or LLM providers."`
-	Connected string `query:"connected" enum:"true,false" doc:"Filter by presence of saved connections."`
+	Category  string     `query:"category" enum:"git,llm" doc:"Restrict results to Git or LLM providers."`
+	Connected boolFilter `query:"connected" doc:"Filter by presence of saved connections."`
 }
 
 type connectionFilter struct {
@@ -104,7 +103,7 @@ func (h *providerHandlers) getProvider(ctx context.Context, in *ProviderPath) (*
 			return respond(p), nil
 		}
 	}
-	return nil, problem(http.StatusNotFound, "not_found")
+	return nil, failureNotFound.problem()
 }
 
 func (h *providerHandlers) connections(ctx context.Context, category string) ([]ProviderConnection, error) {
@@ -113,7 +112,7 @@ func (h *providerHandlers) connections(ctx context.Context, category string) ([]
 	if category != "llm" && h.Git != nil {
 		items, err := h.Git.Connections(ctx, owner)
 		if err != nil {
-			return nil, problem(http.StatusInternalServerError, "internal_error")
+			return nil, failureInternalError.problem()
 		}
 		now := time.Now().UTC()
 		for _, c := range items {
@@ -161,7 +160,7 @@ func (h *providerHandlers) providerConnections(ctx context.Context, id string) (
 	}
 	items = slices.DeleteFunc(items, func(c ProviderConnection) bool { return c.ProviderID != id })
 	if category == "" && len(items) == 0 {
-		return nil, problem(http.StatusNotFound, "not_found")
+		return nil, failureNotFound.problem()
 	}
 	return items, nil
 }
@@ -184,5 +183,5 @@ func (h *providerHandlers) getConnection(ctx context.Context, in *ProviderConnec
 			return respond(c), nil
 		}
 	}
-	return nil, problem(http.StatusNotFound, "not_found")
+	return nil, failureNotFound.problem()
 }

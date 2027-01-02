@@ -140,41 +140,73 @@ func (m *Manager) Subscribe(ctx context.Context, id string, after int64) (<-chan
 // record stores an event with the session's next sequence number and
 // publishes it.
 func (m *Manager) record(ctx context.Context, id string, e Event) (Event, error) {
-	data, err := json.Marshal(eventData{
-		Text: e.Text, Tool: e.Tool, Plan: e.Plan,
-		References: e.References, Images: e.Images,
-		StopReason: e.StopReason, Profile: e.Profile, Permission: e.Permission,
-	})
-	if err != nil {
-		return e, err
-	}
+	err := m.commitEvents(ctx, id, nil, &e)
+	return e, err
+}
+
+// commitEvents publishes only after the mutation and all events commit together.
+func (m *Manager) commitEvents(ctx context.Context, id string, change func(*gorm.DB) error, events ...*Event) error {
 	m.log.mu.Lock()
 	defer m.log.mu.Unlock()
-	e.Time = time.Now().UTC()
-	err = m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var maxSeq int64
-		if err := tx.Model(&sessionEventRecord{}).
-			Select("COALESCE(MAX(seq), 0)").
-			Where("session_id = ?", id).
-			Scan(&maxSeq).Error; err != nil {
-			return err
+	err := m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if change != nil {
+			if err := change(tx); err != nil {
+				return err
+			}
 		}
-		e.Seq = maxSeq + 1
-		rec := sessionEventRecord{
-			SessionID: id,
-			Seq:       e.Seq,
-			Type:      string(e.Type),
-			ItemID:    e.ItemID,
-			Data:      string(data),
-			CreatedAt: formatTime(e.Time),
+		for _, e := range events {
+			data, err := json.Marshal(eventData{
+				Text: e.Text, Tool: e.Tool, Plan: e.Plan,
+				References: e.References, Images: e.Images,
+				StopReason: e.StopReason, Profile: e.Profile, Permission: e.Permission,
+			})
+			if err != nil {
+				return err
+			}
+			e.Time = time.Now().UTC()
+			var maxSeq int64
+			if err := tx.Model(&sessionEventRecord{}).
+				Select("COALESCE(MAX(seq), 0)").
+				Where("session_id = ?", id).
+				Scan(&maxSeq).Error; err != nil {
+				return err
+			}
+			e.Seq = maxSeq + 1
+			rec := sessionEventRecord{
+				SessionID: id,
+				Seq:       e.Seq,
+				Type:      string(e.Type),
+				ItemID:    e.ItemID,
+				Data:      string(data),
+				CreatedAt: formatTime(e.Time),
+			}
+			if err := tx.Create(&rec).Error; err != nil {
+				return err
+			}
 		}
-		return tx.Create(&rec).Error
+		return nil
 	})
 	if err != nil {
-		return e, fmt.Errorf("record session event: %w", err)
+		return err
 	}
-	m.log.publishLocked(id, e)
-	return e, nil
+	for _, e := range events {
+		m.log.publishLocked(id, *e)
+	}
+	return nil
+}
+
+func (m *Manager) EventPage(ctx context.Context, id string, after int64, limit int) ([]Event, int64, error) {
+	var rows []Event
+	var latest int64
+	err := m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&sessionEventRecord{}).Select("COALESCE(MAX(seq),0)").Where("session_id=?", id).Scan(&latest).Error; err != nil {
+			return err
+		}
+		var err error
+		rows, err = loadEvents(ctx, tx.Limit(limit+1), id, after)
+		return err
+	})
+	return rows, latest, err
 }
 
 func (m *Manager) recordOrLog(ctx context.Context, id string, e Event) {

@@ -25,7 +25,7 @@ type HarnessStatus struct {
 
 type HarnessList struct {
 	DefaultHarness SessionHarness  `json:"default_harness"`
-	Harnesses      []HarnessStatus `json:"harnesses"`
+	Harnesses      []HarnessStatus `json:"items"`
 }
 
 type UpdateHarnessSettingsInput struct {

@@ -137,7 +137,7 @@ func TestOpenAIProviderConnection(t *testing.T) {
 	check("GET", "/api/v1/providers/ollama", "", admin.Access, 200, `"auth_methods":[]`)
 	check("GET", "/api/v1/providers/ollama/connections/env-ollama", "", admin.Access, 200, `"managed":true`)
 	check("DELETE", "/api/v1/providers/ollama/connections/env-ollama", "", admin.Access, 409, "provider_connection_managed")
-	check("GET", "/api/v1/providers/connections?category=git", "", admin.Access, 200, `"connections":[]`)
+	check("GET", "/api/v1/providers/connections?category=git", "", admin.Access, 200, `"items":[]`)
 	check("POST", route, `{"token":"example-invalid-key"}`, admin.Access, 400, "invalid_input")
 	check("GET", "/api/v1/providers?connected=false&category=git", "", admin.Access, 200, `"category":"git"`)
 }

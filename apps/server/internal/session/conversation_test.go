@@ -769,3 +769,29 @@ func TestSetApprovalRestartsHarness(t *testing.T) {
 		t.Fatalf("no approval_changed event: %+v", tr.Events)
 	}
 }
+
+func TestTurnLookupAndRuntimeStop(t *testing.T) {
+	m, s := readyHostSession(t, &hostRuntime{turn: endTurn})
+	ctx, id := session.NewTurnContext(t.Context())
+	if err := m.Send(ctx, s.ID, "example"); err != nil {
+		t.Fatal(err)
+	}
+	idle(t, m, s.ID)
+	turn, err := m.Turn(ctx, s.ID, id)
+	if err != nil || turn.Status != "completed" {
+		t.Fatalf("turn %+v %v", turn, err)
+	}
+	page, latest, err := m.EventPage(ctx, s.ID, 0, 1)
+	if err != nil || len(page) != 2 || latest <= 2 {
+		t.Fatalf("page=%d latest=%d err=%v", len(page), latest, err)
+	}
+	if err := m.CancelTurn(ctx, s.ID, "unknown00000"); !errors.Is(err, session.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if err := m.StopRuntime(ctx, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Get(ctx, s.ID); err != nil {
+		t.Fatal(err)
+	}
+}

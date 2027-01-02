@@ -159,6 +159,27 @@ func (f *fakeSessionHub) Delete(_ context.Context, id string) error {
 	return nil
 }
 
+func (f *fakeSessionHub) Patch(ctx context.Context, id string, p session.Patch) error {
+	if p.Approval != nil {
+		if err := f.SetApproval(ctx, id, *p.Approval); err != nil {
+			return err
+		}
+	}
+	if p.ProfileID != nil {
+		if err := f.SetProfile(ctx, id, *p.ProfileID); err != nil {
+			return err
+		}
+	}
+	if p.Title != nil {
+		if err := f.Rename(ctx, id, *p.Title); err != nil {
+			return err
+		}
+	}
+	if p.Starred != nil {
+		return f.SetStarred(ctx, id, *p.Starred)
+	}
+	return nil
+}
 func (f *fakeSessionHub) Rename(_ context.Context, id, title string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -289,6 +310,9 @@ func (f *fakeSessionHub) Send(_ context.Context, id, text string) error {
 	return nil
 }
 
+func (f *fakeSessionHub) CancelTurn(ctx context.Context, id, turnID string) error {
+	return f.Cancel(ctx, id)
+}
 func (f *fakeSessionHub) Cancel(_ context.Context, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -560,9 +584,9 @@ func TestLLMProfilesAndSessionLifecycle(t *testing.T) {
 	f := newSessionsFixture(t)
 
 	// 1. List usable LLM profiles.
-	rec := f.do("GET", "/api/v1/llm-profiles", "")
+	rec := f.do("GET", "/api/v1/profiles", "")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/llm-profiles status=%d body=%s", rec.Code, rec.Body.String())
+		t.Fatalf("GET /api/v1/profiles status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var profList restapi.LLMProfileList
 	if err := decodeData(rec.Body.Bytes(), &profList); err != nil {
@@ -638,7 +662,7 @@ func TestLLMProfilesAndSessionLifecycle(t *testing.T) {
 
 	// 7. POST /start while failed -> 202.
 	f.hub.items[created.Id].Status = session.Failed
-	rec = f.do("POST", "/api/v1/sessions/"+created.Id+"/start", "")
+	rec = f.do("PUT", "/api/v1/sessions/"+created.Id+"/runtime", "")
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("POST /start status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -696,25 +720,29 @@ func TestSessionChatChangesPRAndMetrics(t *testing.T) {
 	}
 
 	// Send message, cancel, reply permission.
-	rec = f.do("POST", "/api/v1/sessions/"+s.ID+"/messages", `{"text":"run tests"}`)
+	rec = f.do("POST", "/api/v1/sessions/"+s.ID+"/turns", `{"text":"run tests"}`)
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("POST /messages status=%d", rec.Code)
 	}
-	rec = f.do("POST", "/api/v1/sessions/"+s.ID+"/cancel", "")
+	var turn restapi.SessionTurn
+	if err := decodeData(rec.Body.Bytes(), &turn); err != nil || turn.ID == "" {
+		t.Fatal("missing turn ID")
+	}
+	rec = f.do("POST", "/api/v1/sessions/"+s.ID+"/turns/"+turn.ID+"/cancel", "")
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("POST /cancel status=%d", rec.Code)
 	}
-	rec = f.do("POST", "/api/v1/sessions/"+s.ID+"/permissions/perm-1", `{"option_id":"allow_once"}`)
-	if rec.Code != http.StatusAccepted {
+	rec = f.do("PATCH", "/api/v1/sessions/"+s.ID+"/permissions/perm-1", `{"option_id":"allow_once"}`)
+	if rec.Code != http.StatusNoContent {
 		t.Fatalf("POST /permissions status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	rec = f.do("POST", "/api/v1/sessions/"+s.ID+"/permissions/perm-1", `{"option_id":"allow_once"}`)
+	rec = f.do("PATCH", "/api/v1/sessions/"+s.ID+"/permissions/perm-1", `{"option_id":"allow_once"}`)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("expected 409 on resolved permission, got %d", rec.Code)
 	}
 
 	// Changes with include_hunks=false.
-	rec = f.do("GET", "/api/v1/sessions/"+s.ID+"/changes?include_hunks=false", "")
+	rec = f.do("GET", "/api/v1/sessions/"+s.ID+"/workspace/changes?include_hunks=false", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /changes status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -728,7 +756,7 @@ func TestSessionChatChangesPRAndMetrics(t *testing.T) {
 	}
 
 	// Changes filtered by path returns matching totals.
-	rec = f.do("GET", "/api/v1/sessions/"+s.ID+"/changes?path=src/main.go", "")
+	rec = f.do("GET", "/api/v1/sessions/"+s.ID+"/workspace/changes?path=src/main.go", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /changes?path status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -739,23 +767,23 @@ func TestSessionChatChangesPRAndMetrics(t *testing.T) {
 	}
 
 	// PR view, draft, submit, push (including empty body), sync, metrics.
-	if rec = f.do("GET", "/api/v1/sessions/"+s.ID+"/pull-request", ""); rec.Code != http.StatusOK {
+	if rec = f.do("GET", "/api/v1/sessions/"+s.ID+"/git/pull-request", ""); rec.Code != http.StatusOK {
 		t.Fatalf("GET /pull-request status=%d", rec.Code)
 	}
-	if rec = f.do("POST", "/api/v1/sessions/"+s.ID+"/pull-request/draft", ""); rec.Code != http.StatusOK {
+	if rec = f.do("POST", "/api/v1/sessions/"+s.ID+"/git/pull-request/draft", ""); rec.Code != http.StatusOK {
 		t.Fatalf("POST /pull-request/draft status=%d", rec.Code)
 	}
-	if rec = f.do("POST", "/api/v1/sessions/"+s.ID+"/pull-request", `{"title":"My PR"}`); rec.Code != http.StatusAccepted {
+	if rec = f.do("POST", "/api/v1/sessions/"+s.ID+"/git/pull-request", `{"title":"My PR"}`); rec.Code != http.StatusAccepted {
 		t.Fatalf("POST /pull-request status=%d", rec.Code)
 	}
-	if rec = f.do("POST", "/api/v1/sessions/"+s.ID+"/pull-request/sync", ""); rec.Code != http.StatusOK {
+	if rec = f.do("POST", "/api/v1/sessions/"+s.ID+"/git/pull-request/sync", ""); rec.Code != http.StatusOK {
 		t.Fatalf("POST /pull-request/sync status=%d", rec.Code)
 	}
-	if rec = f.do("POST", "/api/v1/sessions/"+s.ID+"/push", `{"commit_message":"wip"}`); rec.Code != http.StatusAccepted {
+	if rec = f.do("POST", "/api/v1/sessions/"+s.ID+"/git/push", `{"commit_message":"wip"}`); rec.Code != http.StatusAccepted {
 		t.Fatalf("POST /push status=%d", rec.Code)
 	}
 	// Chunked empty body (ContentLength == -1) must succeed on POST /push.
-	chunkedPush := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/"+s.ID+"/push", strings.NewReader(""))
+	chunkedPush := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/"+s.ID+"/git/push", strings.NewReader(""))
 	chunkedPush.ContentLength = -1
 	chunkedPush.Header.Set("Authorization", "Bearer "+f.token)
 	pushRec := httptest.NewRecorder()
@@ -885,7 +913,7 @@ func TestSessionHarness(t *testing.T) {
 
 	// Profiles list the harnesses that can run them.
 	var profiles restapi.LLMProfileList
-	if err := decodeData(f.do("GET", "/api/v1/llm-profiles", "").Body.Bytes(), &profiles); err != nil {
+	if err := decodeData(f.do("GET", "/api/v1/profiles", "").Body.Bytes(), &profiles); err != nil {
 		t.Fatal(err)
 	}
 	want := map[string][]restapi.SessionHarness{
@@ -967,7 +995,13 @@ func TestAccountPreferences(t *testing.T) {
 	if rec := f.do("PATCH", "/api/v1/account/preferences", `{"default_profile_id":"missing"}`); rec.Code != http.StatusNotFound {
 		t.Fatalf("PATCH missing profile = %d %s, want 404", rec.Code, rec.Body.String())
 	}
-	rec = f.do("PATCH", "/api/v1/account/preferences", `{"default_harness":"claude","default_profile_id":"prof-mini"}`)
+	if w := f.do("PATCH", "/api/v1/account/preferences", `{"default_harness":"claude","default_profile_id":"prof-mini"}`); w.Code != 400 || f.hub.harness == "claude" {
+		t.Fatal("mixed preferences must fail before writing")
+	}
+	if w := f.do("PATCH", "/api/v1/account/preferences", `{"default_harness":"claude"}`); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	rec = f.do("PATCH", "/api/v1/account/preferences", `{"default_profile_id":"prof-mini"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PATCH preferences = %d %s", rec.Code, rec.Body.String())
 	}
@@ -976,7 +1010,7 @@ func TestAccountPreferences(t *testing.T) {
 		t.Fatalf("saved preferences = %+v", prefs)
 	}
 	var profiles restapi.LLMProfileList
-	_ = decodeData(f.do("GET", "/api/v1/llm-profiles", "").Body.Bytes(), &profiles)
+	_ = decodeData(f.do("GET", "/api/v1/profiles", "").Body.Bytes(), &profiles)
 	for _, p := range profiles.Profiles {
 		if p.IsDefault != (p.Id == "prof-mini") {
 			t.Fatalf("%s is_default = %v after setting prof-mini", p.Id, p.IsDefault)
@@ -993,7 +1027,7 @@ func TestAccountPreferences(t *testing.T) {
 
 func TestModelStarAndMissingSelection(t *testing.T) {
 	f := newSessionsFixture(t)
-	if rec := f.do("PATCH", "/api/v1/llm-profiles/prof-mini", `{}`); rec.Code != http.StatusBadRequest {
+	if rec := f.do("PATCH", "/api/v1/profiles/prof-mini", `{}`); rec.Code != http.StatusBadRequest {
 		t.Fatal(rec.Code)
 	}
 	for _, starred := range []bool{true, false} {
@@ -1001,7 +1035,7 @@ func TestModelStarAndMissingSelection(t *testing.T) {
 		if starred {
 			body = `{"starred":true}`
 		}
-		rec := f.do("PATCH", "/api/v1/llm-profiles/prof-mini", body)
+		rec := f.do("PATCH", "/api/v1/profiles/prof-mini", body)
 		if rec.Code != http.StatusOK {
 			t.Fatal(rec.Code, rec.Body.String())
 		}
@@ -1010,7 +1044,7 @@ func TestModelStarAndMissingSelection(t *testing.T) {
 			t.Fatalf("updated profile = %+v, err = %v", updated, err)
 		}
 		var list restapi.LLMProfileList
-		if err := decodeData(f.do("GET", "/api/v1/llm-profiles", "").Body.Bytes(), &list); err != nil {
+		if err := decodeData(f.do("GET", "/api/v1/profiles", "").Body.Bytes(), &list); err != nil {
 			t.Fatal(err)
 		}
 		if !slices.ContainsFunc(list.Profiles, func(p restapi.LLMProfile) bool { return p.Id == "prof-mini" && p.Starred == starred }) {
@@ -1028,7 +1062,7 @@ func TestModelStarAndMissingSelection(t *testing.T) {
 	if rec := f.do("GET", path, ""); !strings.Contains(rec.Body.String(), `"profile_id":null`) {
 		t.Fatal(rec.Body.String())
 	}
-	if rec := f.do("POST", path+"/messages", `{"text":"hey"}`); rec.Code != http.StatusConflict {
+	if rec := f.do("POST", path+"/turns", `{"text":"hey"}`); rec.Code != http.StatusConflict {
 		t.Fatal(rec.Code, rec.Body.String())
 	}
 	if rec := f.do("PATCH", path, `{"profile_id":"prof-mini"}`); rec.Code != http.StatusOK {

@@ -8,8 +8,8 @@ import (
 )
 
 type TaskInput struct {
-	Prompt    string `json:"prompt" minLength:"1" maxLength:"4000" example:"Add a test for the login redirect."`
-	RequestId string `json:"request_id" minLength:"8" maxLength:"80" example:"login-redirect-1"`
+	Prompt string `json:"prompt" minLength:"1" maxLength:"4000" example:"Add a test for the login redirect."`
+
 	SessionId string `json:"session_id" pattern:"^[0-9a-z]{12}$" example:"k3v9x1m7q2ab"`
 }
 
@@ -33,11 +33,14 @@ func (TaskMode) Schema(r huma.Registry) *huma.Schema {
 	return namedSchema(r, "TaskMode", s)
 }
 
+type TaskList struct {
+	Items      []AgentTask `json:"items"`
+	NextCursor *string     `json:"next_cursor"`
+}
 type TaskBoard struct {
-	Capacity int         `json:"capacity" doc:"Parallelism ceiling for this account based on host size, sandbox limits and queue setting."`
-	Hold     string      `json:"hold" doc:"Why dispatch is waiting, or empty when capacity is available."`
-	Mode     TaskMode    `json:"mode"`
-	Tasks    []AgentTask `json:"tasks"`
+	Capacity int      `json:"capacity" doc:"Parallelism ceiling for this account based on host size, sandbox limits and queue setting."`
+	Hold     string   `json:"hold" doc:"Why dispatch is waiting, or empty when capacity is available."`
+	Mode     TaskMode `json:"mode"`
 }
 
 type AgentTask struct {

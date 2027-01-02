@@ -59,7 +59,7 @@ func (h onboardingStateHandlers) complete(ctx context.Context, _ *noInput) (*res
 		if h.Logger != nil {
 			h.Logger.Errorw("complete onboarding via API", "error", err)
 		}
-		return nil, problem(http.StatusInternalServerError, "internal_error")
+		return nil, failureInternalError.problem()
 	}
 	out, err := h.buildState(ctx)
 	if err != nil {
@@ -73,11 +73,11 @@ func (h onboardingStateHandlers) buildState(ctx context.Context) (OnboardingStat
 
 	initialized, err := h.Identity.Initialized(ctx)
 	if err != nil {
-		return OnboardingState{}, problem(http.StatusServiceUnavailable, "unavailable")
+		return OnboardingState{}, failureUnavailable.problem()
 	}
 	completed, err := h.Identity.OnboardingCompleted(ctx)
 	if err != nil {
-		return OnboardingState{}, problem(http.StatusServiceUnavailable, "unavailable")
+		return OnboardingState{}, failureUnavailable.problem()
 	}
 
 	var gitConns []gitprovider.Connection
@@ -87,7 +87,7 @@ func (h onboardingStateHandlers) buildState(ctx context.Context) (OnboardingStat
 			if h.Logger != nil {
 				h.Logger.Errorw("load onboarding Git connections", "error", err)
 			}
-			return OnboardingState{}, problem(http.StatusServiceUnavailable, "unavailable")
+			return OnboardingState{}, failureUnavailable.problem()
 		}
 	}
 
@@ -98,7 +98,7 @@ func (h onboardingStateHandlers) buildState(ctx context.Context) (OnboardingStat
 			if h.Logger != nil {
 				h.Logger.Errorw("load onboarding LLM connections", "error", err)
 			}
-			return OnboardingState{}, problem(http.StatusServiceUnavailable, "unavailable")
+			return OnboardingState{}, failureUnavailable.problem()
 		}
 	}
 

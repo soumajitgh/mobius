@@ -50,6 +50,8 @@ func (SessionApproval) Schema(r huma.Registry) *huma.Schema {
 }
 
 type Session struct {
+	GitConnectionID    *string                    `json:"git_connection_id" doc:"Pinned Git connection, or null for anonymous access."`
+	RepositoryURL      string                     `json:"repository_url" doc:"Repository URL at session creation."`
 	Approval           SessionApproval            `json:"approval"`
 	Branch             string                     `json:"branch" doc:"Git branch name dedicated to this session."`
 	BrowserRunning     bool                       `json:"browser_running" doc:"True while the session's web browser runs. Watch it live on the WebSocket at /api/v1/sessions/{sessionId}/browser/stream; a transient browser_changed event reports each change."`
@@ -85,7 +87,7 @@ type SessionLifecycleCounts struct {
 type SessionList struct {
 	Counts     *SessionLifecycleCounts `json:"counts,omitempty" doc:"Per-lifecycle session counts matching project_id and query before applying filter."`
 	NextCursor *string                 `json:"next_cursor" doc:"Cursor for the next page; null on the last page."`
-	Sessions   []Session               `json:"sessions"`
+	Sessions   []Session               `json:"items"`
 	Total      *int                    `json:"total,omitempty" minimum:"0" doc:"Total number of sessions matching the current query and filter."`
 }
 

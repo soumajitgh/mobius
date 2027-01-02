@@ -42,13 +42,14 @@ const (
 
 // turn is a running turn of one session.
 type turn struct {
+	id     string
 	taskID string
 	kill   context.CancelFunc
 	done   chan struct{}
 
 	mu        sync.Mutex
 	host      *host
-	cancelled bool
+	cancelled chan struct{}
 	// pending holds the turn's unanswered permission requests by item ID.
 	pending map[string]pendingRequest
 }
@@ -64,16 +65,11 @@ type pendingRequest struct {
 // not after cancelTimeout.
 func (t *turn) cancel() {
 	t.mu.Lock()
-	if t.cancelled {
-		t.mu.Unlock()
+	defer t.mu.Unlock()
+	if t.wasCancelled() {
 		return
 	}
-	t.cancelled = true
-	h := t.host
-	t.mu.Unlock()
-	if h != nil {
-		go func() { _ = h.send(protocol.Command{Type: protocol.CommandCancel}) }()
-	}
+	close(t.cancelled)
 	time.AfterFunc(cancelTimeout, t.kill)
 }
 
@@ -83,13 +79,16 @@ func (t *turn) attach(h *host) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.host = h
-	return !t.cancelled
+	return !t.wasCancelled()
 }
 
 func (t *turn) wasCancelled() bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.cancelled
+	select {
+	case <-t.cancelled:
+		return true
+	default:
+		return false
+	}
 }
 
 // Transcript returns the session's stored events and whether a turn runs.
@@ -172,6 +171,22 @@ func (m *Manager) sendMessage(ctx context.Context, id string, input MessageInput
 	if m.busy(id) {
 		return ErrBusy
 	}
+	// Model discovery runs outside the lock. A concurrent PATCH can finish
+	// during discovery, including a switch to stricter tool approvals.
+	current, err := getSession(ctx, m.db, id)
+	if err != nil {
+		return err
+	}
+	if current.ProfileID == "" {
+		return ErrProfileRequired
+	}
+	if current.Status != Ready {
+		return ErrNotReady
+	}
+	if current.ProfileID != s.ProfileID || current.Approval != s.Approval {
+		return ErrBusy
+	}
+	s = current
 	if len(images) > 0 && m.liveHost(id) != nil && !s.PromptCapabilities.Image {
 		return fmt.Errorf("%w: the active harness does not support image attachments", ErrUnsupportedCapability)
 	}
@@ -186,13 +201,11 @@ func (m *Manager) sendMessage(ctx context.Context, id string, input MessageInput
 			return err
 		}
 	}
-	if _, err := m.record(ctx, id, Event{
-		Type: EventUserMessage, ItemID: "user-" + nanoid.New(),
-		Text: text, References: refs, Images: images,
-	}); err != nil {
-		return err
+	turnID, _ := ctx.Value(turnKey{}).(string)
+	if turnID == "" {
+		turnID = nanoid.New()
 	}
-	if _, err := m.record(ctx, id, Event{Type: EventTurnStarted, Profile: ref}); err != nil {
+	if err := m.commitEvents(ctx, id, nil, &Event{Type: EventUserMessage, ItemID: "user-" + nanoid.New(), Text: text, References: refs, Images: images}, &Event{Type: EventTurnStarted, ItemID: turnID, Profile: ref}); err != nil {
 		return err
 	}
 	if shouldName {
@@ -205,7 +218,7 @@ func (m *Manager) sendMessage(ctx context.Context, id string, input MessageInput
 		m.launchNaming(*s, nameSeed)
 	}
 	turnCtx, kill := context.WithTimeout(m.ctx, turnTimeout)
-	t := &turn{kill: kill, done: make(chan struct{}), pending: map[string]pendingRequest{}}
+	t := &turn{id: turnID, kill: kill, done: make(chan struct{}), cancelled: make(chan struct{}), pending: map[string]pendingRequest{}}
 	if task != nil {
 		t.taskID = task.ID
 	}

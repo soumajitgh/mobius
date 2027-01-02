@@ -14,7 +14,7 @@ type SessionCommand struct {
 }
 
 type SessionCommandList struct {
-	Commands []SessionCommand `json:"commands"`
+	Commands []SessionCommand `json:"items"`
 }
 
 type SessionWorkspaceFile struct {
@@ -47,7 +47,7 @@ func (SessionWorkspaceFileGitStatus) Schema(huma.Registry) *huma.Schema {
 }
 
 type SessionFileList struct {
-	Files     []SessionWorkspaceFile `json:"files"`
+	Files     []SessionWorkspaceFile `json:"items"`
 	Truncated bool                   `json:"truncated"`
 }
 
@@ -160,7 +160,7 @@ type SessionEvent struct {
 	Plan       *[]SessionPlanEntry     `json:"plan,omitempty"`
 	Profile    *SessionProfileRef      `json:"profile,omitempty"`
 	References *[]SessionFileReference `json:"references,omitempty"`
-	Seq        int64                   `json:"seq" minimum:"0" doc:"Monotonically increasing sequence number for persisted events; 0 for ephemeral deltas and transients."`
+	Seq        int64                   `json:"sequence" minimum:"0" doc:"Monotonically increasing sequence number for persisted events; 0 for ephemeral deltas and transients."`
 	StopReason *string                 `json:"stop_reason,omitempty"`
 	Text       *string                 `json:"text,omitempty"`
 	Time       time.Time               `json:"time"`
@@ -173,7 +173,7 @@ type SessionEvent struct {
 type SessionEventPage struct {
 	Events    []SessionEvent   `json:"events"`
 	HasMore   bool             `json:"has_more"`
-	LatestSeq int64            `json:"latest_seq" minimum:"0"`
+	LatestSeq int64            `json:"latest_sequence" minimum:"0"`
 	Lifecycle SessionLifecycle `json:"lifecycle"`
 }
 

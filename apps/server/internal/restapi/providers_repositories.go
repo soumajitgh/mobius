@@ -57,7 +57,7 @@ type listGitRepositoriesRequest struct {
 func (h gitHandlers) repositories(ctx context.Context, in *listGitRepositoriesRequest) (*response[GitRepositoryList], error) {
 	kind := in.Provider
 	if !providerID.MatchString(kind) || !h.git.Browsable(gitprovider.Kind(kind)) {
-		return nil, problem(http.StatusNotFound, "not_found")
+		return nil, failureNotFound.problem()
 	}
 	repos, err := h.git.Repositories(gitprovider.WithConnection(ctx, in.ConnectionID), middleware.PrincipalFrom(ctx).User.ID, gitprovider.Kind(kind), strings.TrimSpace(in.Query), in.Limit)
 	if err != nil {
@@ -88,22 +88,22 @@ func (h gitHandlers) repositories(ctx context.Context, in *listGitRepositoriesRe
 func failGit(logger *zap.SugaredLogger, kind string, err error) error {
 	switch {
 	case errors.Is(err, gitprovider.ErrUnavailableConnection):
-		return problem(http.StatusNotFound, "not_found")
+		return failureNotFound.problem()
 	case errors.Is(err, gitprovider.ErrNotConnected):
-		return problem(http.StatusConflict, "git_provider_not_connected")
+		return failureGitProviderNotConnected.problem()
 	case errors.Is(err, gitprovider.ErrUnsupported):
-		return problem(http.StatusNotFound, "not_found")
+		return failureNotFound.problem()
 	case errors.Is(err, gitprovider.ErrRejected), errors.Is(err, gitprovider.ErrInvalidToken),
 		errors.Is(err, gitprovider.ErrTokenType), errors.Is(err, gitprovider.ErrMissingScopes):
-		return problem(http.StatusConflict, "git_token_rejected")
+		return failureGitConnectionRejected.problem()
 	case errors.Is(err, gitprovider.ErrUnavailable), errors.Is(err, context.DeadlineExceeded):
-		return problem(http.StatusBadGateway, "git_provider_unavailable")
+		return failureGitProviderUnavailable.problem()
 	case errors.Is(err, context.Canceled):
-		return problem(http.StatusServiceUnavailable, "unavailable")
+		return failureUnavailable.problem()
 	default:
 		if logger != nil {
 			logger.Warnw("Git provider operation failed", "provider", kind, "error", err)
 		}
-		return problem(http.StatusBadGateway, "git_provider_unavailable")
+		return failureGitProviderUnavailable.problem()
 	}
 }

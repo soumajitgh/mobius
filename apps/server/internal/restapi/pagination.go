@@ -3,7 +3,6 @@ package restapi
 import (
 	"cmp"
 	"encoding/base64"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,7 +12,7 @@ import (
 )
 
 // maxCursor bounds the cursor parameter, as documented in its maxLength tag.
-const maxCursor = 256
+const maxCursor = 1536
 
 // pageKey is an item's place in a list: pinned items first, then by time or
 // label, then by ID, so items that share a key keep a stable order.
@@ -61,11 +60,7 @@ func (o pageOrder) encode(k pageKey) string {
 	}
 	var mid string
 	if o.byLabel {
-		label := k.label
-		if len(label) > 64 {
-			label = label[:64]
-		}
-		mid = base64.RawURLEncoding.EncodeToString([]byte(label))
+		mid = base64.RawURLEncoding.EncodeToString([]byte(k.label))
 	} else {
 		mid = strconv.FormatInt(k.at.UnixNano(), 10)
 	}
@@ -111,7 +106,7 @@ func readPage(order pageOrder, cursor string, limit int) (pageRequest, error) {
 	if cursor != "" {
 		key, ok := order.decode(cursor)
 		if !ok {
-			return pageRequest{}, problem(http.StatusBadRequest, "invalid_cursor")
+			return pageRequest{}, failureInvalidCursor.problem()
 		}
 		page.after = &key
 	}

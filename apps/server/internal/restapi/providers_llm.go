@@ -3,7 +3,6 @@ package restapi
 import (
 	"context"
 	"errors"
-	"net/http"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -45,7 +44,7 @@ func (h *providerHandlers) deleteConnection(ctx context.Context, in *ProviderCon
 	provider := in.Provider
 	connectionID := in.ConnectionID
 	if !llm.ValidID(connectionID) {
-		return nil, problem(http.StatusNotFound, "not_found")
+		return nil, failureNotFound.problem()
 	}
 	owner := middleware.PrincipalFrom(ctx).User.ID
 	if _, err := h.findOwnedConnection(ctx, owner, provider, connectionID); err != nil {
@@ -61,7 +60,7 @@ func (h *providerHandlers) signOut(ctx context.Context, in *ProviderConnectionPa
 	provider := in.Provider
 	connectionID := in.ConnectionID
 	if !llm.ValidID(connectionID) {
-		return nil, problem(http.StatusNotFound, "not_found")
+		return nil, failureNotFound.problem()
 	}
 	owner := middleware.PrincipalFrom(ctx).User.ID
 	conn, err := h.findOwnedConnection(ctx, owner, provider, connectionID)
@@ -74,7 +73,7 @@ func (h *providerHandlers) signOut(ctx context.Context, in *ProviderConnectionPa
 			if h.Logger != nil {
 				h.Logger.Errorw("sign out of CLI subscription", "provider", provider, "error", err)
 			}
-			return nil, problem(http.StatusBadGateway, "provider_signout_failed")
+			return nil, failureProviderSignoutFailed.problem()
 		}
 		return nil, nil
 	case llm.AuthOAuth:
@@ -83,12 +82,12 @@ func (h *providerHandlers) signOut(ctx context.Context, in *ProviderConnectionPa
 		case err == nil:
 			return nil, nil
 		case errors.Is(err, llm.ErrChatGPTRevokeFailed):
-			return nil, problem(http.StatusBadGateway, "provider_revoke_failed")
+			return nil, failureProviderRevokeFailed.problem()
 		default:
 			return nil, failLLMConnection(err)
 		}
 	default:
-		return nil, problem(http.StatusNotFound, "not_found")
+		return nil, failureNotFound.problem()
 	}
 }
 
@@ -112,28 +111,28 @@ func failLLMConnection(err error) error {
 	case errors.Is(err, llm.ErrUnsupportedProvider):
 		return invalid(fieldErrors{"provider": "invalid"})
 	case errors.Is(err, llm.ErrNotFound):
-		return problem(http.StatusNotFound, "not_found")
+		return failureNotFound.problem()
 	case errors.Is(err, llm.ErrConnectionInUse):
-		return problem(http.StatusConflict, "provider_connection_in_use")
+		return failureProviderConnectionInUse.problem()
 	case errors.Is(err, llm.ErrConnectionActive):
-		return problem(http.StatusConflict, "provider_connection_active")
+		return failureProviderConnectionActive.problem()
 	case errors.Is(err, llm.ErrConnectionManaged):
-		return problem(http.StatusConflict, "provider_connection_managed")
+		return failureProviderConnectionManaged.problem()
 	case errors.Is(err, llm.ErrConnectionConflict):
-		return problem(http.StatusConflict, "provider_connection_conflict")
+		return failureProviderConnectionConflict.problem()
 	case errors.Is(err, llm.ErrProviderRejected):
-		return problem(http.StatusUnprocessableEntity, "provider_key_rejected")
+		return failureProviderKeyRejected.problem()
 	case errors.Is(err, llm.ErrProviderUnavailable):
-		return problem(http.StatusBadGateway, "provider_unavailable")
+		return failureProviderUnavailable.problem()
 	default:
-		return problem(http.StatusInternalServerError, "internal_error")
+		return failureInternalError.problem()
 	}
 }
 
 func (h *providerHandlers) saveKey(ctx context.Context, provider, id string, input CreateProviderConnectionInput) (*response[ProviderConnection], error) {
 	entry, ok := findLLMCatalogEntry(provider)
 	if h.LLM == nil || !ok || entry.Method != "api_key" {
-		return nil, problem(http.StatusNotFound, "not_found")
+		return nil, failureNotFound.problem()
 	}
 	if input.Token != nil {
 		return nil, invalid(fieldErrors{"token": "invalid"})
@@ -159,7 +158,7 @@ func (h *providerHandlers) saveKey(ctx context.Context, provider, id string, inp
 			return nil, failLLMConnection(err)
 		}
 		if existing.EnvironmentManaged {
-			return nil, problem(http.StatusConflict, "provider_connection_managed")
+			return nil, failureProviderConnectionManaged.problem()
 		}
 		if name == "" {
 			name = existing.Name

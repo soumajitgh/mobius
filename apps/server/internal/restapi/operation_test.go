@@ -62,7 +62,7 @@ func TestRegisterReadsRequestsStrictly(t *testing.T) {
 		{"query", "/probe?limit=5&flag=false&sort=down&text=+four+", ok, 200, `"limit":5,"flag":false,"sort":"down","text":" four "`},
 		{"empty text", "/probe?text=", ok, 200, `"text":""`},
 		{"text without a value", "/probe?text&limit=5", ok, 200, `"limit":5,"flag":true,"sort":"up","text":""`},
-		{"unknown parameter", "/probe?other=1", ok, 200, `"limit":3`},
+		{"unknown parameter", "/probe?other=1", ok, 400, `"other":"unknown"`},
 		{"unknown field", "/probe", `{"name":"Ada","other":1}`, 400, invalidBody},
 		{"unknown nested field", "/probe", `{"name":"Ada","next":{"other":1}}`, 400, invalidBody},
 		{"wrong type", "/probe", `{"name":1}`, 400, invalidBody},

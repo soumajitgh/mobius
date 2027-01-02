@@ -3,7 +3,6 @@ package restapi
 import (
 	"cmp"
 	"context"
-	"net/http"
 	"path"
 	"slices"
 	"strings"
@@ -20,7 +19,7 @@ type getSessionChangesRequest struct {
 
 func (h sessionHandlers) changes(ctx context.Context, in *getSessionChangesRequest) (*response[SessionChanges], error) {
 	if h.changesRead == nil {
-		return nil, problem(http.StatusServiceUnavailable, "unavailable")
+		return nil, failureUnavailable.problem()
 	}
 	s, err := h.loadOwnedSession(ctx, in.SessionID)
 	if err != nil {

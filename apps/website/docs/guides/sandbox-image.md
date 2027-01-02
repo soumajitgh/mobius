@@ -44,14 +44,14 @@ Build an image `FROM mobius/base:v1` with the system packages a project needs, a
 
    A name is 1 to 63 lowercase letters, digits, `.`, `_` or `-`, and starts with a letter or a digit. The server refuses to start, naming `MOBIUS_SERVER_SANDBOX_IMAGES`, when the value is not such an object or a reference is not a valid Docker image reference.
 
-4. Check that the server can run the image with [`GET /api/v1/sandbox-images`](/docs/reference/list-sandbox-images):
+4. Check that the server can run the image with [`GET /api/v1/sandboxes/images`](/docs/reference/list-sandbox-images):
 
    ```bash
-   curl http://127.0.0.1:8080/api/v1/sandbox-images -H "Authorization: Bearer $ACCESS_TOKEN"
+   curl http://127.0.0.1:8080/api/v1/sandboxes/images -H "Authorization: Bearer $ACCESS_TOKEN"
    ```
 
    ```json
-   {"images":[{"available":true,"name":"postgres","reference":"mobius-postgres:1"}]}
+   {"data":{"items":[{"available":true,"name":"postgres","reference":"mobius-postgres:1"}]}}
    ```
 
    `available` is `false` when the image is not on the Docker host, or was not built from the base image.

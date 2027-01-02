@@ -3,6 +3,7 @@ package filestore
 import (
 	"context"
 	"os"
+	"slices"
 	"sort"
 
 	"github.com/google/uuid"
@@ -181,6 +182,32 @@ func (s *Store) SetModelStar(ctx context.Context, owner uuid.UUID, id string, st
 		}
 		p.Starred = starred
 		all.Profiles[owner][id] = p
+		return s.write(dir, all, s.aead)
+	})
+}
+
+// PatchProfile applies the partial update while holding the catalog lock.
+func (s *Store) PatchProfile(ctx context.Context, owner uuid.UUID, id string, p llm.ProfilePatch) error {
+	return s.withProfile(ctx, owner, id, func(dir *os.Root, all catalog, current llm.Profile) error {
+		if p.Name != nil {
+			current.Name = *p.Name
+		}
+		if p.Starred != nil {
+			current.Starred = *p.Starred
+		}
+		if p.Thinking != nil {
+			current.Thinking = *p.Thinking
+			if current.Thinking != "" {
+				if !slices.Contains(llm.ThinkingLevels(all.Connections[owner][current.ConnectionID].Provider, current.Model), current.Thinking) {
+					return llm.ErrInvalidProfile
+				}
+				current.Temperature = nil
+			}
+		}
+		if !current.Valid() {
+			return llm.ErrInvalidProfile
+		}
+		all.Profiles[owner][id] = current
 		return s.write(dir, all, s.aead)
 	})
 }

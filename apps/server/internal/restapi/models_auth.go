@@ -129,7 +129,7 @@ type Device struct {
 }
 
 type DeviceList struct {
-	Devices []Device `json:"devices"`
+	Devices []Device `json:"items"`
 }
 
 type RenameDeviceInput struct {

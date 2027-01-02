@@ -3,7 +3,6 @@ package restapi
 import (
 	"context"
 	"errors"
-	"net/http"
 	"net/url"
 	"strings"
 	"unicode/utf8"
@@ -74,6 +73,7 @@ func (h projectHandlers) update(ctx context.Context, in *updateProjectRequest) (
 	id := in.ProjectID
 	input := in.Body
 	req := project.UpdateRequest{
+		Starred:           input.Starred,
 		Name:              trimmedPtr(input.Name),
 		Description:       trimmedPtr(input.Description),
 		RepositoryURL:     trimmedPtr(input.RepositoryUrl),
@@ -115,11 +115,6 @@ func (h projectHandlers) update(ctx context.Context, in *updateProjectRequest) (
 	if err := h.projects.Update(ctx, id, req); err != nil {
 		return nil, h.fail("update project", err)
 	}
-	if input.Starred != nil {
-		if err := h.projects.SetStarred(ctx, id, *input.Starred); err != nil {
-			return nil, h.fail("star project", err)
-		}
-	}
 	p, err := h.projects.Get(ctx, id)
 	if err != nil {
 		return nil, h.fail("get updated project", err)
@@ -159,18 +154,18 @@ func (h projectHandlers) fail(action string, err error) error {
 	var field *project.FieldError
 	switch {
 	case errors.Is(err, project.ErrGitChanged):
-		return problem(http.StatusConflict, "provider_connection_conflict")
+		return failureProviderConnectionConflict.problem()
 	case errors.As(err, &field):
 		return invalid(fieldErrors{field.Field: "invalid"})
 	case errors.Is(err, session.ErrNotFound), errors.Is(err, project.ErrNotFound), errors.Is(err, project.ErrInvalid):
-		return problem(http.StatusNotFound, "not_found")
+		return failureNotFound.problem()
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
-		return problem(http.StatusServiceUnavailable, "unavailable")
+		return failureUnavailable.problem()
 	default:
 		if h.logger != nil {
 			h.logger.Errorw(action, "error", err)
 		}
-		return problem(http.StatusInternalServerError, "internal_error")
+		return failureInternalError.problem()
 	}
 }
 
@@ -207,20 +202,6 @@ func (h projectHandlers) checkSandboxImage(fields fieldErrors, name *string) {
 	}
 }
 
-func (h projectHandlers) sandboxImages(ctx context.Context, _ *noInput) (*response[SandboxImageList], error) {
-	out := SandboxImageList{Images: []SandboxImage{}}
-	if h.images != nil {
-		statuses, err := h.images.ImageStatuses(ctx)
-		if err != nil {
-			return nil, h.fail("list sandbox images", err)
-		}
-		for _, s := range statuses {
-			out.Images = append(out.Images, SandboxImage{Name: s.Name, Reference: s.Reference, Available: s.Available})
-		}
-	}
-	return respond(out), nil
-}
-
 func cloneableRemote(raw string) bool {
 	u, err := url.Parse(raw)
 	return err == nil && u.Scheme == "https" && u.Host != "" && strings.Trim(u.Path, "/") != "" &&
@@ -251,7 +232,7 @@ func (h projectHandlers) resolveGit(ctx context.Context, remote string, selectio
 	case err == nil:
 		return id, nil
 	case errors.Is(err, gitprovider.ErrAmbiguous):
-		return "", problem(http.StatusConflict, "git_connection_required")
+		return "", failureGitConnectionRequired.problem()
 	case errors.Is(err, gitprovider.ErrUnavailableConnection), errors.Is(err, gitprovider.ErrInvalidHost):
 		return "", invalid(fieldErrors{"git_connection_id": "invalid"})
 	default:

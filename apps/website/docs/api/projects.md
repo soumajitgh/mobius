@@ -9,7 +9,7 @@ A project pairs a Git repository with the setup instructions its coding sessions
 
 ## Listing projects
 
-[`GET /api/v1/projects`](/docs/reference/list-projects) returns active projects: starred projects first, then the rest, each group most recently active first. Each project carries what a project list needs:
+[`GET /api/v1/projects`](/docs/reference/list-projects) returns active projects. The default sort puts starred projects first and orders each group by most recent activity. Each project includes the following fields.
 
 - `session_count` is the number of sessions in the project.
 - `last_activity_at` is when any of its sessions last changed, or `null` when it has none.
@@ -41,17 +41,46 @@ Codex runs in its full access mode, without its own sandbox, because that sandbo
 
 ## Choosing a model
 
-Connect a provider with an API key under **Settings** > **LLM configuration** in the web dashboard. In the mobile session, tap the model name and search by model or provider. You can choose a model without creating a profile first.
+Use [`GET /api/v1/models`](/docs/reference/list-models) to discover models across active connections. To see one account, call `GET /api/v1/providers/{providerId}/connections/{connectionId}/models`. Each item includes `provider_id`, `connection_id`, the provider's `model` name and supported `thinking_levels`. Use its opaque `id` with `GET /api/v1/models/{modelId}`. A provider outage may leave only saved choices for that connection.
 
-[`GET /api/v1/llm-profiles`](/docs/reference/list-llm-profiles) returns discovered models and saved presets. Each entry lists the harnesses that can run it in `harnesses`. Group entries by `provider`. Use `connection_name` or `connection_id` to distinguish accounts on the same provider. Pass the entry's `id` as `profile_id` when you create or update a session. Mobius saves the selection so the session can use it after a restart. If a provider fails to list models, Mobius can still show cached results and saved presets.
+Use [`POST /api/v1/profiles`](/docs/reference/create-llm-profile) to save a configuration. Supply `connection_id` and `model` from the catalog, with an optional `name` and `thinking` level. Read [`GET /api/v1/profiles`](/docs/reference/list-llm-profiles) for saved profiles. If the server cannot reach the provider to check the model during creation, it returns `502 provider_unavailable`. Each profile lists the compatible `harnesses`. Pass its `id` as `profile_id` when starting or updating a session.
 
-To star a model, send `{"starred":true}` to [`PATCH /api/v1/llm-profiles/{profileId}`](/docs/reference/update-llm-profile). Send `false` to remove the star. The operation returns the updated profile. Stars belong to the account and leave the default unchanged.
+Use `PATCH /api/v1/profiles/{profileId}` to change `name`, `thinking` or `starred`. An empty thinking level clears the setting. Set the default with a separate request to account preferences. Use `DELETE /api/v1/profiles/{profileId}` to remove a preset.
 
 When you delete a saved profile or a complete catalog refresh confirms that the provider removed a model, affected sessions return `profile_id: null`. Choose another model with `PATCH /api/v1/sessions/{sessionId}` before sending a message. The server caches successful catalogs for one minute.
 
 Session titles and pull request drafts use the default connection, or another connection when the default is a Claude or Antigravity subscription. Mobius prefers a lightweight model from the provider's curated list, such as OpenAI's `gpt-5-nano`, Anthropic's `claude-haiku-4-5` or Google's `gemini-2.5-flash`. If none of the curated models are available, it uses the account default when available.
 
 A new session without `profile_id` uses the account's default profile when its harness can run it, else the first profile it can run. Set the default profile with [`PATCH /api/v1/account/preferences`](/docs/reference/update-account-preferences) (`{"default_profile_id": "<id>"}`); an `id` that is not one of the account's profiles fails with `404 not_found`. Choosing a profile or an approval policy that the harness cannot run fails with `400 invalid_input`, naming `profile_id` or `approval` in `fields`. A session's `harness` reports its harness (`opencode`, `codex`, `claude` or `antigravity`), and `harness_version` names the harness build that last started, such as `Codex 2.14.1`.
+
+## Session operations
+
+A session keeps the repository URL and Git connection ID from creation. Read both fields directly from the session. The project can change independently.
+
+| Request relative to `/api/v1/sessions/{sessionId}` | Behavior |
+| --- | --- |
+| `PUT /runtime` | Start the runtime. Read the session to follow its lifecycle. |
+| `DELETE /runtime` | Stop the idle runtime and preserve the workspace. A busy session returns 409. |
+| `POST /turns` | Send a message, for example `{"text":"Run the tests"}`. Save the returned turn ID. |
+| `GET /turns/{turnId}` | Read the turn status. Possible values are `running`, `completed`, `cancelled` and `failed`. |
+| `POST /turns/{turnId}/cancel` | Request cancellation of that specific turn. |
+| `PATCH /permissions/{permissionId}` | Answer a permission request with `option_id`. |
+| `GET /workspace/files`, `GET /workspace/changes` | Inspect the workspace. |
+| `POST /git/push`, `POST /git/pull-request` | Start a turn and follow the returned `Location`. |
+| `GET /git/pull-request` | Read the current pull request information. |
+| `POST /git/pull-request/draft`, `POST /git/pull-request/sync` | Generate a draft or refresh provider metadata. |
+
+Session events use `sequence` and `latest_sequence` in REST and WebSocket responses. Resume from the last persisted sequence with `after`. A zero sequence indicates a transient update.
+
+## Queue follow-ups
+
+Send `POST /api/v1/tasks` with `session_id`, `prompt` and an [Idempotency-Key header](./index.md#collections-and-writes). Use `GET /api/v1/tasks/{taskId}` to follow progress and `POST /api/v1/tasks/{taskId}/cancel` to request cancellation. List tasks newest first with `GET /api/v1/tasks`. Filter by `session_id` or `status` and use `cursor` and `limit` to page through results. The default page size is 30 and the maximum is 100.
+
+Read `GET /api/v1/tasks/queue` for capacity, mode and the reason dispatch is on hold. Change `task_mode` through account preferences.
+
+## Harness updates
+
+Read `GET /api/v1/harnesses/{harnessId}` for version information. Send `POST /api/v1/harnesses/{harnessId}/updates` and poll the returned `Location` for `running`, `completed` or `failed`. The server retains the last 32 manual checks per harness until restart. Use `POST /api/v1/harnesses/{harnessId}/rollback` to restore the previous version when available.
 
 ## Listing a project's sessions
 
@@ -68,13 +97,13 @@ Four parameters narrow and order the list:
 - `sort` is `recent` (most recently changed first, the default), `recent_asc` (least recently changed first), `newest`, `oldest`, `title` or `project`.
 - `filter` is `active` (starting or working), `pull_request` (open or draft pull request), `stopped` (neither starting nor working, including failed sessions), `running` (live or working), `starting`, `idle`, `failed` or `starred`.
 
-The response also includes `total` (the matching session count across pages) and `counts` (`running`, `starting`, `idle`, `failed` and `starred`).
+The response also includes `total` (the matching session count across pages) and `counts` (`all`, `running`, `starting`, `idle` and `failed`).
 
 For a project overview, request each filter with a small `limit`, such as `?project_id=$PROJECT_ID&filter=active&limit=3`.
 
 ## Pagination
 
-Both lists come in pages. Pass `limit` to set the page size, up to 100; projects default to 50 per page and sessions to 30. When more results remain, the response's `data.next_cursor` is a string: pass it back as `cursor` to read the next page. On the last page `next_cursor` is `null`.
+Read both lists from `data.items`. Project lists support `query` for name search, `starred` for pin state and `sort` values `recent`, `newest`, `oldest` and `name`. Pass `limit` to set the page size, up to 100; projects default to 50 per page and sessions to 30. When more results remain, the response's `data.next_cursor` is a string: pass it back as `cursor` to read the next page. On the last page `next_cursor` is `null`.
 
 ```bash
 curl "http://127.0.0.1:8080/api/v1/sessions?project_id=$PROJECT_ID&limit=20&cursor=$NEXT_CURSOR" \
@@ -115,15 +144,15 @@ When you edit a project with a repository, omitting the field keeps its selectio
 
 Each session runs in its own sandbox container, started from the Mobius base image `mobius/base:v1`. A project that needs system packages can run its sessions in an image built from the base image instead. The server administrator builds each image on the Docker host and offers it by name in `MOBIUS_SERVER_SANDBOX_IMAGES`; see [Give a project its own sandbox image](../guides/sandbox-image.md).
 
-[`GET /api/v1/sandbox-images`](/docs/reference/list-sandbox-images) lists the images the server offers, ordered by name:
+[`GET /api/v1/sandboxes/images`](/docs/reference/list-sandbox-images) lists the images the server offers, ordered by name:
 
 ```bash
-curl http://127.0.0.1:8080/api/v1/sandbox-images -H "Authorization: Bearer $ACCESS_TOKEN"
+curl http://127.0.0.1:8080/api/v1/sandboxes/images -H "Authorization: Bearer $ACCESS_TOKEN"
 ```
 
 ```json
 {
-  "data": {"images":[{"available":true,"name":"postgres","reference":"mobius-postgres:1"},{"available":false,"name":"ruby","reference":"registry.example.com/team/mobius-ruby:3.3"}]}
+  "data": {"items":[{"available":true,"name":"postgres","reference":"mobius-postgres:1"},{"available":false,"name":"ruby","reference":"registry.example.com/team/mobius-ruby:3.3"}]}
 }
 ```
 
@@ -143,6 +172,6 @@ To install language runtimes such as Node.js or Python, a project does not need 
 
 [`PATCH /api/v1/projects/{projectId}`](/docs/reference/update-project) changes only the fields sent and returns the updated project. Send an empty string to clear an optional field; `name` cannot be cleared. A new `repository_url` or `default_branch` applies to sessions created afterwards.
 
-Send `{"starred": true}` to star a project, pinning it to the top of the project list, or `false` to unstar it. Starring does not change `updated_at`.
+Send `{"starred": true}` to star a project, pinning it to the top of the default project list, or `false` to unstar it. Starring does not change `updated_at`.
 
 [`DELETE /api/v1/projects/{projectId}`](/docs/reference/delete-project) deletes the project's sessions, with their sandboxes and clones, then removes the project. It answers `204 No Content`.

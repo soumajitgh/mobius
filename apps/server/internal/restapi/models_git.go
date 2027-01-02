@@ -18,5 +18,5 @@ type GitRepository struct {
 }
 
 type GitRepositoryList struct {
-	Repositories []GitRepository `json:"repositories"`
+	Repositories []GitRepository `json:"items"`
 }

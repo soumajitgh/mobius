@@ -132,8 +132,11 @@ func TestDevelopmentServesAPIDocs(t *testing.T) {
 	for _, asset := range assets {
 		get(asset[1], "")
 	}
-	if script := get("/docs/init.js", "text/javascript"); !strings.Contains(script, "'/openapi.json'") || !strings.Contains(script, "validatorUrl: null") {
-		t.Errorf("init.js = %s", script)
+	script := get("/docs/init.js", "text/javascript")
+	for _, setting := range []string{"'/openapi.json'", "validatorUrl: null", "docExpansion: 'full'"} {
+		if !strings.Contains(script, setting) {
+			t.Errorf("init.js missing %q", setting)
+		}
 	}
 
 	var doc struct {
@@ -174,7 +177,8 @@ func TestContractResponseFormats(t *testing.T) {
 		Properties map[string]any `yaml:"properties"`
 	}
 	type responseSpec struct {
-		Ref     string `yaml:"$ref"`
+		Headers map[string]any `yaml:"headers"`
+		Ref     string         `yaml:"$ref"`
 		Content map[string]struct {
 			Schema schema `yaml:"schema"`
 		} `yaml:"content"`
@@ -200,6 +204,9 @@ func TestContractResponseFormats(t *testing.T) {
 				t.Errorf("%s %s lacks default problem", method, path)
 			}
 			for status, res := range op.Responses {
+				if (status == "201" || status == "202") && (res.Headers["Location"] == nil || res.Content["application/json"].Schema.Ref == "") {
+					t.Errorf("%s %s %s needs a Location and response body", method, path, status)
+				}
 				switch {
 				case status == "default" || status >= "400":
 					if res.Ref != problemRef {

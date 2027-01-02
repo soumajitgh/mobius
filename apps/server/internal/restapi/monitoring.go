@@ -65,7 +65,7 @@ func MonitoringRoutes(
 	register(reads, operation{
 		ID: "getMonitoringSeries", Method: http.MethodGet, Path: monitoringSeriesPath, Tag: "Monitoring",
 		Summary: "Get monitoring series",
-		Description: "Returns aligned time-series columns for the selected window. Pass after (Unix ms) to fetch only " +
+		Description: "Returns aligned time-series columns for the selected window. Pass from (RFC 3339) to fetch only " +
 			"new points incrementally, and max_points to downsample large windows for bandwidth- and " +
 			"battery-constrained mobile clients.",
 		Returns: "Aligned time-series metrics.",
@@ -337,14 +337,14 @@ func matchETag(ifNoneMatch, etag string) bool {
 }
 
 type getMonitoringSeriesRequest struct {
-	Range     MonitoringRange `query:"range"`
-	After     int64           `query:"after" minimum:"0" doc:"Inclusive lower timestamp bound in Unix milliseconds for incremental updates."`
-	MaxPoints int             `query:"max_points" minimum:"16" maximum:"500" doc:"Optional maximum number of points to return; server downsamples when exceeded."`
+	Range MonitoringRange `query:"range"`
+	MetricsWindow
+	MaxPoints int `query:"max_points" minimum:"16" maximum:"500" doc:"Optional maximum number of points to return; server downsamples when exceeded."`
 }
 
 func (h monitoringHandlers) series(ctx context.Context, in *getMonitoringSeriesRequest) (*response[MonitoringSeries], error) {
 	if h.monitor == nil {
-		return nil, problem(http.StatusServiceUnavailable, "metrics_unavailable")
+		return nil, failureMetricsUnavailable.problem()
 	}
 	rng := monitoring.Ranges[0]
 	if in.Range != "" {
@@ -357,8 +357,12 @@ func (h monitoringHandlers) series(ctx context.Context, in *getMonitoringSeriesR
 	}
 
 	h.monitor.Touch()
-	data := h.monitor.Query(rng, in.After)
-	table := data.Table
+	from, to, err := in.bounds()
+	if err != nil {
+		return nil, err
+	}
+	data := h.monitor.Query(rng, from)
+	table := trimSeries(data.Table, from, to)
 
 	times := table.Times
 	if times == nil {
@@ -458,6 +462,9 @@ func (h monitoringHandlers) series(ctx context.Context, in *getMonitoringSeriesR
 
 	events := make([]MonitoringEvent, 0, len(data.Events))
 	for _, e := range data.Events {
+		if at := e.At.UnixMilli(); at < from || to != 0 && at >= to {
+			continue
+		}
 		events = append(events, MonitoringEvent{
 			TimestampMs: e.At.UnixMilli(),
 			SessionId:   e.SessionID,
