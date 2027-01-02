@@ -15,15 +15,33 @@ import (
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/llm"
 	llmeino "github.com/soumajitgh/mobius/apps/server/internal/llm/eino"
-	"github.com/soumajitgh/mobius/apps/server/internal/session"
 )
-
-//go:embed prompts/pr_draft.md
-var prDraftPrompt string
 
 const (
 	maxPRTitleRunes = 120
+	// MaxPRDraftInput bounds how much diff and commit context is sent to the model.
+	MaxPRDraftInput = 12000
 )
+
+// PRDraftInput summarizes repository state for auto-generating PR fields.
+type PRDraftInput struct {
+	SessionTitle string
+	Branch       string
+	Base         string
+	CommitLog    string
+	DiffSummary  string
+}
+
+// PRDraft holds the generated title, description, and commit message.
+type PRDraft struct {
+	Title         string
+	Body          string
+	CommitMessage string
+	Generated     bool
+}
+
+//go:embed prompts/pr_draft.md
+var prDraftPrompt string
 
 // EinoPRDraftGenerator runs a single-turn Eino agent on the owner's default
 // LLM profile to draft PR metadata from a session's diff.
@@ -41,29 +59,29 @@ func NewEinoPRDraftGenerator(profiles llm.ProfileResolver, defaults llm.DefaultP
 	return &EinoPRDraftGenerator{profiles: profiles, defaults: defaults}
 }
 
-func (g *EinoPRDraftGenerator) GeneratePRDraft(ctx context.Context, owner uuid.UUID, input session.PRDraftInput) (session.PRDraft, error) {
+func (g *EinoPRDraftGenerator) GeneratePRDraft(ctx context.Context, owner uuid.UUID, input PRDraftInput) (PRDraft, error) {
 	if g == nil || g.defaults == nil || owner == uuid.Nil {
-		return session.PRDraft{}, errors.New("PR draft generator is not configured")
+		return PRDraft{}, errors.New("PR draft generator is not configured")
 	}
 	profileID, err := g.defaults.DefaultProfile(ctx, owner)
 	if err != nil {
-		return session.PRDraft{}, err
+		return PRDraft{}, err
 	}
 	if profileID == "" {
-		return session.PRDraft{}, errors.New("no default LLM profile configured")
+		return PRDraft{}, errors.New("no default LLM profile configured")
 	}
 	prompt := formatPRDraftInput(input)
 	if prompt == "" {
-		return session.PRDraft{}, session.ErrInvalid
+		return PRDraft{}, ErrInvalid
 	}
 
 	raw, err := g.runAgent(ctx, owner, profileID, prompt)
 	if err != nil {
-		return session.PRDraft{}, err
+		return PRDraft{}, err
 	}
 	draft, err := parsePRDraft(raw)
 	if err != nil {
-		return session.PRDraft{}, err
+		return PRDraft{}, err
 	}
 	draft.Generated = true
 	return draft, nil
@@ -155,7 +173,7 @@ func runAgenticPRDraftAgent(ctx context.Context, agenticModel model.AgenticModel
 	return out.String(), nil
 }
 
-func formatPRDraftInput(in session.PRDraftInput) string {
+func formatPRDraftInput(in PRDraftInput) string {
 	var b strings.Builder
 	if in.SessionTitle != "" {
 		fmt.Fprintf(&b, "Session title: %s\n", in.SessionTitle)
@@ -169,10 +187,10 @@ func formatPRDraftInput(in session.PRDraftInput) string {
 	if diff := strings.TrimSpace(in.DiffSummary); diff != "" {
 		fmt.Fprintf(&b, "\nChanges:\n%s\n", diff)
 	}
-	return clipUTF8(strings.TrimSpace(b.String()), session.MaxPRDraftInput)
+	return clipUTF8(strings.TrimSpace(b.String()), MaxPRDraftInput)
 }
 
-func parsePRDraft(raw string) (session.PRDraft, error) {
+func parsePRDraft(raw string) (PRDraft, error) {
 	cleaned := strings.TrimSpace(raw)
 	if strings.HasPrefix(cleaned, "```") {
 		if idx := strings.Index(cleaned, "\n"); idx >= 0 {
@@ -192,18 +210,18 @@ func parsePRDraft(raw string) (session.PRDraft, error) {
 		CommitMessage string `json:"commit_message"`
 	}
 	if err := json.Unmarshal([]byte(cleaned), &payload); err != nil {
-		return session.PRDraft{}, fmt.Errorf("parse PR draft JSON: %w", err)
+		return PRDraft{}, fmt.Errorf("parse PR draft JSON: %w", err)
 	}
 	title := clipRunes(strings.TrimSpace(strings.ReplaceAll(payload.Title, "\n", " ")), maxPRTitleRunes)
 	body := strings.TrimSpace(payload.Body)
 	commit := clipRunes(strings.TrimSpace(strings.ReplaceAll(payload.CommitMessage, "\n", " ")), maxPRTitleRunes)
 	if title == "" {
-		return session.PRDraft{}, errors.New("PR draft generator returned an empty title")
+		return PRDraft{}, errors.New("PR draft generator returned an empty title")
 	}
 	if commit == "" {
 		commit = title
 	}
-	return session.PRDraft{Title: title, Body: body, CommitMessage: commit}, nil
+	return PRDraft{Title: title, Body: body, CommitMessage: commit}, nil
 }
 
 func clipUTF8(s string, maxBytes int) string {

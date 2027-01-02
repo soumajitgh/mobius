@@ -41,8 +41,8 @@ func boundary(pkg, dep string) string {
 		return "platform depends on no other layer"
 	case within(pkg, "runtime") && in("app", "config", "restapi", "webui"):
 		return "the runtime does not depend on HTTP, configuration or the application"
-	case within(pkg, "runtime/runner") && isFeature(dep):
-		return "the runner talks to the host only through runtime/protocol"
+	case within(pkg, "runtime") && isFeature(dep):
+		return "the runtime does not depend on features"
 	}
 	return ""
 }
@@ -68,7 +68,8 @@ func TestBoundaryRules(t *testing.T) {
 		{"webui", "restapi", false},
 		{"session", "webui", false},
 		{"platform/database", "session", false},
-		{"runtime/sandbox", "project", true},
+		{"runtime/sandbox", "project", false},
+		{"runtime/sandbox", "monitoring", false},
 		{"runtime/runner/browser", "session", false},
 		{"runtime/runner/browser", "runtime/protocol", true},
 	} {

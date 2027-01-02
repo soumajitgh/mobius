@@ -20,10 +20,18 @@ import (
 	"time"
 
 	"github.com/containerd/errdefs"
-	"github.com/soumajitgh/mobius/apps/server/internal/project"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox/docker"
 	"gorm.io/gorm"
 )
+
+// Workspace supplies host directories mounted into session containers.
+type Workspace interface {
+	Root() string
+	SessionWorkspace(projectID, sessionID string) string
+	SessionState(projectID, sessionID string) string
+	ProjectTools(projectID string) string
+	PrepareToolCache(projectID string) error
+}
 
 const (
 	projectLabel    = "mobius.project.id"
@@ -35,7 +43,7 @@ const (
 // Lifecycle starts, stops and removes session containers.
 type Lifecycle struct {
 	db        *gorm.DB
-	workspace project.Workspace
+	workspace Workspace
 	engine    *docker.Backend
 	limits    Limits
 	images    Images
@@ -47,7 +55,7 @@ type Lifecycle struct {
 // New uses the migrated database from database.OpenSQLite. Its immediate
 // transactions serialize lifecycle mutations across server processes. images
 // are the sandbox images projects may choose; it may be nil.
-func New(db *gorm.DB, workspace project.Workspace, engine *docker.Backend, limits Limits, images Images) (*Lifecycle, error) {
+func New(db *gorm.DB, workspace Workspace, engine *docker.Backend, limits Limits, images Images) (*Lifecycle, error) {
 	if err := limits.Validate(); err != nil {
 		return nil, err
 	}
@@ -306,7 +314,7 @@ func (m *Lifecycle) sessionSpec(ctx context.Context, projectID, sessionID, image
 	state := m.workspace.SessionState(projectID, sessionID)
 	tools := m.workspace.ProjectTools(projectID)
 	if ws == "" || state == "" || tools == "" {
-		return docker.ContainerSpec{}, project.ErrInvalid
+		return docker.ContainerSpec{}, ErrInvalidWorkspace
 	}
 	id, err := m.imageID(ctx, image)
 	if err != nil {
@@ -360,7 +368,7 @@ func activeProject(ctx context.Context, tx *gorm.DB, projectID string) (string, 
 		Where("id = ? AND deleted_at IS NULL", projectID).
 		Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", project.ErrNotFound
+		return "", ErrProjectNotFound
 	}
 	return row.SandboxImage, err
 }

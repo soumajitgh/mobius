@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/cloudwego/eino/adk"
@@ -15,8 +16,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/llm"
 	llmeino "github.com/soumajitgh/mobius/apps/server/internal/llm/eino"
-	"github.com/soumajitgh/mobius/apps/server/internal/session"
 )
+
+// ErrInvalid reports an empty or invalid draft input.
+var ErrInvalid = errors.New("invalid draft input")
 
 //go:embed prompts/title.md
 var titlePrompt string
@@ -24,6 +27,7 @@ var titlePrompt string
 const (
 	// maxNamingInput bounds how much of the first message is sent to the naming agent.
 	maxNamingInput = 2000
+	maxTitleLength = 80
 )
 
 // EinoTitleGenerator runs a single-turn Eino agent on the owner's default LLM
@@ -55,18 +59,48 @@ func (g *EinoTitleGenerator) GenerateTitle(ctx context.Context, owner uuid.UUID,
 	}
 	input := clipNamingInput(message)
 	if input == "" {
-		return "", session.ErrInvalid
+		return "", ErrInvalid
 	}
 
 	raw, err := g.runAgent(ctx, owner, profileID, input)
 	if err != nil {
 		return "", err
 	}
-	title := session.SanitizeTitle(raw)
+	title := sanitizeTitle(raw)
 	if title == "" {
 		return "", errors.New("naming agent returned an empty title")
 	}
 	return title, nil
+}
+
+func sanitizeTitle(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if line, _, ok := strings.Cut(raw, "\n"); ok {
+		raw = line
+	}
+	raw = strings.TrimSpace(raw)
+	for _, prefix := range []string{"Title:", "title:", "Session:", "session:"} {
+		if strings.HasPrefix(raw, prefix) {
+			raw = strings.TrimSpace(strings.TrimPrefix(raw, prefix))
+		}
+	}
+	raw = strings.Trim(raw, "\"'`*_# ")
+	raw = strings.TrimRight(raw, ".,!?:;—–-")
+	raw = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, raw)
+	title := strings.Join(strings.Fields(raw), " ")
+	if title == "" || !utf8.ValidString(title) {
+		return ""
+	}
+	if utf8.RuneCountInString(title) > maxTitleLength {
+		runes := []rune(title)
+		title = strings.TrimSpace(string(runes[:maxTitleLength]))
+	}
+	return title
 }
 
 func (g *EinoTitleGenerator) runAgent(ctx context.Context, owner uuid.UUID, profileID, input string) (string, error) {

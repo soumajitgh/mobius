@@ -12,7 +12,6 @@ import (
 	"github.com/soumajitgh/mobius/apps/server/internal/config"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/apps/server/internal/push"
-	"github.com/soumajitgh/mobius/apps/server/internal/session"
 	"github.com/soumajitgh/mobius/apps/server/migrations"
 	"go.uber.org/zap"
 )
@@ -80,7 +79,7 @@ func TestExpoSendsToOwnerDevicesAndForgetsStaleTokens(t *testing.T) {
 		mu.Lock()
 		before := len(batches)
 		mu.Unlock()
-		expo.Notify(session.Notification{OwnerID: owner, ProjectID: "p", SessionID: "s", Kind: session.NotifyApproval, Title: "Session 1", Body: "The agent is waiting for your approval."})
+		expo.Notify(push.Notification{OwnerID: owner, ProjectID: "p", SessionID: "s", Kind: push.KindApproval, Title: "Session 1", Body: "The agent is waiting for your approval."})
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
 			mu.Lock()

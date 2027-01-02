@@ -16,11 +16,29 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/soumajitgh/mobius/apps/server/internal/session"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+// NotificationKind classifies a push notification.
+type NotificationKind string
+
+const (
+	KindApproval   NotificationKind = "approval"
+	KindTurnEnded  NotificationKind = "turn_ended"
+	KindTurnFailed NotificationKind = "turn_failed"
+)
+
+// Notification describes a push notification to deliver to an owner's devices.
+type Notification struct {
+	OwnerID   uuid.UUID
+	ProjectID string
+	SessionID string
+	Kind      NotificationKind
+	Title     string
+	Body      string
+}
 
 // ExpoURL is Expo's push API.
 const ExpoURL = "https://exp.host/--/api/v2/push/send"
@@ -122,15 +140,14 @@ func validToken(token string) bool {
 	return true
 }
 
-// Expo sends notifications through Expo's push API in the background. It
-// implements session.Notifier.
+// Expo sends notifications through Expo's push API in the background.
 type Expo struct {
 	devices *Devices
 	url     string
 	client  *http.Client
 	logger  *zap.SugaredLogger
 
-	queue chan session.Notification
+	queue chan Notification
 	wg    sync.WaitGroup
 	stop  context.CancelFunc
 }
@@ -138,14 +155,14 @@ type Expo struct {
 // NewExpo starts the sender; url is ExpoURL outside tests. Close stops it.
 func NewExpo(ctx context.Context, devices *Devices, url string, logger *zap.SugaredLogger) *Expo {
 	ctx, stop := context.WithCancel(ctx)
-	e := &Expo{devices: devices, url: url, client: &http.Client{Timeout: sendTimeout}, logger: logger, queue: make(chan session.Notification, queueSize), stop: stop}
+	e := &Expo{devices: devices, url: url, client: &http.Client{Timeout: sendTimeout}, logger: logger, queue: make(chan Notification, queueSize), stop: stop}
 	e.wg.Add(1)
 	go e.run(ctx)
 	return e
 }
 
 // Notify queues the notification; it drops it when the queue is full.
-func (e *Expo) Notify(n session.Notification) {
+func (e *Expo) Notify(n Notification) {
 	select {
 	case e.queue <- n:
 	default:
@@ -189,7 +206,7 @@ type expoTicket struct {
 	} `json:"details"`
 }
 
-func (e *Expo) send(ctx context.Context, n session.Notification) error {
+func (e *Expo) send(ctx context.Context, n Notification) error {
 	tokens, err := e.devices.tokens(ctx, n.OwnerID)
 	if err != nil || len(tokens) == 0 {
 		return err
@@ -203,7 +220,7 @@ func (e *Expo) send(ctx context.Context, n session.Notification) error {
 		m := expoMessage{To: token, Title: title, Body: n.Body, Data: map[string]string{
 			"project_id": n.ProjectID, "session_id": n.SessionID, "kind": string(n.Kind),
 		}}
-		if n.Kind == session.NotifyApproval {
+		if n.Kind == KindApproval {
 			m.Sound, m.Priority = "default", "high"
 		}
 		messages = append(messages, m)

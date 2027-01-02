@@ -160,11 +160,11 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if cfg.ExpoPush {
 		expo := push.NewExpo(ctx, devices, push.ExpoURL, logger)
 		defer expo.Close()
-		notifier = expo
+		notifier = pushNotifierAdapter{expo: expo}
 	}
 	// The collector only reads host counters and Docker stats; it never runs commands.
 	collector := monitoring.New(monitoring.Options{
-		DataDir: cfg.DataDir.ProjectsPath(), Containers: sandboxes.Metrics(), CPULimit: cfg.SandboxLimits.CPUs,
+		DataDir: cfg.DataDir.ProjectsPath(), Containers: sandboxMetricsAdapter{metrics: sandboxes.Metrics()}, CPULimit: cfg.SandboxLimits.CPUs,
 		Store: monitoring.NewStore(db.DB), Logger: logger,
 	})
 	sessions, err := session.New(ctx, db.DB, session.Options{
@@ -173,7 +173,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 		GitIdentity: identityStore.GitIdentity,
 		Secrets:     secretRegistry, Profiles: llmService, Versions: harnesses,
 		TitleGenerator:   drafts.NewEinoTitleGenerator(llmService, llmService.WorkflowDefaults()),
-		PRDraftGenerator: drafts.NewEinoPRDraftGenerator(llmService, llmService.WorkflowDefaults()),
+		PRDraftGenerator: prDraftAdapter{gen: drafts.NewEinoPRDraftGenerator(llmService, llmService.WorkflowDefaults())},
 		Notifier:         notifier, Logger: logger,
 	})
 	if err != nil {
