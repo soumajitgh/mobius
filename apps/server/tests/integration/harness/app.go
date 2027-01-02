@@ -78,6 +78,7 @@ type options struct {
 	gitProviders   []gitprovider.Provider
 	prDrafter      session.PRDraftGenerator
 	startTime      time.Time
+	taskHost       *session.TaskHost
 }
 
 // Option customizes a test App instance.
@@ -324,13 +325,17 @@ func New(t *testing.T, opts ...Option) *App {
 		Clock:      clock.Now,
 	})
 
-	sessions, err := session.New(ctx, db.DB, session.Options{
-		TaskHost: &session.TaskHost{
+	taskHost := cfgOpts.taskHost
+	if taskHost == nil {
+		taskHost = &session.TaskHost{
 			Latest:       collector.Latest,
 			Cores:        runtime.GOMAXPROCS(0),
 			SandboxCPUs:  cfg.SandboxLimits.CPUs,
 			SandboxBytes: cfg.SandboxLimits.MemoryBytes,
-		},
+		}
+	}
+	sessions, err := session.New(ctx, db.DB, session.Options{
+		TaskHost:    taskHost,
 		Runtime:     runnerFake,
 		Workspace:   workspace,
 		Projects:    projects,
