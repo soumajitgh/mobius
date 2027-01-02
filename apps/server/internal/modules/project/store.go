@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/soumajitgh/mobius/apps/server/internal/platform/secretstore"
 	"gorm.io/gorm"
 )
 
@@ -119,17 +120,19 @@ func updateProject(ctx context.Context, tx *gorm.DB, p *Project) error {
 
 func (s store) delete(ctx context.Context, id string) error {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	res := s.db.WithContext(ctx).
-		Model(&projectRecord{}).
-		Where("id = ? AND deleted_at IS NULL", id).
-		Updates(map[string]any{"git_connection_id": nil, "deleted_at": now, "updated_at": now})
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		res := tx.
+			Model(&projectRecord{}).
+			Where("id = ? AND deleted_at IS NULL", id).
+			Updates(map[string]any{"git_connection_id": nil, "deleted_at": now, "updated_at": now})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrNotFound
+		}
+		return secretstore.DeleteScopeByIDTx(tx, secretstore.ScopeProject, id)
+	})
 }
 
 // setStarred stars or unstars a project. Starring keeps the original time

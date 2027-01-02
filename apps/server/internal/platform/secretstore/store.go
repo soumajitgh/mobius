@@ -269,17 +269,39 @@ func (s *Store) Delete(ctx context.Context, target ScopeTarget, name string) err
 // project or session scope, e.g. when a project or session is deleted.
 // It rejects ScopeUser to avoid accidental bulk deletion of account secrets.
 func (s *Store) DeleteScope(ctx context.Context, target ScopeTarget) error {
+	return DeleteScopeTx(s.db.WithContext(ctx), target)
+}
+
+// DeleteScopeTx removes all secrets for a project or session scope inside tx.
+func DeleteScopeTx(tx *gorm.DB, target ScopeTarget) error {
 	if err := target.Validate(); err != nil {
 		return err
 	}
 	if target.Scope == ScopeUser {
 		return fmt.Errorf("%w: DeleteScope only applies to project or session scopes", ErrInvalidScope)
 	}
-	if err := s.db.WithContext(ctx).
+	if err := tx.
 		Where("owner_id = ? AND scope = ? AND scope_id = ?",
 			target.OwnerID.String(), string(target.Scope), target.ScopeID).
 		Delete(&secretRecord{}).Error; err != nil {
 		return fmt.Errorf("delete scope secrets: %w", err)
+	}
+	return nil
+}
+
+// DeleteScopeByIDTx removes all secrets for a project or session scope ID
+// across owners inside tx. It rejects ScopeUser.
+func DeleteScopeByIDTx(tx *gorm.DB, scope Scope, scopeID string) error {
+	if scope != ScopeProject && scope != ScopeSession {
+		return fmt.Errorf("%w: DeleteScopeByIDTx only applies to project or session scopes", ErrInvalidScope)
+	}
+	if scopeID == "" {
+		return ErrInvalidScope
+	}
+	if err := tx.
+		Where("scope = ? AND scope_id = ?", string(scope), scopeID).
+		Delete(&secretRecord{}).Error; err != nil {
+		return fmt.Errorf("delete %s scope secrets: %w", scope, err)
 	}
 	return nil
 }

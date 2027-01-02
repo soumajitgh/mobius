@@ -170,6 +170,8 @@ func (m *Manager) LastActivity(ctx context.Context) (map[string]time.Time, error
 	if err := m.db.WithContext(ctx).
 		Table("project_sessions s").
 		Select("s.id, (SELECT e.created_at FROM session_events e WHERE e.session_id = s.id ORDER BY e.seq DESC LIMIT 1) AS at").
+		Joins("JOIN projects p ON p.id = s.project_id").
+		Where("p.deleted_at IS NULL").
 		Scan(&rows).Error; err != nil {
 		return nil, err
 	}
