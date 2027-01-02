@@ -2,6 +2,8 @@ package harness
 
 import (
 	"context"
+	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 
@@ -13,8 +15,8 @@ import (
 const fakeGitTokenPrefix = "fake-git-token-"
 
 // FakeGitProvider implements gitprovider.Provider for github.com without
-// calling the GitHub API. Register it with WithGitProviders and connect
-// accounts with App.SeedGitConnection.
+// calling the GitHub API. Every App uses it unless WithGitProviders replaces it.
+// Connect accounts with App.SeedGitConnection or FakeGitToken.
 type FakeGitProvider struct{}
 
 var _ gitprovider.Provider = (*FakeGitProvider)(nil)
@@ -23,8 +25,18 @@ func NewFakeGitProvider() *FakeGitProvider {
 	return &FakeGitProvider{}
 }
 
-// Token returns an access token that Verify resolves to login.
-func (p *FakeGitProvider) Token(login string) string { return fakeGitTokenPrefix + login }
+// FakeGitToken returns an access token that FakeGitProvider resolves to login.
+func FakeGitToken(login string) string { return fakeGitTokenPrefix + login }
+
+// offlineClient refuses every request, so an adapter a test did not point at a
+// local server fails instead of calling a real provider.
+var offlineClient = &http.Client{Transport: refuseRequests{}}
+
+type refuseRequests struct{}
+
+func (refuseRequests) RoundTrip(r *http.Request) (*http.Response, error) {
+	return nil, fmt.Errorf("integration tests must not call %s", r.URL.Host)
+}
 
 func (p *FakeGitProvider) Kind() gitprovider.Kind { return gitprovider.GitHub }
 

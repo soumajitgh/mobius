@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"os"
@@ -9,9 +10,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
 	identityhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/identity/httpapi"
+	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/modules/identity/sqlite"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
 	projecthttp "github.com/soumajitgh/mobius/apps/server/internal/modules/project/httpapi"
+	"golang.org/x/crypto/argon2"
 )
 
 // OwnerCredentials holds credentials for bootstrapping and signing in.
@@ -61,14 +65,39 @@ func (a *App) Login(t *testing.T, email, password string, headers ...map[string]
 	return pair, a.Client().WithBearer(pair.AccessToken)
 }
 
-// BootstrapAndLogin creates the default owner account and signs in.
+// BootstrapAndLogin stores the default owner and opens a signed-in session for
+// them. It skips the sign-up and login endpoints, because hashing passwords
+// under the race detector took most of the suite's time. Tests of those
+// endpoints use BootstrapOwner and Login. Login also works after this.
 func (a *App) BootstrapAndLogin(t *testing.T) (identityhttp.Account, identityhttp.TokenPair, *Client) {
 	t.Helper()
 	creds := DefaultOwner()
-	account := a.BootstrapOwner(t, creds)
-	pair, client := a.Login(t, creds.Email, creds.Password)
-	return account, pair, client
+	owner := identity.Account{ID: uuid.New(), Name: creds.Name, Email: creds.Email, Role: "admin", IsActive: true}
+	err := identitysqlite.New(a.DB).Bootstrap(t.Context(), identity.Credentials{Account: owner, PasswordHash: defaultOwnerHash()})
+	if err != nil {
+		t.Fatalf("store owner: %v", err)
+	}
+	pair, err := a.Identity.DevAutolink(t.Context(), "mobius-integration-test/1.0", "127.0.0.1")
+	if err != nil {
+		t.Fatalf("open owner session: %v", err)
+	}
+	account := identityhttp.Account{
+		Id: owner.ID, Name: owner.Name, Email: owner.Email, Role: identityhttp.Admin, IsActive: true,
+	}
+	tokens := identityhttp.TokenPair{
+		AccessToken: pair.Access, RefreshToken: pair.Refresh, ExpiresIn: int(identity.AccessTokenTTL.Seconds()),
+	}
+	return account, tokens, a.Client().WithBearer(pair.Access)
 }
+
+// defaultOwnerHash hashes the default owner's password once, in the format the
+// server stores.
+var defaultOwnerHash = sync.OnceValue(func() string {
+	salt := []byte("integration-test")
+	key := argon2.IDKey([]byte(DefaultOwner().Password), salt, 3, 32768, 1, 32)
+	enc := base64.RawStdEncoding
+	return "$argon2id$v=19$m=32768,t=3,p=1$" + enc.EncodeToString(salt) + "$" + enc.EncodeToString(key)
+})
 
 // CreateProject creates a project via POST /api/v1/projects.
 func (a *App) CreateProject(t *testing.T, client *Client, name string) projecthttp.Project {
@@ -106,24 +135,14 @@ func (a *App) SeedLLMProfile(t *testing.T, ownerID uuid.UUID) llm.Profile {
 	return profiles[0]
 }
 
-// SeedGitConnection connects the FakeGitProvider account named login. The App
-// must be built with WithGitProviders(NewFakeGitProvider()), because the default
-// adapters call the real provider APIs.
+// SeedGitConnection connects the FakeGitProvider account named login.
 func (a *App) SeedGitConnection(t *testing.T, ownerID uuid.UUID, login string) gitprovider.Connection {
 	t.Helper()
-	for _, p := range a.Git.Providers() {
-		fake, ok := p.(*FakeGitProvider)
-		if !ok {
-			continue
-		}
-		conn, err := a.Git.Connect(t.Context(), ownerID, fake.Kind(), fake.Token(login))
-		if err != nil {
-			t.Fatalf("seed Git connection %q: %v", login, err)
-		}
-		return conn
+	conn, err := a.Git.Connect(t.Context(), ownerID, gitprovider.GitHub, FakeGitToken(login))
+	if err != nil {
+		t.Fatalf("seed Git connection %q: %v", login, err)
 	}
-	t.Fatal("SeedGitConnection requires harness.New(t, harness.WithGitProviders(harness.NewFakeGitProvider()))")
-	return gitprovider.Connection{}
+	return conn
 }
 
 // FailInserts makes every later INSERT (including upserts) into table fail, so

@@ -13,7 +13,6 @@ import (
 	"github.com/soumajitgh/mobius/apps/server/internal/config"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
 	gitgitea "github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider/gitea"
-	gitgithub "github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider/github"
 	gitgitlab "github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider/gitlab"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/harness"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
@@ -268,9 +267,9 @@ func New(t *testing.T, opts ...Option) *App {
 	gitProviders := cfgOpts.gitProviders
 	if len(gitProviders) == 0 {
 		gitProviders = []gitprovider.Provider{
-			gitgithub.New(nil),
-			gitgitlab.New(nil),
-			gitgitea.New(nil),
+			NewFakeGitProvider(),
+			gitgitlab.New(offlineClient),
+			gitgitea.New(offlineClient),
 		}
 	}
 	gitService, err := gitprovider.New(db.DB, cfg.Secret, gitprovider.NewRegistry(gitProviders...))
@@ -377,7 +376,7 @@ func New(t *testing.T, opts ...Option) *App {
 	})
 	server := httptest.NewServer(router)
 
-	t.Cleanup(func() {
+	stop := func() {
 		cancel()
 		status.Stop()
 		stream.Stop()
@@ -387,6 +386,12 @@ func New(t *testing.T, opts ...Option) *App {
 		_ = stream.Wait(waitCtx)
 		sessions.Close()
 		_ = db.Close()
+	}
+	// The testing package keeps the cleanups of parallel tests until the whole run
+	// ends. Without dropping stop, every app would stay in memory until then.
+	t.Cleanup(func() {
+		stop()
+		stop = nil
 	})
 
 	return &App{

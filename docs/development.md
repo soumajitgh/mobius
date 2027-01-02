@@ -39,6 +39,31 @@ Run `make help` for all Make targets, or use Turborepo directly via `pnpm run <t
 | Formatting, lint & typecheck across all workspaces | `pnpm run fmt:check && pnpm run lint && pnpm run typecheck` |
 | Bundled harness versions | `make harness-catalog` |
 
+## API integration tests
+
+Suites in `apps/server/tests/integration/` send HTTP requests to the production router on a migrated SQLite database. Docker, LLM providers and Git hosts are fakes from `tests/integration/harness/`.
+
+```go
+func TestProjectRename(t *testing.T) {
+	t.Parallel()
+	app := harness.New(t)
+	_, _, authed := app.BootstrapAndLogin(t)
+	project := app.CreateProject(t, authed, "old")
+
+	got := harness.Decode[projecthttp.Project](t,
+		authed.Patch(t, "/api/v1/projects/"+project.Id, map[string]any{"name": "new"}), http.StatusOK)
+	if got.Name != "new" {
+		t.Fatalf("name = %q, want new", got.Name)
+	}
+}
+```
+
+- Give each test its own `harness.New(t)` and call `t.Parallel()`.
+- Check what the change stored or triggered, not only the response. `ExpectProblem` and `ExpectInvalid` check error codes and exact field errors.
+- `app.Runner` plays the session's harness. `SetTurn` scripts how it answers prompts, `SetReady` changes its ready event, and `WithRunnerScript` makes a start fail.
+- Synchronize with channels, `harness.Receive` and `harness.Eventually`, never with a fixed sleep. `Eventually` should poll a service or a fake, because rate limits apply: each account gets a burst of 20 writes and 30 reads, and sign-in gets 10.
+- `FailInserts`, `BreakTable` and `CorruptLLMStore` simulate storage failures.
+
 ## Commits and CI
 
 Write commit subjects as [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), such as `fix(mobile): keep the queue order after a refresh`. Release Please reads them to choose the next version and write changelogs. `pnpm install` installs the Lefthook `commit-msg` hook automatically (or run `make hooks`); it executes [`scripts/check-commits.sh`](../scripts/check-commits.sh). Run `bash scripts/check-commits.sh origin/main HEAD` to check an entire branch.

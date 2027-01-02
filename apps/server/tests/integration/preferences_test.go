@@ -48,7 +48,7 @@ func seedSecondProfile(t *testing.T, app *harness.App, owner uuid.UUID, first ll
 func TestPreferencesDefaults(t *testing.T) {
 	t.Parallel()
 
-	app := harness.New(t, harness.WithGitProviders(harness.NewFakeGitProvider()))
+	app := harness.New(t)
 	owner, _, authed := app.BootstrapAndLogin(t)
 
 	want := identityhttp.AccountPreferences{DefaultHarness: httpkit.Opencode, TaskMode: httpkit.TaskModeAuto}
@@ -69,7 +69,7 @@ func TestPreferencesDefaults(t *testing.T) {
 func TestPreferencesPartialUpdatesPersist(t *testing.T) {
 	t.Parallel()
 
-	app := harness.New(t, harness.WithGitProviders(harness.NewFakeGitProvider()))
+	app := harness.New(t)
 	owner, _, authed := app.BootstrapAndLogin(t)
 	first := app.SeedLLMProfile(t, owner.Id)
 	second := seedSecondProfile(t, app, owner.Id, first)
@@ -109,7 +109,7 @@ func TestPreferencesPartialUpdatesPersist(t *testing.T) {
 func TestPreferencesRejectedUpdatesChangeNothing(t *testing.T) {
 	t.Parallel()
 
-	app := harness.New(t, harness.WithGitProviders(harness.NewFakeGitProvider()))
+	app := harness.New(t)
 	owner, _, authed := app.BootstrapAndLogin(t)
 	profile := app.SeedLLMProfile(t, owner.Id)
 	conn := app.SeedGitConnection(t, owner.Id, "ada")
@@ -192,7 +192,7 @@ func TestPreferencesCombinedUpdateRollsBack(t *testing.T) {
 func TestPreferencesApplyToNewWork(t *testing.T) {
 	t.Parallel()
 
-	app := harness.New(t, harness.WithGitProviders(harness.NewFakeGitProvider()))
+	app := harness.New(t)
 	owner, _, authed := app.BootstrapAndLogin(t)
 	first := app.SeedLLMProfile(t, owner.Id)
 	second := seedSecondProfile(t, app, owner.Id, first)
@@ -276,7 +276,7 @@ func TestPreferencesRequireAuth(t *testing.T) {
 func TestPreferencesFollowGitDisconnects(t *testing.T) {
 	t.Parallel()
 
-	app := harness.New(t, harness.WithGitProviders(harness.NewFakeGitProvider()))
+	app := harness.New(t)
 	owner, _, authed := app.BootstrapAndLogin(t)
 	personal := app.SeedGitConnection(t, owner.Id, "ada")
 	work := app.SeedGitConnection(t, owner.Id, "ada-work")
@@ -316,8 +316,7 @@ func TestPreferencesFollowGitDisconnects(t *testing.T) {
 func TestPreferencesForgetRemovedEnvironmentToken(t *testing.T) {
 	t.Parallel()
 
-	git := harness.NewFakeGitProvider()
-	app := harness.New(t, harness.WithGitProviders(git))
+	app := harness.New(t)
 	owner, _, authed := app.BootstrapAndLogin(t)
 	app.SeedGitConnection(t, owner.Id, "ada")
 	app.SeedGitConnection(t, owner.Id, "ada-work")
@@ -327,7 +326,7 @@ func TestPreferencesForgetRemovedEnvironmentToken(t *testing.T) {
 			t.Fatalf("sync environment token: %v", err)
 		}
 	}
-	syncToken(git.Token("server"))
+	syncToken(harness.FakeGitToken("server"))
 	connections, err := app.Git.Connections(t.Context(), owner.Id)
 	if err != nil {
 		t.Fatalf("list Git connections: %v", err)
@@ -349,7 +348,7 @@ func TestPreferencesForgetRemovedEnvironmentToken(t *testing.T) {
 	authed.Patch(t, preferencesPath, choose).ExpectProblem(t, http.StatusNotFound, "not_found")
 
 	// Restoring the token revives the connection but not the forgotten choice.
-	syncToken(git.Token("server"))
+	syncToken(harness.FakeGitToken("server"))
 	expectPreferences(t, authed, authed.Get(t, preferencesPath), want)
 	want.DefaultGitConnectionID = &managed
 	expectPreferences(t, authed, authed.Patch(t, preferencesPath, choose), want)
@@ -358,7 +357,7 @@ func TestPreferencesForgetRemovedEnvironmentToken(t *testing.T) {
 func TestPreferencesRefuseExpiredGitConnection(t *testing.T) {
 	t.Parallel()
 
-	app := harness.New(t, harness.WithGitProviders(harness.NewFakeGitProvider()))
+	app := harness.New(t)
 	owner, _, authed := app.BootstrapAndLogin(t)
 	app.SeedGitConnection(t, owner.Id, "ada")
 	app.SeedGitConnection(t, owner.Id, "ada-work")
@@ -438,7 +437,7 @@ func TestPreferencesConcurrentUpdates(t *testing.T) {
 
 	t.Run("different settings are all kept", func(t *testing.T) {
 		t.Parallel()
-		app := harness.New(t, harness.WithGitProviders(harness.NewFakeGitProvider()))
+		app := harness.New(t)
 		owner, _, authed := app.BootstrapAndLogin(t)
 		connections := []string{app.SeedGitConnection(t, owner.Id, "ada").ID, app.SeedGitConnection(t, owner.Id, "ada-work").ID}
 		for round := range 6 {
