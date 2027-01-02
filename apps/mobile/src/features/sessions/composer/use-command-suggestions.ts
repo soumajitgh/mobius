@@ -4,7 +4,7 @@ import {
   loadCommandUsage,
   recordCommandUsage,
   type CommandUsageRecord,
-} from "@/core/settings/db";
+} from "@/core/settings";
 
 import {
   rankCommands,

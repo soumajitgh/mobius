@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { loadAllSettings, saveSetting } from "./db";
+import { loadAllSettings, saveSetting } from "./storage";
 
 export type DataSaverMode = "auto" | "on" | "off";
 
@@ -54,7 +54,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [osLowPower, setOsLowPower] = useState(false);
 
-  // Hydrate persisted preferences from local SQLite database.
+  // Hydrate persisted preferences from local key-value storage.
   useEffect(() => {
     let mounted = true;
     void loadAllSettings()
