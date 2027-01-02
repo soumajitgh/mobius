@@ -4,7 +4,7 @@ SHELL := /bin/sh
 .NOTPARALLEL:
 
 .PHONY: help doctor setup hooks clean \
-	dev-server dev-compose dev-web dev-mobile dev-android dev-ios \
+	dev dev-server dev-compose dev-web dev-mobile dev-android dev-ios \
 	build build-backend build-release build-web build-mobile backend-image sandbox-base sandbox-base-pull sandbox-base-version harness-catalog \
 	docs docs-build docs-preview \
 	fmt fmt-check lint typecheck generate generate-check check server-check \
@@ -23,6 +23,12 @@ setup: doctor ## Install locked dependencies, git hooks, and create .env when mi
 
 hooks: ## Install the Lefthook commit message hook
 	pnpm exec lefthook install
+
+dev: export MOBIUS_SERVER_DATA_DIR ?= $(CURDIR)/.mobius
+dev: export MOBIUS_SERVER_DEV_WEB_URL ?= http://localhost:5173
+
+dev: ## Run the Go API server and React web dashboard together on one origin
+	pnpm exec turbo run dev --filter=@mobius/server --filter=@mobius/web
 
 dev-server: export MOBIUS_SERVER_DATA_DIR ?= $(CURDIR)/.mobius
 

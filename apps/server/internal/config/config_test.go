@@ -194,6 +194,50 @@ func TestLoadDevAutolink(t *testing.T) {
 	}
 }
 
+func TestLoadDevWebURL(t *testing.T) {
+	load := func(env, raw string) (Config, error) {
+		values := map[string]string{
+			"MOBIUS_SERVER_SECRET_TOKEN": base64.StdEncoding.EncodeToString(make([]byte, 32)),
+			"MOBIUS_SERVER_DATA_DIR":     t.TempDir(),
+		}
+		if env != "" {
+			values["MOBIUS_SERVER_APP_ENV"] = env
+		}
+		if raw != "" {
+			values["MOBIUS_SERVER_DEV_WEB_URL"] = raw
+		}
+		return Load(func(k string) (string, bool) { v, ok := values[k]; return v, ok })
+	}
+
+	if cfg, err := load("development", ""); err != nil || cfg.DevWebURL != "" {
+		t.Fatalf("development default = %q, %v", cfg.DevWebURL, err)
+	}
+	if cfg, err := load("development", "  HTTP://Localhost:5173/ "); err != nil || cfg.DevWebURL != "http://localhost:5173" {
+		t.Fatalf("development normalized = %q, %v", cfg.DevWebURL, err)
+	}
+	if cfg, err := load("development", "http://127.0.0.1:5173"); err != nil || cfg.DevWebURL != "http://127.0.0.1:5173" {
+		t.Fatalf("development ipv4 = %q, %v", cfg.DevWebURL, err)
+	}
+	for _, bad := range []string{
+		"ftp://localhost:5173",
+		"http://localhost:5173/web",
+		"http://localhost:5173?foo=bar",
+		"http://user:pass@localhost:5173",
+		"not-a-url",
+	} {
+		if _, err := load("development", bad); err == nil || !strings.Contains(err.Error(), "MOBIUS_SERVER_DEV_WEB_URL") {
+			t.Errorf("load(development, %q) = %v, want MOBIUS_SERVER_DEV_WEB_URL error", bad, err)
+		}
+	}
+	// Production always ignores MOBIUS_SERVER_DEV_WEB_URL.
+	if cfg, err := load("production", "not-a-url"); err != nil || cfg.DevWebURL != "" {
+		t.Fatalf("production invalid = %q, %v", cfg.DevWebURL, err)
+	}
+	if cfg, err := load("", "http://localhost:5173"); err != nil || cfg.DevWebURL != "" {
+		t.Fatalf("default production valid = %q, %v", cfg.DevWebURL, err)
+	}
+}
+
 func TestLoadSandboxImages(t *testing.T) {
 	load := func(images string) (Config, error) {
 		values := map[string]string{

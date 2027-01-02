@@ -47,7 +47,8 @@ func NewSpec() *httpkit.Spec {
 	return spec
 }
 
-// Router serves the API, the web editor and, in release builds, the dashboard.
+// Router serves the API, the web editor and, in release builds (or when
+// MOBIUS_SERVER_DEV_WEB_URL is set in development), the dashboard.
 func Router(ctx context.Context, s Services) http.Handler {
 	r, spec := newRouter(ctx, s)
 	if !s.Config.Production {
@@ -244,9 +245,18 @@ func newRouter(ctx context.Context, s Services) (chi.Router, *httpkit.Spec) {
 
 	r.Get("/api/v1/system/stream", s.SystemStream.Handler(originAllowed))
 
-	// Only release builds embed the web dashboard.
+	// Release builds embed the web dashboard. In development, MOBIUS_SERVER_DEV_WEB_URL
+	// proxies the same paths to Vite so Go stays the single entrypoint.
 	if web := webui.Dashboard(); web != nil {
 		webRoutes(r, web)
+	} else if !s.Config.Production && s.Config.DevWebURL != "" {
+		proxy, err := webui.NewDevProxy(s.Config.DevWebURL, s.Logger)
+		if err != nil {
+			s.Logger.Errorw("configure web dev proxy", "target", s.Config.DevWebURL, "error", err)
+		} else {
+			s.Logger.Infof("proxying web dashboard path=%s target=%s", webui.DashboardPath, s.Config.DevWebURL)
+			devWebRoutes(r, proxy)
+		}
 	}
 	return r, spec
 }
@@ -261,4 +271,15 @@ func webRoutes(r chi.Router, web http.Handler) {
 		compressed.Method(method, webui.DashboardPath, web)
 		compressed.Method(method, webui.DashboardPath+"/*", web)
 	}
+}
+
+// devWebRoutes proxies the web dashboard path to the Vite dev server without
+// compression so HMR WebSocket upgrades pass through unchanged.
+func devWebRoutes(r chi.Router, proxy http.Handler) {
+	redirect := http.RedirectHandler(webui.DashboardPath+"/", http.StatusFound)
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		r.Method(method, "/", redirect)
+	}
+	r.Handle(webui.DashboardPath, proxy)
+	r.Handle(webui.DashboardPath+"/*", proxy)
 }

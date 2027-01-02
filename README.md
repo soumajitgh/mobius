@@ -56,11 +56,10 @@ cd mobius
 make setup              # install dependencies, git hooks, and .env
 make sandbox-base-pull  # download the sandbox base image
 openssl rand -base64 48 # copy the output into .env as MOBIUS_SERVER_SECRET_TOKEN
-make dev-server         # start the Go API server on http://127.0.0.1:8080
-make dev-web            # start the React web dashboard on http://localhost:5173/web/
+make dev                # start the API server and web dashboard on http://127.0.0.1:8080
 ```
 
-Open [http://localhost:5173/web/](http://localhost:5173/web/), create your administrator account, and connect Git and LLM providers during onboarding or under **Settings**. To use the mobile app on a trusted LAN, start the API server with `MOBIUS_SERVER_HOST=0.0.0.0 make dev-server`, then scan the pairing QR code on **Dashboard** or **Connections**.
+Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/), create your administrator account, and connect Git and LLM providers during onboarding or under **Settings**. To use the mobile app on a trusted LAN, start with `MOBIUS_SERVER_HOST=0.0.0.0 make dev`, then scan the pairing QR code on **Dashboard** or **Connections**. (You can still run `make dev-server` and `make dev-web` separately when needed.)
 
 This runs Mobius in development mode on your computer. To run it in production behind HTTPS, read [Self-hosting](docs/self-hosting.md).
 
