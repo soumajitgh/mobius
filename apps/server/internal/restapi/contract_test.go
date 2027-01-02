@@ -132,8 +132,11 @@ func TestDevelopmentServesAPIDocs(t *testing.T) {
 	for _, asset := range assets {
 		get(asset[1], "")
 	}
-	if script := get("/docs/init.js", "text/javascript"); !strings.Contains(script, "'/openapi.json'") || !strings.Contains(script, "validatorUrl: null") {
-		t.Errorf("init.js = %s", script)
+	script := get("/docs/init.js", "text/javascript")
+	for _, setting := range []string{"'/openapi.json'", "validatorUrl: null", "docExpansion: 'full'"} {
+		if !strings.Contains(script, setting) {
+			t.Errorf("init.js missing %q", setting)
+		}
 	}
 
 	var doc struct {
