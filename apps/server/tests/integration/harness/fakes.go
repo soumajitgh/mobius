@@ -267,6 +267,9 @@ type FakeContainers struct {
 	mu      sync.RWMutex
 	running []monitoring.Runtime
 	stats   map[string]monitoring.Counters
+	// runningErr and statsErrs are set by FailRunning and FailStats.
+	runningErr error
+	statsErrs  map[string]error
 }
 
 var _ monitoring.Containers = (*FakeContainers)(nil)
@@ -290,11 +293,11 @@ func (c *FakeContainers) SetStats(containerID string, counters monitoring.Counte
 func (c *FakeContainers) Running(_ context.Context) ([]monitoring.Runtime, error) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return slices.Clone(c.running), nil
+	return slices.Clone(c.running), c.runningErr
 }
 
 func (c *FakeContainers) Stats(_ context.Context, containerID string) (monitoring.Counters, error) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.stats[containerID], nil
+	return c.stats[containerID], c.statsErrs[containerID]
 }
