@@ -440,4 +440,18 @@ func TestRekey(t *testing.T) {
 	if _, err := oldStore.Get(t.Context(), secretstore.UserScope(owner), "TOKEN_A"); err == nil {
 		t.Fatal("old key still decrypted after Rekey")
 	}
+
+	// Standalone transactional Rekey helper must also reseal all rows.
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		return secretstore.Rekey(t.Context(), tx, testKey(20), testKey(30))
+	}); err != nil {
+		t.Fatalf("secretstore.Rekey = %v", err)
+	}
+	reopened, err := secretstore.New(db, testKey(30))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := reopened.Get(t.Context(), secretstore.UserScope(owner), "TOKEN_A"); err != nil || got.Value != "secret_alpha_1111" {
+		t.Fatalf("TOKEN_A after tx rekey = %q, err=%v", got.Value, err)
+	}
 }

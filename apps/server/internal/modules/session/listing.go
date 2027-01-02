@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 )
 
 // Index loads only the fields needed for live lifecycle counts, filtering,
@@ -61,19 +62,18 @@ func (m *Manager) ProjectActivity(ctx context.Context, owner uuid.UUID, projectI
 	if projectID != "" {
 		q = q.Where("project_id=?", projectID)
 	}
-	// Normalize variable-width UTC fractional seconds before taking MAX.
 	var rows []struct {
 		ProjectID string
 		Count     int
 		Last      string
 	}
-	err := q.Select("project_id,count(*) AS count,max(substr(updated_at,1,19)||'.'||substr(rtrim(substr(updated_at,21),'Z')||'000000000',1,9)||'Z') AS last").Group("project_id").Scan(&rows).Error
+	err := q.Select("project_id, count(*) AS count, max(updated_at) AS last").Group("project_id").Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}
 	out := make(map[string]ProjectActivity, len(rows))
 	for _, row := range rows {
-		last, err := time.Parse(time.RFC3339Nano, row.Last)
+		last, err := database.ParseTimestamp(row.Last)
 		if err != nil {
 			return nil, err
 		}

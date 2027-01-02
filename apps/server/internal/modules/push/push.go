@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -79,7 +80,7 @@ func (d *Devices) Register(ctx context.Context, owner uuid.UUID, token, platform
 	if !validToken(token) || (platform != "ios" && platform != "android") {
 		return ErrInvalid
 	}
-	now := d.now().UTC().Format(time.RFC3339Nano)
+	now := database.FormatTimestamp(d.now())
 	return d.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		rec := pushDeviceRecord{
 			Token:     token,

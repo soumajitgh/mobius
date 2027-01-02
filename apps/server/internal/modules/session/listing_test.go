@@ -31,11 +31,8 @@ func TestSessionIndexAndActivity(t *testing.T) {
 
 func TestPreferencesRollback(t *testing.T) {
 	ctx := t.Context()
-	m, db, pid := setupWith(t, &hostRuntime{turn: endTurn})
+	m, _, pid := setupWith(t, &hostRuntime{turn: endTurn})
 	owner := settled(t, m, create(t, m, pid).ID).OwnerID
-	if err := db.Table("users").Create(map[string]any{"id": owner.String(), "name": "Test", "email": "test@example.com", "password_hash": "unused", "role": "user"}).Error; err != nil {
-		t.Fatal(err)
-	}
 	if err := m.SavePreferences(ctx, owner, "claude", "", "paused"); err != nil {
 		t.Fatal(err)
 	}

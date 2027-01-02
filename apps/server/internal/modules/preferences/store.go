@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -18,10 +19,10 @@ var (
 )
 
 type record struct {
-	OwnerID                string `gorm:"column:owner_id;primaryKey"`
-	DefaultHarness         string `gorm:"column:default_harness"`
-	DefaultGitConnectionID string `gorm:"column:default_git_connection_id"`
-	UpdatedAt              string `gorm:"column:updated_at"`
+	OwnerID                string  `gorm:"column:owner_id;primaryKey"`
+	DefaultHarness         string  `gorm:"column:default_harness"`
+	DefaultGitConnectionID *string `gorm:"column:default_git_connection_id"`
+	UpdatedAt              string  `gorm:"column:updated_at"`
 }
 
 func (record) TableName() string { return "user_settings" }
@@ -60,7 +61,7 @@ func (s *Store) SetDefaultHarness(ctx context.Context, owner uuid.UUID, kind str
 		Create(map[string]any{
 			"owner_id":        owner.String(),
 			"default_harness": kind,
-			"updated_at":      s.now().UTC().Format(time.RFC3339Nano),
+			"updated_at":      database.FormatTimestamp(s.now()),
 		}).Error
 }
 
@@ -74,11 +75,18 @@ func (s *Store) DefaultGitConnection(ctx context.Context, owner uuid.UUID) (stri
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return "", nil
 	}
-	return rec.DefaultGitConnectionID, err
+	if err != nil || rec.DefaultGitConnectionID == nil {
+		return "", err
+	}
+	return *rec.DefaultGitConnectionID, nil
 }
 
-// SetDefaultGitConnection saves the owner's default Git connection ID.
+// SetDefaultGitConnection saves the owner's default Git connection ID (or NULL when empty).
 func (s *Store) SetDefaultGitConnection(ctx context.Context, owner uuid.UUID, connectionID string) error {
+	var val any
+	if connectionID != "" {
+		val = connectionID
+	}
 	return s.db.WithContext(ctx).Table("user_settings").
 		Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "owner_id"}},
@@ -86,8 +94,8 @@ func (s *Store) SetDefaultGitConnection(ctx context.Context, owner uuid.UUID, co
 		}).
 		Create(map[string]any{
 			"owner_id":                  owner.String(),
-			"default_git_connection_id": connectionID,
-			"updated_at":                s.now().UTC().Format(time.RFC3339Nano),
+			"default_git_connection_id": val,
+			"updated_at":                database.FormatTimestamp(s.now()),
 		}).Error
 }
 
@@ -96,7 +104,45 @@ func (s *Store) SetDefaultGitConnection(ctx context.Context, owner uuid.UUID, co
 func ClearDefaultGitConnectionTx(tx *gorm.DB, ownerID, connectionID string) error {
 	return tx.Model(&record{}).
 		Where("owner_id = ? AND default_git_connection_id = ?", ownerID, connectionID).
-		Update("default_git_connection_id", "").Error
+		Update("default_git_connection_id", nil).Error
+}
+
+// SetGitAuthorTx updates git_author_name and/or git_author_email in
+// user_settings inside tx, preserving unspecified fields.
+func SetGitAuthorTx(tx *gorm.DB, owner uuid.UUID, name, email *string, now time.Time) error {
+	if name == nil && email == nil {
+		return nil
+	}
+	var existing struct {
+		GitAuthorName  string
+		GitAuthorEmail string
+	}
+	err := tx.Table("user_settings").
+		Select("git_author_name, git_author_email").
+		Where("owner_id = ?", owner.String()).
+		Take(&existing).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	gitName := existing.GitAuthorName
+	if name != nil {
+		gitName = *name
+	}
+	gitEmail := existing.GitAuthorEmail
+	if email != nil {
+		gitEmail = *email
+	}
+	return tx.Table("user_settings").
+		Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "owner_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"git_author_name", "git_author_email", "updated_at"}),
+		}).
+		Create(map[string]any{
+			"owner_id":         owner.String(),
+			"git_author_name":  gitName,
+			"git_author_email": gitEmail,
+			"updated_at":       database.FormatTimestamp(now),
+		}).Error
 }
 
 // BatchUpdate describes an atomic multi-setting update across user_settings
@@ -116,7 +162,7 @@ func (s *Store) Save(ctx context.Context, owner uuid.UUID, u BatchUpdate) error 
 		if u.DefaultHarness != "" || u.DefaultGitConnectionID != "" {
 			values := map[string]any{
 				"owner_id":   owner.String(),
-				"updated_at": s.now().UTC().Format(time.RFC3339Nano),
+				"updated_at": database.FormatTimestamp(s.now()),
 			}
 			columns := []string{"updated_at"}
 			if u.DefaultHarness != "" {

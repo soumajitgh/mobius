@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session/sessionerr"
+	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/protocol"
 	"gorm.io/gorm"
@@ -140,7 +141,7 @@ func (s *Store) Save(ctx context.Context, sessionID, stateDir, name string, data
 		Size:      att.Size,
 		Width:     att.Width,
 		Height:    att.Height,
-		CreatedAt: now.Format(time.RFC3339Nano),
+		CreatedAt: database.FormatTimestamp(now),
 	}
 	if err := s.db.WithContext(ctx).Create(&rec).Error; err != nil {
 		_ = os.Remove(fullPath)
@@ -193,7 +194,7 @@ func (s *Store) Get(ctx context.Context, sessionID, attachmentID string) (*Image
 		Height:   rec.Height,
 	}
 	if rec.CreatedAt != "" {
-		if att.CreatedAt, err = time.Parse(time.RFC3339Nano, rec.CreatedAt); err != nil {
+		if att.CreatedAt, err = database.ParseTimestamp(rec.CreatedAt); err != nil {
 			return nil, err
 		}
 	}

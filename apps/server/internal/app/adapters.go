@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm/drafts"
@@ -10,7 +11,64 @@ import (
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/push"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox"
+	"gorm.io/gorm"
 )
+
+type sandboxStoreAdapter struct {
+	db *gorm.DB
+}
+
+func (a sandboxStoreAdapter) ProjectSandboxImage(ctx context.Context, projectID string) (string, error) {
+	var row struct {
+		SandboxImage string `gorm:"column:sandbox_image"`
+	}
+	err := a.db.WithContext(ctx).
+		Table("projects").
+		Select("sandbox_image").
+		Where("id = ? AND deleted_at IS NULL", projectID).
+		Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", sandbox.ErrProjectNotFound
+	}
+	return row.SandboxImage, err
+}
+
+func (a sandboxStoreAdapter) SessionProfile(ctx context.Context, sessionID string) (uuid.UUID, string, bool, error) {
+	var row struct{ OwnerID, ProfileID string }
+	err := a.db.WithContext(ctx).
+		Table("project_sessions").
+		Select("owner_id, profile_id").
+		Where("id = ?", sessionID).
+		Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return uuid.Nil, "", false, nil
+	}
+	if err != nil {
+		return uuid.Nil, "", false, err
+	}
+	owner, err := uuid.Parse(row.OwnerID)
+	if err != nil {
+		return uuid.Nil, "", false, fmt.Errorf("parse session owner: %w", err)
+	}
+	return owner, row.ProfileID, true, nil
+}
+
+func (a sandboxStoreAdapter) SessionExists(ctx context.Context, projectID, sessionID string) (bool, error) {
+	var count int64
+	err := a.db.WithContext(ctx).
+		Table("project_sessions s").
+		Joins("JOIN projects p ON p.id = s.project_id").
+		Where("s.id = ? AND p.id = ? AND p.deleted_at IS NULL", sessionID, projectID).
+		Count(&count).Error
+	return count > 0, err
+}
+
+func (a sandboxStoreAdapter) SetContainerID(ctx context.Context, sessionID, containerID string) error {
+	return a.db.WithContext(ctx).
+		Table("project_sessions").
+		Where("id = ?", sessionID).
+		Update("container_id", containerID).Error
+}
 
 type sandboxMetricsAdapter struct {
 	metrics sandbox.ContainerMetrics

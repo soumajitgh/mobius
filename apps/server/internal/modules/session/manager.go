@@ -394,7 +394,12 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 			m.logger.Warnw("remove session workspace", "session", s.ID, "project", s.ProjectID, "error", err)
 		}
 	}
-	return m.db.WithContext(ctx).Where("id = ?", s.ID).Delete(&sessionRecord{}).Error
+	return m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := secretstore.DeleteScopeTx(tx, secretstore.SessionScope(s.OwnerID, s.ID)); err != nil {
+			return err
+		}
+		return tx.Where("id = ?", s.ID).Delete(&sessionRecord{}).Error
+	})
 }
 
 // run starts the session's harness and records the outcome.

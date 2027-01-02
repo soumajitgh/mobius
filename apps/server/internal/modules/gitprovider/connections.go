@@ -4,10 +4,10 @@ import (
 	"context"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/preferences"
+	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"gorm.io/gorm"
 )
 
@@ -45,13 +45,13 @@ func (s *Service) Connections(ctx context.Context, owner uuid.UUID) ([]Connectio
 			c.Scopes = strings.Split(rec.Scopes, ",")
 		}
 		if rec.ExpiresAt != nil {
-			at, err := time.Parse(time.RFC3339Nano, *rec.ExpiresAt)
+			at, err := database.ParseTimestamp(*rec.ExpiresAt)
 			if err != nil {
 				return nil, err
 			}
 			c.ExpiresAt = &at
 		}
-		if c.UpdatedAt, err = time.Parse(time.RFC3339Nano, rec.UpdatedAt); err != nil {
+		if c.UpdatedAt, err = database.ParseTimestamp(rec.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, c)

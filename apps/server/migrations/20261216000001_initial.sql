@@ -5,10 +5,10 @@
 CREATE TABLE instance_state (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     initialized BOOLEAN NOT NULL DEFAULT FALSE CHECK (initialized IN (0, 1)),
-    initialized_at DATETIME,
+    initialized_at TEXT,
     onboarding_completed BOOLEAN NOT NULL DEFAULT FALSE CHECK (onboarding_completed IN (0, 1)),
-    created_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000'),
-    updated_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000'),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now') || '000000Z'),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now') || '000000Z'),
     owner_id TEXT REFERENCES users(id),
     CHECK (initialized = (initialized_at IS NOT NULL))
 );
@@ -20,24 +20,23 @@ CREATE TABLE users (
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
     is_active BOOLEAN NOT NULL DEFAULT TRUE CHECK (is_active IN (0, 1)),
-    last_login_at DATETIME,
-    password_changed_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000'),
-    created_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000'),
-    updated_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000'),
-    deleted_at DATETIME
+    last_login_at TEXT,
+    password_changed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now') || '000000Z'),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now') || '000000Z'),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now') || '000000Z'),
+    deleted_at TEXT
 );
 
 CREATE TABLE sessions (
     id TEXT NOT NULL PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users (id),
-    token_family_id TEXT NOT NULL UNIQUE,
     refresh_token_hash TEXT NOT NULL UNIQUE,
     user_agent TEXT NOT NULL,
     ip_address TEXT,
-    expires_at DATETIME NOT NULL,
-    last_used_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000'),
-    revoked_at DATETIME,
-    created_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000'),
+    expires_at TEXT NOT NULL,
+    last_used_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now') || '000000Z'),
+    revoked_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now') || '000000Z'),
     name TEXT NOT NULL DEFAULT '' CHECK (length(name) <= 80),
     device_model TEXT NOT NULL DEFAULT '' CHECK (length(device_model) <= 80),
     kind TEXT NOT NULL DEFAULT 'unknown' CHECK (kind IN ('mobile', 'web', 'api', 'unknown'))
@@ -97,7 +96,7 @@ CREATE TABLE metric_rollups (
 CREATE TABLE project_sessions (
     id TEXT PRIMARY KEY NOT NULL,
     project_id TEXT NOT NULL REFERENCES projects(id),
-    owner_id TEXT NOT NULL,
+    owner_id TEXT NOT NULL REFERENCES users(id),
     profile_id TEXT NOT NULL,
     title TEXT NOT NULL CHECK(length(trim(title)) > 0),
     status TEXT NOT NULL CHECK(status IN ('starting', 'ready', 'failed')),
@@ -111,7 +110,7 @@ CREATE TABLE project_sessions (
     approval TEXT NOT NULL DEFAULT 'auto' CHECK(approval IN ('auto', 'ask')),
     container_id TEXT NOT NULL DEFAULT '',
     starred_at TEXT NOT NULL DEFAULT '',
-    pr_number INTEGER NOT NULL DEFAULT 0,
+    pr_number INTEGER NOT NULL DEFAULT 0 CHECK (pr_number >= 0),
     pr_url TEXT NOT NULL DEFAULT '',
     pr_state TEXT NOT NULL DEFAULT '',
     pr_title TEXT NOT NULL DEFAULT '',
@@ -138,8 +137,8 @@ CREATE TABLE session_events (
 
 CREATE TABLE push_devices (
     token TEXT PRIMARY KEY NOT NULL,
-    owner_id TEXT NOT NULL,
-    platform TEXT NOT NULL DEFAULT '',
+    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    platform TEXT NOT NULL CHECK (platform IN ('ios', 'android')),
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -177,7 +176,7 @@ CREATE TABLE harness_versions (
 -- Versions that failed on this server or that the owner switched away from.
 -- Automatic updates skip them.
 CREATE TABLE harness_rejected_versions (
-    harness TEXT NOT NULL,
+    harness TEXT NOT NULL REFERENCES harness_versions(harness) ON DELETE CASCADE,
     version TEXT NOT NULL,
     reason TEXT NOT NULL,
     rejected_at TEXT NOT NULL,
@@ -189,7 +188,7 @@ CREATE TABLE harness_rejected_versions (
 CREATE TABLE user_settings (
     owner_id TEXT PRIMARY KEY NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     default_harness TEXT NOT NULL DEFAULT 'opencode' CHECK (length(trim(default_harness)) > 0),
-    default_git_connection_id TEXT NOT NULL DEFAULT '',
+    default_git_connection_id TEXT REFERENCES git_connections(id) ON DELETE SET NULL,
     git_author_name TEXT NOT NULL DEFAULT '' CHECK (length(git_author_name) <= 100),
     git_author_email TEXT NOT NULL DEFAULT '' CHECK (length(git_author_email) <= 254),
     updated_at TEXT NOT NULL
@@ -203,9 +202,9 @@ CREATE TABLE session_attachments (
     mime_type TEXT NOT NULL,
     filename TEXT NOT NULL,
     name TEXT NOT NULL DEFAULT '',
-    size INTEGER NOT NULL DEFAULT 0,
-    width INTEGER NOT NULL DEFAULT 0,
-    height INTEGER NOT NULL DEFAULT 0,
+    size INTEGER NOT NULL DEFAULT 0 CHECK (size >= 0),
+    width INTEGER NOT NULL DEFAULT 0 CHECK (width >= 0),
+    height INTEGER NOT NULL DEFAULT 0 CHECK (height >= 0),
     created_at TEXT NOT NULL
 );
 
@@ -236,7 +235,11 @@ CREATE INDEX sessions_user ON sessions (user_id);
 
 CREATE INDEX sessions_expiry ON sessions (expires_at);
 
+CREATE INDEX refresh_history_session ON refresh_history (session_id);
+
 CREATE UNIQUE INDEX users_single_account ON users ((1)) WHERE deleted_at IS NULL;
+
+CREATE INDEX git_connections_owner ON git_connections (owner_id, provider, created_at, id);
 
 CREATE UNIQUE INDEX git_account_id ON git_connections(owner_id, provider, host, account_id) WHERE account_id <> '';
 
@@ -252,13 +255,17 @@ CREATE INDEX metric_rollups_bucket ON metric_rollups (bucket);
 
 CREATE INDEX project_sessions_by_project ON project_sessions(project_id, created_at);
 
-CREATE INDEX push_devices_by_owner ON push_devices(owner_id);
+CREATE INDEX project_sessions_owner ON project_sessions(owner_id, project_id);
 
-CREATE INDEX idx_secrets_owner_scope ON secrets (owner_id, scope, scope_id);
+CREATE INDEX session_events_turns ON session_events(session_id, item_id, seq) WHERE type IN ('turn_started', 'turn_ended');
+
+CREATE INDEX push_devices_by_owner ON push_devices(owner_id);
 
 CREATE INDEX idx_session_attachments_session ON session_attachments(session_id, created_at);
 
 CREATE INDEX task_board ON agent_tasks(owner_id,status,updated_at);
+
+CREATE INDEX task_page ON agent_tasks(owner_id,position DESC);
 
 CREATE INDEX task_queue ON agent_tasks(status,position);
 
@@ -275,7 +282,12 @@ BEGIN
             WHEN 'error' THEN 'failed' WHEN 'cancelled' THEN 'cancelled' ELSE 'done' END,
         detail=CASE WHEN json_extract(NEW.data,'$.stop_reason')='error' THEN
             COALESCE((SELECT substr(json_extract(data,'$.text'),1,500) FROM session_events
-                WHERE session_id=NEW.session_id AND seq=NEW.seq-1 AND type='error'),'Turn failed')
+                WHERE session_id=NEW.session_id
+                  AND type='error'
+                  AND seq < NEW.seq
+                  AND seq > COALESCE((SELECT MAX(seq) FROM session_events
+                      WHERE session_id=NEW.session_id AND type='turn_started' AND seq < NEW.seq), 0)
+                ORDER BY seq DESC LIMIT 1),'Turn failed')
             ELSE '' END,
         updated_at=NEW.created_at
     WHERE session_id=NEW.session_id AND status='running';

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"gorm.io/gorm"
 )
 
@@ -74,12 +75,12 @@ func (r sessionRecord) toSession() (*Session, error) {
 		return nil, fmt.Errorf("session %s owner: %w", s.ID, err)
 	}
 	if r.StartedAt != "" {
-		if s.StartedAt, err = time.Parse(time.RFC3339Nano, r.StartedAt); err != nil {
+		if s.StartedAt, err = database.ParseTimestamp(r.StartedAt); err != nil {
 			return nil, err
 		}
 	}
 	if r.StarredAt != "" {
-		if s.StarredAt, err = time.Parse(time.RFC3339Nano, r.StarredAt); err != nil {
+		if s.StarredAt, err = database.ParseTimestamp(r.StarredAt); err != nil {
 			return nil, err
 		}
 	}
@@ -92,32 +93,33 @@ func (r sessionRecord) toSession() (*Session, error) {
 			Base:   r.PRBase,
 		}
 		if r.PRSyncedAt != "" {
-			if pr.SyncedAt, err = time.Parse(time.RFC3339Nano, r.PRSyncedAt); err != nil {
+			if pr.SyncedAt, err = database.ParseTimestamp(r.PRSyncedAt); err != nil {
 				return nil, err
 			}
 		}
 		s.PR = pr
 	}
 	if r.CommandsJSON != "" {
-		_ = json.Unmarshal([]byte(r.CommandsJSON), &s.Commands)
+		if err := json.Unmarshal([]byte(r.CommandsJSON), &s.Commands); err != nil {
+			return nil, fmt.Errorf("session %s commands: %w", s.ID, err)
+		}
 	}
 	if r.PromptCapabilitiesJSON != "" {
-		_ = json.Unmarshal([]byte(r.PromptCapabilitiesJSON), &s.PromptCapabilities)
+		if err := json.Unmarshal([]byte(r.PromptCapabilitiesJSON), &s.PromptCapabilities); err != nil {
+			return nil, fmt.Errorf("session %s prompt capabilities: %w", s.ID, err)
+		}
 	}
-	if s.CreatedAt, err = time.Parse(time.RFC3339Nano, r.CreatedAt); err != nil {
+	if s.CreatedAt, err = database.ParseTimestamp(r.CreatedAt); err != nil {
 		return nil, err
 	}
-	if s.UpdatedAt, err = time.Parse(time.RFC3339Nano, r.UpdatedAt); err != nil {
+	if s.UpdatedAt, err = database.ParseTimestamp(r.UpdatedAt); err != nil {
 		return nil, err
 	}
 	return &s, nil
 }
 
 func formatTime(t time.Time) string {
-	if t.IsZero() {
-		return ""
-	}
-	return t.UTC().Format(time.RFC3339Nano)
+	return database.FormatTimestamp(t)
 }
 
 func getSession(ctx context.Context, db *gorm.DB, id string) (*Session, error) {
@@ -170,6 +172,8 @@ func (m *Manager) LastActivity(ctx context.Context) (map[string]time.Time, error
 	if err := m.db.WithContext(ctx).
 		Table("project_sessions s").
 		Select("s.id, (SELECT e.created_at FROM session_events e WHERE e.session_id = s.id ORDER BY e.seq DESC LIMIT 1) AS at").
+		Joins("JOIN projects p ON p.id = s.project_id").
+		Where("p.deleted_at IS NULL").
 		Scan(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -178,7 +182,7 @@ func (m *Manager) LastActivity(ctx context.Context) (map[string]time.Time, error
 		if r.At == nil || *r.At == "" {
 			continue
 		}
-		t, err := time.Parse(time.RFC3339Nano, *r.At)
+		t, err := database.ParseTimestamp(*r.At)
 		if err != nil {
 			return nil, fmt.Errorf("session %s activity: %w", r.ID, err)
 		}

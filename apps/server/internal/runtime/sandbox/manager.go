@@ -20,9 +20,24 @@ import (
 	"time"
 
 	"github.com/containerd/errdefs"
+	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox/docker"
-	"gorm.io/gorm"
 )
+
+// Store reads project/session metadata and persists container IDs so the
+// sandbox runtime remains independent of SQLite and feature schemas.
+type Store interface {
+	// ProjectSandboxImage returns the active project's chosen sandbox image
+	// (empty for the base image), or ErrProjectNotFound if missing/deleted.
+	ProjectSandboxImage(ctx context.Context, projectID string) (string, error)
+	// SessionProfile returns the session's owner and LLM profile ID, or
+	// found=false when the session does not exist.
+	SessionProfile(ctx context.Context, sessionID string) (owner uuid.UUID, profileID string, found bool, err error)
+	// SessionExists reports whether sessionID belongs to an active projectID.
+	SessionExists(ctx context.Context, projectID, sessionID string) (bool, error)
+	// SetContainerID records (or clears, when empty) the session's container ID.
+	SetContainerID(ctx context.Context, sessionID, containerID string) error
+}
 
 // Workspace supplies host directories mounted into session containers.
 type Workspace interface {
@@ -40,9 +55,14 @@ const (
 	containerPrefix = "mobius-session-"
 )
 
+type sessionLockEntry struct {
+	mu   sync.Mutex
+	refs int
+}
+
 // Lifecycle starts, stops and removes session containers.
 type Lifecycle struct {
-	db        *gorm.DB
+	store     Store
 	workspace Workspace
 	engine    *docker.Backend
 	limits    Limits
@@ -50,19 +70,53 @@ type Lifecycle struct {
 	logins    Logins
 	// harnesses is the directory of installed harness versions, or "".
 	harnesses string
+
+	locksMu sync.Mutex
+	locks   map[string]*sessionLockEntry
 }
 
-// New uses the migrated database from database.OpenSQLite. Its immediate
-// transactions serialize lifecycle mutations across server processes. images
-// are the sandbox images projects may choose; it may be nil.
-func New(db *gorm.DB, workspace Workspace, engine *docker.Backend, limits Limits, images Images) (*Lifecycle, error) {
+// New creates a sandbox Lifecycle backed by store. images are the sandbox
+// images projects may choose; it may be nil.
+func New(store Store, workspace Workspace, engine *docker.Backend, limits Limits, images Images) (*Lifecycle, error) {
+	if store == nil {
+		return nil, errors.New("sandbox lifecycle requires a store")
+	}
 	if err := limits.Validate(); err != nil {
 		return nil, err
 	}
 	if err := images.Validate(); err != nil {
 		return nil, err
 	}
-	return &Lifecycle{db: db, workspace: workspace, engine: engine, limits: limits, images: maps.Clone(images)}, nil
+	return &Lifecycle{
+		store:     store,
+		workspace: workspace,
+		engine:    engine,
+		limits:    limits,
+		images:    maps.Clone(images),
+		locks:     make(map[string]*sessionLockEntry),
+	}, nil
+}
+
+func (m *Lifecycle) lockSession(sessionID string) func() {
+	m.locksMu.Lock()
+	entry := m.locks[sessionID]
+	if entry == nil {
+		entry = &sessionLockEntry{}
+		m.locks[sessionID] = entry
+	}
+	entry.refs++
+	m.locksMu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		m.locksMu.Lock()
+		entry.refs--
+		if entry.refs == 0 && m.locks[sessionID] == entry {
+			delete(m.locks, sessionID)
+		}
+		m.locksMu.Unlock()
+	}
 }
 
 // EnsureSessionRunning creates and starts the session's container if needed.
@@ -77,78 +131,76 @@ func (m *Lifecycle) EnsureSessionRunning(ctx context.Context, projectID, session
 func (m *Lifecycle) running(ctx context.Context, projectID, sessionID string) (docker.Container, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	unlock := m.lockSession(sessionID)
+	defer unlock()
+
 	login, err := m.sessionLogin(ctx, sessionID)
 	if err != nil {
 		return docker.Container{}, fmt.Errorf("find session CLI sign-in: %w", err)
 	}
-	var container docker.Container
-	err = m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		image, err := activeProject(ctx, tx, projectID)
-		if err != nil {
-			return err
+	image, err := m.store.ProjectSandboxImage(ctx, projectID)
+	if err != nil {
+		return docker.Container{}, err
+	}
+	spec, err := m.sessionSpec(ctx, projectID, sessionID, image)
+	if err != nil {
+		return docker.Container{}, err
+	}
+	spec.Login = login
+	if err := checkDir(spec.Workspace, "session workspace"); err != nil {
+		return docker.Container{}, err
+	}
+	if err := checkDir(spec.SessionState, "session state"); err != nil {
+		return docker.Container{}, err
+	}
+	// A container also starts outside a session start, for a terminal or the
+	// editor, so the cache may not exist yet, or was removed to free space.
+	if err := m.workspace.PrepareToolCache(projectID); err != nil {
+		return docker.Container{}, err
+	}
+	c, err := m.find(ctx, spec.Labels)
+	if err != nil {
+		return docker.Container{}, err
+	}
+	// Replace a container built from another image, or created under other
+	// resource caps, another layout of mounts and environment, or another CLI
+	// sign-in: Docker fixes them when it creates a container.
+	if c.ID != "" && (c.ImageID != spec.ImageID || c.NanoCPUs != spec.NanoCPUs || c.MemoryBytes != spec.MemoryBytes ||
+		c.Labels[docker.LayoutLabel] != docker.Layout || c.Labels[docker.LoginLabel] != spec.Login) {
+		if err := m.engine.Discard(ctx, c.ID); err != nil {
+			return docker.Container{}, fmt.Errorf("replace stale session container: %w", err)
 		}
-		spec, err := m.sessionSpec(ctx, projectID, sessionID, image)
-		if err != nil {
-			return err
+		c = docker.Container{}
+	}
+	if c.ID == "" {
+		if err := m.engine.Create(ctx, spec); err != nil && !errdefs.IsConflict(err) {
+			return docker.Container{}, fmt.Errorf("create session container: %w", err)
 		}
-		spec.Login = login
-		if err := checkDir(spec.Workspace, "session workspace"); err != nil {
-			return err
-		}
-		if err := checkDir(spec.SessionState, "session state"); err != nil {
-			return err
-		}
-		// A container also starts outside a session start, for a terminal or the
-		// editor, so the cache may not exist yet, or was removed to free space.
-		if err := m.workspace.PrepareToolCache(projectID); err != nil {
-			return err
-		}
-		c, err := m.find(ctx, spec.Labels)
-		if err != nil {
-			return err
-		}
-		// Replace a container built from another image, or created under other
-		// resource caps, another layout of mounts and environment, or another CLI
-		// sign-in: Docker fixes them when it creates a container.
-		if c.ID != "" && (c.ImageID != spec.ImageID || c.NanoCPUs != spec.NanoCPUs || c.MemoryBytes != spec.MemoryBytes ||
-			c.Labels[docker.LayoutLabel] != docker.Layout || c.Labels[docker.LoginLabel] != spec.Login) {
-			if err := m.engine.Discard(ctx, c.ID); err != nil {
-				return fmt.Errorf("replace stale session container: %w", err)
-			}
-			c = docker.Container{}
+		if c, err = m.find(ctx, spec.Labels); err != nil {
+			return docker.Container{}, err
 		}
 		if c.ID == "" {
-			if err := m.engine.Create(ctx, spec); err != nil && !errdefs.IsConflict(err) {
-				return fmt.Errorf("create session container: %w", err)
-			}
-			if c, err = m.find(ctx, spec.Labels); err != nil {
-				return err
-			}
-			if c.ID == "" {
-				return errors.New("session container name is occupied or disappeared")
-			}
+			return docker.Container{}, errors.New("session container name is occupied or disappeared")
 		}
-		if err := m.engine.Verify(ctx, c.ID, spec); err != nil {
-			return err
+	}
+	if err := m.engine.Verify(ctx, c.ID, spec); err != nil {
+		return docker.Container{}, err
+	}
+	if !c.Running {
+		if err := m.engine.Start(ctx, c.ID); err != nil {
+			return docker.Container{}, fmt.Errorf("start session container: %w", err)
+		}
+		if c, err = m.find(ctx, spec.Labels); err != nil {
+			return docker.Container{}, err
 		}
 		if !c.Running {
-			if err := m.engine.Start(ctx, c.ID); err != nil {
-				return fmt.Errorf("start session container: %w", err)
-			}
-			if c, err = m.find(ctx, spec.Labels); err != nil {
-				return err
-			}
-			if !c.Running {
-				return ErrNotRunning
-			}
+			return docker.Container{}, ErrNotRunning
 		}
-		if err := tx.Table("project_sessions").Where("id = ?", sessionID).Update("container_id", c.ID).Error; err != nil {
-			return err
-		}
-		container = c
-		return nil
-	})
-	return container, err
+	}
+	if err := m.store.SetContainerID(ctx, sessionID, c.ID); err != nil {
+		return docker.Container{}, err
+	}
+	return c, nil
 }
 
 // ExecSession starts the session's container if needed and runs argv in it as
@@ -176,6 +228,8 @@ func (m *Lifecycle) StopSession(ctx context.Context, projectID, sessionID string
 func (m *Lifecycle) RemoveSession(ctx context.Context, projectID, sessionID string) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	unlock := m.lockSession(sessionID)
+	defer unlock()
 	c, err := m.find(ctx, sessionLabels(projectID, sessionID))
 	if err != nil {
 		return err
@@ -183,7 +237,7 @@ func (m *Lifecycle) RemoveSession(ctx context.Context, projectID, sessionID stri
 	if err := m.discard(ctx, c); err != nil {
 		return err
 	}
-	_ = m.db.WithContext(ctx).Table("project_sessions").Where("id = ?", sessionID).Update("container_id", "").Error
+	_ = m.store.SetContainerID(ctx, sessionID, "")
 	return nil
 }
 
@@ -269,13 +323,7 @@ func (m *Lifecycle) Recover(ctx context.Context) error {
 	for _, c := range owned {
 		exists := false
 		if c.Labels[resourceLabel] == "session" {
-			var count int64
-			err = m.db.WithContext(ctx).
-				Table("project_sessions s").
-				Joins("JOIN projects p ON p.id = s.project_id").
-				Where("s.id = ? AND p.id = ? AND p.deleted_at IS NULL", c.Labels[sessionLabel], c.Labels[projectLabel]).
-				Count(&count).Error
-			exists = count > 0
+			exists, err = m.store.SessionExists(ctx, c.Labels[projectLabel], c.Labels[sessionLabel])
 		}
 		if err == nil && !exists {
 			err = m.discard(ctx, c)
@@ -354,21 +402,4 @@ func checkDir(path, label string) error {
 		return fmt.Errorf("%s is missing", label)
 	}
 	return nil
-}
-
-// activeProject returns the sandbox image an active project chose, empty for
-// the base image.
-func activeProject(ctx context.Context, tx *gorm.DB, projectID string) (string, error) {
-	var row struct {
-		SandboxImage string `gorm:"column:sandbox_image"`
-	}
-	err := tx.WithContext(ctx).
-		Table("projects").
-		Select("sandbox_image").
-		Where("id = ? AND deleted_at IS NULL", projectID).
-		Take(&row).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", ErrProjectNotFound
-	}
-	return row.SandboxImage, err
 }

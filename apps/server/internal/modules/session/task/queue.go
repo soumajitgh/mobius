@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session/sessionerr"
+	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/nanoid"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -75,7 +76,7 @@ func New(ctx context.Context, db *gorm.DB, lock sync.Locker, runtime Runtime, ho
 	return svc, nil
 }
 
-func formatTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+func formatTime(t time.Time) string { return database.FormatTimestamp(t) }
 
 type Task struct {
 	ID, SessionID, ProjectName, SessionTitle, Harness, Prompt, Status, Detail string
@@ -174,10 +175,10 @@ func (m *Service) view(r taskBoardRow) (Task, error) {
 		Status:       r.Status,
 		Detail:       r.Detail,
 	}
-	if t.CreatedAt, err = time.Parse(time.RFC3339Nano, r.CreatedAt); err != nil {
+	if t.CreatedAt, err = database.ParseTimestamp(r.CreatedAt); err != nil {
 		return Task{}, err
 	}
-	if t.UpdatedAt, err = time.Parse(time.RFC3339Nano, r.UpdatedAt); err != nil {
+	if t.UpdatedAt, err = database.ParseTimestamp(r.UpdatedAt); err != nil {
 		return Task{}, err
 	}
 	if t.Status == "running" {
@@ -301,10 +302,10 @@ func (m *Service) TaskBoard(ctx context.Context, owner uuid.UUID) (TaskBoard, er
 			Status:       r.Status,
 			Detail:       r.Detail,
 		}
-		if t.CreatedAt, err = time.Parse(time.RFC3339Nano, r.CreatedAt); err != nil {
+		if t.CreatedAt, err = database.ParseTimestamp(r.CreatedAt); err != nil {
 			return b, err
 		}
-		if t.UpdatedAt, err = time.Parse(time.RFC3339Nano, r.UpdatedAt); err != nil {
+		if t.UpdatedAt, err = database.ParseTimestamp(r.UpdatedAt); err != nil {
 			return b, err
 		}
 		switch t.Status {
@@ -394,4 +395,13 @@ func (m *Service) QueueStatus(ctx context.Context, owner uuid.UUID) (TaskBoard, 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return TaskBoard{Mode: mode, Capacity: min(load.capacity, taskModes[mode]), Hold: m.taskHold(load, mode, int(running), "")}, nil
+}
+
+// Prune deletes terminal tasks (done, failed, cancelled) last updated before
+// cutoff while keeping queued and running work intact.
+func (m *Service) Prune(ctx context.Context, before time.Time) (int64, error) {
+	res := m.db.WithContext(ctx).
+		Where("status IN ? AND updated_at < ?", []string{"done", "failed", "cancelled"}, formatTime(before)).
+		Delete(&agentTaskRecord{})
+	return res.RowsAffected, res.Error
 }

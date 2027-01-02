@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -33,10 +34,10 @@ type rejection struct {
 
 func (rejection) TableName() string { return "harness_rejected_versions" }
 
-func formatTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+func formatTime(t time.Time) string { return database.FormatTimestamp(t) }
 
 func parseTime(s string) time.Time {
-	t, _ := time.Parse(time.RFC3339Nano, s)
+	t, _ := database.ParseTimestamp(s)
 	return t
 }
 

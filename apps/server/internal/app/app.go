@@ -73,7 +73,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if err != nil {
 		return err
 	}
-	defer db.Pool.Close()
+	defer db.Close()
 	logger.Infow("opened SQLite database", "version", db.Version)
 
 	provider, err := migrations.Provider(db.Pool, nil)
@@ -121,7 +121,7 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	if err != nil {
 		return err
 	}
-	sandboxes, err := sandbox.New(db.DB, workspace, engine, cfg.SandboxLimits, cfg.SandboxImages)
+	sandboxes, err := sandbox.New(sandboxStoreAdapter{db: db.DB}, workspace, engine, cfg.SandboxLimits, cfg.SandboxImages)
 	if err != nil {
 		return err
 	}
@@ -217,6 +217,17 @@ func Run(ctx context.Context, cfg config.Config, logger *zap.SugaredLogger, extr
 	defer func() {
 		stopUpdating()
 		<-updated
+	}()
+	pruning, stopPruning := context.WithCancel(ctx)
+	pruned := make(chan struct{})
+	go func() {
+		defer close(pruned)
+		runDatabaseRetention(pruning, identityStore, sessions, logger)
+	}()
+	// Stop before the database closes.
+	defer func() {
+		stopPruning()
+		<-pruned
 	}()
 	var hooks []StartupHook
 	if !cfg.Production && cfg.DevRootUser != nil {
@@ -367,5 +378,34 @@ func syncGitTokensHook(identityStore *identitysqlite.Store, git *gitprovider.Ser
 			logger.Warnw("environment Git provider token is not verified", "provider", c.Provider, "variable", variable, "status", c.Status, "reason", c.Problem.Error())
 		}
 		return nil
+	}
+}
+
+const (
+	retentionInterval       = time.Hour
+	revokedSessionRetention = 7 * 24 * time.Hour
+	terminalTaskRetention   = 30 * 24 * time.Hour
+)
+
+func runDatabaseRetention(ctx context.Context, identityStore *identitysqlite.Store, sessions *session.Manager, logger *zap.SugaredLogger) {
+	prune := func() {
+		now := time.Now().UTC()
+		if _, err := identityStore.PruneSessions(ctx, now, now.Add(-revokedSessionRetention)); err != nil && ctx.Err() == nil {
+			logger.Warnw("prune expired auth sessions", "error", err)
+		}
+		if _, err := sessions.PruneTasks(ctx, now.Add(-terminalTaskRetention)); err != nil && ctx.Err() == nil {
+			logger.Warnw("prune terminal agent tasks", "error", err)
+		}
+	}
+	prune()
+	ticker := time.NewTicker(retentionInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			prune()
+		}
 	}
 }

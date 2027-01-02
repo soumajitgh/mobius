@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/mattn/go-sqlite3"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
+	"github.com/soumajitgh/mobius/apps/server/internal/modules/preferences"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
 	"gorm.io/gorm"
 )
@@ -29,7 +30,7 @@ func (s *Store) OnboardingCompleted(c context.Context) (bool, error) {
 }
 
 func (s *Store) CompleteOnboarding(c context.Context) error {
-	now := time.Now().UTC().Format(database.SQLiteTimestamp)
+	now := database.FormatTimestamp(time.Now())
 	r := s.db.WithContext(c).Exec("UPDATE instance_state SET onboarding_completed=true,updated_at=? WHERE id=1 AND initialized", now)
 	if r.Error == nil && r.RowsAffected != 1 {
 		return identity.ErrMissing
@@ -52,7 +53,7 @@ func dbError(e error) error {
 }
 func (s *Store) Bootstrap(c context.Context, u identity.Credentials) error {
 	return s.db.WithContext(c).Transaction(func(tx *gorm.DB) error {
-		now := time.Now().UTC().Format(database.SQLiteTimestamp)
+		now := database.FormatTimestamp(time.Now())
 		r := tx.Exec("UPDATE instance_state SET initialized=true,initialized_at=?,updated_at=? WHERE id=1 AND NOT initialized", now, now)
 		if r.Error != nil {
 			return r.Error
@@ -70,7 +71,7 @@ func (s *Store) Bootstrap(c context.Context, u identity.Credentials) error {
 func (s *Store) SyncRoot(c context.Context, email, name string, hash func() string, verify func(string) (bool, bool)) (identity.SyncAction, error) {
 	var action identity.SyncAction
 	err := s.db.WithContext(c).Transaction(func(tx *gorm.DB) error {
-		now := time.Now().UTC().Format(database.SQLiteTimestamp)
+		now := database.FormatTimestamp(time.Now())
 		if e := tx.Exec("UPDATE instance_state SET initialized=true,onboarding_completed=true,initialized_at=coalesce(initialized_at,?),updated_at=? WHERE id=1 AND NOT initialized", now, now).Error; e != nil {
 			return e
 		}
@@ -162,14 +163,14 @@ func (s *Store) Open(c context.Context, u identity.Credentials, id uuid.UUID, ha
 	}
 	return s.db.WithContext(c).Transaction(func(tx *gorm.DB) error {
 		now := time.Now().UTC()
-		r := tx.Exec("UPDATE users SET last_login_at=?,password_hash=coalesce(nullif(?,''),password_hash) WHERE id=? AND password_hash=? AND role=? AND is_active AND deleted_at IS NULL AND users.id=(SELECT owner_id FROM instance_state WHERE id=1)", now.Format(database.SQLiteTimestamp), replacement, u.ID, u.PasswordHash, u.Role)
+		r := tx.Exec("UPDATE users SET last_login_at=?,password_hash=coalesce(nullif(?,''),password_hash) WHERE id=? AND password_hash=? AND role=? AND is_active AND deleted_at IS NULL AND users.id=(SELECT owner_id FROM instance_state WHERE id=1)", database.FormatTimestamp(now), replacement, u.ID, u.PasswordHash, u.Role)
 		if r.Error != nil {
 			return r.Error
 		}
 		if r.RowsAffected != 1 {
 			return identity.ErrDenied
 		}
-		return tx.Exec("INSERT INTO sessions(id,user_id,token_family_id,refresh_token_hash,user_agent,ip_address,kind,expires_at) VALUES(?,?,?,?,?,nullif(?,''),?,?)", id, u.ID, uuid.New(), hash, agent, ip, kind, now.AddDate(0, 0, 30).Format(database.SQLiteTimestamp)).Error
+		return tx.Exec("INSERT INTO sessions(id,user_id,refresh_token_hash,user_agent,ip_address,kind,expires_at) VALUES(?,?,?,?,nullif(?,''),?,?)", id, u.ID, hash, agent, ip, kind, database.FormatTimestamp(now.AddDate(0, 0, 30))).Error
 	})
 }
 func current(db *gorm.DB, id uuid.UUID) (u identity.Account, e error) {
@@ -177,7 +178,7 @@ func current(db *gorm.DB, id uuid.UUID) (u identity.Account, e error) {
 		Select("users.id,users.name,users.email,users.role,users.is_active,coalesce(user_settings.git_author_name,'') AS git_author_name,coalesce(user_settings.git_author_email,'') AS git_author_email").
 		Joins("JOIN sessions ON sessions.user_id=users.id").
 		Joins("LEFT JOIN user_settings ON user_settings.owner_id=users.id").
-		Where("sessions.id=? AND revoked_at IS NULL AND expires_at>? AND is_active AND deleted_at IS NULL AND users.id=(SELECT owner_id FROM instance_state WHERE id=1)", id, time.Now().UTC().Format(database.SQLiteTimestamp)).
+		Where("sessions.id=? AND revoked_at IS NULL AND expires_at>? AND is_active AND deleted_at IS NULL AND users.id=(SELECT owner_id FROM instance_state WHERE id=1)", id, database.FormatTimestamp(time.Now())).
 		Take(&u).Error
 	if errors.Is(e, gorm.ErrRecordNotFound) {
 		e = identity.ErrDenied
@@ -190,7 +191,7 @@ func (s *Store) Current(c context.Context, id uuid.UUID) (identity.Account, erro
 func (s *Store) Rotate(c context.Context, old, next string) (p identity.Principal, err error) {
 	reuse := false
 	err = s.db.WithContext(c).Transaction(func(tx *gorm.DB) error {
-		now := time.Now().UTC().Format(database.SQLiteTimestamp)
+		now := database.FormatTimestamp(time.Now())
 		var rotated struct{ ID uuid.UUID }
 		r := tx.Raw("UPDATE sessions SET refresh_token_hash=?,last_used_at=? WHERE refresh_token_hash=? AND revoked_at IS NULL AND expires_at>? RETURNING id", next, now, old, now).Scan(&rotated)
 		if r.Error != nil {
@@ -221,11 +222,22 @@ func (s *Store) Rotate(c context.Context, old, next string) (p identity.Principa
 	return
 }
 func (s *Store) Close(c context.Context, id uuid.UUID) error {
-	return s.db.WithContext(c).Exec("UPDATE sessions SET revoked_at=? WHERE id=? AND revoked_at IS NULL", time.Now().UTC().Format(database.SQLiteTimestamp), id).Error
+	return s.db.WithContext(c).Exec("UPDATE sessions SET revoked_at=? WHERE id=? AND revoked_at IS NULL", database.FormatTimestamp(time.Now()), id).Error
+}
+
+// PruneSessions deletes expired sessions and sessions revoked at or before
+// revokedBefore. Cascading deletes remove their refresh_history entries.
+func (s *Store) PruneSessions(c context.Context, now, revokedBefore time.Time) (int64, error) {
+	r := s.db.WithContext(c).Exec(
+		"DELETE FROM sessions WHERE expires_at <= ? OR (revoked_at IS NOT NULL AND revoked_at <= ?)",
+		database.FormatTimestamp(now),
+		database.FormatTimestamp(revokedBefore),
+	)
+	return r.RowsAffected, r.Error
 }
 
 func (s *Store) ListSessions(c context.Context, owner uuid.UUID) ([]identity.Device, error) {
-	now := time.Now().UTC().Format(database.SQLiteTimestamp)
+	now := database.FormatTimestamp(time.Now())
 	var rows []struct {
 		ID          string
 		Name        string
@@ -277,7 +289,7 @@ func (s *Store) SetDeviceModel(ctx context.Context, session uuid.UUID, model str
 }
 
 func (s *Store) RenameSession(c context.Context, owner, session uuid.UUID, name string) error {
-	now := time.Now().UTC().Format(database.SQLiteTimestamp)
+	now := database.FormatTimestamp(time.Now())
 	r := s.db.WithContext(c).Exec(
 		"UPDATE sessions SET name=? WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>?",
 		name, session.String(), owner.String(), now,
@@ -292,7 +304,7 @@ func (s *Store) RenameSession(c context.Context, owner, session uuid.UUID, name 
 }
 
 func (s *Store) RevokeSession(c context.Context, owner, session uuid.UUID) error {
-	now := time.Now().UTC().Format(database.SQLiteTimestamp)
+	now := database.FormatTimestamp(time.Now())
 	r := s.db.WithContext(c).Exec(
 		"UPDATE sessions SET revoked_at=? WHERE id=? AND user_id=? AND revoked_at IS NULL",
 		now, session.String(), owner.String(),
@@ -317,22 +329,13 @@ func (s *Store) TouchSession(c context.Context, session uuid.UUID, at time.Time,
 	}
 	return s.db.WithContext(c).Exec(
 		"UPDATE sessions SET last_used_at=?, ip_address=coalesce(nullif(?,''), ip_address) WHERE id=? AND revoked_at IS NULL",
-		at.UTC().Format(database.SQLiteTimestamp), ip, session.String(),
+		database.FormatTimestamp(at), ip, session.String(),
 	).Error
 }
 
 func parseTimestamp(raw string) time.Time {
-	for _, layout := range []string{
-		database.SQLiteTimestamp,
-		time.RFC3339Nano,
-		time.RFC3339,
-		"2006-01-02 15:04:05",
-	} {
-		if t, err := time.Parse(layout, raw); err == nil {
-			return t.UTC()
-		}
-	}
-	return time.Time{}
+	t, _ := database.ParseTimestamp(raw)
+	return t
 }
 
 // Owner returns the sole account, while keeping archived rows available to foreign keys.
@@ -365,7 +368,8 @@ func (s *Store) GitIdentity(c context.Context, owner uuid.UUID) (name, email str
 
 func (s *Store) Update(c context.Context, id uuid.UUID, change identity.Changes) error {
 	return s.db.WithContext(c).Transaction(func(tx *gorm.DB) error {
-		now := time.Now().UTC().Format(database.SQLiteTimestamp)
+		nowTime := time.Now().UTC()
+		now := database.FormatTimestamp(nowTime)
 		values := map[string]any{"updated_at": now}
 		if change.Name != nil {
 			values["name"] = *change.Name
@@ -384,36 +388,8 @@ func (s *Store) Update(c context.Context, id uuid.UUID, change identity.Changes)
 		if updated.RowsAffected != 1 {
 			return identity.ErrMissing
 		}
-		if change.GitAuthorName != nil || change.GitAuthorEmail != nil {
-			var existing struct {
-				GitAuthorName  string
-				GitAuthorEmail string
-			}
-			err := tx.Table("user_settings").
-				Select("git_author_name, git_author_email").
-				Where("owner_id=?", id.String()).
-				Take(&existing).Error
-			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-				return dbError(err)
-			}
-			gitName := existing.GitAuthorName
-			if change.GitAuthorName != nil {
-				gitName = *change.GitAuthorName
-			}
-			gitEmail := existing.GitAuthorEmail
-			if change.GitAuthorEmail != nil {
-				gitEmail = *change.GitAuthorEmail
-			}
-			if err := tx.Exec(`
-				INSERT INTO user_settings (owner_id, git_author_name, git_author_email, updated_at)
-				VALUES (?, ?, ?, ?)
-				ON CONFLICT(owner_id) DO UPDATE SET
-					git_author_name=excluded.git_author_name,
-					git_author_email=excluded.git_author_email,
-					updated_at=excluded.updated_at`,
-				id.String(), gitName, gitEmail, now).Error; err != nil {
-				return dbError(err)
-			}
+		if err := preferences.SetGitAuthorTx(tx, id, change.GitAuthorName, change.GitAuthorEmail, nowTime); err != nil {
+			return dbError(err)
 		}
 		if change.PasswordHash != nil {
 			return tx.Exec("UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL", now, id).Error
