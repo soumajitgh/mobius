@@ -1,12 +1,13 @@
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 
-import type { AttachmentUploadFile } from "@/core/api";
-
 const MAX_IMAGE_DIMENSION = 1920;
 const JPEG_QUALITY = 0.82;
 
-export type PickedImage = AttachmentUploadFile & {
+export type PickedImage = {
+  uri: string;
+  name: string;
+  type: string;
   width: number;
   height: number;
 };

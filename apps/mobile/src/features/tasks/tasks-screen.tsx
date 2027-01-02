@@ -35,7 +35,7 @@ import { OptionSheet } from "@/shared/components/option-sheet";
 import { PageTitle } from "@/shared/components/page-title";
 import { Text } from "@/shared/ui/text";
 import { useApiClient } from "@/core/providers/api-provider";
-import { apiErrorFromResponse, isApiError } from "@/core/api";
+import { isApiError } from "@/core/api";
 import { useSettings } from "@/core/settings";
 import { themeColors as colors } from "@/core/theme/tokens";
 import { relativeTime } from "@/features/projects";
@@ -162,11 +162,11 @@ export function TasksScreen() {
   const board = useQuery({
     queryKey: ["tasks"],
     queryFn: async ({ signal }) => {
-      const { data, response, error } = await api.raw.GET("/api/v1/tasks", {
-        signal,
-      });
-      if (!data) throw apiErrorFromResponse(response, error);
-      return data;
+      const [list, queue] = await Promise.all([
+        api.tasks.list({ signal }),
+        api.tasks.getQueue({ signal }),
+      ]);
+      return { tasks: list.items, ...queue };
     },
     refetchInterval: !focused ? false : isDataSaverActive ? 60000 : 5000,
   });
@@ -181,15 +181,11 @@ export function TasksScreen() {
     retry: false,
     networkMode: "always",
     mutationFn: async (action: { mode: TaskMode } | { cancel: string }) => {
-      const { response, error } =
-        "mode" in action
-          ? await api.raw.PATCH("/api/v1/account/preferences", {
-              body: { task_mode: action.mode },
-            })
-          : await api.raw.POST("/api/v1/tasks/{taskId}/cancel", {
-              params: { path: { taskId: action.cancel } },
-            });
-      if (!response.ok) throw apiErrorFromResponse(response, error);
+      if ("mode" in action) {
+        await api.account.updatePreferences({ task_mode: action.mode });
+      } else {
+        await api.tasks.cancel(action.cancel);
+      }
     },
     onSuccess: async () => {
       setSelected("");

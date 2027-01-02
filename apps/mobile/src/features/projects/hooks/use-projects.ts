@@ -1,3 +1,10 @@
+import type {
+  Project,
+  ProjectList,
+  Session as ProjectSession,
+  SessionList as ProjectSessionList,
+  SessionListQuery,
+} from "@mobius/api";
 import {
   useInfiniteQuery,
   useMutation,
@@ -9,17 +16,9 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 
 import { useApiClient } from "@/core/providers/api-provider";
-import {
-  apiErrorFromResponse,
-  type components,
-  type SessionListParams,
-} from "@/core/api";
 import { useSettings } from "@/core/settings";
 
-export type Project = components["schemas"]["Project"];
-export type ProjectSession = components["schemas"]["Session"];
-type ProjectList = components["schemas"]["ProjectList"];
-type ProjectSessionList = components["schemas"]["SessionList"];
+export type { Project, ProjectSession };
 
 const PROJECT_PAGE = 25;
 const SESSION_PAGE = 30;
@@ -95,25 +94,19 @@ export function useProjects() {
   });
   const activeQuery = useQuery({
     queryKey: projectKeys.running(),
-    queryFn: async ({ signal }) => {
-      const { data, response, error } = await api.raw.GET("/api/v1/sessions", {
-        params: { query: { filter: "active", limit: 3 } },
-        signal,
-      });
-      if (!data) throw apiErrorFromResponse(response, error);
-      return data;
-    },
+    queryFn: ({ signal }) =>
+      api.sessions.list({ filter: "active", limit: 3, signal }),
     refetchInterval: sessionInterval,
     refetchIntervalInBackground: false,
   });
   const projects = useMemo(
-    () => flatten(query.data, (page) => page.projects),
+    () => flatten(query.data, (page) => page.items),
     [query.data],
   );
   return {
     ...query,
     projects,
-    running: activeQuery.data?.sessions ?? [],
+    running: activeQuery.data?.items ?? [],
   };
 }
 
@@ -123,7 +116,8 @@ export function useSessionPreview(projectId: string) {
   return useQuery({
     queryKey: [...projectKeys.previews(), projectId],
     queryFn: ({ signal }) =>
-      api.projects.listSessions(projectId, {
+      api.sessions.list({
+        project_id: projectId,
         limit: 3,
         sort: "recent",
         signal,
@@ -147,7 +141,7 @@ export function useProject(projectId: string) {
         projectKeys.list(),
       );
       return list?.pages
-        .flatMap((page) => page.projects)
+        .flatMap((page) => page.items)
         .find((p) => p.id === projectId);
     },
     refetchInterval,
@@ -155,8 +149,8 @@ export function useProject(projectId: string) {
   });
 }
 
-export type SessionSort = NonNullable<SessionListParams["sort"]>;
-export type SessionFilter = NonNullable<SessionListParams["filter"]>;
+export type SessionSort = NonNullable<SessionListQuery["sort"]>;
+export type SessionFilter = NonNullable<SessionListQuery["filter"]>;
 
 /**
  * The project's sessions, one cursor page at a time, narrowed by a search
@@ -177,35 +171,16 @@ export function useProjectSessions(
       ...projectKeys.sessions(projectId),
       { query, sort, filter },
     ] as const,
-    queryFn: async ({ pageParam, signal }) => {
-      if (!projectId) {
-        const { data, response, error } = await api.raw.GET(
-          "/api/v1/sessions",
-          {
-            params: {
-              query: {
-                cursor: pageParam,
-                limit: SESSION_PAGE,
-                query: query || undefined,
-                sort,
-                filter,
-              },
-            },
-            signal,
-          },
-        );
-        if (!data) throw apiErrorFromResponse(response, error);
-        return data;
-      }
-      return api.projects.listSessions(projectId, {
+    queryFn: ({ pageParam, signal }) =>
+      api.sessions.list({
+        project_id: projectId || undefined,
         cursor: pageParam,
         limit: SESSION_PAGE,
-        query,
+        query: query || undefined,
         sort,
         filter,
         signal,
-      });
-    },
+      }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last: ProjectSessionList) =>
       last.next_cursor ?? undefined,
@@ -224,7 +199,7 @@ export function useProjectSessions(
     refetchIntervalInBackground: false,
   });
   const sessions = useMemo(
-    () => flatten(result.data, (page) => page.sessions),
+    () => flatten(result.data, (page) => page.items),
     [result.data],
   );
   return { ...result, sessions };
@@ -263,7 +238,7 @@ export function useStarProject(projectId: string) {
             ...list,
             pages: list.pages.map((page) => ({
               ...page,
-              projects: page.projects.map((p) =>
+              items: page.items.map((p) =>
                 p.id === projectId ? { ...p, starred } : p,
               ),
             })),
@@ -292,7 +267,7 @@ export function useStarProject(projectId: string) {
 export type SessionAction = "star" | "unstar" | "delete";
 
 export function useChangeSessions() {
-  const { raw } = useApiClient();
+  const api = useApiClient();
   const cache = useQueryClient();
   return useMutation({
     mutationFn: async ({
@@ -302,23 +277,20 @@ export function useChangeSessions() {
       action: SessionAction;
       targets: ProjectSession[];
     }) => {
-      const path = "/api/v1/sessions/{sessionId}";
       const failed: string[] = [];
       let firstError: unknown;
       // Bound concurrent sandbox cleanups. Each request has its own deadline.
       for (let i = 0; i < targets.length; i += 3) {
         await Promise.all(
           targets.slice(i, i + 3).map(async ({ id: sessionId }) => {
-            const params = { path: { sessionId } };
             try {
-              const { response, error } =
-                action === "delete"
-                  ? await raw.DELETE(path, { params })
-                  : await raw.PATCH(path, {
-                      params,
-                      body: { starred: action === "star" },
-                    });
-              if (!response.ok) throw apiErrorFromResponse(response, error);
+              if (action === "delete") {
+                await api.sessions.delete(sessionId);
+              } else {
+                await api.sessions.update(sessionId, {
+                  starred: action === "star",
+                });
+              }
             } catch (error) {
               firstError ??= error;
               failed.push(sessionId);

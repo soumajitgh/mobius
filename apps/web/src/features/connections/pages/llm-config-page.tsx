@@ -1,8 +1,8 @@
 import { useState } from "react";
 import type {
   HarnessStatus,
-  LLMConnection,
-  LLMProviderCatalogItem,
+  Provider,
+  ProviderConnection,
   SessionHarness,
 } from "@mobius/api";
 import { useQuery } from "@tanstack/react-query";
@@ -47,6 +47,7 @@ import { LLMOAuthFlow } from "../components/llm-oauth-flow";
 import { LLMProviderLogo } from "../components/provider-logo";
 import {
   harnessesQueryOptions,
+  isSubscriptionProvider,
   llmConnectionsQueryOptions,
   useDeleteLLMConnectionMutation,
   useRevertHarnessMutation,
@@ -90,12 +91,12 @@ export function LLMConfigPage() {
   const toggleAutoUpdate = useToggleHarnessAutoUpdateMutation();
 
   const [modal, setModal] = useState<
-    | { kind: "connect"; provider: LLMProviderCatalogItem }
-    | { kind: "replace"; provider: LLMProviderCatalogItem; conn: LLMConnection }
+    | { kind: "connect"; provider: Provider }
+    | { kind: "replace"; provider: Provider; conn: ProviderConnection }
     | {
         kind: "reconnect";
-        provider: LLMProviderCatalogItem;
-        conn: LLMConnection;
+        provider: Provider;
+        conn: ProviderConnection;
       }
     | null
   >(null);
@@ -104,21 +105,23 @@ export function LLMConfigPage() {
   const connections = llmQuery.data?.connections ?? [];
 
   const subscriptionConnections = connections.filter(
-    (c) => c.method === "subscription",
+    (c) => c.auth_method === "subscription",
   );
-  const apiKeyConnections = connections.filter((c) => c.method === "api_key");
+  const apiKeyConnections = connections.filter(
+    (c) => c.auth_method === "api_key",
+  );
 
-  const subscriptionCatalog = providers.filter((p) => p.subscription);
-  const apiKeyCatalog = providers.filter((p) => !p.subscription);
+  const subscriptionCatalog = providers.filter(isSubscriptionProvider);
+  const apiKeyCatalog = providers.filter((p) => !isSubscriptionProvider(p));
 
-  const harnesses = harnessesQuery.data?.harnesses ?? [];
+  const harnesses = harnessesQuery.data?.items ?? [];
   const defaultHarness = harnessesQuery.data?.default_harness;
 
-  function findProvider(id: string): LLMProviderCatalogItem | undefined {
+  function findProvider(id: string): Provider | undefined {
     return providers.find((p) => p.id === id);
   }
 
-  function handleRemoveConnection(conn: LLMConnection) {
+  function handleRemoveConnection(conn: ProviderConnection) {
     openConfirm({
       title: `Remove ${conn.name}`,
       description: `Remove ${conn.name}? Sessions using its models will need another provider before their next turn.`,
@@ -126,14 +129,14 @@ export function LLMConfigPage() {
       variant: "destructive",
       onConfirm: async () => {
         await deleteConn.mutateAsync({
-          provider: conn.provider,
+          provider: conn.provider_id,
           connectionId: conn.id,
         });
       },
     });
   }
 
-  function handleSignOut(conn: LLMConnection) {
+  function handleSignOut(conn: ProviderConnection) {
     openConfirm({
       title: `Sign out of ${conn.name}`,
       description: `Sign out of ${conn.name}? You can reconnect this subscription later.`,
@@ -141,7 +144,7 @@ export function LLMConfigPage() {
       variant: "destructive",
       onConfirm: async () => {
         await signOutConn.mutateAsync({
-          provider: conn.provider,
+          provider: conn.provider_id,
           connectionId: conn.id,
         });
       },
@@ -173,8 +176,8 @@ export function LLMConfigPage() {
 
   function renderConnectionGroup(
     title: string,
-    items: LLMConnection[],
-    catalog: LLMProviderCatalogItem[],
+    items: ProviderConnection[],
+    catalog: Provider[],
   ) {
     return (
       <section className="grid gap-3">
@@ -183,13 +186,14 @@ export function LLMConfigPage() {
         {items.length > 0 ? (
           <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
             {items.map((conn) => {
-              const catalogItem = findProvider(conn.provider);
+              const catalogItem = findProvider(conn.provider_id);
+              const providerName = catalogItem?.name ?? conn.provider_id;
               return (
                 <li key={conn.id} className="flex items-start gap-3.5 p-4">
                   <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-secondary">
                     <LLMProviderLogo
-                      providerId={conn.provider}
-                      name={conn.provider_name}
+                      providerId={conn.provider_id}
+                      name={providerName}
                     />
                   </span>
                   <div className="min-w-0 flex-1">
@@ -197,21 +201,21 @@ export function LLMConfigPage() {
                       <h3 className="truncate text-sm font-medium text-foreground">
                         {conn.name}
                       </h3>
-                      {conn.environment_managed ? (
+                      {conn.managed ? (
                         <Badge variant="outline">Environment</Badge>
                       ) : null}
                       <Badge
                         variant={conn.warning ? "destructive" : "secondary"}
                       >
-                        {conn.status}
+                        {conn.status_label || conn.status}
                       </Badge>
                     </div>
                     <p className="mt-0.5 text-xs text-muted-foreground">
-                      {conn.provider_name}
+                      {providerName}
                     </p>
                   </div>
 
-                  {!conn.environment_managed ? (
+                  {!conn.managed ? (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <button
@@ -223,7 +227,7 @@ export function LLMConfigPage() {
                         </button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-48">
-                        {conn.method === "api_key" && catalogItem ? (
+                        {conn.auth_method === "api_key" && catalogItem ? (
                           <DropdownMenuItem
                             onSelect={() =>
                               setModal({
@@ -237,7 +241,7 @@ export function LLMConfigPage() {
                             Replace key
                           </DropdownMenuItem>
                         ) : null}
-                        {conn.method === "subscription" &&
+                        {conn.auth_method === "subscription" &&
                         catalogItem?.available ? (
                           <DropdownMenuItem
                             onSelect={() =>
@@ -252,8 +256,8 @@ export function LLMConfigPage() {
                             Reconnect
                           </DropdownMenuItem>
                         ) : null}
-                        {conn.method === "subscription" &&
-                        !conn.needs_sign_in ? (
+                        {conn.auth_method === "subscription" &&
+                        !conn.llm?.needs_sign_in ? (
                           <DropdownMenuItem
                             onSelect={() => handleSignOut(conn)}
                           >
@@ -312,7 +316,9 @@ export function LLMConfigPage() {
                     {provider.name}
                   </span>
                   <span className="text-xs text-muted-foreground">
-                    {provider.unavailable_reason || "Unavailable"}
+                    {provider.capabilities.local_only
+                      ? "Available on localhost only"
+                      : "Unavailable"}
                   </span>
                 </div>
               )}
@@ -531,7 +537,7 @@ export function LLMConfigPage() {
             </DialogTitle>
           </DialogHeader>
           {modal ? (
-            modal.provider.subscription ? (
+            isSubscriptionProvider(modal.provider) ? (
               <LLMOAuthFlow
                 key={`${modal.kind}-${modal.provider.id}-${modal.kind !== "connect" ? modal.conn.id : "new"}`}
                 provider={modal.provider}

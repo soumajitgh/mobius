@@ -9,6 +9,7 @@ export {
   connectionsKeys,
   gitConnectionsQueryOptions,
   harnessesQueryOptions,
+  isSubscriptionProvider,
   llmAuthSessionQueryOptions,
   llmConnectionsQueryOptions,
   useCancelLLMAuthSessionMutation,

@@ -3,13 +3,7 @@ const expo = require("eslint-config-expo/flat");
 
 module.exports = defineConfig([
   {
-    ignores: [
-      "coverage/**",
-      ".expo/**",
-      "dist/**",
-      "src/core/api/generated.ts",
-      "src/shared/ui/**",
-    ],
+    ignores: ["coverage/**", ".expo/**", "dist/**", "src/shared/ui/**"],
   },
   expo,
 ]);

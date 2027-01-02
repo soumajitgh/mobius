@@ -1,4 +1,4 @@
-import type { components } from "@/core/api/generated";
+import type { LLMProfile, Session } from "@mobius/api";
 import { Check, Star, X } from "lucide-react-native";
 import { useMemo, useState } from "react";
 import {
@@ -13,8 +13,6 @@ import { Text } from "@/shared/ui/text";
 import { themeColors } from "@/core/theme/tokens";
 import { useModelStar } from "./use-models";
 import { modelSections, providerName } from "./model-options";
-type LLMProfile = components["schemas"]["LLMProfile"];
-type Session = components["schemas"]["Session"];
 
 export function ModelPicker({
   profiles,
@@ -47,9 +45,9 @@ export function ModelPicker({
   const connections = useMemo(() => {
     const ids = new Map<string, Set<string>>();
     for (const p of profiles) {
-      const set = ids.get(p.provider) ?? new Set<string>();
+      const set = ids.get(p.provider_id) ?? new Set<string>();
       set.add(p.connection_id);
-      ids.set(p.provider, set);
+      ids.set(p.provider_id, set);
     }
     return ids;
   }, [profiles]);
@@ -111,8 +109,8 @@ export function ModelPicker({
           renderItem={({ item: p }) => {
             const selected = p.id === value;
             const detail = [
-              p.starred && providerName(p.provider),
-              (connections.get(p.provider)?.size ?? 0) > 1 &&
+              p.starred && providerName(p.provider_id),
+              (connections.get(p.provider_id)?.size ?? 0) > 1 &&
                 (p.connection_name || p.connection_id),
               p.name !== p.model && p.name,
               p.thinking && p.thinking + " thinking",
@@ -147,7 +145,7 @@ export function ModelPicker({
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`${p.starred ? "Unstar" : "Star"} ${p.model} on ${providerName(p.provider)}`}
+                  accessibilityLabel={`${p.starred ? "Unstar" : "Star"} ${p.model} on ${providerName(p.provider_id)}`}
                   disabled={star.isPending}
                   onPress={() => star.mutate(p)}
                   className="h-12 w-12 items-center justify-center active:opacity-60"

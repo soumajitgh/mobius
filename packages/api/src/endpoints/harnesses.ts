@@ -1,50 +1,90 @@
-import type { AxiosInstance } from "axios";
+import type { Client } from "openapi-fetch";
+import { unwrapData } from "../http.js";
 import type {
   HarnessList,
   HarnessStatus,
+  HarnessUpdate,
+  paths,
   RequestOptions,
   SessionHarness,
   UpdateHarnessSettingsInput,
 } from "../types.js";
 
-export interface HarnessesEndpoints {
+export type HarnessesEndpoints = {
   list: (options?: RequestOptions) => Promise<HarnessList>;
-  updateSettings: (
-    kind: SessionHarness,
-    body: UpdateHarnessSettingsInput,
+  get: (
+    harnessId: SessionHarness,
+    options?: RequestOptions,
   ) => Promise<HarnessStatus>;
-  triggerUpdate: (kind: SessionHarness) => Promise<HarnessStatus>;
-  revert: (kind: SessionHarness) => Promise<HarnessStatus>;
-}
+  updateSettings: (
+    harnessId: SessionHarness,
+    body: UpdateHarnessSettingsInput,
+    options?: RequestOptions,
+  ) => Promise<HarnessStatus>;
+  triggerUpdate: (
+    harnessId: SessionHarness,
+    options?: RequestOptions,
+  ) => Promise<HarnessUpdate>;
+  getUpdate: (
+    harnessId: SessionHarness,
+    updateId: string,
+    options?: RequestOptions,
+  ) => Promise<HarnessUpdate>;
+  rollback: (
+    harnessId: SessionHarness,
+    options?: RequestOptions,
+  ) => Promise<HarnessStatus>;
+};
 
 export function createHarnessesEndpoints(
-  http: AxiosInstance,
+  raw: Client<paths>,
 ): HarnessesEndpoints {
   return {
     async list(options) {
-      const { data } = await http.get<HarnessList>("/api/v1/harnesses", {
-        signal: options?.signal,
-      });
-      return data;
-    },
-    async updateSettings(kind, body) {
-      const { data } = await http.patch<HarnessStatus>(
-        `/api/v1/harnesses/${encodeURIComponent(kind)}`,
-        body,
+      return unwrapData(
+        await raw.GET("/api/v1/harnesses", { signal: options?.signal }),
       );
-      return data;
     },
-    async triggerUpdate(kind) {
-      const { data } = await http.post<HarnessStatus>(
-        `/api/v1/harnesses/${encodeURIComponent(kind)}/update`,
+    async get(harnessId, options) {
+      return unwrapData(
+        await raw.GET("/api/v1/harnesses/{harnessId}", {
+          params: { path: { harnessId } },
+          signal: options?.signal,
+        }),
       );
-      return data;
     },
-    async revert(kind) {
-      const { data } = await http.post<HarnessStatus>(
-        `/api/v1/harnesses/${encodeURIComponent(kind)}/revert`,
+    async updateSettings(harnessId, body, options) {
+      return unwrapData(
+        await raw.PATCH("/api/v1/harnesses/{harnessId}", {
+          params: { path: { harnessId } },
+          body,
+          signal: options?.signal,
+        }),
       );
-      return data;
+    },
+    async triggerUpdate(harnessId, options) {
+      return unwrapData(
+        await raw.POST("/api/v1/harnesses/{harnessId}/updates", {
+          params: { path: { harnessId } },
+          signal: options?.signal,
+        }),
+      );
+    },
+    async getUpdate(harnessId, updateId, options) {
+      return unwrapData(
+        await raw.GET("/api/v1/harnesses/{harnessId}/updates/{updateId}", {
+          params: { path: { harnessId, updateId } },
+          signal: options?.signal,
+        }),
+      );
+    },
+    async rollback(harnessId, options) {
+      return unwrapData(
+        await raw.POST("/api/v1/harnesses/{harnessId}/rollback", {
+          params: { path: { harnessId } },
+          signal: options?.signal,
+        }),
+      );
     },
   };
 }

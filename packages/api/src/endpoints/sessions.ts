@@ -1,41 +1,81 @@
-import type { AxiosInstance } from "axios";
+import type { Client } from "openapi-fetch";
+import { apiErrorFromResponse } from "../errors.js";
+import { assertOk, unwrapData } from "../http.js";
 import type {
   AttachmentUploadFile,
   CreateSessionInput,
+  IdempotentRequestOptions,
+  paths,
+  PushBranchInput,
   RequestOptions,
-  SendMessageInput,
   SendMessagePayload,
   Session,
   SessionAttachment,
   SessionChanges,
+  SessionChangesQuery,
   SessionCommandList,
   SessionEditorLaunch,
   SessionEventPage,
+  SessionEventsQuery,
   SessionFileList,
   SessionList,
-  SessionListParams,
+  SessionListQuery,
   SessionMetrics,
+  SessionMetricsQuery,
   SessionPRDraft,
   SessionPullRequestSync,
   SessionPullRequestView,
+  SessionTurn,
   SubmitPullRequestInput,
   UpdateSessionInput,
 } from "../types.js";
 
-const LONG_TIMEOUT_MS = 30_000;
-
-export interface SessionsEndpoints {
-  list: (params?: SessionListParams) => Promise<SessionList>;
-  create: (body: CreateSessionInput) => Promise<Session>;
+export type SessionsEndpoints = {
+  list: (params?: SessionListQuery & RequestOptions) => Promise<SessionList>;
+  create: (
+    body: CreateSessionInput,
+    options?: IdempotentRequestOptions,
+  ) => Promise<Session>;
   get: (sessionId: string, options?: RequestOptions) => Promise<Session>;
-  update: (sessionId: string, body: UpdateSessionInput) => Promise<Session>;
-  delete: (sessionId: string) => Promise<void>;
-  start: (sessionId: string) => Promise<Session>;
+  update: (
+    sessionId: string,
+    body: UpdateSessionInput,
+    options?: RequestOptions,
+  ) => Promise<Session>;
+  delete: (sessionId: string, options?: RequestOptions) => Promise<void>;
+  startRuntime: (
+    sessionId: string,
+    options?: RequestOptions,
+  ) => Promise<Session>;
+  stopRuntime: (
+    sessionId: string,
+    options?: RequestOptions,
+  ) => Promise<Session>;
   listEvents: (
     sessionId: string,
-    params?: RequestOptions & { after?: number; limit?: number },
+    params?: SessionEventsQuery & RequestOptions,
   ) => Promise<SessionEventPage>;
-  sendMessage: (sessionId: string, input: SendMessagePayload) => Promise<void>;
+  createTurn: (
+    sessionId: string,
+    input: SendMessagePayload,
+    options?: IdempotentRequestOptions,
+  ) => Promise<SessionTurn>;
+  getTurn: (
+    sessionId: string,
+    turnId: string,
+    options?: RequestOptions,
+  ) => Promise<SessionTurn>;
+  cancelTurn: (
+    sessionId: string,
+    turnId: string,
+    options?: RequestOptions,
+  ) => Promise<void>;
+  replyPermission: (
+    sessionId: string,
+    permissionId: string,
+    optionId: string,
+    options?: RequestOptions,
+  ) => Promise<void>;
   listCommands: (
     sessionId: string,
     options?: RequestOptions,
@@ -44,233 +84,350 @@ export interface SessionsEndpoints {
     sessionId: string,
     options?: RequestOptions,
   ) => Promise<SessionFileList>;
+  getChanges: (
+    sessionId: string,
+    params?: SessionChangesQuery & RequestOptions,
+  ) => Promise<SessionChanges>;
   uploadAttachment: (
     sessionId: string,
     file: AttachmentUploadFile,
     options?: RequestOptions,
   ) => Promise<SessionAttachment>;
+  getAttachment: (
+    sessionId: string,
+    attachmentId: string,
+    options?: RequestOptions,
+  ) => Promise<Blob>;
   attachmentUrl: (sessionId: string, attachmentId: string) => string;
-  cancel: (sessionId: string) => Promise<void>;
-  replyPermission: (
-    sessionId: string,
-    itemId: string,
-    optionId: string,
-  ) => Promise<void>;
-  getChanges: (
-    sessionId: string,
-    params?: RequestOptions & { includeHunks?: boolean; path?: string },
-  ) => Promise<SessionChanges>;
   getPullRequest: (
     sessionId: string,
     options?: RequestOptions,
   ) => Promise<SessionPullRequestView>;
-  draftPullRequest: (sessionId: string) => Promise<SessionPRDraft>;
+  draftPullRequest: (
+    sessionId: string,
+    options?: RequestOptions,
+  ) => Promise<SessionPRDraft>;
   submitPullRequest: (
     sessionId: string,
     body: SubmitPullRequestInput,
-  ) => Promise<void>;
-  syncPullRequest: (sessionId: string) => Promise<SessionPullRequestSync>;
-  pushBranch: (sessionId: string, commitMessage?: string) => Promise<void>;
+    options?: IdempotentRequestOptions,
+  ) => Promise<SessionTurn>;
+  syncPullRequest: (
+    sessionId: string,
+    options?: RequestOptions,
+  ) => Promise<SessionPullRequestSync>;
+  pushBranch: (
+    sessionId: string,
+    body?: PushBranchInput,
+    options?: IdempotentRequestOptions,
+  ) => Promise<SessionTurn>;
   getMetrics: (
     sessionId: string,
-    params?: RequestOptions & { after?: number },
+    params?: SessionMetricsQuery & RequestOptions,
   ) => Promise<SessionMetrics>;
-  openEditor: (sessionId: string) => Promise<SessionEditorLaunch>;
-}
+  openEditor: (
+    sessionId: string,
+    options?: RequestOptions,
+  ) => Promise<SessionEditorLaunch>;
+};
 
 export function createSessionsEndpoints(
-  http: AxiosInstance,
+  raw: Client<paths>,
   baseUrl: string,
+  managedFetch: (request: Request) => Promise<Response>,
 ): SessionsEndpoints {
-  const normalizedBase = baseUrl.replace(/\/+$/, "");
+  const idempotencyHeader = (key?: string) =>
+    key ? { "Idempotency-Key": key } : undefined;
 
   return {
     async list(params) {
-      const { data } = await http.get<SessionList>("/api/v1/sessions", {
-        params: {
-          project_id: params?.projectId || undefined,
-          cursor: params?.cursor,
-          limit: params?.limit,
-          query: params?.query || undefined,
-          sort: params?.sort,
-          filter: params?.filter,
-        },
-        signal: params?.signal,
-      });
-      return data;
+      return unwrapData(
+        await raw.GET("/api/v1/sessions", {
+          params: params
+            ? {
+                query: {
+                  cursor: params.cursor,
+                  project_id: params.project_id,
+                  query: params.query,
+                  sort: params.sort,
+                  filter: params.filter,
+                  limit: params.limit,
+                },
+              }
+            : undefined,
+          signal: params?.signal,
+        }),
+      );
     },
-    async create(body) {
-      const { data } = await http.post<Session>("/api/v1/sessions", body);
-      return data;
+    async create(body, options) {
+      return unwrapData(
+        await raw.POST("/api/v1/sessions", {
+          body,
+          params: options?.idempotencyKey
+            ? { header: idempotencyHeader(options.idempotencyKey) }
+            : undefined,
+          signal: options?.signal,
+        }),
+      );
     },
     async get(sessionId, options) {
-      const { data } = await http.get<Session>(
-        `/api/v1/sessions/${encodeURIComponent(sessionId)}`,
-        { signal: options?.signal },
+      return unwrapData(
+        await raw.GET("/api/v1/sessions/{sessionId}", {
+          params: { path: { sessionId } },
+          signal: options?.signal,
+        }),
       );
-      return data;
     },
-    async update(sessionId, body) {
-      const { data } = await http.patch<Session>(
-        `/api/v1/sessions/${encodeURIComponent(sessionId)}`,
-        body,
+    async update(sessionId, body, options) {
+      return unwrapData(
+        await raw.PATCH("/api/v1/sessions/{sessionId}", {
+          params: { path: { sessionId } },
+          body,
+          signal: options?.signal,
+        }),
       );
-      return data;
     },
-    async delete(sessionId) {
-      await http.delete(`/api/v1/sessions/${encodeURIComponent(sessionId)}`);
-    },
-    async start(sessionId) {
-      const { data } = await http.post<Session>(
-        `/api/v1/sessions/${encodeURIComponent(sessionId)}/start`,
+    async delete(sessionId, options) {
+      assertOk(
+        await raw.DELETE("/api/v1/sessions/{sessionId}", {
+          params: { path: { sessionId } },
+          signal: options?.signal,
+        }),
       );
-      return data;
+    },
+    async startRuntime(sessionId, options) {
+      return unwrapData(
+        await raw.PUT("/api/v1/sessions/{sessionId}/runtime", {
+          params: { path: { sessionId } },
+          signal: options?.signal,
+        }),
+      );
+    },
+    async stopRuntime(sessionId, options) {
+      return unwrapData(
+        await raw.DELETE("/api/v1/sessions/{sessionId}/runtime", {
+          params: { path: { sessionId } },
+          signal: options?.signal,
+        }),
+      );
     },
     async listEvents(sessionId, params) {
-      const { data } = await http.get<SessionEventPage>(
-        `/api/v1/sessions/${encodeURIComponent(sessionId)}/events`,
-        {
+      return unwrapData(
+        await raw.GET("/api/v1/sessions/{sessionId}/events", {
           params: {
-            after: params?.after,
-            limit: params?.limit,
+            path: { sessionId },
+            query: {
+              after: params?.after,
+              limit: params?.limit,
+            },
           },
           signal: params?.signal,
-        },
+        }),
       );
-      return data;
     },
-    async sendMessage(sessionId, input) {
-      const body: SendMessageInput =
-        typeof input === "string" ? { text: input } : input;
-      await http.post(
-        `/api/v1/sessions/${encodeURIComponent(sessionId)}/messages`,
-        body,
+    async createTurn(sessionId, input, options) {
+      const body = typeof input === "string" ? { text: input } : input;
+      return unwrapData(
+        await raw.POST("/api/v1/sessions/{sessionId}/turns", {
+          params: {
+            path: { sessionId },
+            header: idempotencyHeader(options?.idempotencyKey),
+          },
+          body,
+          signal: options?.signal,
+        }),
+      );
+    },
+    async getTurn(sessionId, turnId, options) {
+      return unwrapData(
+        await raw.GET("/api/v1/sessions/{sessionId}/turns/{turnId}", {
+          params: { path: { sessionId, turnId } },
+          signal: options?.signal,
+        }),
+      );
+    },
+    async cancelTurn(sessionId, turnId, options) {
+      assertOk(
+        await raw.POST("/api/v1/sessions/{sessionId}/turns/{turnId}/cancel", {
+          params: { path: { sessionId, turnId } },
+          signal: options?.signal,
+        }),
+      );
+    },
+    async replyPermission(sessionId, permissionId, optionId, options) {
+      assertOk(
+        await raw.PATCH(
+          "/api/v1/sessions/{sessionId}/permissions/{permissionId}",
+          {
+            params: { path: { sessionId, permissionId } },
+            body: { option_id: optionId },
+            signal: options?.signal,
+          },
+        ),
       );
     },
     async listCommands(sessionId, options) {
-      const { data } = await http.get<SessionCommandList>(
-        `/api/v1/sessions/${encodeURIComponent(sessionId)}/commands`,
-        { signal: options?.signal },
+      return unwrapData(
+        await raw.GET("/api/v1/sessions/{sessionId}/commands", {
+          params: { path: { sessionId } },
+          signal: options?.signal,
+        }),
       );
-      return data;
     },
     async listFiles(sessionId, options) {
-      const { data } = await http.get<SessionFileList>(
-        `/api/v1/sessions/${encodeURIComponent(sessionId)}/files`,
-        { signal: options?.signal, timeout: LONG_TIMEOUT_MS },
-      );
-      return data;
-    },
-    async uploadAttachment(sessionId, input, options) {
-      const form = new FormData();
-      if ("file" in input) {
-        if (input.name) {
-          form.append("file", input.file, input.name);
-        } else {
-          form.append("file", input.file);
-        }
-      } else {
-        form.append("file", {
-          uri: input.uri,
-          name: input.name,
-          type: input.type,
-        } as unknown as Blob);
-      }
-      const { data } = await http.post<SessionAttachment>(
-        `/api/v1/sessions/${encodeURIComponent(sessionId)}/attachments`,
-        form,
-        {
+      return unwrapData(
+        await raw.GET("/api/v1/sessions/{sessionId}/workspace/files", {
+          params: { path: { sessionId } },
           signal: options?.signal,
-          timeout: LONG_TIMEOUT_MS,
-        },
-      );
-      return data;
-    },
-    attachmentUrl(sessionId, attachmentId) {
-      return `${normalizedBase}/api/v1/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(attachmentId)}`;
-    },
-    async cancel(sessionId) {
-      await http.post(
-        `/api/v1/sessions/${encodeURIComponent(sessionId)}/cancel`,
-      );
-    },
-    async replyPermission(sessionId, itemId, optionId) {
-      await http.post(
-        `/api/v1/sessions/${encodeURIComponent(sessionId)}/permissions/${encodeURIComponent(itemId)}`,
-        { option_id: optionId },
+        }),
       );
     },
     async getChanges(sessionId, params) {
-      const { data } = await http.get<SessionChanges>(
-        `/api/v1/sessions/${encodeURIComponent(sessionId)}/changes`,
-        {
+      return unwrapData(
+        await raw.GET("/api/v1/sessions/{sessionId}/workspace/changes", {
           params: {
-            include_hunks: params?.includeHunks,
-            path: params?.path || undefined,
+            path: { sessionId },
+            query: {
+              include_hunks: params?.include_hunks,
+              path: params?.path,
+            },
           },
           signal: params?.signal,
-          timeout: LONG_TIMEOUT_MS,
-        },
+        }),
       );
-      return data;
+    },
+    async uploadAttachment(sessionId, file, options) {
+      const form = new FormData();
+      if ("uri" in file) {
+        form.append("file", {
+          uri: file.uri,
+          name: file.name,
+          type: file.type,
+        } as unknown as Blob);
+      } else {
+        form.append("file", file, file.name ?? "attachment");
+      }
+
+      const url = `${baseUrl}/api/v1/sessions/${encodeURIComponent(sessionId)}/attachments`;
+      const response = await managedFetch(
+        new Request(url, {
+          method: "POST",
+          body: form,
+          signal: options?.signal,
+        }),
+      );
+
+      let body: unknown;
+      try {
+        body = await response.json();
+      } catch {
+        body = undefined;
+      }
+      if (!response.ok) {
+        throw apiErrorFromResponse(response, body);
+      }
+      const envelope = body as { data?: SessionAttachment } | undefined;
+      if (!envelope?.data) {
+        throw apiErrorFromResponse(response, body);
+      }
+      return envelope.data;
+    },
+    async getAttachment(sessionId, attachmentId, options) {
+      const url = `${baseUrl}/api/v1/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(attachmentId)}`;
+      const response = await managedFetch(
+        new Request(url, {
+          method: "GET",
+          headers: { Accept: "*/*" },
+          signal: options?.signal,
+        }),
+      );
+      if (!response.ok) {
+        let body: unknown;
+        try {
+          body = await response.json();
+        } catch {
+          body = undefined;
+        }
+        throw apiErrorFromResponse(response, body);
+      }
+      return response.blob();
+    },
+    attachmentUrl(sessionId, attachmentId) {
+      return `${baseUrl}/api/v1/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(attachmentId)}`;
     },
     async getPullRequest(sessionId, options) {
-      const { data } = await http.get<SessionPullRequestView>(
-        `/api/v1/sessions/${encodeURIComponent(sessionId)}/pull-request`,
-        { signal: options?.signal, timeout: LONG_TIMEOUT_MS },
-      );
-      return data;
-    },
-    async draftPullRequest(sessionId) {
-      const { data } = await http.post<SessionPRDraft>(
-        `/api/v1/sessions/${encodeURIComponent(sessionId)}/pull-request/draft`,
-        undefined,
-        { timeout: LONG_TIMEOUT_MS },
-      );
-      return data;
-    },
-    async submitPullRequest(sessionId, body) {
-      await http.post(
-        `/api/v1/sessions/${encodeURIComponent(sessionId)}/pull-request`,
-        body,
-        { timeout: LONG_TIMEOUT_MS },
+      return unwrapData(
+        await raw.GET("/api/v1/sessions/{sessionId}/git/pull-request", {
+          params: { path: { sessionId } },
+          signal: options?.signal,
+        }),
       );
     },
-    async syncPullRequest(sessionId) {
-      const { data } = await http.post<SessionPullRequestSync>(
-        `/api/v1/sessions/${encodeURIComponent(sessionId)}/pull-request/sync`,
-        undefined,
-        { timeout: LONG_TIMEOUT_MS },
+    async draftPullRequest(sessionId, options) {
+      return unwrapData(
+        await raw.POST("/api/v1/sessions/{sessionId}/git/pull-request/draft", {
+          params: { path: { sessionId } },
+          signal: options?.signal,
+        }),
       );
-      return data;
     },
-    async pushBranch(sessionId, commitMessage) {
-      await http.post(
-        `/api/v1/sessions/${encodeURIComponent(sessionId)}/push`,
-        commitMessage ? { commit_message: commitMessage } : {},
-        { timeout: LONG_TIMEOUT_MS },
+    async submitPullRequest(sessionId, body, options) {
+      return unwrapData(
+        await raw.POST("/api/v1/sessions/{sessionId}/git/pull-request", {
+          params: {
+            path: { sessionId },
+            header: idempotencyHeader(options?.idempotencyKey),
+          },
+          body,
+          signal: options?.signal,
+        }),
+      );
+    },
+    async syncPullRequest(sessionId, options) {
+      return unwrapData(
+        await raw.POST("/api/v1/sessions/{sessionId}/git/pull-request/sync", {
+          params: { path: { sessionId } },
+          signal: options?.signal,
+        }),
+      );
+    },
+    async pushBranch(sessionId, body, options) {
+      return unwrapData(
+        await raw.POST("/api/v1/sessions/{sessionId}/git/push", {
+          params: {
+            path: { sessionId },
+            header: idempotencyHeader(options?.idempotencyKey),
+          },
+          body: body ?? {},
+          signal: options?.signal,
+        }),
       );
     },
     async getMetrics(sessionId, params) {
-      const { data } = await http.get<SessionMetrics>(
-        `/api/v1/sessions/${encodeURIComponent(sessionId)}/metrics`,
-        {
-          params: { after: params?.after },
+      return unwrapData(
+        await raw.GET("/api/v1/sessions/{sessionId}/metrics", {
+          params: {
+            path: { sessionId },
+            query: {
+              from: params?.from,
+              to: params?.to,
+            },
+          },
           signal: params?.signal,
-        },
+        }),
       );
-      return data;
     },
-    async openEditor(sessionId) {
-      const { data } = await http.post<SessionEditorLaunch>(
-        `/api/v1/sessions/${encodeURIComponent(sessionId)}/editor`,
-        undefined,
-        { timeout: LONG_TIMEOUT_MS },
+    async openEditor(sessionId, options) {
+      const launch = unwrapData(
+        await raw.POST("/api/v1/sessions/{sessionId}/editor", {
+          params: { path: { sessionId } },
+          signal: options?.signal,
+        }),
       );
-      if (normalizedBase && data.url.startsWith("/")) {
-        return { ...data, url: `${normalizedBase}${data.url}` };
+      if (launch.url.startsWith("/") && baseUrl) {
+        return { ...launch, url: `${baseUrl}${launch.url}` };
       }
-      return data;
+      return launch;
     },
   };
 }

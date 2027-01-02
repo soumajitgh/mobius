@@ -40,8 +40,8 @@ export function useCommandSuggestions(
   }, [sessionHarnessKind]);
 
   const commands = useMemo<readonly SessionCommand[]>(
-    () => commandsQuery.data?.commands ?? [],
-    [commandsQuery.data?.commands],
+    () => commandsQuery.data?.items ?? [],
+    [commandsQuery.data?.items],
   );
 
   const transcriptLength = transcript.items.length;

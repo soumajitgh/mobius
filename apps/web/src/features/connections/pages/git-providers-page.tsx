@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { GitConnection, GitProviderCatalogItem } from "@mobius/api";
+import type { Provider, ProviderConnection } from "@mobius/api";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -40,29 +40,34 @@ export function GitProvidersPage() {
   const disconnectMutation = useDisconnectGitMutation();
 
   const [connecting, setConnecting] = useState<{
-    provider: GitProviderCatalogItem;
-    replacing?: GitConnection;
+    provider: Provider;
+    replacing?: ProviderConnection;
   } | null>(null);
 
   const providers = gitQuery.data?.providers ?? [];
   const connections = gitQuery.data?.connections ?? [];
-  const connectedIds = new Set(connections.map((c) => c.provider));
-  const availableProviders = providers.filter((p) => !connectedIds.has(p.id));
+  const connectedIds = new Set(connections.map((c) => c.provider_id));
+  const availableProviders = providers.filter(
+    (p) => p.capabilities.multiple_connections || !connectedIds.has(p.id),
+  );
 
-  function openReplace(conn: GitConnection) {
-    const item = providers.find((p) => p.id === conn.provider);
+  function openReplace(conn: ProviderConnection) {
+    const item = providers.find((p) => p.id === conn.provider_id);
     if (!item) return;
     setConnecting({ provider: item, replacing: conn });
   }
 
-  function handleDisconnect(conn: GitConnection) {
+  function handleDisconnect(conn: ProviderConnection) {
     openConfirm({
       title: `Disconnect ${conn.name}`,
       description: `Disconnect ${conn.name}? Private repositories and pull request actions for this host will stop working until you reconnect.`,
       confirmLabel: "Disconnect",
       variant: "destructive",
       onConfirm: async () => {
-        await disconnectMutation.mutateAsync(conn.provider);
+        await disconnectMutation.mutateAsync({
+          provider: conn.provider_id,
+          connectionId: conn.id,
+        });
       },
     });
   }
@@ -111,96 +116,101 @@ export function GitProvidersPage() {
               </div>
             ) : (
               <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
-                {connections.map((conn) => (
-                  <li
-                    key={conn.provider}
-                    className="flex items-start gap-3.5 p-4"
-                  >
-                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-secondary">
-                      <GitProviderLogo providerId={conn.provider} />
-                    </span>
+                {connections.map((conn) => {
+                  const git = conn.git;
+                  return (
+                    <li key={conn.id} className="flex items-start gap-3.5 p-4">
+                      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-secondary">
+                        <GitProviderLogo providerId={conn.provider_id} />
+                      </span>
 
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-sm font-medium text-foreground">
-                          {conn.name}
-                        </h3>
-                        {conn.default ? (
-                          <Badge variant="secondary">Default</Badge>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm font-medium text-foreground">
+                            {conn.name}
+                          </h3>
+                          {git?.is_default ? (
+                            <Badge variant="secondary">Default</Badge>
+                          ) : null}
+                          {conn.managed ? (
+                            <Badge variant="outline">Environment</Badge>
+                          ) : null}
+                          <Badge
+                            variant={conn.warning ? "destructive" : "secondary"}
+                          >
+                            {conn.status_label || conn.status}
+                          </Badge>
+                        </div>
+
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {[
+                            git?.login ? `@${git.login}` : null,
+                            git?.host || null,
+                            git?.token_hint ? `Token ${git.token_hint}` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ") || "Connected"}
+                        </p>
+
+                        {git?.problem ? (
+                          <p className="mt-1 text-xs text-destructive">
+                            {git.problem}
+                          </p>
                         ) : null}
-                        {conn.managed ? (
-                          <Badge variant="outline">Environment</Badge>
+                        {conn.managed && git?.environment_variable ? (
+                          <p className="mt-1 font-mono text-xs text-muted-foreground">
+                            Managed by {git.environment_variable}
+                          </p>
                         ) : null}
-                        <Badge
-                          variant={conn.warning ? "destructive" : "secondary"}
-                        >
-                          {conn.status_label || conn.status}
-                        </Badge>
                       </div>
 
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {[
-                          conn.login ? `@${conn.login}` : null,
-                          conn.host || null,
-                          conn.token_hint ? `Token ${conn.token_hint}` : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ") || "Connected"}
-                      </p>
-
-                      {conn.problem ? (
-                        <p className="mt-1 text-xs text-destructive">
-                          {conn.problem}
-                        </p>
-                      ) : null}
-                      {conn.managed && conn.environment_variable ? (
-                        <p className="mt-1 font-mono text-xs text-muted-foreground">
-                          Managed by {conn.environment_variable}
-                        </p>
-                      ) : null}
-                    </div>
-
-                    {!conn.managed ? (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <button
-                            type="button"
-                            aria-label={`Actions for ${conn.name}`}
-                            className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                          >
-                            <MoreVertical
-                              className="size-4"
-                              aria-hidden="true"
-                            />
-                          </button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-48">
-                          {!conn.default ? (
-                            <DropdownMenuItem
-                              onSelect={() =>
-                                setDefaultMutation.mutate(conn.provider)
-                              }
+                      {!conn.managed ? (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <button
+                              type="button"
+                              aria-label={`Actions for ${conn.name}`}
+                              className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                             >
-                              <Star className="size-4" aria-hidden="true" />
-                              Set as default
+                              <MoreVertical
+                                className="size-4"
+                                aria-hidden="true"
+                              />
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-48">
+                            {!git?.is_default ? (
+                              <DropdownMenuItem
+                                onSelect={() =>
+                                  setDefaultMutation.mutate({
+                                    provider: conn.provider_id,
+                                    connectionId: conn.id,
+                                  })
+                                }
+                              >
+                                <Star className="size-4" aria-hidden="true" />
+                                Set as default
+                              </DropdownMenuItem>
+                            ) : null}
+                            <DropdownMenuItem
+                              onSelect={() => openReplace(conn)}
+                            >
+                              <KeyRound className="size-4" aria-hidden="true" />
+                              Replace token
                             </DropdownMenuItem>
-                          ) : null}
-                          <DropdownMenuItem onSelect={() => openReplace(conn)}>
-                            <KeyRound className="size-4" aria-hidden="true" />
-                            Replace token
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            variant="destructive"
-                            onSelect={() => handleDisconnect(conn)}
-                          >
-                            <Trash2 className="size-4" aria-hidden="true" />
-                            Disconnect
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    ) : null}
-                  </li>
-                ))}
+                            <DropdownMenuItem
+                              variant="destructive"
+                              onSelect={() => handleDisconnect(conn)}
+                            >
+                              <Trash2 className="size-4" aria-hidden="true" />
+                              Disconnect
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      ) : null}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </section>
@@ -270,9 +280,10 @@ export function GitProvidersPage() {
           </DialogHeader>
           {connecting ? (
             <GitConnectForm
-              key={`${connecting.provider.id}-${connecting.replacing ? "replace" : "new"}`}
+              key={`${connecting.provider.id}-${connecting.replacing ? connecting.replacing.id : "new"}`}
               provider={connecting.provider}
-              initialHost={connecting.replacing?.host}
+              connectionId={connecting.replacing?.id}
+              initialHost={connecting.replacing?.git?.host}
               submitLabel={
                 connecting.replacing ? "Replace token" : "Verify and connect"
               }

@@ -1,4 +1,3 @@
-import { isAxiosError } from "axios";
 import type { ProblemDetails } from "./types.js";
 
 export type ApiErrorOptions = {
@@ -152,68 +151,18 @@ export function apiErrorFromResponse(
   );
 }
 
-function readResponseHeader(
-  headers: unknown,
-  name: string,
-): string | undefined {
-  if (!headers || typeof headers !== "object") return undefined;
-  const candidate = headers as { get?: (key: string) => unknown } & Record<
-    string,
-    unknown
-  >;
-  if (typeof candidate.get === "function") {
-    const value = candidate.get(name);
-    return typeof value === "string" ? value : undefined;
-  }
-  const lower = name.toLowerCase();
-  for (const [key, value] of Object.entries(candidate)) {
-    if (key.toLowerCase() === lower && typeof value === "string") {
-      return value;
-    }
-  }
-  return undefined;
+export function isAbortError(error: unknown): boolean {
+  return (
+    (error instanceof Error && error.name === "AbortError") ||
+    (typeof DOMException !== "undefined" &&
+      error instanceof DOMException &&
+      error.name === "AbortError")
+  );
 }
 
 export function normalizeApiError(error: unknown): ApiError {
   if (error instanceof ApiError) {
     return error;
-  }
-
-  if (isAxiosError(error)) {
-    if (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT") {
-      return new ApiError({
-        message: "The server did not respond in time.",
-        status: 0,
-        code: "timeout",
-        isTimeout: true,
-        cause: error,
-      });
-    }
-
-    if (error.response) {
-      const requestId =
-        readResponseHeader(error.response.headers, "x-request-id") ?? null;
-      const retryAfter = readResponseHeader(
-        error.response.headers,
-        "retry-after",
-      );
-      return buildHttpError(
-        error.response.status,
-        error.response.statusText,
-        error.response.data,
-        requestId,
-        retryAfter,
-        error,
-      );
-    }
-
-    return new ApiError({
-      message: "Could not reach the mobius server. Check your network.",
-      status: 0,
-      code: "network_error",
-      isNetworkError: true,
-      cause: error,
-    });
   }
 
   return new ApiError({

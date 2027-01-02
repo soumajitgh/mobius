@@ -1,12 +1,14 @@
+import type {
+  LLMProfile,
+  ProviderConnection,
+  SessionHarness,
+} from "@mobius/api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useApiClient } from "@/core/providers/api-provider";
-import { type components } from "@/core/api";
 import { modelKeys } from "@/features/models";
 
-export type AgentCredential = components["schemas"]["AgentCredential"];
-export type LLMProfile = components["schemas"]["LLMProfile"];
-export type SessionHarness = components["schemas"]["SessionHarness"];
+export type { LLMProfile, ProviderConnection, SessionHarness };
 
 export const llmSettingsKeys = {
   credentials: ["agent-credentials"] as const,
@@ -46,7 +48,13 @@ export function useAgentCredentials() {
   const api = useApiClient();
   return useQuery({
     queryKey: llmSettingsKeys.credentials,
-    queryFn: ({ signal }) => api.agentCredentials.list({ signal }),
+    queryFn: async ({ signal }) => {
+      const result = await api.providers.listConnections({
+        category: "llm",
+        signal,
+      });
+      return result.items;
+    },
     staleTime: 60_000,
   });
 }
@@ -55,7 +63,8 @@ export function useSetDefaultProfile() {
   const api = useApiClient();
   const cache = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.llmProfiles.setDefault(id),
+    mutationFn: (id: string) =>
+      api.account.updatePreferences({ default_profile_id: id }),
     onSuccess: () =>
       cache.invalidateQueries({ queryKey: modelKeys.llmProfiles() }),
   });
@@ -66,7 +75,10 @@ export function useDefaultHarness() {
   const api = useApiClient();
   return useQuery({
     queryKey: llmSettingsKeys.harness,
-    queryFn: ({ signal }) => api.harness.getDefault({ signal }),
+    queryFn: async ({ signal }) => {
+      const prefs = await api.account.getPreferences({ signal });
+      return { harness: prefs.default_harness };
+    },
     staleTime: 60_000,
   });
 }
@@ -75,7 +87,8 @@ export function useSetDefaultHarness() {
   const api = useApiClient();
   const cache = useQueryClient();
   return useMutation({
-    mutationFn: (kind: SessionHarness) => api.harness.setDefault(kind),
+    mutationFn: (kind: SessionHarness) =>
+      api.account.updatePreferences({ default_harness: kind }),
     onSuccess: (_, kind) =>
       cache.setQueryData(llmSettingsKeys.harness, { harness: kind }),
   });

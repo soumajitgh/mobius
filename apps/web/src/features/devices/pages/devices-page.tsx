@@ -47,7 +47,7 @@ export function DevicesPage({ filter }: DevicesPageProps) {
   const renameMutation = useRenameDeviceMutation();
   const unpairMutation = useUnpairDeviceMutation();
 
-  const devices = devicesQuery.data?.devices ?? [];
+  const devices = devicesQuery.data?.items ?? [];
   const selectedDevice =
     selectedDeviceId !== null
       ? (devices.find((d) => d.id === selectedDeviceId) ?? null)

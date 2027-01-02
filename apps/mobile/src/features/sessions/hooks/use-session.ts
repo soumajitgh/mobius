@@ -20,7 +20,7 @@ export function useSendMessage(sessionId: string) {
   const api = useApiClient();
   return useMutation({
     mutationFn: (payload: SendMessagePayload) =>
-      api.sessions.sendMessage(sessionId, payload),
+      api.sessions.createTurn(sessionId, payload),
   });
 }
 
@@ -55,7 +55,7 @@ export function useUploadAttachment(sessionId: string) {
 export function useCancelTurn(sessionId: string) {
   const api = useApiClient();
   return useMutation({
-    mutationFn: () => api.sessions.cancel(sessionId),
+    mutationFn: (turnId: string) => api.sessions.cancelTurn(sessionId, turnId),
   });
 }
 
@@ -84,7 +84,7 @@ export function useStartSession(sessionId: string) {
   const api = useApiClient();
   const cache = useQueryClient();
   return useMutation({
-    mutationFn: () => api.sessions.start(sessionId),
+    mutationFn: () => api.sessions.startRuntime(sessionId),
     onSuccess: (updated) => {
       cache.setQueryData(sessionKeys.detail(sessionId), updated);
       void cache.invalidateQueries({ queryKey: projectKeys.all });
@@ -117,7 +117,10 @@ export function useSessionChanges(
     refetchInterval: running && !includeHunks ? 8000 : false,
     enabled: Boolean(sessionId) && enabled,
     queryFn: ({ signal }) =>
-      api.sessions.getChanges(sessionId, { includeHunks, signal }),
+      api.sessions.getChanges(sessionId, {
+        include_hunks: includeHunks,
+        signal,
+      }),
     staleTime: 10_000,
   });
 }
@@ -174,7 +177,10 @@ export function usePushBranch(sessionId: string) {
   const cache = useQueryClient();
   return useMutation({
     mutationFn: (commitMessage?: string) =>
-      api.sessions.pushBranch(sessionId, commitMessage),
+      api.sessions.pushBranch(
+        sessionId,
+        commitMessage ? { commit_message: commitMessage } : {},
+      ),
     onSuccess: () => {
       void cache.invalidateQueries({
         queryKey: sessionKeys.pullRequest(sessionId),

@@ -37,7 +37,7 @@ type TranscriptAction =
 
 function eventKey(event: SessionEvent): string {
   if (event.item_id) return `item:${event.item_id}`;
-  return `seq:${event.seq}:${event.type}`;
+  return `seq:${event.sequence}:${event.type}`;
 }
 
 function foldEvents(events: SessionEvent[]): {
@@ -49,7 +49,7 @@ function foldEvents(events: SessionEvent[]): {
   let latestSeq = 0;
 
   for (const event of events) {
-    if (event.seq > latestSeq) latestSeq = event.seq;
+    if (event.sequence > latestSeq) latestSeq = event.sequence;
     const key = eventKey(event);
     const existing = indexByKey.get(key);
     if (existing !== undefined) {
@@ -79,7 +79,7 @@ function reducer(
     }
     case "event": {
       const ev = action.event;
-      const latestSeq = Math.max(state.latestSeq, ev.seq);
+      const latestSeq = Math.max(state.latestSeq, ev.sequence);
       let running = state.running;
       if (ev.type === "turn_started") running = true;
       if (ev.type === "turn_ended" || ev.type === "error") running = false;
@@ -146,8 +146,11 @@ export function useSessionTranscript(sessionId: string, enabled: boolean) {
       running: eventsQuery.data.lifecycle === "working",
     });
     const maxSeq = Math.max(
-      eventsQuery.data.latest_seq,
-      eventsQuery.data.events.reduce((max, ev) => Math.max(max, ev.seq), 0),
+      eventsQuery.data.latest_sequence,
+      eventsQuery.data.events.reduce(
+        (max, ev) => Math.max(max, ev.sequence),
+        0,
+      ),
     );
     latestSeqRef.current = maxSeq;
   }, [eventsQuery.data, sessionId]);
@@ -178,8 +181,8 @@ export function useSessionTranscript(sessionId: string, enabled: boolean) {
             });
           }
           if (frame.frame === "event" && frame.event) {
-            if (frame.event.seq > latestSeqRef.current) {
-              latestSeqRef.current = frame.event.seq;
+            if (frame.event.sequence > latestSeqRef.current) {
+              latestSeqRef.current = frame.event.sequence;
             }
             dispatch({ type: "event", event: frame.event });
             if (frame.event.type === "title_changed") {
@@ -207,8 +210,8 @@ export function useSessionTranscript(sessionId: string, enabled: boolean) {
             running: fresh.lifecycle === "working",
           });
           const maxSeq = Math.max(
-            fresh.latest_seq,
-            fresh.events.reduce((max, ev) => Math.max(max, ev.seq), 0),
+            fresh.latest_sequence,
+            fresh.events.reduce((max, ev) => Math.max(max, ev.sequence), 0),
           );
           latestSeqRef.current = maxSeq;
           return maxSeq;

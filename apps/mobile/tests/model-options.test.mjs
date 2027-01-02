@@ -5,7 +5,7 @@ import { modelSections } from "../src/features/models/model-options.ts";
 const choices = [
   {
     id: "one",
-    provider: "openrouter",
+    provider_id: "openrouter",
     connection_name: "Work",
     model: "meta/muse-ember-1.1:free",
     name: "Ember",
@@ -13,14 +13,14 @@ const choices = [
   },
   {
     id: "two",
-    provider: "openai",
+    provider_id: "openai",
     model: "gpt-5-mini",
     name: "Fast",
     harnesses: ["opencode", "codex"],
   },
   {
     id: "three",
-    provider: "openrouter",
+    provider_id: "openrouter",
     connection_name: "Home",
     model: "meta/muse-ember-1.1:free",
     name: "Ember",
@@ -40,9 +40,9 @@ test("starred models appear first, once, and respect harness compatibility", () 
   );
 });
 test("subscriptions come before API keys and never share a section", () => {
-  const model = (id, provider) => ({
+  const model = (id, provider_id) => ({
     id,
-    provider,
+    provider_id,
     model: "claude-opus-5-5",
     name: "claude-opus-5-5",
     harnesses: ["claude"],

@@ -74,8 +74,12 @@ export default function SettingsScreen() {
         .filter(Boolean)
         .join(" "),
       llm: [
-        ...(credentials ?? []).flatMap((c) => [c.id, providerName(c.provider)]),
-        ...(profiles?.profiles ?? []).flatMap((p) => [p.name, p.model]),
+        ...(credentials ?? []).flatMap((c) => [
+          c.id,
+          c.name,
+          providerName(c.provider_id),
+        ]),
+        ...(profiles?.items ?? []).flatMap((p) => [p.name, p.model]),
         harness && harnessOptions[harness.harness]?.label,
       ]
         .filter(Boolean)

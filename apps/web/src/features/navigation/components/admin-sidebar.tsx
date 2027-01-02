@@ -312,7 +312,7 @@ export function AdminSidebar() {
     const recent: Session[] = [];
     const pages = sessionsQuery.data?.pages ?? [];
     for (const page of pages) {
-      for (const session of page.sessions) {
+      for (const session of page.items) {
         if (seen.has(session.id)) continue;
         seen.add(session.id);
         if (session.starred) {

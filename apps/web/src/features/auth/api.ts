@@ -12,17 +12,17 @@ import type {
 export async function getOnboardingStatus(
   signal?: AbortSignal,
 ): Promise<InstanceStatus> {
-  return api.auth.onboardingStatus({ signal });
+  return api.auth.getSetupStatus({ signal });
 }
 
 export async function bootstrapAccount(input: SetupInput): Promise<Account> {
-  return api.auth.completeOnboarding(input);
+  return api.auth.setup(input);
 }
 
 export async function signInWithPassword(
   input: LoginInput,
 ): Promise<TokenPair> {
-  return api.auth.signIn(input);
+  return api.auth.login(input);
 }
 
 export async function logoutSession(): Promise<void> {

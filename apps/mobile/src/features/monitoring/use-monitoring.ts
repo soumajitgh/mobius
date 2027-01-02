@@ -260,8 +260,8 @@ export function useMonitoring() {
       if (existing && lastTimestamp !== undefined) {
         const delta = await api.monitoring.getSeries({
           range,
-          after: lastTimestamp,
-          maxPoints,
+          from: new Date(lastTimestamp).toISOString(),
+          max_points: maxPoints,
           signal,
         });
         const merged = mergeSeriesDelta(existing, delta);
@@ -273,7 +273,7 @@ export function useMonitoring() {
 
       const full = await api.monitoring.getSeries({
         range,
-        maxPoints,
+        max_points: maxPoints,
         signal,
       });
       const next = toSeriesBuffer(full);

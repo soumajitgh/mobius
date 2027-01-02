@@ -118,11 +118,7 @@ generate-check: ## Regenerate artifacts and fail on missing, untracked or stale 
 server-check: ## Check the exported contract, formatting, vet and build
 	+$(MAKE) -C apps/server check
 
-.PHONY: architecture-check
-architecture-check: ## Check mobile import boundaries
-	cd apps/mobile && node --test tests/architecture.test.mjs
-
-check: architecture-check generate-check ## Verify generation, server, web, mobile and docs
+check: generate-check ## Verify generation, server, web, mobile and docs
 	+$(MAKE) -C apps/server verify
 	pnpm run fmt:check
 	pnpm run lint

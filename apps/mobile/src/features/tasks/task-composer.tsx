@@ -14,7 +14,7 @@ import { ListNotice } from "@/shared/components/list-layout";
 import { SearchField } from "@/shared/components/search-field";
 import { Text } from "@/shared/ui/text";
 import { useApiClient } from "@/core/providers/api-provider";
-import { apiErrorFromResponse, isApiError } from "@/core/api";
+import { isApiError } from "@/core/api";
 import { themeColors as colors } from "@/core/theme/tokens";
 import { PageFooter } from "@/shared/components/list-parts";
 import { useProjectSessions, type ProjectSession } from "@/features/projects";
@@ -113,7 +113,12 @@ function SessionPicker({ choose }: { choose: (s: TaskTarget) => void }) {
 }
 
 function requestID() {
-  return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+  return (
+    "task-" +
+    Date.now().toString(36) +
+    "-" +
+    Math.random().toString(36).slice(2)
+  );
 }
 
 export function TaskComposer({
@@ -142,14 +147,13 @@ export function TaskComposer({
       const body = JSON.stringify([target.id, text]);
       if (request.current.body !== body)
         request.current = { id: requestID(), body };
-      const { response, error } = await api.raw.POST("/api/v1/tasks", {
-        body: {
+      await api.tasks.enqueue(
+        {
           session_id: target.id,
           prompt: text,
-          request_id: request.current.id,
         },
-      });
-      if (!response.ok) throw apiErrorFromResponse(response, error);
+        { idempotencyKey: request.current.id },
+      );
     },
     onSuccess: () => {
       void cache.invalidateQueries({ queryKey: ["tasks"] });

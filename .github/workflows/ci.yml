@@ -101,10 +101,10 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: corepack enable && pnpm install --frozen-lockfile
+      - run: pnpm --filter @mobius/api build
       - run: pnpm --filter @mobius/mobile fmt:check
       - run: pnpm --filter @mobius/mobile lint
       - run: pnpm --filter @mobius/mobile typecheck
-      # Includes the import boundary test.
       - run: pnpm --filter @mobius/mobile test
       - run: CI=1 pnpm --filter @mobius/mobile run doctor
       - run: CI=1 pnpm --filter @mobius/mobile build

@@ -26,7 +26,7 @@ export function monitoringSeriesQueryOptions(
   return queryOptions({
     queryKey: monitoringKeys.series(range),
     queryFn: ({ signal }) =>
-      api.monitoring.getSeries({ range, maxPoints: 240, signal }),
+      api.monitoring.getSeries({ range, max_points: 240, signal }),
     enabled,
     staleTime: 2_000,
     refetchInterval: (query) => {

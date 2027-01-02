@@ -1,52 +1,57 @@
-import type { AxiosInstance } from "axios";
+import type { Client } from "openapi-fetch";
+import { unwrapData } from "../http.js";
 import type {
-  MonitoringRange,
   MonitoringSeries,
+  MonitoringSeriesQuery,
   MonitoringSummary,
+  paths,
   RequestOptions,
 } from "../types.js";
 
-export interface MonitoringEndpoints {
+export type MonitoringSummaryOptions = RequestOptions & {
+  /** Skip the client-side ETag cache and force a fresh fetch. */
+  bypassCache?: boolean;
+};
+
+export type MonitoringEndpoints = {
   getSummary: (
-    options?: RequestOptions & { bypassCache?: boolean },
+    options?: MonitoringSummaryOptions,
   ) => Promise<MonitoringSummary>;
-  getSeries: (params?: {
-    range?: MonitoringRange;
-    after?: number;
-    maxPoints?: number;
-    signal?: AbortSignal;
-  }) => Promise<MonitoringSeries>;
-}
+  getSeries: (
+    params?: MonitoringSeriesQuery & RequestOptions,
+  ) => Promise<MonitoringSeries>;
+};
 
 export function createMonitoringEndpoints(
-  http: AxiosInstance,
+  raw: Client<paths>,
 ): MonitoringEndpoints {
   return {
     async getSummary(options) {
-      const { data } = await http.get<MonitoringSummary>(
-        "/api/v1/monitoring/summary",
-        {
-          signal: options?.signal,
+      return unwrapData(
+        await raw.GET("/api/v1/monitoring/summary", {
           headers: options?.bypassCache
             ? { "X-Mobius-Bypass-Cache": "1" }
             : undefined,
-        },
+          signal: options?.signal,
+        }),
       );
-      return data;
     },
     async getSeries(params) {
-      const { data } = await http.get<MonitoringSeries>(
-        "/api/v1/monitoring/series",
-        {
-          params: {
-            range: params?.range,
-            after: params?.after,
-            max_points: params?.maxPoints,
-          },
+      return unwrapData(
+        await raw.GET("/api/v1/monitoring/series", {
+          params: params
+            ? {
+                query: {
+                  range: params.range,
+                  from: params.from,
+                  to: params.to,
+                  max_points: params.max_points,
+                },
+              }
+            : undefined,
           signal: params?.signal,
-        },
+        }),
       );
-      return data;
     },
   };
 }

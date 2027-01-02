@@ -76,7 +76,7 @@ function ProvidersSetting({ sources }: { sources: GitSource[] }) {
         <SettingSheet title="Git providers" close={() => setOpen(false)}>
           {sources.map((source) => (
             <View
-              key={source.provider}
+              key={source.id}
               accessible
               className="min-h-16 justify-center gap-0.5 border-b border-border py-3"
             >
@@ -121,12 +121,15 @@ function ProvidersSetting({ sources }: { sources: GitSource[] }) {
 function DefaultProviderSetting({ sources }: { sources: GitSource[] }) {
   const setDefault = useSetDefaultGitProvider();
   const feedback = useSelectionFeedback();
-  const connected = sources.filter((s) => s.connected);
+  const connected = sources.filter(
+    (s): s is GitSource & { connectionId: string } =>
+      s.connected && Boolean(s.connectionId),
+  );
   if (!connected.length) return null;
-  const current = connected.find((s) => s.default)?.provider ?? "";
+  const current = connected.find((s) => s.default)?.connectionId ?? "";
   const options = Object.fromEntries(
     connected.map((s) => [
-      s.provider,
+      s.connectionId,
       { label: s.name, detail: sourceStatus(s) },
     ]),
   );

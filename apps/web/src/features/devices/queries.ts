@@ -11,7 +11,8 @@ const DEVICES_POLL_INTERVAL_MS = 10_000;
 
 export const devicesKeys = {
   all: ["devices"] as const,
-  list: (filter: DeviceFilter) => [...devicesKeys.all, "list", filter] as const,
+  lists: () => [...devicesKeys.all, "list"] as const,
+  list: (filter: DeviceFilter) => [...devicesKeys.lists(), filter] as const,
   pairingCode: () => [...devicesKeys.all, "pairing-code"] as const,
 };
 
@@ -21,7 +22,7 @@ export function devicesQueryOptions(
 ) {
   return queryOptions({
     queryKey: devicesKeys.list(filter),
-    queryFn: ({ signal }) => api.devices.list({ filter, signal }),
+    queryFn: ({ signal }) => api.auth.listSessions({ filter, signal }),
     staleTime: 5_000,
     refetchInterval: paused ? false : DEVICES_POLL_INTERVAL_MS,
     refetchIntervalInBackground: false,
@@ -31,7 +32,8 @@ export function devicesQueryOptions(
 export function pairingCodeQueryOptions(enabled: boolean = true) {
   return queryOptions({
     queryKey: devicesKeys.pairingCode(),
-    queryFn: () => api.auth.issuePairingCode({ rotate: false }),
+    queryFn: ({ signal }) =>
+      api.auth.issuePairingCode({ rotate: false }, { signal }),
     enabled,
     staleTime: 0,
     gcTime: 0,
@@ -63,13 +65,13 @@ export function useRenameDeviceMutation() {
 
   return useMutation({
     mutationFn: ({ deviceId, name }: { deviceId: string; name: string }) =>
-      api.devices.rename(deviceId, name),
+      api.auth.renameSession(deviceId, name),
     onSuccess: (updated: Device) => {
-      qc.setQueriesData<DeviceList>({ queryKey: devicesKeys.all }, (old) =>
+      qc.setQueriesData<DeviceList>({ queryKey: devicesKeys.lists() }, (old) =>
         old
           ? {
               ...old,
-              devices: old.devices.map((device) =>
+              items: old.items.map((device) =>
                 device.id === updated.id ? updated : device,
               ),
             }
@@ -83,7 +85,7 @@ export function useRenameDeviceMutation() {
       );
     },
     onSettled: () => {
-      void qc.invalidateQueries({ queryKey: devicesKeys.all });
+      void qc.invalidateQueries({ queryKey: devicesKeys.lists() });
     },
   });
 }
@@ -92,13 +94,13 @@ export function useUnpairDeviceMutation() {
   const qc = useQueryClient();
 
   return useMutation({
-    mutationFn: (deviceId: string) => api.devices.unpair(deviceId),
+    mutationFn: (deviceId: string) => api.auth.revokeSession(deviceId),
     onSuccess: (_data, deviceId) => {
-      qc.setQueriesData<DeviceList>({ queryKey: devicesKeys.all }, (old) =>
+      qc.setQueriesData<DeviceList>({ queryKey: devicesKeys.lists() }, (old) =>
         old
           ? {
               ...old,
-              devices: old.devices.filter((device) => device.id !== deviceId),
+              items: old.items.filter((device) => device.id !== deviceId),
             }
           : old,
       );
@@ -109,7 +111,7 @@ export function useUnpairDeviceMutation() {
       );
     },
     onSettled: () => {
-      void qc.invalidateQueries({ queryKey: devicesKeys.all });
+      void qc.invalidateQueries({ queryKey: devicesKeys.lists() });
     },
   });
 }

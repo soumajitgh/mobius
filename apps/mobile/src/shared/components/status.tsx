@@ -20,8 +20,7 @@ import { HStack } from "@/shared/ui/hstack";
 import { Text } from "@/shared/ui/text";
 import { seriesColors, themeColors } from "@/core/theme/tokens";
 
-import type { components } from "@/core/api/generated";
-type Session = components["schemas"]["Session"];
+import type { Session } from "@mobius/api";
 
 export type SessionState = {
   label: string;

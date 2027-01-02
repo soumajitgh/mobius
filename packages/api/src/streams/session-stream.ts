@@ -146,15 +146,21 @@ export function createSessionStream(
       if (!frame) return;
       if (frame.frame === "snapshot") {
         attempts = 0;
+        if (
+          typeof frame.latest_sequence === "number" &&
+          frame.latest_sequence > cursor
+        ) {
+          cursor = frame.latest_sequence;
+        }
         callbacks.onState("connected");
       }
       if (
         frame.frame === "event" &&
         frame.event &&
-        typeof frame.event.seq === "number" &&
-        frame.event.seq > cursor
+        typeof frame.event.sequence === "number" &&
+        frame.event.sequence > cursor
       ) {
-        cursor = frame.event.seq;
+        cursor = frame.event.sequence;
       }
       callbacks.onFrame(frame);
     };

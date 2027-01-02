@@ -1,75 +1,79 @@
-import type { AxiosInstance } from "axios";
+import type { Client } from "openapi-fetch";
+import { assertOk, unwrapData } from "../http.js";
 import type {
   CreateProjectInput,
-  PageParams,
+  paths,
   Project,
   ProjectList,
+  ProjectsListQuery,
   RequestOptions,
-  SessionList,
-  SessionListParams,
   UpdateProjectInput,
 } from "../types.js";
 
-export interface ProjectsEndpoints {
-  list: (params?: PageParams) => Promise<ProjectList>;
-  create: (body: CreateProjectInput) => Promise<Project>;
+export type ProjectsEndpoints = {
+  list: (params?: ProjectsListQuery & RequestOptions) => Promise<ProjectList>;
+  create: (
+    body: CreateProjectInput,
+    options?: RequestOptions,
+  ) => Promise<Project>;
   get: (projectId: string, options?: RequestOptions) => Promise<Project>;
-  update: (projectId: string, body: UpdateProjectInput) => Promise<Project>;
-  delete: (projectId: string) => Promise<void>;
-  listSessions: (
+  update: (
     projectId: string,
-    params?: Omit<SessionListParams, "projectId">,
-  ) => Promise<SessionList>;
-}
+    body: UpdateProjectInput,
+    options?: RequestOptions,
+  ) => Promise<Project>;
+  delete: (projectId: string, options?: RequestOptions) => Promise<void>;
+};
 
-export function createProjectsEndpoints(
-  http: AxiosInstance,
-): ProjectsEndpoints {
+export function createProjectsEndpoints(raw: Client<paths>): ProjectsEndpoints {
   return {
     async list(params) {
-      const { data } = await http.get<ProjectList>("/api/v1/projects", {
-        params: {
-          cursor: params?.cursor,
-          limit: params?.limit,
-        },
-        signal: params?.signal,
-      });
-      return data;
+      return unwrapData(
+        await raw.GET("/api/v1/projects", {
+          params: params
+            ? {
+                query: {
+                  query: params.query,
+                  sort: params.sort,
+                  starred: params.starred,
+                  cursor: params.cursor,
+                  limit: params.limit,
+                },
+              }
+            : undefined,
+          signal: params?.signal,
+        }),
+      );
     },
-    async create(body) {
-      const { data } = await http.post<Project>("/api/v1/projects", body);
-      return data;
+    async create(body, options) {
+      return unwrapData(
+        await raw.POST("/api/v1/projects", { body, signal: options?.signal }),
+      );
     },
     async get(projectId, options) {
-      const { data } = await http.get<Project>(
-        `/api/v1/projects/${encodeURIComponent(projectId)}`,
-        { signal: options?.signal },
+      return unwrapData(
+        await raw.GET("/api/v1/projects/{projectId}", {
+          params: { path: { projectId } },
+          signal: options?.signal,
+        }),
       );
-      return data;
     },
-    async update(projectId, body) {
-      const { data } = await http.patch<Project>(
-        `/api/v1/projects/${encodeURIComponent(projectId)}`,
-        body,
+    async update(projectId, body, options) {
+      return unwrapData(
+        await raw.PATCH("/api/v1/projects/{projectId}", {
+          params: { path: { projectId } },
+          body,
+          signal: options?.signal,
+        }),
       );
-      return data;
     },
-    async delete(projectId) {
-      await http.delete(`/api/v1/projects/${encodeURIComponent(projectId)}`);
-    },
-    async listSessions(projectId, params) {
-      const { data } = await http.get<SessionList>("/api/v1/sessions", {
-        params: {
-          project_id: projectId,
-          cursor: params?.cursor,
-          limit: params?.limit,
-          query: params?.query || undefined,
-          sort: params?.sort,
-          filter: params?.filter,
-        },
-        signal: params?.signal,
-      });
-      return data;
+    async delete(projectId, options) {
+      assertOk(
+        await raw.DELETE("/api/v1/projects/{projectId}", {
+          params: { path: { projectId } },
+          signal: options?.signal,
+        }),
+      );
     },
   };
 }

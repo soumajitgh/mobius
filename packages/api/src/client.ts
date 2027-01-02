@@ -1,55 +1,37 @@
-import axios, {
-  AxiosHeaders,
-  isAxiosError,
-  type AxiosInstance,
-  type InternalAxiosRequestConfig,
-} from "axios";
+import createClient, { type Client } from "openapi-fetch";
 import {
   createAccountEndpoints,
   type AccountEndpoints,
 } from "./endpoints/account.js";
-import {
-  createAgentCredentialsEndpoints,
-  type AgentCredentialsEndpoints,
-} from "./endpoints/agent-credentials.js";
 import { createAuthEndpoints, type AuthEndpoints } from "./endpoints/auth.js";
-import {
-  createConnectionsEndpoints,
-  type ConnectionsEndpoints,
-} from "./endpoints/connections.js";
-import {
-  createDevicesEndpoints,
-  type DevicesEndpoints,
-} from "./endpoints/devices.js";
-import { createGitEndpoints, type GitEndpoints } from "./endpoints/git.js";
-import {
-  createHarnessEndpoints,
-  type HarnessEndpoints,
-} from "./endpoints/harness.js";
 import {
   createHarnessesEndpoints,
   type HarnessesEndpoints,
 } from "./endpoints/harnesses.js";
 import {
-  createLLMProfilesEndpoints,
-  type LLMProfilesEndpoints,
-} from "./endpoints/llm-profiles.js";
+  createModelsEndpoints,
+  type ModelsEndpoints,
+} from "./endpoints/models.js";
 import {
   createMonitoringEndpoints,
   type MonitoringEndpoints,
 } from "./endpoints/monitoring.js";
 import {
-  createOnboardingEndpoints,
-  type OnboardingEndpoints,
-} from "./endpoints/onboarding.js";
+  createProfilesEndpoints,
+  type ProfilesEndpoints,
+} from "./endpoints/profiles.js";
 import {
   createProjectsEndpoints,
   type ProjectsEndpoints,
 } from "./endpoints/projects.js";
 import {
-  createSandboxImagesEndpoints,
-  type SandboxImagesEndpoints,
-} from "./endpoints/sandbox-images.js";
+  createProvidersEndpoints,
+  type ProvidersEndpoints,
+} from "./endpoints/providers.js";
+import {
+  createSandboxesEndpoints,
+  type SandboxesEndpoints,
+} from "./endpoints/sandboxes.js";
 import {
   createSessionsEndpoints,
   type SessionsEndpoints,
@@ -62,93 +44,118 @@ import {
   createTasksEndpoints,
   type TasksEndpoints,
 } from "./endpoints/tasks.js";
-import { normalizeApiError } from "./errors.js";
-import type { AuthTokens, TokenPair } from "./types.js";
+import { extractPathname, fetchWithDeadline } from "./http.js";
+import type { AuthTokens, paths, TokenPair } from "./types.js";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
-const REFRESH_PATH = "/api/v1/auth/refresh";
-const PUBLIC_AUTH_PATHS = new Set([
-  "/api/v1/onboarding/status",
-  "/api/v1/onboarding",
-  "/api/v1/auth/signin",
-  "/api/v1/auth/pair",
+const LONG_TIMEOUT_MS = 30_000;
+const MAX_ETAG_ENTRIES = 64;
+const REFRESH_PATH = "/api/v1/auth/refresh" satisfies keyof paths;
+
+const PUBLIC_AUTH_PATHS = new Set<string>([
+  "/api/v1/auth/setup",
+  "/api/v1/auth/login",
+  "/api/v1/auth/refresh",
+  "/api/v1/auth/pairing/exchange",
   "/api/v1/auth/recovery/verify",
   "/api/v1/auth/recovery/reset",
-  REFRESH_PATH,
+  "/api/v1/auth/dev-autolink",
 ]);
 
-type RetryableConfig = InternalAxiosRequestConfig & {
-  _retried?: boolean;
+const LONG_ROUTE_SUFFIXES = [
+  "/workspace/changes",
+  "/workspace/files",
+  "/attachments",
+  "/git/pull-request",
+  "/git/pull-request/draft",
+  "/git/pull-request/sync",
+  "/git/push",
+];
+
+type CachedResponse = {
+  etag: string;
+  body: string;
+  contentType: string;
 };
 
-export interface MobiusApiClientConfig {
-  /** Base origin (e.g. "https://mobius.example.com" on mobile, or "" for same-origin web). */
-  baseUrl?: string;
-  /** Optional initial token pair. */
-  initialTokens?: AuthTokens | null;
-  /** Optional pull-based token provider (e.g. reading from Zustand store). */
-  getTokens?: () => AuthTokens | null;
+export type MobiusApiClientConfig = {
   /**
-   * Serializes refreshes with other clients that share the same tokens, such as
-   * browser tabs. It must make their latest tokens visible to getTokens before
-   * it runs the refresh, because reusing a rotated token revokes the session.
+   * API server origin without trailing slash (e.g. `"http://192.168.1.10:8080"`),
+   * or `""` to use same-origin relative requests in the web app.
    */
-  withRefreshLock?: <T>(refresh: () => Promise<T>) => Promise<T>;
-  /** Invoked whenever single-flight token rotation succeeds. */
-  onTokensRefreshed?: (tokens: AuthTokens) => Promise<void> | void;
-  /** Invoked when refresh fails with 401/403 (session revoked/expired). */
-  onSessionRevoked?: () => Promise<void> | void;
-  /** Extra headers attached to every request (e.g. X-Client-Platform, X-Client-Version). */
+  baseUrl?: string;
+  /** Default headers sent on every request (e.g. `X-Client-Platform`, `X-Client-Version`). */
   clientHeaders?: Record<string, string>;
-  /** Include cookies on cross-origin/same-origin requests (useful on web). */
-  withCredentials?: boolean;
+  /** Initial token pair (for clients managing tokens via `setTokens`). */
+  initialTokens?: AuthTokens | null;
+  /** Optional getter to read current tokens dynamically from an external store. */
+  getTokens?: () => AuthTokens | null;
+  /** Optional cross-tab / cross-client mutex around token refresh (e.g. Web Locks API). */
+  withRefreshLock?: <T>(fn: () => Promise<T>) => Promise<T>;
+  /** Called whenever a single-flight refresh rotates the token pair. */
+  onTokensRefreshed?: (tokens: TokenPair) => Promise<void> | void;
+  /** Called when refresh fails with 401/403 (session revoked or expired). */
+  onSessionRevoked?: () => Promise<void> | void;
   /** Default request timeout in milliseconds (defaults to 10_000). */
   timeoutMs?: number;
-}
+  /** Forward cookies on cross-origin requests (web only). */
+  withCredentials?: boolean;
+  /** Optional custom `fetch` implementation (useful for testing). */
+  fetch?: typeof fetch;
+};
 
-export interface MobiusApiClient {
-  /** Underlying Axios instance with auth, refresh, and ApiError interceptors. */
-  readonly http: AxiosInstance;
-  /** Normalized base URL without trailing slash. */
-  readonly baseUrl: string;
-  /** Updates the in-memory token pair (when not using external getTokens). */
+export type MobiusApiClient = {
+  /** Strongly-typed `openapi-fetch` client for all OpenAPI-documented routes. */
+  raw: Client<paths>;
+  /** Configured server base URL without trailing slash (or `""` for same-origin). */
+  baseUrl: string;
+  /** Updates the in-memory token pair (used when `getTokens` is not provided). */
   setTokens: (tokens: AuthTokens | null) => void;
   /** Returns the current access token, optionally forcing a single-flight refresh. */
   getAccessToken: (forceRefresh?: boolean) => Promise<string | null>;
+  /** Clears cached conditional-request ETags (e.g. on sign-out or pull-to-refresh). */
+  clearCache: () => void;
 
-  readonly auth: AuthEndpoints;
-  readonly onboarding: OnboardingEndpoints;
-  readonly devices: DevicesEndpoints;
-  readonly connections: ConnectionsEndpoints;
-  readonly harnesses: HarnessesEndpoints;
-  readonly system: SystemEndpoints;
-  readonly account: AccountEndpoints;
-  readonly monitoring: MonitoringEndpoints;
-  readonly git: GitEndpoints;
-  readonly agentCredentials: AgentCredentialsEndpoints;
-  readonly llmProfiles: LLMProfilesEndpoints;
-  readonly harness: HarnessEndpoints;
-  readonly sandboxImages: SandboxImagesEndpoints;
-  readonly projects: ProjectsEndpoints;
-  readonly sessions: SessionsEndpoints;
-  readonly tasks: TasksEndpoints;
+  // Resource namespaces matching the Mobius v1 REST API
+  auth: AuthEndpoints;
+  account: AccountEndpoints;
+  providers: ProvidersEndpoints;
+  models: ModelsEndpoints;
+  profiles: ProfilesEndpoints;
+  harnesses: HarnessesEndpoints;
+  sandboxes: SandboxesEndpoints;
+  projects: ProjectsEndpoints;
+  sessions: SessionsEndpoints;
+  tasks: TasksEndpoints;
+  monitoring: MonitoringEndpoints;
+  system: SystemEndpoints;
+};
+
+function normalizeBaseUrl(raw?: string): string {
+  return (raw ?? "").trim().replace(/\/+$/, "");
 }
 
-/**
- * Creates a cross-platform (browser + React Native) Axios API client for the
- * Mobius REST API with OpenAPI-typed endpoint modules, single-flight rotating
- * JWT refresh, and uniform RFC 9457 ApiError normalization.
- */
+function isLongRoute(pathname: string): boolean {
+  return LONG_ROUTE_SUFFIXES.some((suffix) => pathname.endsWith(suffix));
+}
+
+function hasBody(method: string): boolean {
+  const upper = method.toUpperCase();
+  return upper !== "GET" && upper !== "HEAD";
+}
+
 export function createMobiusApiClient(
   config: MobiusApiClientConfig = {},
 ): MobiusApiClient {
-  const baseUrl = (config.baseUrl ?? "").replace(/\/+$/, "");
+  const baseUrl = normalizeBaseUrl(config.baseUrl);
   const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const staticHeaders: Record<string, string> = {
+  const fetchImpl = config.fetch ?? fetch;
+  const defaultHeaders: Record<string, string> = {
     Accept: "application/json",
-    ...config.clientHeaders,
+    ...(config.clientHeaders ?? {}),
   };
 
+  const etagCache = new Map<string, CachedResponse>();
   let memoryTokens: AuthTokens | null = config.initialTokens ?? null;
   let inflightRefresh: Promise<AuthTokens | null> | null = null;
 
@@ -156,167 +163,224 @@ export function createMobiusApiClient(
     return config.getTokens ? config.getTokens() : memoryTokens;
   }
 
-  function writeTokens(next: AuthTokens | null) {
-    memoryTokens = next;
+  function cacheSet(key: string, entry: CachedResponse) {
+    if (etagCache.size >= MAX_ETAG_ENTRIES && !etagCache.has(key)) {
+      const oldest = etagCache.keys().next().value;
+      if (oldest !== undefined) etagCache.delete(oldest);
+    }
+    etagCache.set(key, entry);
   }
 
-  function refreshTokensOnce(
+  async function refreshTokensOnce(
     failedAccessToken: string,
   ): Promise<AuthTokens | null> {
-    return config.withRefreshLock
-      ? config.withRefreshLock(() => rotateTokens(failedAccessToken))
-      : rotateTokens(failedAccessToken);
-  }
-
-  async function rotateTokens(
-    failedAccessToken: string,
-  ): Promise<AuthTokens | null> {
-    const current = readTokens();
-    if (!current?.refreshToken) {
-      writeTokens(null);
-      await config.onSessionRevoked?.();
-      return null;
-    }
-
-    // Another in-flight request already rotated the token pair.
-    if (current.accessToken && current.accessToken !== failedAccessToken) {
-      return current;
-    }
-
     if (!inflightRefresh) {
-      inflightRefresh = (async () => {
+      const runRefresh = async (): Promise<AuthTokens | null> => {
+        const current = readTokens();
+        if (!current?.refreshToken) return null;
+
+        // Another in-flight request or tab may have already rotated the token pair.
+        if (current.accessToken && current.accessToken !== failedAccessToken) {
+          return current;
+        }
+
         try {
-          const res = await axios.post<TokenPair>(
-            REFRESH_PATH,
-            { refresh_token: current.refreshToken },
-            {
-              baseURL: baseUrl,
-              timeout: timeoutMs,
-              withCredentials: config.withCredentials,
-              headers: {
-                ...staticHeaders,
-                "Content-Type": "application/json",
-              },
+          const req = new Request(`${baseUrl}${REFRESH_PATH}`, {
+            method: "POST",
+            headers: {
+              ...defaultHeaders,
+              "Content-Type": "application/json",
             },
-          );
-          if (!res.data.access_token || !res.data.refresh_token) {
-            writeTokens(null);
+            body: JSON.stringify({ refresh_token: current.refreshToken }),
+            ...(config.withCredentials ? { credentials: "include" } : {}),
+          });
+          const res = await fetchWithDeadline(req, timeoutMs, fetchImpl);
+          if (res.status === 401 || res.status === 403) {
+            memoryTokens = null;
             await config.onSessionRevoked?.();
             return null;
           }
-          const next: AuthTokens = {
-            accessToken: res.data.access_token,
-            refreshToken: res.data.refresh_token,
-          };
-          writeTokens(next);
-          await config.onTokensRefreshed?.(next);
-          return next;
-        } catch (error) {
-          if (
-            isAxiosError(error) &&
-            (error.response?.status === 401 || error.response?.status === 403)
-          ) {
-            writeTokens(null);
-            await config.onSessionRevoked?.();
+          if (!res.ok) {
+            return null;
           }
+          const body = (await res.json()) as {
+            data?: Partial<TokenPair>;
+          };
+          const pair = body?.data;
+          if (!pair?.access_token || !pair.refresh_token) {
+            return null;
+          }
+          const nextPair: TokenPair = {
+            access_token: pair.access_token,
+            refresh_token: pair.refresh_token,
+            expires_in:
+              typeof pair.expires_in === "number" ? pair.expires_in : 900,
+          };
+          const nextTokens: AuthTokens = {
+            accessToken: nextPair.access_token,
+            refreshToken: nextPair.refresh_token,
+          };
+          memoryTokens = nextTokens;
+          await config.onTokensRefreshed?.(nextPair);
+          return nextTokens;
+        } catch {
           return null;
-        } finally {
-          inflightRefresh = null;
         }
-      })();
+      };
+
+      const task = config.withRefreshLock
+        ? config.withRefreshLock(runRefresh)
+        : runRefresh();
+
+      inflightRefresh = task.finally(() => {
+        inflightRefresh = null;
+      });
     }
 
     return inflightRefresh;
   }
 
-  const http = axios.create({
-    baseURL: baseUrl,
-    timeout: timeoutMs,
-    withCredentials: config.withCredentials,
-    headers: staticHeaders,
-  });
+  async function managedFetch(request: Request): Promise<Response> {
+    const pathname = extractPathname(request.url);
+    const isPublicAuth = PUBLIC_AUTH_PATHS.has(pathname);
+    const isGet = request.method.toUpperCase() === "GET";
+    const cacheKey = isGet ? request.url : null;
+    const bypassCache = request.headers.get("X-Mobius-Bypass-Cache") === "1";
 
-  http.interceptors.request.use((req) => {
-    const tokens = readTokens();
-    const headers = AxiosHeaders.from(req.headers);
-    const requestUrl = req.url ?? "";
-    if (
-      tokens?.accessToken &&
-      !headers.has("Authorization") &&
-      !PUBLIC_AUTH_PATHS.has(requestUrl)
-    ) {
-      headers.set("Authorization", `Bearer ${tokens.accessToken}`);
-    }
-    req.headers = headers;
-    return req;
-  });
-
-  http.interceptors.response.use(
-    (response) => response,
-    async (error: unknown) => {
-      if (isAxiosError(error) && error.config) {
-        const req = error.config as RetryableConfig;
-        const status = error.response?.status;
-        const requestUrl = req.url ?? "";
-
-        if (
-          status === 401 &&
-          !req._retried &&
-          !PUBLIC_AUTH_PATHS.has(requestUrl)
-        ) {
-          const authHeader = AxiosHeaders.from(req.headers).get(
-            "Authorization",
-          );
-          const failedToken =
-            typeof authHeader === "string" && authHeader.startsWith("Bearer ")
-              ? authHeader.slice(7)
-              : (readTokens()?.accessToken ?? "");
-
-          if (failedToken) {
-            req._retried = true;
-            const refreshed = await refreshTokensOnce(failedToken);
-            if (refreshed) {
-              const headers = AxiosHeaders.from(req.headers);
-              headers.set("Authorization", `Bearer ${refreshed.accessToken}`);
-              req.headers = headers;
-              return http(req);
-            }
-          }
+    const prepare = (
+      source: Request,
+      accessToken?: string,
+      includeETag = true,
+    ): Request => {
+      const headers = new Headers(source.headers);
+      headers.delete("X-Mobius-Bypass-Cache");
+      for (const [k, v] of Object.entries(defaultHeaders)) {
+        if (!headers.has(k)) headers.set(k, v);
+      }
+      if (!isPublicAuth && accessToken && !headers.has("Authorization")) {
+        headers.set("Authorization", `Bearer ${accessToken}`);
+      }
+      if (includeETag && cacheKey && !bypassCache) {
+        const cached = etagCache.get(cacheKey);
+        if (cached) {
+          headers.set("If-None-Match", cached.etag);
         }
       }
+      return new Request(source, {
+        headers,
+        ...(config.withCredentials ? { credentials: "include" } : {}),
+      });
+    };
 
-      return Promise.reject(normalizeApiError(error));
-    },
-  );
+    const effectiveTimeout = isLongRoute(pathname)
+      ? Math.max(timeoutMs, LONG_TIMEOUT_MS)
+      : timeoutMs;
+
+    const tokens = readTokens();
+    const initialToken = tokens?.accessToken;
+    const canRetryAuth = !isPublicAuth && Boolean(tokens?.refreshToken);
+
+    // Clone before the first attempt so a 401 retry can safely re-send request bodies.
+    let retrySource: Request | null = null;
+    if (canRetryAuth) {
+      if (hasBody(request.method)) {
+        try {
+          retrySource = request.clone();
+        } catch {
+          retrySource = null;
+        }
+      } else {
+        retrySource = request;
+      }
+    }
+
+    let response = await fetchWithDeadline(
+      prepare(request, initialToken, true),
+      effectiveTimeout,
+      fetchImpl,
+    );
+
+    // Single-flight transparent refresh on 401 for authenticated requests.
+    if (response.status === 401 && canRetryAuth && retrySource) {
+      const refreshed = await refreshTokensOnce(initialToken ?? "");
+      if (refreshed?.accessToken) {
+        response = await fetchWithDeadline(
+          prepare(retrySource, refreshed.accessToken, true),
+          effectiveTimeout,
+          fetchImpl,
+        );
+      }
+    }
+
+    // Serve cached body on 304 Not Modified to save radio & parsing battery.
+    if (response.status === 304 && cacheKey) {
+      const cached = etagCache.get(cacheKey);
+      if (cached) {
+        return new Response(cached.body, {
+          status: 200,
+          headers: {
+            "Content-Type": cached.contentType,
+            ETag: cached.etag,
+            "X-Mobius-Cache": "HIT",
+          },
+        });
+      }
+      // Fallback if cache entry was evicted mid-flight.
+      response = await fetchWithDeadline(
+        prepare(request, readTokens()?.accessToken, false),
+        effectiveTimeout,
+        fetchImpl,
+      );
+    }
+
+    if (response.ok && cacheKey) {
+      const etag = response.headers.get("ETag");
+      if (etag) {
+        const body = await response.clone().text();
+        cacheSet(cacheKey, {
+          etag,
+          body,
+          contentType:
+            response.headers.get("Content-Type") ?? "application/json",
+        });
+      }
+    }
+
+    return response;
+  }
+
+  const raw = createClient<paths>({
+    baseUrl,
+    fetch: managedFetch,
+  });
 
   return {
-    http,
+    raw,
     baseUrl,
     setTokens(tokens) {
-      writeTokens(tokens);
+      memoryTokens = tokens;
     },
     async getAccessToken(forceRefresh = false) {
       const current = readTokens();
       if (!current) return null;
-      if (!forceRefresh) return current.accessToken;
+      if (!forceRefresh && current.accessToken) return current.accessToken;
       const refreshed = await refreshTokensOnce(current.accessToken);
       return refreshed?.accessToken ?? null;
     },
-    auth: createAuthEndpoints(http),
-    onboarding: createOnboardingEndpoints(http),
-    devices: createDevicesEndpoints(http),
-    connections: createConnectionsEndpoints(http),
-    harnesses: createHarnessesEndpoints(http),
-    system: createSystemEndpoints(http),
-    account: createAccountEndpoints(http),
-    monitoring: createMonitoringEndpoints(http),
-    git: createGitEndpoints(http),
-    agentCredentials: createAgentCredentialsEndpoints(http),
-    llmProfiles: createLLMProfilesEndpoints(http),
-    harness: createHarnessEndpoints(http),
-    sandboxImages: createSandboxImagesEndpoints(http),
-    projects: createProjectsEndpoints(http),
-    sessions: createSessionsEndpoints(http, baseUrl),
-    tasks: createTasksEndpoints(http),
+    clearCache() {
+      etagCache.clear();
+    },
+    auth: createAuthEndpoints(raw, baseUrl, managedFetch),
+    account: createAccountEndpoints(raw),
+    providers: createProvidersEndpoints(raw),
+    models: createModelsEndpoints(raw),
+    profiles: createProfilesEndpoints(raw),
+    harnesses: createHarnessesEndpoints(raw),
+    sandboxes: createSandboxesEndpoints(raw),
+    projects: createProjectsEndpoints(raw),
+    sessions: createSessionsEndpoints(raw, baseUrl, managedFetch),
+    tasks: createTasksEndpoints(raw),
+    monitoring: createMonitoringEndpoints(raw),
+    system: createSystemEndpoints(raw),
   };
 }

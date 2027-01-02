@@ -27,7 +27,7 @@ export function allProjectsQueryOptions() {
     queryKey: projectsKeys.projects(),
     queryFn: async ({ signal }) => {
       const result = await api.projects.list({ limit: 100, signal });
-      return [...result.projects].sort((a, b) =>
+      return [...result.items].sort((a, b) =>
         a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
       );
     },
@@ -44,7 +44,7 @@ export function browserSessionsInfiniteQueryOptions(params: {
     queryKey: projectsKeys.sessions(params),
     queryFn: ({ pageParam, signal }) =>
       api.sessions.list({
-        projectId: params.projectId || undefined,
+        project_id: params.projectId || undefined,
         query: params.query || undefined,
         sort: params.sort,
         limit: 30,
@@ -93,7 +93,7 @@ export function useBulkSessionsMutation() {
         sessionIds.map((id) => {
           switch (action) {
             case "start":
-              return api.sessions.start(id);
+              return api.sessions.startRuntime(id);
             case "star":
               return api.sessions.update(id, { starred: true });
             case "unstar":
