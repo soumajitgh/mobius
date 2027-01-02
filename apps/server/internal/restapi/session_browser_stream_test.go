@@ -2,6 +2,7 @@ package restapi_test
 
 import (
 	"context"
+	sessionhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/session/httpapi"
 	"net/http"
 	"strings"
 	"sync"
@@ -11,7 +12,6 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
-	"github.com/soumajitgh/mobius/apps/server/internal/restapi"
 )
 
 // fakeBrowserViewer replays updates the test queues and records modes.
@@ -84,11 +84,11 @@ func TestBrowserStream(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
-	var frame restapi.BrowserStreamFrame
+	var frame sessionhttp.BrowserStreamFrame
 	if err := wsjson.Read(ctx, conn, &frame); err != nil {
 		t.Fatal(err)
 	}
-	if frame.Frame != restapi.Ended || frame.Reason == nil || *frame.Reason != restapi.NotRunning {
+	if frame.Frame != sessionhttp.Ended || frame.Reason == nil || *frame.Reason != sessionhttp.NotRunning {
 		t.Fatalf("frame = %+v, want ended not_running", frame)
 	}
 	conn.CloseNow()
@@ -104,7 +104,7 @@ func TestBrowserStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var snap restapi.SessionStreamFrame
+	var snap sessionhttp.SessionStreamFrame
 	if err := wsjson.Read(ctx, stream, &snap); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestBrowserStream(t *testing.T) {
 	}
 	// A browser_changed event carries the status.
 	f.hub.emit(s.ID, session.Event{Type: session.EventBrowserChanged, Transient: true, Browser: &session.BrowserStatus{Running: false}, Time: time.Now().UTC()})
-	var changed restapi.SessionStreamFrame
+	var changed sessionhttp.SessionStreamFrame
 	if err := wsjson.Read(ctx, stream, &changed); err != nil {
 		t.Fatal(err)
 	}
@@ -140,19 +140,19 @@ func TestBrowserStream(t *testing.T) {
 	view.updates <- session.BrowserUpdate{State: &session.BrowserState{Running: true, Active: "t1", Tabs: []session.BrowserTab{{ID: "t1", URL: "https://example.com/", Title: "Example"}}}}
 	view.updates <- session.BrowserUpdate{Frame: &session.BrowserFrame{Tab: "t1", Width: 640, Height: 360, Time: drawn, JPEG: []byte{0xff, 0xd8, 0xff, 0xd9}}}
 
-	frame = restapi.BrowserStreamFrame{}
+	frame = sessionhttp.BrowserStreamFrame{}
 	if err := wsjson.Read(ctx, conn, &frame); err != nil {
 		t.Fatal(err)
 	}
-	if frame.Frame != restapi.State || frame.State == nil || !frame.State.Running || frame.State.Active == nil || *frame.State.Active != "t1" ||
+	if frame.Frame != sessionhttp.State || frame.State == nil || !frame.State.Running || frame.State.Active == nil || *frame.State.Active != "t1" ||
 		len(frame.State.Tabs) != 1 || frame.State.Tabs[0].Url != "https://example.com/" {
 		t.Fatalf("state frame = %+v", frame)
 	}
-	frame = restapi.BrowserStreamFrame{}
+	frame = sessionhttp.BrowserStreamFrame{}
 	if err := wsjson.Read(ctx, conn, &frame); err != nil {
 		t.Fatal(err)
 	}
-	if frame.Frame != restapi.Image || frame.Image == nil || frame.Image.Width != 640 || !frame.Image.Time.Equal(drawn) || string(frame.Image.Data) != "\xff\xd8\xff\xd9" {
+	if frame.Frame != sessionhttp.Image || frame.Image == nil || frame.Image.Width != 640 || !frame.Image.Time.Equal(drawn) || string(frame.Image.Data) != "\xff\xd8\xff\xd9" {
 		t.Fatalf("image frame = %+v", frame)
 	}
 	if got := view.lastMode(); got != session.BrowserFull {
@@ -173,11 +173,11 @@ func TestBrowserStream(t *testing.T) {
 
 	// The view ending ends the stream.
 	close(view.updates)
-	frame = restapi.BrowserStreamFrame{}
+	frame = sessionhttp.BrowserStreamFrame{}
 	if err := wsjson.Read(ctx, conn, &frame); err != nil {
 		t.Fatal(err)
 	}
-	if frame.Frame != restapi.Ended || frame.Reason == nil || *frame.Reason != restapi.SandboxStopped {
+	if frame.Frame != sessionhttp.Ended || frame.Reason == nil || *frame.Reason != sessionhttp.SandboxStopped {
 		t.Fatalf("frame = %+v, want ended sandbox_stopped", frame)
 	}
 	if err := wsjson.Read(ctx, conn, &frame); websocket.CloseStatus(err) != websocket.StatusNormalClosure {

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/config"
+	"github.com/soumajitgh/mobius/apps/server/internal/httpkit"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/system"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/event"
 	"go.uber.org/zap"
@@ -195,12 +196,12 @@ func TestContractResponseFormats(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc.Components.Responses["Problem"].Content["application/problem+json"].Schema.Ref != schemaPrefix+"Problem" {
+	if doc.Components.Responses["Problem"].Content["application/problem+json"].Schema.Ref != httpkit.SchemaPrefix+"Problem" {
 		t.Fatal("missing shared problem schema")
 	}
 	for path, methods := range doc.Paths {
 		for method, op := range methods {
-			if op.Responses["default"].Ref != problemRef {
+			if op.Responses["default"].Ref != httpkit.ProblemRef {
 				t.Errorf("%s %s lacks default problem", method, path)
 			}
 			for status, res := range op.Responses {
@@ -209,7 +210,7 @@ func TestContractResponseFormats(t *testing.T) {
 				}
 				switch {
 				case status == "default" || status >= "400":
-					if res.Ref != problemRef {
+					if res.Ref != httpkit.ProblemRef {
 						t.Errorf("%s %s %s lacks problem reference", method, path, status)
 					}
 				case status == "204" || status == "304":
@@ -218,7 +219,7 @@ func TestContractResponseFormats(t *testing.T) {
 					}
 				default:
 					if media, ok := res.Content["application/json"]; ok {
-						body := doc.Components.Schemas[strings.TrimPrefix(media.Schema.Ref, schemaPrefix)]
+						body := doc.Components.Schemas[strings.TrimPrefix(media.Schema.Ref, httpkit.SchemaPrefix)]
 						if body.Properties["data"] == nil || !slices.Contains(body.Required, "data") {
 							t.Errorf("%s %s %s lacks required data", method, path, status)
 						}

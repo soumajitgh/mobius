@@ -2,6 +2,10 @@ package restapi_test
 
 import (
 	"context"
+	"github.com/soumajitgh/mobius/apps/server/internal/httpkit"
+	identityhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/identity/httpapi"
+	llmhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/llm/httpapi"
+	sessionhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/session/httpapi"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -588,7 +592,7 @@ func TestLLMProfilesAndSessionLifecycle(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/v1/profiles status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	var profList restapi.LLMProfileList
+	var profList llmhttp.LLMProfileList
 	if err := decodeData(rec.Body.Bytes(), &profList); err != nil {
 		t.Fatal(err)
 	}
@@ -610,11 +614,11 @@ func TestLLMProfilesAndSessionLifecycle(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST /api/v1/sessions status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	var created restapi.Session
+	var created sessionhttp.Session
 	if err := decodeData(rec.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
 	}
-	if created.ProfileId == nil || *created.ProfileId != "prof-gpt4" || created.Approval != restapi.SessionApprovalAsk || created.Lifecycle != restapi.SessionLifecycleStarting {
+	if created.ProfileId == nil || *created.ProfileId != "prof-gpt4" || created.Approval != sessionhttp.SessionApprovalAsk || created.Lifecycle != sessionhttp.SessionLifecycleStarting {
 		t.Fatalf("unexpected created session: %+v", created)
 	}
 	if created.Branch == "" || created.ProjectName == nil || *created.ProjectName != "Mobius" {
@@ -635,7 +639,7 @@ func TestLLMProfilesAndSessionLifecycle(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/v1/sessions?project_id status=%d", rec.Code)
 	}
-	var list restapi.SessionList
+	var list sessionhttp.SessionList
 	_ = decodeData(rec.Body.Bytes(), &list)
 	if len(list.Sessions) != 1 || list.Sessions[0].Id != created.Id {
 		t.Fatalf("unexpected list: %+v", list)
@@ -646,9 +650,9 @@ func TestLLMProfilesAndSessionLifecycle(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PATCH status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	var updated restapi.Session
+	var updated sessionhttp.Session
 	_ = decodeData(rec.Body.Bytes(), &updated)
-	if updated.Title != "Fix auth" || !updated.Starred || updated.ProfileId == nil || *updated.ProfileId != "prof-mini" || updated.Approval != restapi.SessionApprovalAuto {
+	if updated.Title != "Fix auth" || !updated.Starred || updated.ProfileId == nil || *updated.ProfileId != "prof-mini" || updated.Approval != sessionhttp.SessionApprovalAuto {
 		t.Fatalf("unexpected updated session: %+v", updated)
 	}
 
@@ -713,7 +717,7 @@ func TestSessionChatChangesPRAndMetrics(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /events status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	var page restapi.SessionEventPage
+	var page sessionhttp.SessionEventPage
 	_ = decodeData(rec.Body.Bytes(), &page)
 	if len(page.Events) != 1 || page.Events[0].Seq != 2 || page.LatestSeq != 2 || page.HasMore {
 		t.Fatalf("unexpected events page: %+v", page)
@@ -724,7 +728,7 @@ func TestSessionChatChangesPRAndMetrics(t *testing.T) {
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("POST /messages status=%d", rec.Code)
 	}
-	var turn restapi.SessionTurn
+	var turn sessionhttp.SessionTurn
 	if err := decodeData(rec.Body.Bytes(), &turn); err != nil || turn.ID == "" {
 		t.Fatal("missing turn ID")
 	}
@@ -746,7 +750,7 @@ func TestSessionChatChangesPRAndMetrics(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /changes status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	var ch restapi.SessionChanges
+	var ch sessionhttp.SessionChanges
 	_ = decodeData(rec.Body.Bytes(), &ch)
 	if ch.FileCount != 2 || len(ch.Files) != 2 || ch.Files[0].Path != "src/main.go" || ch.Files[0].Hunks != nil {
 		t.Fatalf("unexpected changes summary: %+v", ch)
@@ -760,7 +764,7 @@ func TestSessionChatChangesPRAndMetrics(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /changes?path status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	var filtered restapi.SessionChanges
+	var filtered sessionhttp.SessionChanges
 	_ = decodeData(rec.Body.Bytes(), &filtered)
 	if filtered.FileCount != 1 || filtered.Additions != 10 || filtered.Deletions != 0 || len(filtered.Files) != 1 {
 		t.Fatalf("unexpected filtered changes: %+v", filtered)
@@ -795,7 +799,7 @@ func TestSessionChatChangesPRAndMetrics(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /metrics status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	var m restapi.SessionMetrics
+	var m sessionhttp.SessionMetrics
 	_ = decodeData(rec.Body.Bytes(), &m)
 	if len(m.Timestamps) != 1 || m.MemLimitBytes != 512<<20 {
 		t.Fatalf("unexpected metrics: %+v", m)
@@ -828,20 +832,20 @@ func TestSessionStreamWebSocket(t *testing.T) {
 	}
 
 	// Expect initial snapshot frame.
-	var frame restapi.SessionStreamFrame
+	var frame sessionhttp.SessionStreamFrame
 	if err := wsjson.Read(ctx, conn, &frame); err != nil {
 		t.Fatalf("read snapshot: %v", err)
 	}
-	if frame.Frame != restapi.Snapshot || frame.Session == nil || frame.Session.Id != s.ID {
+	if frame.Frame != sessionhttp.Snapshot || frame.Session == nil || frame.Session.Id != s.ID {
 		t.Fatalf("unexpected snapshot: %+v", frame)
 	}
 
 	// Expect replayed persisted event seq=1.
-	frame = restapi.SessionStreamFrame{}
+	frame = sessionhttp.SessionStreamFrame{}
 	if err := wsjson.Read(ctx, conn, &frame); err != nil {
 		t.Fatalf("read replay event: %v", err)
 	}
-	if frame.Frame != restapi.Event || frame.Event == nil || frame.Event.Seq != 1 {
+	if frame.Frame != sessionhttp.Event || frame.Event == nil || frame.Event.Seq != 1 {
 		t.Fatalf("unexpected replay frame: %+v", frame)
 	}
 
@@ -850,29 +854,29 @@ func TestSessionStreamWebSocket(t *testing.T) {
 	f.hub.emit(s.ID, session.Event{Type: session.EventAgentMessage, ItemID: "a1", Text: "lo", Delta: true, Time: time.Now().UTC()})
 	f.hub.emit(s.ID, session.Event{Seq: 2, Type: session.EventAgentMessage, ItemID: "a1", Text: "hello", Time: time.Now().UTC()})
 
-	frame = restapi.SessionStreamFrame{}
+	frame = sessionhttp.SessionStreamFrame{}
 	if err := wsjson.Read(ctx, conn, &frame); err != nil {
 		t.Fatalf("read coalesced delta: %v", err)
 	}
-	if frame.Frame != restapi.Delta || frame.Event == nil || frame.Event.Text == nil || *frame.Event.Text != "hello" {
+	if frame.Frame != sessionhttp.Delta || frame.Event == nil || frame.Event.Text == nil || *frame.Event.Text != "hello" {
 		t.Fatalf("expected coalesced delta 'hello', got %+v", frame)
 	}
 
-	frame = restapi.SessionStreamFrame{}
+	frame = sessionhttp.SessionStreamFrame{}
 	if err := wsjson.Read(ctx, conn, &frame); err != nil {
 		t.Fatalf("read final event: %v", err)
 	}
-	if frame.Frame != restapi.Event || frame.Event == nil || frame.Event.Seq != 2 {
+	if frame.Frame != sessionhttp.Event || frame.Event == nil || frame.Event.Seq != 2 {
 		t.Fatalf("expected persisted seq=2, got %+v", frame)
 	}
 
 	// Emit status_changed -> expect status frame.
 	f.hub.emit(s.ID, session.Event{Type: session.EventStatusChanged, Transient: true, Text: string(session.Ready), Time: time.Now().UTC()})
-	frame = restapi.SessionStreamFrame{}
+	frame = sessionhttp.SessionStreamFrame{}
 	if err := wsjson.Read(ctx, conn, &frame); err != nil {
 		t.Fatalf("read status frame: %v", err)
 	}
-	if frame.Frame != restapi.Status || frame.Session == nil {
+	if frame.Frame != sessionhttp.Status || frame.Session == nil {
 		t.Fatalf("expected status frame, got %+v", frame)
 	}
 
@@ -912,14 +916,14 @@ func TestSessionHarness(t *testing.T) {
 	}
 
 	// Profiles list the harnesses that can run them.
-	var profiles restapi.LLMProfileList
+	var profiles llmhttp.LLMProfileList
 	if err := decodeData(f.do("GET", "/api/v1/profiles", "").Body.Bytes(), &profiles); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string][]restapi.SessionHarness{
-		"prof-gpt4":   {restapi.Opencode, restapi.Codex},
-		"prof-claude": {restapi.Opencode, restapi.Claude},
-		"prof-warm":   {restapi.Opencode},
+	want := map[string][]httpkit.SessionHarness{
+		"prof-gpt4":   {httpkit.Opencode, httpkit.Codex},
+		"prof-claude": {httpkit.Opencode, httpkit.Claude},
+		"prof-warm":   {httpkit.Opencode},
 	}
 	for _, p := range profiles.Profiles {
 		if w, ok := want[p.Id]; ok && !slices.Equal(p.Harnesses, w) {
@@ -944,9 +948,9 @@ func TestSessionHarness(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST codex = %d %s", rec.Code, rec.Body.String())
 	}
-	var created restapi.Session
+	var created sessionhttp.Session
 	_ = decodeData(rec.Body.Bytes(), &created)
-	if created.Harness != restapi.Codex || created.ProfileId == nil || *created.ProfileId != "prof-gpt4" {
+	if created.Harness != httpkit.Codex || created.ProfileId == nil || *created.ProfileId != "prof-gpt4" {
 		t.Fatalf("created = %+v", created)
 	}
 
@@ -963,7 +967,7 @@ func TestSessionHarness(t *testing.T) {
 		t.Fatalf("POST claude = %d %s", rec.Code, rec.Body.String())
 	}
 	_ = decodeData(rec.Body.Bytes(), &created)
-	if created.Harness != restapi.Claude || created.ProfileId == nil || *created.ProfileId != "prof-claude" || created.Approval != restapi.SessionApprovalAsk {
+	if created.Harness != httpkit.Claude || created.ProfileId == nil || *created.ProfileId != "prof-claude" || created.Approval != sessionhttp.SessionApprovalAsk {
 		t.Fatalf("claude created = %+v", created)
 	}
 
@@ -971,7 +975,7 @@ func TestSessionHarness(t *testing.T) {
 	f.hub.harness = session.HarnessCodex
 	rec = f.do("POST", "/api/v1/sessions", `{`+project+`}`)
 	_ = decodeData(rec.Body.Bytes(), &created)
-	if rec.Code != http.StatusCreated || created.Harness != restapi.Codex {
+	if rec.Code != http.StatusCreated || created.Harness != httpkit.Codex {
 		t.Fatalf("POST default = %d %s", rec.Code, rec.Body.String())
 	}
 }
@@ -979,12 +983,12 @@ func TestSessionHarness(t *testing.T) {
 func TestAccountPreferences(t *testing.T) {
 	f := newSessionsFixture(t)
 
-	var prefs restapi.AccountPreferences
+	var prefs identityhttp.AccountPreferences
 	rec := f.do("GET", "/api/v1/account/preferences", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET preferences = %d %s", rec.Code, rec.Body.String())
 	}
-	if err := decodeData(rec.Body.Bytes(), &prefs); err != nil || prefs.DefaultHarness != restapi.Opencode || prefs.DefaultProfileId == nil || *prefs.DefaultProfileId != "prof-gpt4" {
+	if err := decodeData(rec.Body.Bytes(), &prefs); err != nil || prefs.DefaultHarness != httpkit.Opencode || prefs.DefaultProfileId == nil || *prefs.DefaultProfileId != "prof-gpt4" {
 		t.Fatalf("default preferences = %+v, %v", prefs, err)
 	}
 	for _, body := range []string{`{"default_harness":"unknown"}`, `{"default_harness":"codex","extra":1}`, `{"default_profile_id":"../bad"}`} {
@@ -1006,10 +1010,10 @@ func TestAccountPreferences(t *testing.T) {
 		t.Fatalf("PATCH preferences = %d %s", rec.Code, rec.Body.String())
 	}
 	_ = decodeData(rec.Body.Bytes(), &prefs)
-	if prefs.DefaultHarness != restapi.Claude || prefs.DefaultProfileId == nil || *prefs.DefaultProfileId != "prof-mini" {
+	if prefs.DefaultHarness != httpkit.Claude || prefs.DefaultProfileId == nil || *prefs.DefaultProfileId != "prof-mini" {
 		t.Fatalf("saved preferences = %+v", prefs)
 	}
-	var profiles restapi.LLMProfileList
+	var profiles llmhttp.LLMProfileList
 	_ = decodeData(f.do("GET", "/api/v1/profiles", "").Body.Bytes(), &profiles)
 	for _, p := range profiles.Profiles {
 		if p.IsDefault != (p.Id == "prof-mini") {
@@ -1039,19 +1043,19 @@ func TestModelStarAndMissingSelection(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatal(rec.Code, rec.Body.String())
 		}
-		var updated restapi.LLMProfile
+		var updated llmhttp.LLMProfile
 		if err := decodeData(rec.Body.Bytes(), &updated); err != nil || updated.Id != "prof-mini" || updated.Starred != starred {
 			t.Fatalf("updated profile = %+v, err = %v", updated, err)
 		}
-		var list restapi.LLMProfileList
+		var list llmhttp.LLMProfileList
 		if err := decodeData(f.do("GET", "/api/v1/profiles", "").Body.Bytes(), &list); err != nil {
 			t.Fatal(err)
 		}
-		if !slices.ContainsFunc(list.Profiles, func(p restapi.LLMProfile) bool { return p.Id == "prof-mini" && p.Starred == starred }) {
+		if !slices.ContainsFunc(list.Profiles, func(p llmhttp.LLMProfile) bool { return p.Id == "prof-mini" && p.Starred == starred }) {
 			t.Fatal(list)
 		}
 	}
-	var created restapi.Session
+	var created sessionhttp.Session
 	rec := f.do("POST", "/api/v1/sessions", `{"project_id":"`+f.project.ID+`"}`)
 	if err := decodeData(rec.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)

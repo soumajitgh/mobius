@@ -4,11 +4,10 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	identityhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/identity/httpapi"
 	"net/http"
 	"net/http/httptest"
 	"testing"
-
-	"github.com/soumajitgh/mobius/apps/server/internal/restapi"
 )
 
 func TestDevicesAndPairingCodeAPI(t *testing.T) {
@@ -18,7 +17,7 @@ func TestDevicesAndPairingCodeAPI(t *testing.T) {
 	if listRec.Code != http.StatusOK {
 		t.Fatalf("GET /api/v1/auth/sessions got %d: %s", listRec.Code, listRec.Body.String())
 	}
-	var listed restapi.DeviceList
+	var listed identityhttp.DeviceList
 	if err := decodeData(listRec.Body.Bytes(), &listed); err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +34,7 @@ func TestDevicesAndPairingCodeAPI(t *testing.T) {
 	if renameRec.Code != http.StatusOK {
 		t.Fatalf("PATCH /api/v1/auth/sessions/%s got %d: %s", deviceID, renameRec.Code, renameRec.Body.String())
 	}
-	var renamed restapi.Device
+	var renamed identityhttp.Device
 	if err := decodeData(renameRec.Body.Bytes(), &renamed); err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +46,7 @@ func TestDevicesAndPairingCodeAPI(t *testing.T) {
 	if pairRec.Code != http.StatusOK {
 		t.Fatalf("POST /api/v1/auth/pairing/code got %d: %s", pairRec.Code, pairRec.Body.String())
 	}
-	var paired restapi.PairingCodeResponse
+	var paired identityhttp.PairingCodeResponse
 	if err := decodeData(pairRec.Body.Bytes(), &paired); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +57,7 @@ func TestDevicesAndPairingCodeAPI(t *testing.T) {
 	if exchange.Code != http.StatusOK {
 		t.Fatalf("exchange got %d: %s", exchange.Code, exchange.Body.String())
 	}
-	var tokens restapi.TokenPair
+	var tokens identityhttp.TokenPair
 	if err := decodeData(exchange.Body.Bytes(), &tokens); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +101,7 @@ func TestPasswordRecoveryAPI(t *testing.T) {
 	if okRec.Code != http.StatusOK {
 		t.Fatalf("valid secret got %d: %s", okRec.Code, okRec.Body.String())
 	}
-	var ticket restapi.RecoveryTicket
+	var ticket identityhttp.RecoveryTicket
 	if err := decodeData(okRec.Body.Bytes(), &ticket); err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +138,7 @@ func TestSignInWebPlatformHeaderClassifiesWebDevice(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST /api/v1/auth/login got %d: %s", rec.Code, rec.Body.String())
 	}
-	var tokens restapi.TokenPair
+	var tokens identityhttp.TokenPair
 	if err := decodeData(rec.Body.Bytes(), &tokens); err != nil {
 		t.Fatal(err)
 	}
@@ -148,13 +147,13 @@ func TestSignInWebPlatformHeaderClassifiesWebDevice(t *testing.T) {
 	if listRec.Code != http.StatusOK {
 		t.Fatalf("GET /api/v1/auth/sessions?filter=web got %d: %s", listRec.Code, listRec.Body.String())
 	}
-	var listed restapi.DeviceList
+	var listed identityhttp.DeviceList
 	if err := decodeData(listRec.Body.Bytes(), &listed); err != nil {
 		t.Fatal(err)
 	}
 	var foundCurrent bool
 	for _, dev := range listed.Devices {
-		if dev.Current && dev.Kind == restapi.DeviceKindWeb {
+		if dev.Current && dev.Kind == identityhttp.DeviceKindWeb {
 			foundCurrent = true
 			break
 		}

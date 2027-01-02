@@ -1,12 +1,12 @@
 package restapi_test
 
 import (
+	sessionhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/session/httpapi"
 	"net/http"
 	"testing"
 	"time"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
-	"github.com/soumajitgh/mobius/apps/server/internal/restapi"
 )
 
 func TestSessionListLifecycleFiltersSortsAndCounts(t *testing.T) {
@@ -39,7 +39,7 @@ func TestSessionListLifecycleFiltersSortsAndCounts(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/v1/sessions?query=mobius got %d: %s", rec.Code, rec.Body.String())
 	}
-	var all restapi.SessionList
+	var all sessionhttp.SessionList
 	if err := decodeData(rec.Body.Bytes(), &all); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestSessionListLifecycleFiltersSortsAndCounts(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/v1/sessions?filter=running got %d: %s", rec.Code, rec.Body.String())
 	}
-	var running restapi.SessionList
+	var running sessionhttp.SessionList
 	if err := decodeData(rec.Body.Bytes(), &running); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestSessionListLifecycleFiltersSortsAndCounts(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/v1/sessions?filter=starred got %d: %s", rec.Code, rec.Body.String())
 	}
-	var starred restapi.SessionList
+	var starred sessionhttp.SessionList
 	if err := decodeData(rec.Body.Bytes(), &starred); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestSessionListLifecycleFiltersSortsAndCounts(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET page 1 got %d: %s", rec.Code, rec.Body.String())
 	}
-	var page1 restapi.SessionList
+	var page1 sessionhttp.SessionList
 	if err := decodeData(rec.Body.Bytes(), &page1); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestSessionListLifecycleFiltersSortsAndCounts(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET page 2 got %d: %s", rec.Code, rec.Body.String())
 	}
-	var page2 restapi.SessionList
+	var page2 sessionhttp.SessionList
 	if err := decodeData(rec.Body.Bytes(), &page2); err != nil {
 		t.Fatal(err)
 	}

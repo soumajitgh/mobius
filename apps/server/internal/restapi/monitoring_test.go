@@ -2,6 +2,7 @@ package restapi_test
 
 import (
 	"context"
+	monitoringhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/monitoring/httpapi"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -120,7 +121,7 @@ func TestMonitoringSummaryAndETag(t *testing.T) {
 	r := chi.NewRouter()
 	r.Use(middleware.APISecurity)
 	reads := restapi.NewSpec().Authenticated(r.With(middleware.ReadLimit()))
-	restapi.MonitoringRoutes(
+	monitoringhttp.MonitoringRoutes(
 		reads,
 		svc,
 		mon,
@@ -150,7 +151,7 @@ func TestMonitoringSummaryAndETag(t *testing.T) {
 		t.Fatalf("expected Cache-Control private, no-cache, got %q", cc)
 	}
 
-	var body restapi.MonitoringSummary
+	var body monitoringhttp.MonitoringSummary
 	if err := decodeData(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode summary: %v", err)
 	}
@@ -217,7 +218,7 @@ func TestMonitoringSeriesDownsamplingAndValidation(t *testing.T) {
 	}
 
 	r := chi.NewRouter()
-	restapi.MonitoringRoutes(restapi.NewSpec().Authenticated(r), svc, mon, nil, nil, zap.NewNop().Sugar())
+	monitoringhttp.MonitoringRoutes(restapi.NewSpec().Authenticated(r), svc, mon, nil, nil, zap.NewNop().Sugar())
 
 	// Downsample 100 points to 20 points.
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/monitoring/series?range=15m&max_points=20", nil)
@@ -226,7 +227,7 @@ func TestMonitoringSeriesDownsamplingAndValidation(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
-	var res restapi.MonitoringSeries
+	var res monitoringhttp.MonitoringSeries
 	if err := decodeData(rec.Body.Bytes(), &res); err != nil {
 		t.Fatalf("decode series: %v", err)
 	}

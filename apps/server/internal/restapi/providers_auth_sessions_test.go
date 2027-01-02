@@ -3,6 +3,7 @@ package restapi_test
 import (
 	"context"
 	"errors"
+	providerhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/provider/httpapi"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -74,7 +75,7 @@ func TestChatGPTSignInReturnsToTheDashboard(t *testing.T) {
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("start sign-in from %q got %d: %s", origin, rec.Code, rec.Body)
 		}
-		var session restapi.LLMAuthSession
+		var session providerhttp.LLMAuthSession
 		if err := decodeData(rec.Body.Bytes(), &session); err != nil || session.Provider != "chatgpt" || session.ConnectionId == "" {
 			t.Fatalf("unexpected sign-in session: %+v, %v", session, err)
 		}

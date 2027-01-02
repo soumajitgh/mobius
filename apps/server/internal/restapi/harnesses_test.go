@@ -2,6 +2,7 @@ package restapi_test
 
 import (
 	"context"
+	harnesshttp "github.com/soumajitgh/mobius/apps/server/internal/modules/harness/httpapi"
 	"net/http"
 	"testing"
 
@@ -75,13 +76,13 @@ func TestHarnessRoutes(t *testing.T) {
 		})
 	})
 	group := restapi.NewSpec().Authenticated(r)
-	restapi.HarnessRoutes(group, group, mgr, nil, zap.NewNop().Sugar())
+	harnesshttp.HarnessRoutes(group, group, mgr, nil, zap.NewNop().Sugar())
 
 	listRec := doAuthedJSON(t, r, http.MethodGet, "/api/v1/harnesses", "", nil)
 	if listRec.Code != http.StatusOK {
 		t.Fatalf("GET /api/v1/harnesses got %d: %s", listRec.Code, listRec.Body.String())
 	}
-	var listed restapi.HarnessList
+	var listed harnesshttp.HarnessList
 	if err := decodeData(listRec.Body.Bytes(), &listed); err != nil {
 		t.Fatal(err)
 	}

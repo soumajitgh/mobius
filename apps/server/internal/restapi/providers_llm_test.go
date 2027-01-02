@@ -2,6 +2,7 @@ package restapi_test
 
 import (
 	"errors"
+	providerhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/provider/httpapi"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -110,7 +111,7 @@ func TestOpenAIProviderConnection(t *testing.T) {
 		check("GET", path, "", admin.Access, 404, "not_found")
 	}
 	created := check("POST", route, `{"name":"Work","api_key":"example-valid-key"}`, admin.Access, 201, `"auth_method":"api_key"`)
-	var first restapi.ProviderConnection
+	var first providerhttp.ProviderConnection
 	if err := decodeData(created.Body.Bytes(), &first); err != nil || first.ID == "" {
 		t.Fatalf("connection: %v, %v", first, err)
 	}

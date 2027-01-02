@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/soumajitgh/mobius/apps/server/internal/config"
+	"github.com/soumajitgh/mobius/apps/server/internal/httpkit"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
 	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/modules/identity/sqlite"
@@ -120,7 +121,7 @@ func TestRouterWithoutWebAndHandlesCORS(t *testing.T) {
 func TestWebRoutes(t *testing.T) {
 	r := chi.NewRouter()
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
-		WriteProblem(w, http.StatusNotFound, "not_found")
+		httpkit.WriteProblem(w, http.StatusNotFound, "not_found")
 	})
 	webRoutes(r, webui.NewDashboard(fstest.MapFS{
 		"index.html":     {Data: []byte("<div id='root'></div>")},

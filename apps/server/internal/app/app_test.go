@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/soumajitgh/mobius/apps/server/internal/httpkit"
+	identityhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/identity/httpapi"
+	providerhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/provider/httpapi"
 	"net"
 	"net/http"
 	"net/netip"
@@ -15,7 +18,6 @@ import (
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/llm"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
-	"github.com/soumajitgh/mobius/apps/server/internal/restapi"
 	"github.com/soumajitgh/mobius/apps/server/internal/runtime/sandbox"
 	"github.com/soumajitgh/mobius/apps/server/migrations"
 	"go.uber.org/zap"
@@ -45,8 +47,8 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 	base := "http://" + cfg.Address()
 	const credentials = `{"email":"admin@example.org","password":"test-only password"}`
 	const bootstrap = `{"name":"Ada Lovelace","email":"admin@example.org","password":"test-only password","password_confirmation":"test-only password"}`
-	var original restapi.Account
-	var originalTokens restapi.TokenPair
+	var original identityhttp.Account
+	var originalTokens identityhttp.TokenPair
 	t.Run("onboard", func(t *testing.T) {
 		startTestServer(t, client, cfg)
 		requestTestJSON(t, client, base, "POST", "/api/v1/auth/setup", bootstrap, "", 201, &original)
@@ -55,7 +57,7 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 		if original.Name != "Ada Lovelace" {
 			t.Fatalf("unexpected onboarded name: %q", original.Name)
 		}
-		var connections restapi.ProviderConnectionList
+		var connections providerhttp.ProviderConnectionList
 		requestTestJSON(t, client, base, "GET", "/api/v1/providers/connections", "", originalTokens.AccessToken, 200, &connections)
 		items := connections.Connections
 		if len(items) != 2 || items[0].ProviderID != "github" || items[0].Status != "invalid" || !items[0].Managed ||
@@ -67,14 +69,14 @@ func TestSQLiteRestartPreservesIdentity(t *testing.T) {
 	t.Run("restart", func(t *testing.T) {
 		startTestServer(t, client, cfg)
 		requestTestJSON(t, client, base, "POST", "/api/v1/auth/setup", bootstrap, "", 409, nil)
-		var rotated restapi.TokenPair
+		var rotated identityhttp.TokenPair
 		requestTestJSON(t, client, base, "POST", "/api/v1/auth/refresh", `{"refresh_token":"`+originalTokens.RefreshToken+`"}`, "", 200, &rotated)
-		var current restapi.Account
+		var current identityhttp.Account
 		requestTestJSON(t, client, base, "GET", "/api/v1/account", "", rotated.AccessToken, 200, &current)
 		if current.Id != original.Id || current.Role != original.Role || current.Role != "admin" {
 			t.Fatalf("unexpected account on restart: %+v", current)
 		}
-		var fresh restapi.TokenPair
+		var fresh identityhttp.TokenPair
 		requestTestJSON(t, client, base, "POST", "/api/v1/auth/login", credentials, "", 200, &fresh)
 		requestTestJSON(t, client, base, "GET", "/api/v1/account", "", fresh.AccessToken, 200, &current)
 		if current.Id != original.Id || current.Role != original.Role {
@@ -150,7 +152,7 @@ func TestDevelopmentRootUserSyncedOnStartup(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var initialTokens restapi.TokenPair
+		var initialTokens identityhttp.TokenPair
 		t.Run("initial boot creates root admin", func(t *testing.T) {
 			cfg := config.Config{SandboxLimits: sandbox.DefaultLimits(),
 				Host:           "127.0.0.1",
@@ -170,7 +172,7 @@ func TestDevelopmentRootUserSyncedOnStartup(t *testing.T) {
 				t.Fatal("expected initialized=true")
 			}
 			requestTestJSON(t, client, base, "POST", "/api/v1/auth/login", `{"email":"root@example.org","password":"first-dev-password"}`, "", 200, &initialTokens)
-			var account restapi.Account
+			var account identityhttp.Account
 			requestTestJSON(t, client, base, "GET", "/api/v1/account", "", initialTokens.AccessToken, 200, &account)
 			if string(account.Email) != "root@example.org" || account.Role != "admin" || account.Name != "Administrator" {
 				t.Fatalf("unexpected bootstrapped account: %+v", account)
@@ -351,7 +353,7 @@ func requestTestJSON(t *testing.T, client *http.Client, base, method, route, bod
 		t.Fatalf("%s %s returned %d, want %d", method, route, response.StatusCode, status)
 	}
 	if out != nil {
-		if err := json.NewDecoder(response.Body).Decode(&restapi.Envelope[any]{Data: out}); err != nil {
+		if err := json.NewDecoder(response.Body).Decode(&httpkit.Envelope[any]{Data: out}); err != nil {
 			t.Fatal(err)
 		}
 	}

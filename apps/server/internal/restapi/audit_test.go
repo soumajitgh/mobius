@@ -1,23 +1,25 @@
 package restapi_test
 
 import (
+	llmhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/llm/httpapi"
+	projecthttp "github.com/soumajitgh/mobius/apps/server/internal/modules/project/httpapi"
+	sessionhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/session/httpapi"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
-	"github.com/soumajitgh/mobius/apps/server/internal/restapi"
 )
 
 func TestSessionPageLongLabels(t *testing.T) {
 	f := newProjectFixture(t)
-	p := decodeBody[restapi.Project](t, f.expect(f.do("POST", "/api/v1/projects", f.token, `{"name":"Audit"}`), 201, ""))
+	p := decodeBody[projecthttp.Project](t, f.expect(f.do("POST", "/api/v1/projects", f.token, `{"name":"Audit"}`), 201, ""))
 	for _, id := range []string{"aaaaaaaaaaaa", "bbbbbbbbbbbb"} {
 		f.sessions.list = append(f.sessions.list, session.Session{ID: id, Title: strings.Repeat("é", 65) + id[:1], OwnerID: f.owner, ProjectID: p.Id, Status: session.Ready})
 	}
 	path := "/api/v1/sessions?sort=title&limit=1"
-	page := func(path string) restapi.SessionList {
-		return decodeBody[restapi.SessionList](t, f.expect(f.do("GET", path, f.token, ""), 200, ""))
+	page := func(path string) sessionhttp.SessionList {
+		return decodeBody[sessionhttp.SessionList](t, f.expect(f.do("GET", path, f.token, ""), 200, ""))
 	}
 	a := page(path)
 	b := page(path + "&cursor=" + *a.NextCursor)
@@ -40,7 +42,7 @@ func TestProfileLifecycle(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	catalog := decodeBody[restapi.ModelList](t, get("models"))
+	catalog := decodeBody[llmhttp.ModelList](t, get("models"))
 	if len(catalog.Items) == 0 {
 		t.Fatal("no models")
 	}
@@ -56,7 +58,7 @@ func TestProfileLifecycle(t *testing.T) {
 	if w = f.do("PATCH", path, `{"name":"Work","starred":true}`); w.Code != 200 {
 		t.Fatal(w.Body)
 	}
-	p := decodeBody[restapi.LLMProfile](t, f.do("GET", path, "").Body.String())
+	p := decodeBody[llmhttp.LLMProfile](t, f.do("GET", path, "").Body.String())
 	if p.Name != "Work" || !p.Starred {
 		t.Fatal(p)
 	}
@@ -92,13 +94,13 @@ func TestProjectListFilters(t *testing.T) {
 	f := newProjectFixture(t)
 	const base = "/api/v1/projects"
 	for _, name := range []string{"Apex", "App", "Mobile"} {
-		p := decodeBody[restapi.Project](t, f.expect(f.do("POST", base, f.token, `{"name":"`+name+`"}`), 201, ""))
+		p := decodeBody[projecthttp.Project](t, f.expect(f.do("POST", base, f.token, `{"name":"`+name+`"}`), 201, ""))
 		if name == "App" {
 			f.expect(f.do("PATCH", base+"/"+p.Id, f.token, `{"starred":true,"description":"web"}`), 200, "web")
 		}
 	}
 	for param, want := range map[string]string{"true": "App", "false": "Apex"} {
-		list := decodeBody[restapi.ProjectList](t, f.expect(f.do("GET", base+"?query=ap&starred="+param+"&sort=name", f.token, ""), 200, ""))
+		list := decodeBody[projecthttp.ProjectList](t, f.expect(f.do("GET", base+"?query=ap&starred="+param+"&sort=name", f.token, ""), 200, ""))
 		if len(list.Projects) != 1 || list.Projects[0].Name != want {
 			t.Fatalf("starred=%s: %+v", param, list)
 		}

@@ -2,6 +2,9 @@ package restapi_test
 
 import (
 	"fmt"
+	"github.com/soumajitgh/mobius/apps/server/internal/httpkit"
+	projecthttp "github.com/soumajitgh/mobius/apps/server/internal/modules/project/httpapi"
+	sessionhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/session/httpapi"
 	"net/http"
 	"slices"
 	"strings"
@@ -10,7 +13,6 @@ import (
 
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/project"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/session"
-	"github.com/soumajitgh/mobius/apps/server/internal/restapi"
 )
 
 func TestProjectsRequireBearer(t *testing.T) {
@@ -42,14 +44,14 @@ func TestProjectsLifecycle(t *testing.T) {
 	f := newProjectFixture(t)
 	const route = "/api/v1/projects"
 
-	empty := decodeBody[restapi.ProjectList](t, f.expect(f.do("GET", route, f.token, ""), 200, `"items":[]`))
+	empty := decodeBody[projecthttp.ProjectList](t, f.expect(f.do("GET", route, f.token, ""), 200, `"items":[]`))
 	if len(empty.Projects) != 0 {
 		t.Fatalf("new server lists projects: %+v", empty)
 	}
 
 	// The name defaults to the repository's.
 	rec := f.do("POST", route, f.token, `{"repository_url":" https://github.com/octocat/website.git ","default_branch":"main","setup_instructions":"npm ci"}`)
-	created := decodeBody[restapi.Project](t, f.expect(rec, 201, `"name":"website"`))
+	created := decodeBody[projecthttp.Project](t, f.expect(rec, 201, `"name":"website"`))
 	if rec.Header().Get("Location") != route+"/"+created.Id {
 		t.Fatalf("Location = %q", rec.Header().Get("Location"))
 	}
@@ -63,19 +65,19 @@ func TestProjectsLifecycle(t *testing.T) {
 
 	// A project without a repository needs a name.
 	f.expect(f.do("POST", route, f.token, `{"description":"scratch"}`), 400, `"name":"required"`)
-	scratch := decodeBody[restapi.Project](t, f.expect(f.do("POST", route, f.token, `{"name":"Scratch"}`), 201, `"repository_url":""`))
+	scratch := decodeBody[projecthttp.Project](t, f.expect(f.do("POST", route, f.token, `{"name":"Scratch"}`), 201, `"repository_url":""`))
 
-	got := decodeBody[restapi.Project](t, f.expect(f.do("GET", route+"/"+created.Id, f.token, ""), 200, `"id":"`+created.Id+`"`))
+	got := decodeBody[projecthttp.Project](t, f.expect(f.do("GET", route+"/"+created.Id, f.token, ""), 200, `"id":"`+created.Id+`"`))
 	if got.Name != "website" {
 		t.Fatalf("get returned %+v", got)
 	}
-	list := decodeBody[restapi.ProjectList](t, f.expect(f.do("GET", route, f.token, ""), 200, ""))
+	list := decodeBody[projecthttp.ProjectList](t, f.expect(f.do("GET", route, f.token, ""), 200, ""))
 	if len(list.Projects) != 2 || list.NextCursor != nil {
 		t.Fatalf("list = %+v", list)
 	}
 
 	// PATCH changes only the fields sent; an empty string clears one.
-	updated := decodeBody[restapi.Project](t, f.expect(f.do("PATCH", route+"/"+created.Id, f.token, `{"name":"Website","default_branch":""}`), 200, `"name":"Website"`))
+	updated := decodeBody[projecthttp.Project](t, f.expect(f.do("PATCH", route+"/"+created.Id, f.token, `{"name":"Website","default_branch":""}`), 200, `"name":"Website"`))
 	if updated.DefaultBranch != "" || updated.SetupInstructions != "npm ci" || !updated.UpdatedAt.After(created.UpdatedAt) {
 		t.Fatalf("update result = %+v", updated)
 	}
@@ -94,14 +96,14 @@ func TestProjectSandboxImage(t *testing.T) {
 	f := newProjectFixture(t)
 	const route = "/api/v1/projects"
 
-	list := decodeBody[restapi.SandboxImageList](t, f.expect(f.do("GET", "/api/v1/sandboxes/images", f.token, ""), 200, ""))
-	if len(list.Images) != 2 || list.Images[1] != (restapi.SandboxImage{Name: "ruby", Reference: "mobius-ruby:3.3", Available: true}) || list.Images[0].Available {
+	list := decodeBody[projecthttp.SandboxImageList](t, f.expect(f.do("GET", "/api/v1/sandboxes/images", f.token, ""), 200, ""))
+	if len(list.Images) != 2 || list.Images[1] != (projecthttp.SandboxImage{Name: "ruby", Reference: "mobius-ruby:3.3", Available: true}) || list.Images[0].Available {
 		t.Fatalf("sandbox images = %+v", list)
 	}
 	f.expect(f.do("GET", "/api/v1/sandboxes/images", "", ""), 401, "")
 
-	base := decodeBody[restapi.Project](t, f.expect(f.do("POST", route, f.token, `{"name":"Base"}`), 201, `"sandbox_image":""`))
-	ruby := decodeBody[restapi.Project](t, f.expect(f.do("POST", route, f.token, `{"name":"Ruby","sandbox_image":" ruby "}`), 201, `"sandbox_image":"ruby"`))
+	base := decodeBody[projecthttp.Project](t, f.expect(f.do("POST", route, f.token, `{"name":"Base"}`), 201, `"sandbox_image":""`))
+	ruby := decodeBody[projecthttp.Project](t, f.expect(f.do("POST", route, f.token, `{"name":"Ruby","sandbox_image":" ruby "}`), 201, `"sandbox_image":"ruby"`))
 	f.expect(f.do("POST", route, f.token, `{"name":"x","sandbox_image":"python"}`), 400, `"sandbox_image":"invalid"`)
 	f.expect(f.do("POST", route, f.token, `{"name":"x","sandbox_image":"`+strings.Repeat("a", 64)+`"}`), 400, `"sandbox_image":"max"`)
 
@@ -131,7 +133,7 @@ func TestProjectCreateValidation(t *testing.T) {
 	} {
 		f.expect(f.do("POST", route, f.token, c.body), 400, c.field)
 	}
-	list := decodeBody[restapi.ProjectList](t, f.expect(f.do("GET", route, f.token, ""), 200, ""))
+	list := decodeBody[projecthttp.ProjectList](t, f.expect(f.do("GET", route, f.token, ""), 200, ""))
 	if len(list.Projects) != 0 {
 		t.Fatalf("invalid requests created projects: %+v", list.Projects)
 	}
@@ -155,7 +157,7 @@ func TestProjectSessionStatsAndDelete(t *testing.T) {
 		{ID: "sess22222222", ProjectID: busy.ID, OwnerID: f.owner, UpdatedAt: early},
 	}
 
-	list := decodeBody[restapi.ProjectList](t, f.expect(f.do("GET", "/api/v1/projects", f.token, ""), 200, ""))
+	list := decodeBody[projecthttp.ProjectList](t, f.expect(f.do("GET", "/api/v1/projects", f.token, ""), 200, ""))
 	if len(list.Projects) != 2 {
 		t.Fatalf("list = %+v", list)
 	}
@@ -169,7 +171,7 @@ func TestProjectSessionStatsAndDelete(t *testing.T) {
 	if i.SessionCount != 0 || i.LastActivityAt != nil {
 		t.Fatalf("idle project stats = %d %v", i.SessionCount, i.LastActivityAt)
 	}
-	one := decodeBody[restapi.Project](t, f.expect(f.do("GET", "/api/v1/projects/"+busy.ID, f.token, ""), 200, ""))
+	one := decodeBody[projecthttp.Project](t, f.expect(f.do("GET", "/api/v1/projects/"+busy.ID, f.token, ""), 200, ""))
 	if one.SessionCount != 2 {
 		t.Fatalf("get busy project = %+v", one)
 	}
@@ -226,7 +228,7 @@ func TestProjectPagination(t *testing.T) {
 		want = append(want, p.ID)
 	}
 
-	got := pages(f, "/api/v1/projects?limit=2", func(l restapi.ProjectList) ([]string, *string) {
+	got := pages(f, "/api/v1/projects?limit=2", func(l projecthttp.ProjectList) ([]string, *string) {
 		ids := make([]string, len(l.Projects))
 		for i, p := range l.Projects {
 			ids[i] = p.Id
@@ -258,7 +260,7 @@ func TestProjectSessionsQuery(t *testing.T) {
 	}
 	route := "/api/v1/sessions?project_id=" + p.ID
 
-	empty := decodeBody[restapi.SessionList](t, f.expect(f.do("GET", route, f.token, ""), 200, `"items":[]`))
+	empty := decodeBody[sessionhttp.SessionList](t, f.expect(f.do("GET", route, f.token, ""), 200, `"items":[]`))
 	if empty.NextCursor != nil {
 		t.Fatalf("empty list = %+v", empty)
 	}
@@ -277,24 +279,24 @@ func TestProjectSessionsQuery(t *testing.T) {
 		{ID: "sessothereee", ProjectID: other.ID, OwnerID: f.owner, UpdatedAt: at.Add(time.Hour), CreatedAt: at},
 	}
 
-	feed := decodeBody[restapi.SessionList](t, f.expect(f.do("GET", "/api/v1/sessions", f.token, ""), 200, ""))
+	feed := decodeBody[sessionhttp.SessionList](t, f.expect(f.do("GET", "/api/v1/sessions", f.token, ""), 200, ""))
 	if len(feed.Sessions) != 5 || feed.Sessions[0].ProjectId != other.ID || feed.Sessions[0].ProjectName == nil || *feed.Sessions[0].ProjectName != "Other" {
 		t.Fatalf("feed = %+v", feed)
 	}
 
-	all := decodeBody[restapi.SessionList](t, f.expect(f.do("GET", route, f.token, ""), 200, ""))
+	all := decodeBody[sessionhttp.SessionList](t, f.expect(f.do("GET", route, f.token, ""), 200, ""))
 	if len(all.Sessions) != 4 || all.NextCursor != nil {
 		t.Fatalf("sessions = %+v", all)
 	}
 	first := all.Sessions[0]
-	if first.Id != "sessaaaaaaaa" || !first.Starred || first.Lifecycle != restapi.SessionLifecycleWorking ||
-		first.Harness != restapi.Opencode || first.HarnessVersion != "OpenCode 2.4.5" ||
+	if first.Id != "sessaaaaaaaa" || !first.Starred || first.Lifecycle != sessionhttp.SessionLifecycleWorking ||
+		first.Harness != httpkit.Opencode || first.HarnessVersion != "OpenCode 2.4.5" ||
 		first.StartedAt == nil || !first.StartedAt.Equal(started) ||
 		first.PullRequest == nil || first.PullRequest.Number != 42 || first.PullRequest.State != "open" {
 		t.Fatalf("first session = %+v", first)
 	}
 	failed := all.Sessions[1]
-	if failed.Starred || failed.Lifecycle != restapi.SessionLifecycleFailed || failed.LastError != "clone failed" ||
+	if failed.Starred || failed.Lifecycle != sessionhttp.SessionLifecycleFailed || failed.LastError != "clone failed" ||
 		failed.StartedAt != nil || failed.PullRequest != nil {
 		t.Fatalf("failed session = %+v", failed)
 	}
@@ -302,7 +304,7 @@ func TestProjectSessionsQuery(t *testing.T) {
 		t.Fatalf("missing nulls in %s", body)
 	}
 
-	got := pages(f, route+"&limit=3", func(l restapi.SessionList) ([]string, *string) {
+	got := pages(f, route+"&limit=3", func(l sessionhttp.SessionList) ([]string, *string) {
 		ids := make([]string, len(l.Sessions))
 		for i, s := range l.Sessions {
 			ids[i] = s.Id
@@ -331,7 +333,7 @@ func TestProjectStar(t *testing.T) {
 		t.Fatal(err)
 	}
 	ids := func() []string {
-		list := decodeBody[restapi.ProjectList](t, f.expect(f.do("GET", "/api/v1/projects", f.token, ""), 200, ""))
+		list := decodeBody[projecthttp.ProjectList](t, f.expect(f.do("GET", "/api/v1/projects", f.token, ""), 200, ""))
 		out := make([]string, len(list.Projects))
 		for i, p := range list.Projects {
 			out[i] = p.Id
@@ -343,7 +345,7 @@ func TestProjectStar(t *testing.T) {
 	}
 
 	// Starring pins the project first without counting as an edit.
-	starred := decodeBody[restapi.Project](t, f.expect(f.do("PATCH", "/api/v1/projects/"+older.ID, f.token, `{"starred":true}`), 200, `"starred":true`))
+	starred := decodeBody[projecthttp.Project](t, f.expect(f.do("PATCH", "/api/v1/projects/"+older.ID, f.token, `{"starred":true}`), 200, `"starred":true`))
 	if !starred.UpdatedAt.Equal(older.UpdatedAt) {
 		t.Fatalf("starring changed updated_at from %v to %v", older.UpdatedAt, starred.UpdatedAt)
 	}
@@ -351,11 +353,11 @@ func TestProjectStar(t *testing.T) {
 		t.Fatalf("after starring = %v", got)
 	}
 	// A starred project stays first across pages.
-	first := decodeBody[restapi.ProjectList](t, f.expect(f.do("GET", "/api/v1/projects?limit=1", f.token, ""), 200, ""))
+	first := decodeBody[projecthttp.ProjectList](t, f.expect(f.do("GET", "/api/v1/projects?limit=1", f.token, ""), 200, ""))
 	if len(first.Projects) != 1 || first.Projects[0].Id != older.ID || first.NextCursor == nil {
 		t.Fatalf("first page = %+v", first)
 	}
-	second := decodeBody[restapi.ProjectList](t, f.expect(f.do("GET", "/api/v1/projects?limit=1&cursor="+*first.NextCursor, f.token, ""), 200, ""))
+	second := decodeBody[projecthttp.ProjectList](t, f.expect(f.do("GET", "/api/v1/projects?limit=1&cursor="+*first.NextCursor, f.token, ""), 200, ""))
 	if len(second.Projects) != 1 || second.Projects[0].Id != newer.ID || second.NextCursor != nil {
 		t.Fatalf("second page = %+v", second)
 	}
@@ -388,7 +390,7 @@ func TestProjectSessionSearchSortFilter(t *testing.T) {
 		{ID: "sessfailed11", ProjectID: p.ID, OwnerID: f.owner, Title: "Broken", Status: session.Failed, CreatedAt: at.Add(4 * time.Minute), UpdatedAt: at.Add(4 * time.Minute)},
 	}
 	ids := func(path string) []string {
-		list := decodeBody[restapi.SessionList](t, f.expect(f.do("GET", path, f.token, ""), 200, ""))
+		list := decodeBody[sessionhttp.SessionList](t, f.expect(f.do("GET", path, f.token, ""), 200, ""))
 		out := make([]string, len(list.Sessions))
 		for i, s := range list.Sessions {
 			out[i] = s.Id
@@ -415,7 +417,7 @@ func TestProjectSessionSearchSortFilter(t *testing.T) {
 		}
 	}
 
-	got := pages(f, route+"&sort=oldest&limit=2", func(l restapi.SessionList) ([]string, *string) {
+	got := pages(f, route+"&sort=oldest&limit=2", func(l sessionhttp.SessionList) ([]string, *string) {
 		out := make([]string, len(l.Sessions))
 		for i, s := range l.Sessions {
 			out[i] = s.Id
@@ -426,7 +428,7 @@ func TestProjectSessionSearchSortFilter(t *testing.T) {
 		t.Fatalf("oldest pages = %v", got)
 	}
 
-	first := decodeBody[restapi.SessionList](t, f.expect(f.do("GET", route+"&limit=1", f.token, ""), 200, ""))
+	first := decodeBody[sessionhttp.SessionList](t, f.expect(f.do("GET", route+"&limit=1", f.token, ""), 200, ""))
 	f.expect(f.do("GET", route+"&sort=oldest&cursor="+*first.NextCursor, f.token, ""), 400, "invalid_cursor")
 
 	f.expect(f.do("GET", route+"&sort=bogus", f.token, ""), 400, `"sort":"invalid"`)

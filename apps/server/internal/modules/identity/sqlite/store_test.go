@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/soumajitgh/mobius/apps/server/internal/httpkit"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/identity"
+	identityhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/identity/httpapi"
 	identitysqlite "github.com/soumajitgh/mobius/apps/server/internal/modules/identity/sqlite"
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/system"
 	"github.com/soumajitgh/mobius/apps/server/internal/platform/database"
@@ -111,7 +113,7 @@ func TestIdentityLifecycle(t *testing.T) {
 		t.Fatal(e)
 	}
 	signIn := request("POST", "/api/v1/auth/login", string(loginBody), "", nil)
-	var tokens restapi.Envelope[restapi.TokenPair]
+	var tokens httpkit.Envelope[identityhttp.TokenPair]
 	if signIn.Code != http.StatusOK || json.Unmarshal(signIn.Body.Bytes(), &tokens) != nil || tokens.Data.AccessToken == "" || tokens.Data.RefreshToken == "" || tokens.Data.ExpiresIn != 900 {
 		t.Fatalf("API sign-in returned status %d or an invalid token pair: %s", signIn.Code, signIn.Body.String())
 	}

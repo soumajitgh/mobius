@@ -13,9 +13,28 @@ import (
 
 func within(pkg, root string) bool { return pkg == root || strings.HasPrefix(pkg, root+"/") }
 
-// isFeature reports whether pkg belongs to a feature module under internal/modules.
-func isFeature(pkg string) bool {
-	return within(pkg, "modules")
+// isFeatureCore reports whether pkg is domain/business logic under internal/modules (not an HTTP adapter).
+func isFeatureCore(pkg string) bool {
+	return within(pkg, "modules") && !isFeatureHTTP(pkg)
+}
+
+// isFeatureHTTP reports whether pkg is a module's HTTP transport adapter (modules/<f>/httpapi or modules/<f>/editorproxy).
+func isFeatureHTTP(pkg string) bool {
+	if !strings.HasPrefix(pkg, "modules/") {
+		return false
+	}
+	parts := strings.Split(pkg, "/")
+	return len(parts) >= 3 && (parts[2] == "httpapi" || parts[2] == "editorproxy")
+}
+
+// moduleName returns "<f>" for "modules/<f>/..." or "".
+func moduleName(pkg string) string {
+	rest, ok := strings.CutPrefix(pkg, "modules/")
+	if !ok {
+		return ""
+	}
+	name, _, _ := strings.Cut(rest, "/")
+	return name
 }
 
 // boundary names the rule that pkg breaks by importing dep, or returns "".
@@ -24,25 +43,27 @@ func boundary(pkg, dep string) string {
 		return slices.ContainsFunc(roots, func(root string) bool { return within(dep, root) })
 	}
 	switch {
-	case isFeature(pkg) && in("app", "config", "httpkit", "restapi", "webui"):
-		return "features do not depend on HTTP, configuration or the application"
-	case isFeature(pkg) && !within(pkg, "modules/llm") && in("modules/llm/eino"):
+	case isFeatureCore(pkg) && (in("app", "config", "httpkit", "restapi", "webui") || isFeatureHTTP(dep)):
+		return "feature core does not depend on HTTP, configuration, or the application"
+	case isFeatureHTTP(pkg) && in("app", "restapi", "webui"):
+		return "module HTTP adapters do not depend on app, router assembly, or webui"
+	case isFeatureHTTP(pkg) && isFeatureHTTP(dep) && moduleName(pkg) != moduleName(dep):
+		return "module HTTP adapters do not import other modules' HTTP adapters"
+	case within(pkg, "modules") && !within(pkg, "modules/llm") && in("modules/llm/eino"):
 		return "only llm uses its Eino adapter"
 	case within(pkg, "httpkit") && in("app", "restapi", "webui"):
 		return "httpkit does not depend on the application, router, or webui"
-	case pkg == "httpkit" && isFeature(dep):
-		return "httpkit core does not depend on features"
+	case pkg == "httpkit" && within(dep, "modules"):
+		return "httpkit core does not depend on feature modules"
 	case within(pkg, "restapi") && in("app"):
-		return "the API does not know the application"
-	case strings.HasPrefix(pkg, "restapi/") && in("restapi"):
-		return "the editor proxy is independent of the API"
+		return "the API router does not know the application"
 	case within(pkg, "webui"):
 		return "webui only serves files"
 	case within(pkg, "platform") && !in("platform"):
 		return "platform depends on no other layer"
-	case within(pkg, "runtime") && in("app", "config", "restapi", "webui"):
+	case within(pkg, "runtime") && in("app", "config", "httpkit", "restapi", "webui"):
 		return "the runtime does not depend on HTTP, configuration or the application"
-	case within(pkg, "runtime") && isFeature(dep):
+	case within(pkg, "runtime") && within(dep, "modules"):
 		return "the runtime does not depend on features"
 	}
 	return ""
@@ -54,18 +75,25 @@ func TestBoundaryRules(t *testing.T) {
 		ok       bool
 	}{
 		{"modules/project", "restapi", false},
+		{"modules/project", "httpkit", false},
+		{"modules/project", "modules/project/httpapi", false},
 		{"modules/identity", "httpkit/middleware", false},
 		{"modules/gitprovider", "config", false},
 		{"modules/session", "modules/project", true},
 		{"modules/session", "modules/llm/eino", false},
 		{"modules/llm/filestore", "modules/llm", true},
+		{"modules/project/httpapi", "modules/project", true},
+		{"modules/project/httpapi", "httpkit", true},
+		{"modules/project/httpapi", "modules/session/httpapi", false},
+		{"modules/project/httpapi", "restapi", false},
+		{"modules/project/httpapi", "app", false},
+		{"modules/session/editorproxy", "httpkit/middleware", true},
+		{"modules/session/editorproxy", "restapi", false},
 		{"httpkit", "modules/project", false},
 		{"httpkit/middleware", "restapi", false},
-		{"restapi", "modules/project", true},
-		{"restapi", "restapi/editorproxy", true},
+		{"restapi", "modules/project/httpapi", true},
+		{"restapi", "modules/session/editorproxy", true},
 		{"restapi", "app", false},
-		{"restapi/editorproxy", "httpkit/middleware", true},
-		{"restapi/editorproxy", "restapi", false},
 		{"restapi", "webui", true},
 		{"webui", "restapi", false},
 		{"modules/session", "webui", false},

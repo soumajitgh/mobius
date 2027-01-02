@@ -1,11 +1,12 @@
 package restapi_test
 
 import (
+	projecthttp "github.com/soumajitgh/mobius/apps/server/internal/modules/project/httpapi"
+	providerhttp "github.com/soumajitgh/mobius/apps/server/internal/modules/provider/httpapi"
 	"strings"
 	"testing"
 
 	"github.com/soumajitgh/mobius/apps/server/internal/modules/gitprovider"
-	"github.com/soumajitgh/mobius/apps/server/internal/restapi"
 )
 
 func TestGitConnectionRoutes(t *testing.T) {
@@ -14,7 +15,7 @@ func TestGitConnectionRoutes(t *testing.T) {
 	const projects = "/api/v1/projects"
 	const remote = `"repository_url":"https://github.com/org/test.git"`
 	create := func(token string) string {
-		c := decodeBody[restapi.ProviderConnection](t, f.expect(f.do("POST", base, f.token, `{"token":"`+token+`"}`), 201, ""))
+		c := decodeBody[providerhttp.ProviderConnection](t, f.expect(f.do("POST", base, f.token, `{"token":"`+token+`"}`), 201, ""))
 		if c.ID == "" || c.ID == "github" || c.Git == nil || c.Git.Login == nil {
 			t.Fatalf("connection: %+v", c)
 		}
@@ -34,7 +35,7 @@ func TestGitConnectionRoutes(t *testing.T) {
 	f.expect(f.do("POST", projects, f.token, "{"+remote+"}"), 409, "git_connection_required")
 	f.expect(f.do("POST", projects, f.token, `{"repository_url":"https://other.com/org/test","git_connection_id":"`+work+`"}`), 400, "git_connection_id")
 	f.expect(f.do("PATCH", w, f.token, `{"is_default":true}`), 200, `"is_default":true`)
-	p := decodeBody[restapi.Project](t, f.expect(f.do("POST", projects, f.token, "{"+remote+"}"), 201, work))
+	p := decodeBody[projecthttp.Project](t, f.expect(f.do("POST", projects, f.token, "{"+remote+"}"), 201, work))
 	path := projects + "/" + p.Id
 	f.expect(f.do("DELETE", w, f.token, ""), 409, "provider_connection_in_use")
 	f.expect(f.do("PATCH", path, f.token, `{"git_connection_id":null}`), 200, `"git_connection_id":null`)
@@ -56,7 +57,7 @@ func TestGitRepositoryPicker(t *testing.T) {
 	repos := "/api/v1/providers/github/connections/" + c.ID + "/repositories"
 	f.expect(f.do("PATCH", "/api/v1/account/preferences", f.token, `{"default_git_connection_id":"`+c.ID+`"}`), 200, c.ID)
 	f.expect(f.do("PATCH", "/api/v1/account/preferences", f.token, `{"default_git_connection_id":"BAD!"}`), 400, "invalid")
-	all := decodeBody[restapi.GitRepositoryList](t, f.expect(f.do("GET", repos, f.token, ""), 200, ""))
+	all := decodeBody[providerhttp.GitRepositoryList](t, f.expect(f.do("GET", repos, f.token, ""), 200, ""))
 	if len(all.Repositories) != 2 {
 		t.Fatalf("repositories = %+v", all)
 	}
@@ -65,11 +66,11 @@ func TestGitRepositoryPicker(t *testing.T) {
 		site.PushedAt == nil || all.Repositories[1].PushedAt != nil || !all.Repositories[1].Private {
 		t.Fatalf("repositories = %+v", all)
 	}
-	matched := decodeBody[restapi.GitRepositoryList](t, f.expect(f.do("GET", repos+"?query=mob&limit=5", f.token, ""), 200, ""))
+	matched := decodeBody[providerhttp.GitRepositoryList](t, f.expect(f.do("GET", repos+"?query=mob&limit=5", f.token, ""), 200, ""))
 	if len(matched.Repositories) != 1 || matched.Repositories[0].Name != "mobius" {
 		t.Fatalf("query results = %+v", matched)
 	}
-	limited := decodeBody[restapi.GitRepositoryList](t, f.expect(f.do("GET", repos+"?limit=1", f.token, ""), 200, ""))
+	limited := decodeBody[providerhttp.GitRepositoryList](t, f.expect(f.do("GET", repos+"?limit=1", f.token, ""), 200, ""))
 	if len(limited.Repositories) != 1 {
 		t.Fatalf("limit=1 returned %d", len(limited.Repositories))
 	}
@@ -83,7 +84,7 @@ func TestGitRepositoryPicker(t *testing.T) {
 	f.expect(f.do("GET", "/api/v1/git/sources/GitHub/repositories", f.token, ""), 404, "not_found")
 
 	// A picked repository's clone URL creates a project.
-	created := decodeBody[restapi.Project](t, f.expect(f.do("POST", "/api/v1/projects", f.token, `{"repository_url":"`+site.CloneUrl+`","default_branch":"`+site.DefaultBranch+`"}`), 201, ""))
+	created := decodeBody[projecthttp.Project](t, f.expect(f.do("POST", "/api/v1/projects", f.token, `{"repository_url":"`+site.CloneUrl+`","default_branch":"`+site.DefaultBranch+`"}`), 201, ""))
 	if created.Name != "website" || created.RepositoryUrl != site.CloneUrl {
 		t.Fatalf("created from picker = %+v", created)
 	}

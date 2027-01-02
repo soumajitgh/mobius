@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/soumajitgh/mobius/apps/server/internal/httpkit"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -262,7 +263,7 @@ func doAuthedJSON(t *testing.T, handler http.Handler, method, path, token string
 }
 
 func decodeData[T any](raw []byte, out *T) error {
-	var result restapi.Envelope[*T]
+	var result httpkit.Envelope[*T]
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return err
 	}
